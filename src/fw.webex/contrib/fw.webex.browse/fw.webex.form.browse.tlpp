@@ -176,6 +176,7 @@ method HandleSelectRequest(jRequest) class WebExFormBrowse
                 jResult["detailsHtml"] := xHtml
             endif
         catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
             jResult["detailsHtml"] := '<div class="text-danger small">Erro ao montar detalhes: ' + oError:Description + '</div>'
             FreeObj(@oError)
         endtry
@@ -197,6 +198,7 @@ method HandleActionRequest(jRequest) class WebExFormBrowse
         try
             lAllow := Eval(::bBeforeExec,self,cActionID)
         catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
             lAllow := .F.
             FreeObj(@oError)
         endtry
@@ -215,6 +217,7 @@ method HandleActionRequest(jRequest) class WebExFormBrowse
         try
             Eval(::bAfterExec,self,cActionID,jResult)
         catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
             FreeObj(@oError)
         endtry
     endif

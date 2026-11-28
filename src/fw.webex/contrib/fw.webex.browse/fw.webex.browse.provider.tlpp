@@ -98,6 +98,7 @@ method EvalLegend(oBrowse,xRowData,nRowIndex,aLegends) class WebExBrowseProvider
                 lMatch := &(cExpr)
             endif
         catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
             lMatch := .F.
             FreeObj(@oError)
         endtry
@@ -112,7 +113,10 @@ method EvalLegend(oBrowse,xRowData,nRowIndex,aLegends) class WebExBrowseProvider
 return(NIL)
 
 method BuildRowJSON(oBrowse,xRowData,nRowIndex,xKey,aColumns,aLegends) class WebExBrowseProvider
+    local aGroups as array
     local cField as character
+    local cLegKey as character
+    local nG as numeric
     local jLegend as json
     local jRow := JSONObject():New() as json
     local nCol as numeric
@@ -123,11 +127,25 @@ method BuildRowJSON(oBrowse,xRowData,nRowIndex,xKey,aColumns,aLegends) class Web
     jRow["__key"] := xKey
 
     if (ValType(aLegends) == "A" .and. !Empty(aLegends))
-        jLegend := ::EvalLegend(oBrowse,xRowData,nRowIndex,aLegends)
-        if (ValType(jLegend) == "J")
-            jRow["__legend"] := jLegend
+        if (ValType(oBrowse) == "O" .and. ValType(oBrowse:oLegend) == "O" .and. oBrowse:oLegend:GroupCount() > 1)
+            aGroups := oBrowse:oLegend:GetGroups()
+            for nG := 1 to Len(aGroups)
+                jLegend := ::EvalLegend(oBrowse,xRowData,nRowIndex,aGroups[nG][3])
+                cLegKey := "__legend_" + AllTrim(Str(nG))
+                if (ValType(jLegend) == "J")
+                    jRow[cLegKey] := jLegend
+                else
+                    jRow[cLegKey] := NIL
+                endif
+            next nG
+            aSize(aGroups,0)
         else
-            jRow["__legend"] := NIL
+            jLegend := ::EvalLegend(oBrowse,xRowData,nRowIndex,aLegends)
+            if (ValType(jLegend) == "J")
+                jRow["__legend"] := jLegend
+            else
+                jRow["__legend"] := NIL
+            endif
         endif
     endif
 
@@ -496,6 +514,7 @@ method GetPage(oBrowse,jRequest,aColumns,aLegends) class WebExBrowseTableProvide
         jResult["recordsFiltered"] := nFiltered
         jResult["data"]            := aPageRows
     catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
         jResult["ok"]    := .F.
         jResult["error"] := "Falha ao ler tabela " + ::cAlias + ": " + oError:Description
         jResult["data"]  := Array(0)
@@ -627,6 +646,7 @@ method GetPage(oBrowse,jRequest,aColumns,aLegends) class WebExBrowseQueryProvide
         jResult["recordsFiltered"] := nFiltered
         jResult["data"]            := aPageRows
     catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
         jResult["ok"]    := .F.
         jResult["error"] := "Falha ao executar consulta SQL: " + oError:Description
         jResult["data"]  := Array(0)

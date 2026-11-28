@@ -5,7 +5,7 @@
 |  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
 |_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
 
-FWWebEx.Browse - Fases 1, 2 e 3 (Core Grid, FormBrowse, MBrowse, MarkBrowse & Relation)
+FWWebEx.Browse - Fases 1, 2, 3 e 4 (Core Grid, FormBrowse, MBrowse, MarkBrowse, Relation, FormView & Chart)
 Released to Public Domain.
 --------------------------------------------------------------------------------------
 */
@@ -41,6 +41,50 @@ Released to Public Domain.
         #define FWWEBEX_BROWSE_EVT_SEEK_RESULT     "FWWEBEX_BROWSE_SEEK_RESULT"
         #define FWWEBEX_BROWSE_EVT_MARK            "FWWEBEX_BROWSE_MARK"
         #define FWWEBEX_BROWSE_EVT_MARK_RESULT     "FWWEBEX_BROWSE_MARK_RESULT"
+    #ENDIF
+
+    // Eventos Fase 4: WebExFormView e WebExChart
+    #IFNDEF FWWEBEX_FORMVIEW_EVT_SUBMIT
+        #define FWWEBEX_FORMVIEW_EVT_SUBMIT        "FWWEBEX_FORMVIEW_SUBMIT"
+        #define FWWEBEX_FORMVIEW_EVT_SUBMIT_RESULT "FWWEBEX_FORMVIEW_SUBMIT_RESULT"
+        #define FWWEBEX_FORMVIEW_EVT_CANCEL        "FWWEBEX_FORMVIEW_CANCEL"
+        #define FWWEBEX_FORMVIEW_EVT_CANCEL_RESULT "FWWEBEX_FORMVIEW_CANCEL_RESULT"
+        #define FWWEBEX_FORMVIEW_EVT_VALID         "FWWEBEX_FORMVIEW_VALID"
+        #define FWWEBEX_FORMVIEW_EVT_VALID_RESULT  "FWWEBEX_FORMVIEW_VALID_RESULT"
+        #define FWWEBEX_CHART_EVT_CLICK            "FWWEBEX_CHART_CLICK"
+        #define FWWEBEX_CHART_EVT_CLICK_RESULT     "FWWEBEX_CHART_CLICK_RESULT"
+    #ENDIF
+
+    // Operacoes MVC compativeis com MODEL_OPERATION_*
+    #IFNDEF FWWEBEX_OP_VIEW
+        #define FWWEBEX_OP_VIEW   1
+        #define FWWEBEX_OP_INSERT 3
+        #define FWWEBEX_OP_UPDATE 4
+        #define FWWEBEX_OP_DELETE 5
+    #ENDIF
+
+    // Tipos de graficos compativeis com FWChartFactory
+    #IFNDEF FWWEBEX_CHART_BAR
+        #define FWWEBEX_CHART_BAR      1
+        #define FWWEBEX_CHART_LINE     2
+        #define FWWEBEX_CHART_PIE      3
+        #define FWWEBEX_CHART_DOUGHNUT 4
+        #define FWWEBEX_CHART_AREA     5
+    #ENDIF
+
+    // Motores de renderizacao suportados pelo WebExChart
+    #IFNDEF FWWEBEX_CHART_ENGINE_CHARTJS
+        #define FWWEBEX_CHART_ENGINE_CHARTJS    "CHARTJS"
+        #define FWWEBEX_CHART_ENGINE_APEXCHARTS "APEXCHARTS"
+        #define FWWEBEX_CHART_ENGINE_SVG        "SVG"
+    #ENDIF
+
+    // Alinhamentos de legenda/titulo para WebExChart
+    #IFNDEF FWWEBEX_ALIGN_TOP
+        #define FWWEBEX_ALIGN_TOP    1
+        #define FWWEBEX_ALIGN_BOTTOM 2
+        #define FWWEBEX_ALIGN_LEFT   3
+        #define FWWEBEX_ALIGN_RIGHT  4
     #ENDIF
 
     // Tipos de provedores suportados

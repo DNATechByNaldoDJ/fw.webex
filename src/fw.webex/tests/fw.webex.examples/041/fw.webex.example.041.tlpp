@@ -126,6 +126,7 @@ static procedure FWWebExRelationExample041()
         endif
 
     catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
         MsgStop("Falha ao abrir Master-Detail: " + oError:Description,cTitle)
         FreeObj(@oError)
     endtry

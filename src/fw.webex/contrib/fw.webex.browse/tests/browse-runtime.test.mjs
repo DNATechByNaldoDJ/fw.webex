@@ -489,3 +489,333 @@ test("syncSelectionHighlight reaplica classe fwwebex-row-selected apos draw/relo
     assert.equal(row2Classes.has("fwwebex-row-selected"), true);
     assert.equal(attrs.get("2:aria-selected"), "true");
 });
+
+// =========================================================================
+// Fase 4: Testes de contrato para WebExFormView e WebExChart
+// =========================================================================
+async function extractBeginContent(relPath, methodMarker) {
+    const src = await readFile(resolve(__dirname, "..", relPath), "utf8");
+    const idx = src.indexOf(methodMarker);
+    assert.ok(idx >= 0, `Metodo ${methodMarker} nao encontrado em ${relPath}`);
+    const start = src.indexOf("beginContent var cJS", idx);
+    const end = src.indexOf("endContent", start);
+    assert.ok(start >= 0 && end > start, `Bloco beginContent nao encontrado em ${relPath}`);
+    return src.slice(start + "beginContent var cJS".length, end);
+}
+
+const formViewRuntimeCode = await extractBeginContent("fw.webex.form.view.tlpp", "method __RuntimeScript() class WebExFormView");
+const chartRuntimeCode = await extractBeginContent("fw.webex.chart.tlpp", "method __RuntimeScript() class WebExChart");
+
+test("FormView.collectValues extrai campos C, N e L com tipagem correta", () => {
+    const windowObj = { FWWebEx: {} };
+    vm.runInNewContext(formViewRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const fakeForm = {
+        querySelectorAll() {
+            return [
+                { getAttribute: (a) => a === "data-fwwebex-fv-field" ? "C5_CLIENTE" : "C", type: "text", value: "DNATech" },
+                { getAttribute: (a) => a === "data-fwwebex-fv-field" ? "C5_DESCONT" : "N", type: "number", value: "7.5" },
+                { getAttribute: (a) => a === "data-fwwebex-fv-field" ? "C5_APROV" : "L", type: "checkbox", checked: true }
+            ];
+        }
+    };
+    const vals = windowObj.FWWebEx.FormView.collectValues(fakeForm);
+    assert.deepEqual(Object.assign({}, vals), { C5_CLIENTE: "DNATech", C5_DESCONT: 7.5, C5_APROV: true });
+});
+
+test("FormView.applyFieldValidation aplica classes is-invalid/is-valid e mensagem", () => {
+    const classes = new Set();
+    const fb = { textContent: "" };
+    const windowObj = {
+        FWWebEx: {},
+        document: { getElementById: (id) => id === "fld1_fb" ? fb : null }
+    };
+    vm.runInNewContext(formViewRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const inputEl = {
+        id: "fld1",
+        classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) }
+    };
+    windowObj.FWWebEx.FormView.applyFieldValidation(inputEl, false, "Desconto acima de 15%.");
+    assert.equal(classes.has("is-invalid"), true);
+    assert.equal(fb.textContent, "Desconto acima de 15%.");
+
+    windowObj.FWWebEx.FormView.applyFieldValidation(inputEl, true, "");
+    assert.equal(classes.has("is-invalid"), false);
+    assert.equal(classes.has("is-valid"), true);
+    assert.equal(fb.textContent, "");
+});
+
+test("FormView.sendEvent envia FWWEBEX_FORMVIEW_SUBMIT e recebe resposta correlacionada", async () => {
+    let sentEvent = null;
+    const ws = {
+        advplToJs: null,
+        jsToAdvpl(evt, content) {
+            sentEvent = evt;
+            const req = JSON.parse(content);
+            setTimeout(() => {
+                ws.advplToJs("FWWEBEX_FORMVIEW_SUBMIT_RESULT", JSON.stringify({
+                    id: req.id,
+                    ok: true,
+                    message: "Pedido gravado."
+                }));
+            }, 2);
+        }
+    };
+    const windowObj = { FWWebEx: {}, twebchannel: ws };
+    vm.runInNewContext(formViewRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const res = await windowObj.FWWebEx.FormView.sendEvent(
+        "FWWEBEX_FORMVIEW_SUBMIT",
+        "FWWEBEX_FORMVIEW_SUBMIT_RESULT",
+        { targetId: "fv_1", values: { C5_NUM: "PV0044" } }
+    );
+    assert.equal(sentEvent, "FWWEBEX_FORMVIEW_SUBMIT");
+    assert.equal(res.ok, true);
+    assert.equal(res.message, "Pedido gravado.");
+});
+
+test("Chart.resolveTheme prioriza --totvs-red no tema SUNSET e faz fallback para --bs-primary", () => {
+    const makeWindow = (vars) => ({
+        FWWebEx: {},
+        document: { documentElement: {} },
+        getComputedStyle: () => ({ getPropertyValue: (k) => vars[k] || "" })
+    });
+    const wSunset = makeWindow({ "--totvs-red": "#c62828", "--totvs-text": "#000000" });
+    vm.runInNewContext(chartRuntimeCode, {
+        window: wSunset, globalThis: wSunset, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const tSunset = wSunset.FWWebEx.Chart.resolveTheme();
+    assert.equal(tSunset.accent, "#c62828");
+    assert.equal(tSunset.palette[0], "#c62828");
+
+    const wDark = makeWindow({ "--bs-primary": "#0d6efd", "--bs-body-color": "#dee2e6" });
+    vm.runInNewContext(chartRuntimeCode, {
+        window: wDark, globalThis: wDark, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const tDark = wDark.FWWebEx.Chart.resolveTheme();
+    assert.equal(tDark.accent, "#0d6efd");
+    assert.equal(tDark.textColor, "#dee2e6");
+});
+
+test("Chart.formatValue formata valores monetarios e percentuais conforme mascara", () => {
+    const windowObj = { FWWebEx: {} };
+    vm.runInNewContext(chartRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    assert.match(windowObj.FWWebEx.Chart.formatValue(1250.5, "R$ @E 999,999.99"), /^R\$ 1\.250,50$/);
+    assert.match(windowObj.FWWebEx.Chart.formatValue(42, "%"), /^42%$/);
+});
+
+test("Chart.mount registra clique interativo via TWebChannel e recarrega reloadTargets", async () => {
+    let capturedOpts = null;
+    let reloaded = null;
+    const statusEl = { textContent: "" };
+    const ws = {
+        advplToJs: null,
+        jsToAdvpl(evt, content) {
+            const req = JSON.parse(content);
+            setTimeout(() => {
+                ws.advplToJs("FWWEBEX_CHART_CLICK_RESULT", JSON.stringify({
+                    id: req.id,
+                    ok: true,
+                    message: "Filtro ativo (Regiao = Sudeste)",
+                    reloadTargets: ["brw_dashboard"]
+                }));
+            }, 2);
+        }
+    };
+    const windowObj = {
+        FWWebEx: {
+            Browse: {
+                reloadTargets(targets) { reloaded = targets; }
+            }
+        },
+        twebchannel: ws,
+        Chart: function (ctx, config) {
+            capturedOpts = config.options;
+            this.destroy = () => {};
+        },
+        document: {
+            documentElement: {},
+            getElementById(id) {
+                if (id === "ch_1_canvas") return { getContext: () => ({}) };
+                if (id === "ch_1_status") return statusEl;
+                return null;
+            }
+        },
+        getComputedStyle: () => ({ getPropertyValue: () => "" })
+    };
+    vm.runInNewContext(chartRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.Chart.mount("ch_1", {
+        type: "bar",
+        labels: ["Sudeste", "Sul"],
+        datasets: [{ label: "Faturamento", data: [100100, 74700] }],
+        clickable: true,
+        showLegend: false
+    });
+    assert.equal(typeof capturedOpts.onClick, "function");
+    capturedOpts.onClick({}, [{ datasetIndex: 0, index: 0 }]);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(reloaded, ["brw_dashboard"]);
+    assert.equal(statusEl.textContent, "Filtro ativo (Regiao = Sudeste)");
+});
+
+test("Chart.mount com engine APEXCHARTS inicializa ApexCharts e dispara clique interativo", async () => {
+    let capturedOpts = null;
+    let rendered = false;
+    let reloaded = null;
+    const hostEl = { innerHTML: "" };
+    const ws = {
+        advplToJs: null,
+        jsToAdvpl(evt, content) {
+            const req = JSON.parse(content);
+            setTimeout(() => {
+                ws.advplToJs("FWWEBEX_CHART_CLICK_RESULT", JSON.stringify({
+                    id: req.id,
+                    ok: true,
+                    reloadTargets: ["brw_apex"]
+                }));
+            }, 2);
+        }
+    };
+    const windowObj = {
+        FWWebEx: { Browse: { reloadTargets(t) { reloaded = t; } } },
+        twebchannel: ws,
+        ApexCharts: function (el, opts) {
+            capturedOpts = opts;
+            this.render = () => { rendered = true; };
+            this.destroy = () => {};
+        },
+        document: {
+            documentElement: {},
+            getElementById(id) { return id === "ch_apex_host" ? hostEl : null; }
+        },
+        getComputedStyle: () => ({ getPropertyValue: () => "" })
+    };
+    vm.runInNewContext(chartRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.Chart.mount("ch_apex", {
+        engine: "APEXCHARTS",
+        type: "pie",
+        labels: ["Aprovado", "Pendente"],
+        datasets: [{ label: "Status", data: [4, 2] }],
+        clickable: true,
+        showLegend: true
+    });
+    assert.equal(rendered, true);
+    assert.equal(typeof capturedOpts.chart.events.dataPointSelection, "function");
+    capturedOpts.chart.events.dataPointSelection({}, {}, { seriesIndex: 0, dataPointIndex: 0 });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(reloaded, ["brw_apex"]);
+});
+
+test("Chart.mount com engine SVG renderiza SVG vetorial para bar/pie/line sem CDN", () => {
+    const hostEl = { innerHTML: "" };
+    const windowObj = {
+        FWWebEx: {},
+        document: {
+            documentElement: {},
+            getElementById(id) { return id === "ch_svg_host" ? hostEl : null; }
+        },
+        getComputedStyle: () => ({ getPropertyValue: (k) => k === "--totvs-red" ? "#c62828" : "" })
+    };
+    vm.runInNewContext(chartRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const hBar = windowObj.FWWebEx.Chart.mount("ch_svg", {
+        engine: "SVG",
+        type: "bar",
+        labels: ["Sudeste", "Sul"],
+        datasets: [{ label: "Vendas", data: [100, 75] }],
+        showLegend: true
+    });
+    assert.equal(hBar.engine, "SVG");
+    assert.match(hostEl.innerHTML, /<svg /);
+    assert.match(hostEl.innerHTML, /<rect /);
+    assert.match(hostEl.innerHTML, /#c62828/);
+
+    windowObj.FWWebEx.Chart.mount("ch_svg", {
+        engine: "SVG",
+        type: "line",
+        labels: ["Jul", "Ago"],
+        datasets: [{ label: "2026", data: [220, 245] }],
+        showLegend: true
+    });
+    assert.match(hostEl.innerHTML, /<polyline /);
+
+    windowObj.FWWebEx.Chart.mount("ch_svg", {
+        engine: "SVG",
+        type: "pie",
+        labels: ["A", "B"],
+        datasets: [{ label: "Mix", data: [60, 40] }],
+        showLegend: true
+    });
+    assert.match(hostEl.innerHTML, /<path /);
+});
+
+test("Chart.mount faz fallback automatico para SVG quando CDN Chart.js esta offline", () => {
+    const wrapEl = { innerHTML: "" };
+    const windowObj = {
+        FWWebEx: {},
+        document: {
+            documentElement: {},
+            getElementById(id) { return id === "ch_off_wrap" ? wrapEl : null; }
+        },
+        getComputedStyle: () => ({ getPropertyValue: () => "" })
+    };
+    vm.runInNewContext(chartRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const handle = windowObj.FWWebEx.Chart.mount("ch_off", {
+        engine: "CHARTJS",
+        type: "bar",
+        labels: ["A", "B"],
+        datasets: [{ label: "Offline", data: [10, 20] }]
+    });
+    assert.equal(handle.engine, "SVG");
+    assert.match(wrapEl.innerHTML, /<svg /);
+});
+
+test("FormView.loadValues preenche campos C, N, select e checkbox e limpa validacao", () => {
+    const f1 = { getAttribute: () => "C5_NUM", type: "text", value: "", classList: { remove() {} } };
+    const f2 = { getAttribute: () => "C5_DESCONT", type: "number", value: "", classList: { remove() {} } };
+    const f3 = { getAttribute: () => "C5_APROV", type: "checkbox", checked: false, classList: { remove() {} } };
+    const host = { querySelectorAll: () => [f1, f2, f3] };
+    const windowObj = {
+        FWWebEx: {},
+        document: { getElementById: (id) => id === "fv_modal" ? host : null }
+    };
+    vm.runInNewContext(formViewRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const ok = windowObj.FWWebEx.FormView.loadValues("fv_modal", { C5_NUM: "PV0101", C5_DESCONT: 5, C5_APROV: true });
+    assert.equal(ok, true);
+    assert.equal(f1.value, "PV0101");
+    assert.equal(f2.value, "5");
+    assert.equal(f3.checked, true);
+});
+
+test("renderLegend aceita cor hexadecimal para multiplas colunas de legenda", () => {
+    const {Browse} = createRuntimeContext();
+    const html = Browse.renderLegend({ color: "#6f42c1", title: "Norte" });
+    assert.match(html, /background-color:#6f42c1/);
+    assert.match(html, /title="Norte"/);
+});

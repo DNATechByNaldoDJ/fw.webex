@@ -224,7 +224,7 @@ method __LoadSX3Columns() class WebExMBrowse
             ::AddColumn(oCol)
         next nI
     catch oError
-        ConOut("FWWebEx.WebExMBrowse:__LoadSX3Columns -> " + oError:Description)
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
         FreeObj(@oError)
     endtry
 
@@ -273,7 +273,7 @@ method __LoadSIXOrders() class WebExMBrowse
             endif
         endif
     catch oError
-        ConOut("FWWebEx.WebExMBrowse:__LoadSIXOrders -> " + oError:Description)
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
         FreeObj(@oError)
     endtry
 
@@ -319,6 +319,7 @@ method __ExecuteMenuOption(aMenuItem) class WebExMBrowse
             jRet["refresh"] := .T.
             jRet["message"] := "Opcao '" + aMenuItem[1] + "' concluida."
         catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
             jRet["refresh"] := .F.
             jRet["message"] := "Erro ao executar '" + aMenuItem[1] + "': " + oError:Description
             FreeObj(@oError)
@@ -341,8 +342,8 @@ method __LoadMenuDefButtons() class WebExMBrowse
         try
             aMenu := FwLoadMenuDef(::cMenuDef)
         catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
             aMenu := Array(0)
-            ConOut("FWWebEx.WebExMBrowse:__LoadMenuDefButtons -> " + oError:Description)
             FreeObj(@oError)
         endtry
     endif
