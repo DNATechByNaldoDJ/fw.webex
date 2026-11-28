@@ -1,0 +1,1307 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExFormView & WebExFormViewStruct - Equivalente Web para FWFormView / FWFormViewStruct
+Fase 4 (MVC & BI): Abas/Folders, Grupos, Campos Tipados, Validacao Server-Side e Grids Filhos.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.browse.th"
+
+// ======================================================================================
+// WebExFormViewStruct - Estrutura de campos, pastas (folders) e grupos compativel com
+//                       FWFormViewStruct (tambem aceita SX3 via LoadFromSX3)
+// ======================================================================================
+class WebExFormViewStruct from WebExClassBase
+
+    public data aFields  as array
+    public data aFolders as array
+    public data aGroups  as array
+    public data cAlias   as character
+
+    public method New(cAlias as character) as object
+
+    public method AddField(cIdField as character,cOrdem as character,cTitulo as character,cDescric as character,aHelp as array,cType as character,cPicture as character,bPictVar as codeblock,cLookUp as character,lCanChange as logical,cFolder as character,cGroup as character,aComboValues as array,nMaxLenCombo as numeric,cIniBrow as character,lRequired as logical,nColSize as numeric) as object
+    public method AddFolder(cId as character,cTitulo as character) as object
+    public method AddGroup(cId as character,cTitulo as character,cIDFolder as character,nColSize as numeric) as object
+    public method SetFieldProperty(cIdField as character,cProp as character,xValue as variant) as object
+    public method RemoveField(cIdField as character) as object
+    public method LoadFromSX3(cAlias as character,aOnlyFields as array) as object
+
+    public method GetFields() as array
+    public method GetFolders() as array
+    public method GetGroups() as array
+    public method Clean() as object
+
+endclass
+
+method New(cAlias) class WebExFormViewStruct
+    paramtype 1 var cAlias as character optional default ""
+    ::cAlias   := Upper(AllTrim(cAlias))
+    ::aFields  := Array(0)
+    ::aFolders := Array(0)
+    ::aGroups  := Array(0)
+return(self)
+
+method AddField(cIdField,cOrdem,cTitulo,cDescric,aHelp,cType,cPicture,bPictVar,cLookUp,lCanChange,cFolder,cGroup,aComboValues,nMaxLenCombo,cIniBrow,lRequired,nColSize) class WebExFormViewStruct
+    local jField := JSONObject():New() as json
+
+    paramtype 1  var cIdField     as character
+    paramtype 2  var cOrdem       as character optional default "01"
+    paramtype 3  var cTitulo      as character optional default cIdField
+    paramtype 4  var cDescric     as character optional default cTitulo
+    paramtype 5  var aHelp        as array     optional default Array(0)
+    paramtype 6  var cType        as character optional default "C"
+    paramtype 7  var cPicture     as character optional default ""
+    paramtype 8  var bPictVar     as block     optional
+    paramtype 9  var cLookUp      as character optional default ""
+    paramtype 10 var lCanChange   as logical   optional default .T.
+    paramtype 11 var cFolder      as character optional default ""
+    paramtype 12 var cGroup       as character optional default ""
+    paramtype 13 var aComboValues as array     optional default Array(0)
+    paramtype 14 var nMaxLenCombo as numeric   optional default 0
+    paramtype 15 var cIniBrow     as character optional default ""
+    paramtype 16 var lRequired    as logical   optional default .F.
+    paramtype 17 var nColSize     as numeric   optional default 4
+
+    jField["id"]          := Upper(AllTrim(cIdField))
+    jField["order"]       := AllTrim(cOrdem)
+    jField["title"]       := cTitulo
+    jField["description"] := cDescric
+    jField["help"]        := aHelp
+    jField["type"]        := Upper(AllTrim(cType))
+    jField["picture"]     := cPicture
+    jField["lookup"]      := cLookUp
+    jField["canChange"]   := lCanChange
+    jField["folder"]      := AllTrim(cFolder)
+    jField["group"]       := AllTrim(cGroup)
+    jField["combo"]       := aComboValues
+    jField["maxLenCombo"] := nMaxLenCombo
+    jField["iniBrow"]     := cIniBrow
+    jField["required"]    := lRequired
+    jField["colSize"]     := nColSize
+
+    aAdd(::aFields,jField)
+return(self)
+
+method AddFolder(cId,cTitulo) class WebExFormViewStruct
+    local jFolder := JSONObject():New() as json
+    paramtype 1 var cId     as character
+    paramtype 2 var cTitulo as character
+    jFolder["id"]    := AllTrim(cId)
+    jFolder["title"] := cTitulo
+    aAdd(::aFolders,jFolder)
+return(self)
+
+method AddGroup(cId,cTitulo,cIDFolder,nColSize) class WebExFormViewStruct
+    local jGroup := JSONObject():New() as json
+    paramtype 1 var cId       as character
+    paramtype 2 var cTitulo   as character
+    paramtype 3 var cIDFolder as character optional default ""
+    paramtype 4 var nColSize  as numeric   optional default 12
+    jGroup["id"]      := AllTrim(cId)
+    jGroup["title"]   := cTitulo
+    jGroup["folder"]  := AllTrim(cIDFolder)
+    jGroup["colSize"] := nColSize
+    aAdd(::aGroups,jGroup)
+return(self)
+
+method SetFieldProperty(cIdField,cProp,xValue) class WebExFormViewStruct
+    local cKey := Upper(AllTrim(cIdField)) as character
+    local nI as numeric
+    paramtype 1 var cIdField as character
+    paramtype 2 var cProp    as character
+    for nI := 1 to Len(::aFields)
+        if (ValType(::aFields[nI]) == "J" .and. ::aFields[nI]["id"] == cKey)
+            ::aFields[nI][cProp] := xValue
+            exit
+        endif
+    next nI
+return(self)
+
+method RemoveField(cIdField) class WebExFormViewStruct
+    local cKey := Upper(AllTrim(cIdField)) as character
+    local nI as numeric
+    paramtype 1 var cIdField as character
+    for nI := Len(::aFields) to 1 step -1
+        if (ValType(::aFields[nI]) == "J" .and. ::aFields[nI]["id"] == cKey)
+            aDel(::aFields,nI)
+            aSize(::aFields,Len(::aFields) - 1)
+        endif
+    next nI
+return(self)
+
+method LoadFromSX3(cAlias,aOnlyFields) class WebExFormViewStruct
+    local aSX3 := Array(0) as array
+    local cField as character
+    local cTipo as character
+    local cTitulo as character
+    local cPic as character
+    local cCBox as character
+    local aCombo as array
+    local lChange as logical
+    local lReq as logical
+    local nI as numeric
+    local oError as object
+
+    paramtype 1 var cAlias      as character
+    paramtype 2 var aOnlyFields as array optional default Array(0)
+
+    ::cAlias := Upper(AllTrim(cAlias))
+    try
+        aSX3 := FWSX3Util():GetAllFields(::cAlias,.F.)
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        aSX3 := Array(0)
+        FreeObj(@oError)
+    endtry
+
+    for nI := 1 to Len(aSX3)
+        cField := Upper(AllTrim(aSX3[nI]))
+        if (Len(aOnlyFields) > 0 .and. aScan(aOnlyFields,{|cF| Upper(AllTrim(cF)) == cField }) == 0)
+            loop
+        endif
+        cTipo   := AllTrim(GetSX3Cache(cField,"X3_TIPO"))
+        cTitulo := AllTrim(GetSX3Cache(cField,"X3_TITULO"))
+        cPic    := AllTrim(GetSX3Cache(cField,"X3_PICTURE"))
+        cCBox   := AllTrim(GetSX3Cache(cField,"X3_CBOX"))
+        lChange := (AllTrim(GetSX3Cache(cField,"X3_VISUAL")) != "V")
+        lReq    := X3Obrigat(cField)
+        aCombo  := if(!Empty(cCBox),StrTokArr(cCBox,";"),Array(0))
+        if (Empty(cTitulo))
+            cTitulo := cField
+        endif
+        ::AddField(cField,StrZero(nI,2),cTitulo,cTitulo,Array(0),cTipo,cPic,NIL,"",lChange,"","",aCombo,0,"",lReq,4)
+        FWFreeArray(@aCombo)
+    next nI
+
+    FWFreeArray(@aSX3)
+return(self)
+
+method GetFields() class WebExFormViewStruct
+return(::aFields)
+
+method GetFolders() class WebExFormViewStruct
+return(::aFolders)
+
+method GetGroups() class WebExFormViewStruct
+return(::aGroups)
+
+method Clean() class WebExFormViewStruct
+    FWFreeArray(@::aFields)
+    FWFreeArray(@::aFolders)
+    FWFreeArray(@::aGroups)
+return(self)
+
+// ======================================================================================
+// WebExFormView - Formulario Web compativel com FWFormView (MVC)
+// ======================================================================================
+class WebExFormView from WebExControl
+
+    public data aFieldViews   as array
+    public data aFolders      as array
+    public data aGrids        as array
+    public data aUserButtons  as array
+
+    public data bCancelAction as codeblock
+    public data bCommitAction as codeblock
+
+    public data cDescription  as character
+    public data cFeedbackMode as character
+
+    public data jFieldValids  as json
+    public data jValues       as json
+
+    public data lModalDismiss as logical
+    public data nOperation    as numeric
+
+    protected method __BuildActionBar() as object
+    protected method __BuildFeedbackSlot() as object
+    protected method __BuildFieldControl(jField as json) as object
+    protected method __BuildFieldsGrid(aFields as array,aGroups as array,cFolderID as character) as object
+    protected method __BuildFormBody() as object
+    protected method __NormalizeField(xField as variant) as json
+    protected method __OperationBadge() as character
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cDescription as character) as object
+
+    public method SetDescription(cDescription as character) as object
+    public method GetDescription() as character
+    public method SetOperation(nOperation as numeric) as object
+    public method GetOperation() as numeric
+    public method SetFeedbackMode(cMode as character) as object
+    public method SetModalDismiss(lDismiss as logical) as object
+
+    // API compativel com FWFormView
+    public method AddField(cViewID as character,oStruct as object,cLinkID as character,bValid as codeblock) as object
+    public method AddGrid(cViewID as character,oBrowse as object,cTitle as character) as object
+    public method CreateFolder(cIdFolder as character,cIDOwner as character) as object
+    public method AddSheet(cIdFolder as character,cIDSheet as character,cTitulo as character) as object
+    public method CreateHorizontalBox(cID as character,nPercHeight as numeric,cIDOwner as character) as object
+    public method SetOwnerView(cViewID as character,cBoxID as character) as object
+
+    // Valores e validacoes
+    public method SetValues(jValues as json) as object
+    public method SetValue(cFieldID as character,xValue as variant) as object
+    public method GetValue(cFieldID as character) as variant
+    public method GetValues() as json
+    public method SetFieldValid(cFieldID as character,bValid as codeblock) as object
+
+    // Acoes
+    public method SetCommitAction(bCommit as codeblock) as object
+    public method SetCancelAction(bCancel as codeblock) as object
+    public method AddUserButton(cTitle as character,cIcon as character,bAction as codeblock,cStyle as character) as character
+
+    // Ciclo de vida e Handlers TWebChannel
+    public method Activate() as object
+    public method HandleSubmitRequest(jRequest as json) as json
+    public method HandleCancelRequest(jRequest as json) as json
+    public method HandleValidRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cDescription) class WebExFormView
+    paramtype 1 var cDescription as character optional default "Formulario"
+
+    ::aFieldViews   := Array(0)
+    ::aFolders      := Array(0)
+    ::aGrids        := Array(0)
+    ::aUserButtons  := Array(0)
+    ::cDescription  := cDescription
+    ::cFeedbackMode := "HEADER"
+    ::jFieldValids  := JSONObject():New()
+    ::jValues       := JSONObject():New()
+    ::lModalDismiss := .F.
+    ::nOperation    := FWWEBEX_OP_UPDATE
+
+    _Super:New("div")
+    ::AddClass("fwwebex-formview card shadow-sm border-0")
+return(self)
+
+method SetDescription(cDescription) class WebExFormView
+    paramtype 1 var cDescription as character
+    ::cDescription := cDescription
+return(self)
+
+method GetDescription() class WebExFormView
+return(::cDescription)
+
+method SetOperation(nOperation) class WebExFormView
+    paramtype 1 var nOperation as numeric
+    ::nOperation := nOperation
+return(self)
+
+method GetOperation() class WebExFormView
+return(::nOperation)
+
+method SetModalDismiss(lDismiss) class WebExFormView
+    paramtype 1 var lDismiss as logical
+    ::lModalDismiss := lDismiss
+return(self)
+
+method SetFeedbackMode(cMode) class WebExFormView
+    local cNorm as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm $ "HEADER|FOOTER|POPUP|TOAST|NONE")
+        ::cFeedbackMode := cNorm
+    endif
+return(self)
+
+method AddField(cViewID,oStruct,cLinkID,bValid) class WebExFormView
+    paramtype 1 var cViewID as character
+    paramtype 2 var oStruct as object
+    paramtype 3 var cLinkID as character optional default cViewID
+    paramtype 4 var bValid  as block     optional
+    aAdd(::aFieldViews,{Upper(AllTrim(cViewID)),oStruct,cLinkID,bValid})
+return(self)
+
+method AddGrid(cViewID,oBrowse,cTitle) class WebExFormView
+    paramtype 1 var cViewID as character
+    paramtype 2 var oBrowse as object
+    paramtype 3 var cTitle  as character optional default ""
+    aAdd(::aGrids,{Upper(AllTrim(cViewID)),oBrowse,cTitle})
+return(self)
+
+method CreateFolder(cIdFolder,cIDOwner) class WebExFormView
+    paramtype 1 var cIdFolder as character
+    paramtype 2 var cIDOwner  as character optional default ""
+    if (aScan(::aFolders,{|aF| aF[1] == AllTrim(cIdFolder) }) == 0)
+        aAdd(::aFolders,{AllTrim(cIdFolder),cIDOwner,Array(0)})
+    endif
+return(self)
+
+method AddSheet(cIdFolder,cIDSheet,cTitulo) class WebExFormView
+    local nPos as numeric
+    paramtype 1 var cIdFolder as character
+    paramtype 2 var cIDSheet  as character
+    paramtype 3 var cTitulo   as character
+    nPos := aScan(::aFolders,{|aF| aF[1] == AllTrim(cIdFolder) })
+    if (nPos == 0)
+        ::CreateFolder(cIdFolder,"")
+        nPos := Len(::aFolders)
+    endif
+    aAdd(::aFolders[nPos][3],{AllTrim(cIDSheet),cTitulo})
+return(self)
+
+method CreateHorizontalBox(cID,nPercHeight,cIDOwner) class WebExFormView
+    paramtype 1 var cID         as character
+    paramtype 2 var nPercHeight as numeric   optional default 50
+    paramtype 3 var cIDOwner    as character optional default ""
+return(self)
+
+method SetOwnerView(cViewID,cBoxID) class WebExFormView
+    paramtype 1 var cViewID as character
+    paramtype 2 var cBoxID  as character
+return(self)
+
+method SetValues(jValues) class WebExFormView
+    local aNames as array
+    local nI as numeric
+    paramtype 1 var jValues as json
+    aNames := jValues:GetNames()
+    for nI := 1 to Len(aNames)
+        ::jValues[Upper(AllTrim(aNames[nI]))] := jValues[aNames[nI]]
+    next nI
+    FWFreeArray(@aNames)
+return(self)
+
+method SetValue(cFieldID,xValue) class WebExFormView
+    paramtype 1 var cFieldID as character
+    ::jValues[Upper(AllTrim(cFieldID))] := xValue
+return(self)
+
+method GetValue(cFieldID) class WebExFormView
+    local cKey := Upper(AllTrim(cFieldID)) as character
+    paramtype 1 var cFieldID as character
+    if (::jValues:HasProperty(cKey))
+        return(::jValues[cKey])
+    endif
+return("")
+
+method GetValues() class WebExFormView
+return(::jValues)
+
+method SetFieldValid(cFieldID,bValid) class WebExFormView
+    paramtype 1 var cFieldID as character
+    paramtype 2 var bValid   as block
+    ::jFieldValids[Upper(AllTrim(cFieldID))] := bValid
+return(self)
+
+method SetCommitAction(bCommit) class WebExFormView
+    paramtype 1 var bCommit as block
+    ::bCommitAction := bCommit
+return(self)
+
+method SetCancelAction(bCancel) class WebExFormView
+    paramtype 1 var bCancel as block
+    ::bCancelAction := bCancel
+return(self)
+
+method AddUserButton(cTitle,cIcon,bAction,cStyle) class WebExFormView
+    local cBtnID as character
+    paramtype 1 var cTitle  as character
+    paramtype 2 var cIcon   as character optional default ""
+    paramtype 3 var bAction as block     optional
+    paramtype 4 var cStyle  as character optional default "outline-secondary"
+    cBtnID := "fv_btn_" + AllTrim(Str(Len(::aUserButtons) + 1))
+    aAdd(::aUserButtons,{cBtnID,cTitle,cIcon,bAction,cStyle})
+return(cBtnID)
+
+method Activate() class WebExFormView
+    local nI as numeric
+    local oGrid as object
+
+    WebExBrowseDispatcher():Register(self)
+    for nI := 1 to Len(::aGrids)
+        oGrid := ::aGrids[nI][2]
+        if (ValType(oGrid) == "O")
+            oGrid:Activate()
+        endif
+    next nI
+return(self)
+
+method __OperationBadge() class WebExFormView
+    do case
+        case (::nOperation == FWWEBEX_OP_VIEW)
+            return("Visualizar")
+        case (::nOperation == FWWEBEX_OP_INSERT)
+            return("Incluir")
+        case (::nOperation == FWWEBEX_OP_UPDATE)
+            return("Alterar")
+        case (::nOperation == FWWEBEX_OP_DELETE)
+            return("Excluir")
+    end case
+return("Edicao")
+
+method __NormalizeField(xField) class WebExFormView
+    local jOut := JSONObject():New() as json
+    // Suporta JSONObject do WebExFormViewStruct ou array padrao do FWFormViewStruct:GetFields()
+    if (ValType(xField) == "J")
+        return(xField)
+    endif
+    if (ValType(xField) == "A" .and. Len(xField) >= 3)
+        jOut["id"]          := Upper(AllTrim(cValToChar(xField[1])))
+        jOut["order"]       := if(Len(xField) >= 2,AllTrim(cValToChar(xField[2])),"01")
+        jOut["title"]       := if(Len(xField) >= 3,cValToChar(xField[3]),jOut["id"])
+        jOut["description"] := if(Len(xField) >= 4,cValToChar(xField[4]),jOut["title"])
+        jOut["type"]        := if(Len(xField) >= 6,Upper(AllTrim(cValToChar(xField[6]))),"C")
+        jOut["picture"]     := if(Len(xField) >= 7,cValToChar(xField[7]),"")
+        jOut["canChange"]   := if(Len(xField) >= 10 .and. ValType(xField[10]) == "L",xField[10],.T.)
+        jOut["folder"]      := if(Len(xField) >= 11,AllTrim(cValToChar(xField[11])),"")
+        jOut["group"]       := if(Len(xField) >= 12,AllTrim(cValToChar(xField[12])),"")
+        jOut["combo"]       := if(Len(xField) >= 13 .and. ValType(xField[13]) == "A",xField[13],Array(0))
+        jOut["required"]    := .F.
+        jOut["colSize"]     := 4
+    endif
+return(jOut)
+
+method __BuildFieldControl(jField) class WebExFormView
+    local aCombo as array
+    local aPair as array
+    local cFieldID := jField["id"] as character
+    local cFormID := ::GetFixedID() as character
+    local cInputID as character
+    local cOptLabel as character
+    local cOptVal as character
+    local cType := Upper(AllTrim(if(jField:HasProperty("type"),jField["type"],"C"))) as character
+    local cValStr := "" as character
+    local lCanChange := if(jField:HasProperty("canChange"),jField["canChange"],.T.) as logical
+    local lHasServerValid := ::jFieldValids:HasProperty(cFieldID) as logical
+    local lReadOnly := (::nOperation == FWWEBEX_OP_VIEW .or. ::nOperation == FWWEBEX_OP_DELETE .or. !lCanChange) as logical
+    local lRequired := if(jField:HasProperty("required"),jField["required"],.F.) as logical
+    local nColSize := if(jField:HasProperty("colSize") .and. ValType(jField["colSize"]) == "N",jField["colSize"],4) as numeric
+    local nI as numeric
+    local oCol as object
+    local oFeedback as object
+    local oInput as object
+    local oLabel as object
+    local oOpt as object
+    local xVal as variant
+
+    cInputID := cFormID + "_fld_" + Lower(cFieldID)
+    xVal     := ::GetValue(cFieldID)
+    if (ValType(xVal) == "D")
+        cValStr := if(Empty(xVal),"",StrZero(Year(xVal),4) + "-" + StrZero(Month(xVal),2) + "-" + StrZero(Day(xVal),2))
+    elseif (ValType(xVal) == "L")
+        cValStr := if(xVal,"true","false")
+    elseif (ValType(xVal) == "N")
+        cValStr := AllTrim(Str(xVal))
+    else
+        cValStr := AllTrim(cValToChar(xVal))
+    endif
+
+    oCol := WebExDiv():New()
+    oCol:AddClass("col-12 col-md-" + AllTrim(Str(Max(2,Min(12,nColSize)))))
+
+    oLabel := WebExControl():New("label")
+    oLabel:AddClass("form-label small fw-semibold mb-1")
+    oLabel:SetAttr("for",cInputID)
+    oLabel:SetContent(jField["title"] + if(lRequired," *",""))
+    oCol:AddChild(oLabel)
+
+    aCombo := if(jField:HasProperty("combo") .and. ValType(jField["combo"]) == "A",jField["combo"],Array(0))
+
+    do case
+        case (Len(aCombo) > 0)
+            oInput := WebExControl():New("select")
+            oInput:AddClass("form-select form-select-sm")
+            if (lReadOnly)
+                oInput:SetAttr("disabled","disabled")
+            endif
+            for nI := 1 to Len(aCombo)
+                if ("=" $ aCombo[nI])
+                    aPair     := StrTokArr(aCombo[nI],"=")
+                    cOptVal   := AllTrim(aPair[1])
+                    cOptLabel := if(Len(aPair) >= 2,AllTrim(aPair[2]),cOptVal)
+                    FWFreeArray(@aPair)
+                else
+                    cOptVal   := AllTrim(aCombo[nI])
+                    cOptLabel := cOptVal
+                endif
+                oOpt := WebExControl():New("option")
+                oOpt:SetAttr("value",cOptVal)
+                if (cValStr == cOptVal)
+                    oOpt:SetAttr("selected","selected")
+                endif
+                oOpt:SetContent(cOptLabel)
+                oInput:AddChild(oOpt)
+            next nI
+        case (cType == "M")
+            oInput := WebExControl():New("textarea")
+            oInput:AddClass("form-control form-control-sm")
+            oInput:SetAttr("rows","3")
+            oInput:SetContent(cValStr)
+            if (lReadOnly)
+                oInput:SetAttr("readonly","readonly")
+            endif
+        case (cType == "L")
+            oInput := WebExControl():New("input")
+            oInput:SetAttr("type","checkbox")
+            oInput:AddClass("form-check-input d-block mt-1")
+            if (cValStr == "true" .or. cValStr == ".T.")
+                oInput:SetAttr("checked","checked")
+            endif
+            if (lReadOnly)
+                oInput:SetAttr("disabled","disabled")
+            endif
+        otherwise
+            oInput := WebExControl():New("input")
+            oInput:AddClass("form-control form-control-sm")
+            do case
+                case (cType == "D")
+                    oInput:SetAttr("type","date")
+                case (cType == "N")
+                    oInput:SetAttr("type","number")
+                    oInput:SetAttr("step","any")
+                otherwise
+                    oInput:SetAttr("type","text")
+            end case
+            oInput:SetAttr("value",cValStr)
+            if (lReadOnly)
+                oInput:SetAttr("readonly","readonly")
+            endif
+    end case
+
+    oInput:SetFixedID(cInputID)
+    oInput:SetAttr("name",cFieldID)
+    oInput:SetAttr("data-fwwebex-fv-field",cFieldID)
+    oInput:SetAttr("data-fwwebex-fv-type",cType)
+    if (lRequired .and. !lReadOnly)
+        oInput:SetAttr("required","required")
+    endif
+    if (lHasServerValid .and. !lReadOnly)
+        oInput:SetAttr("data-fwwebex-fv-valid","true")
+    endif
+    oCol:AddChild(oInput)
+
+    oFeedback := WebExDiv():New()
+    oFeedback:SetFixedID(cInputID + "_fb")
+    oFeedback:AddClass("invalid-feedback")
+    oCol:AddChild(oFeedback)
+
+return(oCol)
+
+method __BuildFieldsGrid(aFields,aGroups,cFolderID) class WebExFormView
+    local aFolderGroups := Array(0) as array
+    local aLoose := Array(0) as array
+    local jFld as json
+    local jGrp as json
+    local nI as numeric
+    local nG as numeric
+    local oCard as object
+    local oCardBody as object
+    local oCardHdr as object
+    local oRow as object
+    local oWrap := WebExDiv():New() as object
+
+    for nG := 1 to Len(aGroups)
+        jGrp := aGroups[nG]
+        if (ValType(jGrp) == "J")
+            if (Empty(cFolderID) .or. Empty(jGrp["folder"]) .or. jGrp["folder"] == cFolderID)
+                aAdd(aFolderGroups,jGrp)
+            endif
+        endif
+    next nG
+
+    if (Len(aFolderGroups) > 0)
+        for nG := 1 to Len(aFolderGroups)
+            jGrp := aFolderGroups[nG]
+            oCard := WebExDiv():New()
+            oCard:AddClass("card mb-3 border")
+            oCardHdr := WebExDiv():New()
+            oCardHdr:AddClass("card-header py-2 px-3 fw-semibold small")
+            oCardHdr:SetContent(jGrp["title"])
+            oCard:AddChild(oCardHdr)
+
+            oCardBody := WebExDiv():New()
+            oCardBody:AddClass("card-body py-2 px-3")
+            oRow := WebExDiv():New()
+            oRow:AddClass("row g-2")
+            for nI := 1 to Len(aFields)
+                jFld := ::__NormalizeField(aFields[nI])
+                if ((!Empty(cFolderID) .and. jFld["folder"] != cFolderID))
+                    loop
+                endif
+                if (jFld["group"] == jGrp["id"])
+                    oRow:AddChild(::__BuildFieldControl(jFld))
+                endif
+            next nI
+            oCardBody:AddChild(oRow)
+            oCard:AddChild(oCardBody)
+            oWrap:AddChild(oCard)
+        next nG
+    endif
+
+    for nI := 1 to Len(aFields)
+        jFld := ::__NormalizeField(aFields[nI])
+        if (!Empty(cFolderID) .and. jFld["folder"] != cFolderID)
+            loop
+        endif
+        if (Empty(jFld["group"]) .or. aScan(aFolderGroups,{|jG| jG["id"] == jFld["group"] }) == 0)
+            aAdd(aLoose,jFld)
+        endif
+    next nI
+
+    if (Len(aLoose) > 0)
+        oRow := WebExDiv():New()
+        oRow:AddClass("row g-2 mb-3")
+        for nI := 1 to Len(aLoose)
+            oRow:AddChild(::__BuildFieldControl(aLoose[nI]))
+        next nI
+        oWrap:AddChild(oRow)
+    endif
+
+    FWFreeArray(@aFolderGroups)
+    FWFreeArray(@aLoose)
+return(oWrap)
+
+method __BuildFormBody() class WebExFormView
+    local aAllFields := Array(0) as array
+    local aAllFolders := Array(0) as array
+    local aAllGroups := Array(0) as array
+    local aF as array
+    local aFld as array
+    local aGrp as array
+    local cFormID := ::GetFixedID() as character
+    local nI as numeric
+    local nJ as numeric
+    local oBody := WebExDiv():New() as object
+    local oGridCard as object
+    local oGridHdr as object
+    local oGridBody as object
+    local oStruct as object
+    local oTabs as object
+
+    // Coleta campos, pastas e grupos de todas as structs registradas
+    for nI := 1 to Len(::aFieldViews)
+        oStruct := ::aFieldViews[nI][2]
+        if (ValType(oStruct) == "O")
+            aFld := oStruct:GetFields()
+            for nJ := 1 to Len(aFld)
+                aAdd(aAllFields,aFld[nJ])
+            next nJ
+            aF := oStruct:GetFolders()
+            for nJ := 1 to Len(aF)
+                if (ValType(aF[nJ]) == "J")
+                    aAdd(aAllFolders,{aF[nJ]["id"],aF[nJ]["title"]})
+                elseif (ValType(aF[nJ]) == "A" .and. Len(aF[nJ]) >= 2)
+                    aAdd(aAllFolders,{AllTrim(cValToChar(aF[nJ][1])),cValToChar(aF[nJ][2])})
+                endif
+            next nJ
+            aGrp := oStruct:GetGroups()
+            for nJ := 1 to Len(aGrp)
+                aAdd(aAllGroups,aGrp[nJ])
+            next nJ
+        endif
+    next nI
+
+    // Tambem inclui sheets criadas via CreateFolder/AddSheet
+    for nI := 1 to Len(::aFolders)
+        for nJ := 1 to Len(::aFolders[nI][3])
+            if (aScan(aAllFolders,{|aItem| aItem[1] == ::aFolders[nI][3][nJ][1] }) == 0)
+                aAdd(aAllFolders,{::aFolders[nI][3][nJ][1],::aFolders[nI][3][nJ][2]})
+            endif
+        next nJ
+    next nI
+
+    if (Len(aAllFolders) > 0)
+        oTabs := WebExTabs():New(cFormID + "_tabs")
+        for nI := 1 to Len(aAllFolders)
+            oTabs:AddTab(aAllFolders[nI][1],aAllFolders[nI][2],::__BuildFieldsGrid(aAllFields,aAllGroups,aAllFolders[nI][1]),(nI == 1))
+        next nI
+        oBody:AddChild(oTabs)
+    else
+        oBody:AddChild(::__BuildFieldsGrid(aAllFields,aAllGroups,""))
+    endif
+
+    // Grids filhos (WebExBrowse integrados)
+    for nI := 1 to Len(::aGrids)
+        oGridCard := WebExDiv():New()
+        oGridCard:AddClass("card mt-3 border")
+        if (!Empty(::aGrids[nI][3]))
+            oGridHdr := WebExDiv():New()
+            oGridHdr:AddClass("card-header py-2 px-3 fw-semibold small")
+            oGridHdr:SetContent(::aGrids[nI][3])
+            oGridCard:AddChild(oGridHdr)
+        endif
+        oGridBody := WebExDiv():New()
+        oGridBody:AddClass("card-body p-2")
+        oGridBody:AddChild(::aGrids[nI][2])
+        oGridCard:AddChild(oGridBody)
+        oBody:AddChild(oGridCard)
+    next nI
+
+    FWFreeArray(@aAllFields)
+    FWFreeArray(@aAllFolders)
+    FWFreeArray(@aAllGroups)
+return(oBody)
+
+method __BuildFeedbackSlot() class WebExFormView
+    local oSlot := WebExDiv():New() as object
+    oSlot:SetFixedID(::GetFixedID() + "_feedback")
+    oSlot:AddClass("fwwebex-fv-feedback my-2")
+    oSlot:SetAttr("aria-live","polite")
+return(oSlot)
+
+method __BuildActionBar() class WebExFormView
+    local cFormID := ::GetFixedID() as character
+    local nI as numeric
+    local oBar := WebExDiv():New() as object
+    local oBtn as object
+    local oBtnCancel as object
+    local oBtnOk as object
+
+    oBar:AddClass("d-flex flex-wrap justify-content-end gap-2 mt-3 pt-2 border-top")
+
+    for nI := 1 to Len(::aUserButtons)
+        oBtn := WebExControl():New("button")
+        oBtn:SetAttr("type","button")
+        oBtn:AddClass("btn btn-sm btn-" + ::aUserButtons[nI][5])
+        oBtn:SetAttr("data-fwwebex-fv-userbtn",::aUserButtons[nI][1])
+        oBtn:SetAttr("data-fwwebex-fv-id",cFormID)
+        oBtn:SetContent(::aUserButtons[nI][2])
+        oBar:AddChild(oBtn)
+    next nI
+
+    oBtnCancel := WebExControl():New("button")
+    oBtnCancel:SetAttr("type","button")
+    oBtnCancel:AddClass("btn btn-sm btn-outline-secondary")
+    oBtnCancel:SetAttr("data-fwwebex-fv-cancel",cFormID)
+    if (::lModalDismiss)
+        oBtnCancel:SetAttr("data-bs-dismiss","modal")
+    endif
+    oBtnCancel:SetContent(if(::nOperation == FWWEBEX_OP_VIEW,"Fechar","Cancelar"))
+    oBar:AddChild(oBtnCancel)
+
+    if (::nOperation != FWWEBEX_OP_VIEW)
+        oBtnOk := WebExControl():New("button")
+        oBtnOk:SetAttr("type","button")
+        oBtnOk:AddClass("btn btn-sm fwwebex-fv-btn-primary")
+        oBtnOk:SetAttr("data-fwwebex-fv-submit",cFormID)
+        oBtnOk:SetContent(if(::nOperation == FWWEBEX_OP_DELETE,"Confirmar Exclusao","Confirmar"))
+        oBar:AddChild(oBtnOk)
+    endif
+return(oBar)
+
+method __StyleTag() class WebExFormView
+    local cCss as character
+    local oStyle as object
+
+    beginContent var cCss
+        :root {
+            --fwwebex-browse-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
+            --fwwebex-browse-text: var(--totvs-text, var(--bs-body-color, inherit));
+        }
+        .fwwebex-formview,
+        .fwwebex-formview h1, .fwwebex-formview h2, .fwwebex-formview h3,
+        .fwwebex-formview h4, .fwwebex-formview h5, .fwwebex-formview h6,
+        .fwwebex-formview .card-header,
+        .fwwebex-formview .form-label,
+        .fwwebex-formview .fwwebex-fv-tabs .nav-link {
+            color: var(--fwwebex-browse-text) !important;
+        }
+        .fwwebex-formview .fwwebex-fv-tabs .nav-link.active {
+            border-top: 3px solid var(--fwwebex-browse-accent) !important;
+            color: var(--fwwebex-browse-accent) !important;
+            font-weight: 600;
+        }
+        .fwwebex-formview .fwwebex-fv-btn-primary {
+            background-color: var(--fwwebex-browse-accent) !important;
+            border-color: var(--fwwebex-browse-accent) !important;
+            color: #ffffff !important;
+        }
+        .fwwebex-formview .fwwebex-fv-btn-primary:hover {
+            filter: brightness(0.92);
+        }
+        .fwwebex-formview .form-control:focus,
+        .fwwebex-formview .form-select:focus {
+            border-color: var(--fwwebex-browse-accent) !important;
+            box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--fwwebex-browse-accent) 25%, transparent) !important;
+        }
+        .fwwebex-formview .fwwebex-fv-badge {
+            background-color: color-mix(in srgb, var(--fwwebex-browse-accent) 18%, transparent);
+            color: var(--fwwebex-browse-accent);
+            border: 1px solid color-mix(in srgb, var(--fwwebex-browse-accent) 45%, transparent);
+        }
+    endContent
+
+    oStyle := WebExStyle():New()
+    oStyle:SetFixedID("fwwebex_formview_style")
+    oStyle:SetContent(cCss)
+return(oStyle)
+
+method HandleValidRequest(jRequest) class WebExFormView
+    local bValid as codeblock
+    local cFieldID := "" as character
+    local cMsg := "" as character
+    local jResult := JSONObject():New() as json
+    local lValid := .T. as logical
+    local oError as object
+    local xRet as variant
+    local xVal as variant
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("field") .and. ValType(jRequest["field"]) == "C")
+        cFieldID := Upper(AllTrim(jRequest["field"]))
+    endif
+    if (jRequest:HasProperty("value"))
+        xVal := jRequest["value"]
+        ::SetValue(cFieldID,xVal)
+    endif
+
+    if (::jFieldValids:HasProperty(cFieldID))
+        bValid := ::jFieldValids[cFieldID]
+        if (ValType(bValid) == "B")
+            try
+                xRet := Eval(bValid,self,cFieldID,xVal)
+                if (ValType(xRet) == "C")
+                    lValid := Empty(xRet)
+                    cMsg   := xRet
+                elseif (ValType(xRet) == "L")
+                    lValid := xRet
+                    if (!lValid)
+                        cMsg := "Valor invalido para o campo " + cFieldID + "."
+                    endif
+                endif
+            catch oError
+                WebExBrowseDispatcher():LogError(ProcName(0),oError)
+                lValid := .F.
+                cMsg   := "Erro na validacao: " + oError:Description
+                FreeObj(@oError)
+            endtry
+        endif
+    endif
+
+    jResult["ok"]      := .T.
+    jResult["valid"]   := lValid
+    jResult["field"]   := cFieldID
+    jResult["message"] := cMsg
+return(jResult)
+
+method HandleSubmitRequest(jRequest) class WebExFormView
+    local aNames as array
+    local bAct as codeblock
+    local cBtnID := "" as character
+    local jIncoming as json
+    local jResult := JSONObject():New() as json
+    local nI as numeric
+    local nPos as numeric
+    local oError as object
+    local xRet as variant
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("values") .and. ValType(jRequest["values"]) == "J")
+        jIncoming := jRequest["values"]
+        aNames := jIncoming:GetNames()
+        for nI := 1 to Len(aNames)
+            ::SetValue(aNames[nI],jIncoming[aNames[nI]])
+        next nI
+        FWFreeArray(@aNames)
+    endif
+
+    if (jRequest:HasProperty("userButton") .and. ValType(jRequest["userButton"]) == "C")
+        cBtnID := AllTrim(jRequest["userButton"])
+    endif
+
+    if (!Empty(cBtnID))
+        nPos := aScan(::aUserButtons,{|aB| aB[1] == cBtnID })
+        if (nPos > 0 .and. ValType(::aUserButtons[nPos][4]) == "B")
+            bAct := ::aUserButtons[nPos][4]
+        endif
+    else
+        bAct := ::bCommitAction
+    endif
+
+    jResult["ok"]           := .T.
+    jResult["message"]      := "Operacao confirmada com sucesso."
+    jResult["feedbackType"] := "success"
+
+    if (ValType(bAct) == "B")
+        try
+            xRet := Eval(bAct,self,::jValues,::nOperation)
+            do case
+                case (ValType(xRet) == "J")
+                    FreeObj(@jResult)
+                    jResult := xRet
+                    if (!jResult:HasProperty("ok"))
+                        jResult["ok"] := .T.
+                    endif
+                case (ValType(xRet) == "C")
+                    jResult["message"] := xRet
+                case (ValType(xRet) == "L")
+                    jResult["ok"]           := xRet
+                    jResult["message"]      := if(xRet,"Operacao confirmada com sucesso.","Nao foi possivel concluir a operacao.")
+                    jResult["feedbackType"] := if(xRet,"success","warning")
+            end case
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            jResult["ok"]           := .F.
+            jResult["message"]      := "Erro ao confirmar: " + oError:Description
+            jResult["feedbackType"] := "danger"
+            FreeObj(@oError)
+        endtry
+    endif
+return(jResult)
+
+method HandleCancelRequest(jRequest) class WebExFormView
+    local jResult := JSONObject():New() as json
+    local oError as object
+    local xRet as variant
+
+    paramtype 1 var jRequest as json
+
+    jResult["ok"]           := .T.
+    jResult["message"]      := "Operacao cancelada."
+    jResult["feedbackType"] := "info"
+
+    if (ValType(::bCancelAction) == "B")
+        try
+            xRet := Eval(::bCancelAction,self,::nOperation)
+            if (ValType(xRet) == "C")
+                jResult["message"] := xRet
+            elseif (ValType(xRet) == "J")
+                FreeObj(@jResult)
+                jResult := xRet
+                if (!jResult:HasProperty("ok"))
+                    jResult["ok"] := .T.
+                endif
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            jResult["ok"]           := .F.
+            jResult["message"]      := "Erro ao cancelar: " + oError:Description
+            jResult["feedbackType"] := "danger"
+            FreeObj(@oError)
+        endtry
+    endif
+return(jResult)
+
+method __RuntimeScript() class WebExFormView
+    local cJS as character
+
+    beginContent var cJS
+(function (root) {
+    root.FWWebEx = root.FWWebEx || {};
+    if (root.FWWebEx.FormView) {
+        return;
+    }
+
+    function nextReqId(prefix) {
+        return (prefix || 'fv_') + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+    }
+
+    function sendEvent(eventName, replyEventName, payload) {
+        return new Promise(function (resolve, reject) {
+            const ws = root.twebchannel;
+            if (!ws || typeof ws.jsToAdvpl !== 'function') {
+                reject(new Error('twebchannel indisponivel'));
+                return;
+            }
+            const reqId = payload.id || nextReqId('fv_');
+            payload.id = reqId;
+            const prev = ws.advplToJs;
+            let settled = false;
+            const timer = setTimeout(function () {
+                if (!settled) {
+                    settled = true;
+                    reject(new Error('Timeout aguardando ' + replyEventName));
+                }
+            }, 20000);
+
+            ws.advplToJs = function (codeType, codeContent) {
+                if (codeType === replyEventName) {
+                    try {
+                        const data = typeof codeContent === 'string' ? JSON.parse(codeContent) : codeContent;
+                        if (data && data.id === reqId) {
+                            if (!settled) {
+                                settled = true;
+                                clearTimeout(timer);
+                                resolve(data);
+                            }
+                            return;
+                        }
+                    } catch (e) {
+                        if (!settled) {
+                            settled = true;
+                            clearTimeout(timer);
+                            reject(e);
+                        }
+                        return;
+                    }
+                }
+                if (typeof prev === 'function') {
+                    return prev(codeType, codeContent);
+                }
+            };
+            ws.jsToAdvpl(eventName, JSON.stringify(payload));
+        });
+    }
+
+    function collectValues(formEl) {
+        const values = {};
+        if (!formEl || !formEl.querySelectorAll) {
+            return values;
+        }
+        formEl.querySelectorAll('[data-fwwebex-fv-field]').forEach(function (el) {
+            const name = el.getAttribute('data-fwwebex-fv-field');
+            const ftype = (el.getAttribute('data-fwwebex-fv-type') || 'C').toUpperCase();
+            if (!name) return;
+            if (el.type === 'checkbox') {
+                values[name] = !!el.checked;
+            } else if (ftype === 'N') {
+                values[name] = el.value === '' ? 0 : Number(el.value);
+            } else {
+                values[name] = el.value;
+            }
+        });
+        return values;
+    }
+
+    function showFeedback(formId, message, type) {
+        const doc = root.document;
+        if (!doc || !message) return false;
+        const host = doc.getElementById ? doc.getElementById(formId) : null;
+        const mode = (host && host.getAttribute ? (host.getAttribute('data-fwwebex-fv-feedback-mode') || 'HEADER') : 'HEADER').toUpperCase();
+        const bsType = (type === 'danger' || type === 'warning' || type === 'success' || type === 'info') ? type : 'info';
+        if (mode === 'NONE') return false;
+        if (mode === 'POPUP' && typeof root.FWWebExAlert === 'function') {
+            root.FWWebExAlert(message, bsType === 'danger' ? 'Erro' : 'Aviso', bsType, { dismissible: true });
+            return true;
+        }
+        const slot = doc.getElementById ? doc.getElementById(formId + '_feedback') : null;
+        if (slot) {
+            slot.innerHTML = '<div class="alert alert-' + bsType + ' alert-dismissible fade show py-2 px-3 mb-0 small" role="alert">'
+                + String(message).replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                + '<button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+            return true;
+        }
+        return false;
+    }
+
+    function applyFieldValidation(inputEl, valid, message) {
+        if (!inputEl || !inputEl.classList) return;
+        const doc = root.document;
+        const fb = doc && doc.getElementById ? doc.getElementById(inputEl.id + '_fb') : null;
+        if (valid) {
+            inputEl.classList.remove('is-invalid');
+            inputEl.classList.add('is-valid');
+            if (fb) fb.textContent = '';
+        } else {
+            inputEl.classList.remove('is-valid');
+            inputEl.classList.add('is-invalid');
+            if (fb) fb.textContent = message || 'Valor invalido.';
+        }
+    }
+
+    function bind(formId) {
+        const doc = root.document;
+        if (!doc || !doc.getElementById) return false;
+        const host = doc.getElementById(formId);
+        if (!host || host.__fwwebexFvBound) return false;
+        host.__fwwebexFvBound = true;
+
+        host.querySelectorAll('[data-fwwebex-fv-valid="true"]').forEach(function (el) {
+            el.addEventListener('blur', function () {
+                const field = el.getAttribute('data-fwwebex-fv-field');
+                const ftype = (el.getAttribute('data-fwwebex-fv-type') || 'C').toUpperCase();
+                const val = el.type === 'checkbox' ? !!el.checked : (ftype === 'N' ? (el.value === '' ? 0 : Number(el.value)) : el.value);
+                sendEvent('FWWEBEX_FORMVIEW_VALID', 'FWWEBEX_FORMVIEW_VALID_RESULT', {
+                    targetId: formId,
+                    field: field,
+                    value: val
+                }).then(function (res) {
+                    applyFieldValidation(el, !!(res && res.valid), res && res.message);
+                }).catch(function () {});
+            });
+        });
+
+        const submitBtn = host.querySelector('[data-fwwebex-fv-submit="' + formId + '"]');
+        if (submitBtn) {
+            submitBtn.addEventListener('click', function () {
+                const requiredMissing = [];
+                host.querySelectorAll('[data-fwwebex-fv-field][required]').forEach(function (el) {
+                    if (!el.value || String(el.value).trim() === '') {
+                        applyFieldValidation(el, false, 'Campo obrigatorio.');
+                        requiredMissing.push(el.getAttribute('data-fwwebex-fv-field'));
+                    }
+                });
+                if (requiredMissing.length > 0) {
+                    showFeedback(formId, 'Preencha os campos obrigatorios: ' + requiredMissing.join(', '), 'warning');
+                    return;
+                }
+                const values = collectValues(host);
+                sendEvent('FWWEBEX_FORMVIEW_SUBMIT', 'FWWEBEX_FORMVIEW_SUBMIT_RESULT', {
+                    targetId: formId,
+                    values: values
+                }).then(function (res) {
+                    if (res && res.message) {
+                        showFeedback(formId, res.message, res.feedbackType || (res.ok ? 'success' : 'warning'));
+                    }
+                    if (res && Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
+                        root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
+                    }
+                }).catch(function (err) {
+                    showFeedback(formId, err && err.message ? err.message : 'Erro ao enviar formulario.', 'danger');
+                });
+            });
+        }
+
+        const cancelBtn = host.querySelector('[data-fwwebex-fv-cancel="' + formId + '"]');
+        if (cancelBtn) {
+            cancelBtn.addEventListener('click', function () {
+                sendEvent('FWWEBEX_FORMVIEW_CANCEL', 'FWWEBEX_FORMVIEW_CANCEL_RESULT', {
+                    targetId: formId
+                }).then(function (res) {
+                    if (res && res.message) {
+                        showFeedback(formId, res.message, res.feedbackType || 'info');
+                    }
+                }).catch(function () {});
+            });
+        }
+
+        host.querySelectorAll('[data-fwwebex-fv-userbtn]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const btnId = btn.getAttribute('data-fwwebex-fv-userbtn');
+                const values = collectValues(host);
+                sendEvent('FWWEBEX_FORMVIEW_SUBMIT', 'FWWEBEX_FORMVIEW_SUBMIT_RESULT', {
+                    targetId: formId,
+                    userButton: btnId,
+                    values: values
+                }).then(function (res) {
+                    if (res && res.message) {
+                        showFeedback(formId, res.message, res.feedbackType || (res.ok ? 'info' : 'warning'));
+                    }
+                    if (res && Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
+                        root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
+                    }
+                }).catch(function () {});
+            });
+        });
+
+        return true;
+    }
+
+    function loadValues(formId, values) {
+        const doc = root.document;
+        if (!doc || !doc.getElementById || !values || typeof values !== 'object') return false;
+        const host = doc.getElementById(formId);
+        if (!host || !host.querySelectorAll) return false;
+        host.querySelectorAll('[data-fwwebex-fv-field]').forEach(function (el) {
+            const name = el.getAttribute('data-fwwebex-fv-field');
+            if (!name || !Object.prototype.hasOwnProperty.call(values, name)) return;
+            const v = values[name];
+            if (el.type === 'checkbox') {
+                el.checked = !!v;
+            } else {
+                el.value = v == null ? '' : String(v);
+            }
+            if (el.classList) {
+                el.classList.remove('is-invalid');
+                el.classList.remove('is-valid');
+            }
+        });
+        return true;
+    }
+
+    root.FWWebEx.FormView = {
+        collectValues: collectValues,
+        loadValues: loadValues,
+        showFeedback: showFeedback,
+        applyFieldValidation: applyFieldValidation,
+        sendEvent: sendEvent,
+        bind: bind
+    };
+})(typeof window !== 'undefined' ? window : globalThis);
+    endContent
+return(cJS)
+
+method RenderHTML() class WebExFormView
+    local cFormID := ::GetFixedID() as character
+    local cHTML as character
+    local oBadge as object
+    local oBody as object
+    local oHeader as object
+    local oInitScript as object
+    local oRuntimeScript as object
+    local oTitle as object
+
+    ::SetAttr("data-fwwebex-fv-feedback-mode",::cFeedbackMode)
+    ::AddInHeader(::__StyleTag())
+
+    oHeader := WebExDiv():New()
+    oHeader:AddClass("card-header d-flex justify-content-between align-items-center py-2 px-3")
+
+    oTitle := WebExControl():New("span")
+    oTitle:AddClass("fw-bold")
+    oTitle:SetContent(::cDescription)
+    oHeader:AddChild(oTitle)
+
+    oBadge := WebExControl():New("span")
+    oBadge:AddClass("badge fwwebex-fv-badge")
+    oBadge:SetContent(::__OperationBadge())
+    oHeader:AddChild(oBadge)
+    ::AddChild(oHeader)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body p-3")
+
+    if (::cFeedbackMode == "HEADER")
+        oBody:AddChild(::__BuildFeedbackSlot())
+    endif
+
+    oBody:AddChild(::__BuildFormBody())
+
+    if (::cFeedbackMode == "FOOTER")
+        oBody:AddChild(::__BuildFeedbackSlot())
+    endif
+
+    oBody:AddChild(::__BuildActionBar())
+    ::AddChild(oBody)
+
+    oRuntimeScript := WebExScript():New()
+    oRuntimeScript:SetContent(::__RuntimeScript())
+    ::AddChild(oRuntimeScript)
+
+    oInitScript := WebExScript():New()
+    oInitScript:SetContent('document.addEventListener("DOMContentLoaded",function(){ if(window.FWWebEx && window.FWWebEx.FormView){ window.FWWebEx.FormView.bind("' + cFormID + '"); } });')
+    ::AddChild(oInitScript)
+
+    cHTML := _Super:RenderHTML()
+return(cHTML)
+
+method Clean() class WebExFormView
+    local nI as numeric
+
+    WebExBrowseDispatcher():Unregister(::GetFixedID())
+    for nI := 1 to Len(::aGrids)
+        if (ValType(::aGrids[nI][2]) == "O")
+            ::aGrids[nI][2]:Clean()
+        endif
+    next nI
+
+    FWFreeArray(@::aFieldViews)
+    FWFreeArray(@::aFolders)
+    FWFreeArray(@::aGrids)
+    FWFreeArray(@::aUserButtons)
+    FreeObj(@::jFieldValids)
+    FreeObj(@::jValues)
+
+    ::bCommitAction := NIL
+    ::bCancelAction := NIL
+
+    _Super:Clean()
+return(self)

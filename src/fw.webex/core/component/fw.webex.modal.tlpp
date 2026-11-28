@@ -1,0 +1,196 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExModal - Generic Bootstrap 5 Modal component (Dark, Light & SUNSET compatible)
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExModal from WebExDiv
+
+    public data cModalID     as character
+    public data cSize        as character
+    public data cTitle       as character
+
+    public data lCentered    as logical
+    public data lHasFooter   as logical
+    public data lScrollable  as logical
+
+    public data oBody        as object
+    public data oContent     as object
+    public data oDialog      as object
+    public data oFooter      as object
+    public data oHeader      as object
+    public data oTitle       as object
+
+    protected method __StyleTag() as object
+
+    public method New(cModalID as character,cTitle as character,cSize as character,lCentered as logical,lScrollable as logical) as object
+    public method SetTitle(cTitle as character) as object
+    public method SetSize(cSize as character) as object
+    public method AddBodyChild(oChild as object) as object
+    public method GetBody() as object
+    public method AddFooterButton(cLabel as character,cClass as character,lDismiss as logical,cAttrName as character,cAttrVal as character) as object
+    public method EnableDefaultCloseFooter(cLabel as character) as object
+    public method Clean() as object
+
+endclass
+
+method New(cModalID,cTitle,cSize,lCentered,lScrollable) class WebExModal
+    local cDlgClass as character
+    local oCloseBtn as object
+
+    paramtype 1 var cModalID    as character optional default ""
+    paramtype 2 var cTitle      as character optional default ""
+    paramtype 3 var cSize       as character optional default ""
+    paramtype 4 var lCentered   as logical   optional default .T.
+    paramtype 5 var lScrollable as logical   optional default .F.
+
+    ::cTitle      := cTitle
+    ::cSize       := Lower(AllTrim(cSize))
+    ::lCentered   := lCentered
+    ::lHasFooter  := .F.
+    ::lScrollable := lScrollable
+
+    _Super:New()
+    if (!Empty(cModalID))
+        ::SetFixedID(cModalID)
+    endif
+    ::cModalID := ::GetFixedID()
+
+    ::AddClass("modal fade fwwebex-modal")
+    ::SetAttr("tabindex","-1")
+    ::SetAttr("aria-hidden","true")
+
+    cDlgClass := "modal-dialog"
+    if (!Empty(::cSize))
+        cDlgClass += " modal-" + ::cSize
+    endif
+    if (::lCentered)
+        cDlgClass += " modal-dialog-centered"
+    endif
+    if (::lScrollable)
+        cDlgClass += " modal-dialog-scrollable"
+    endif
+
+    ::oDialog := WebExDiv():New()
+    ::oDialog:AddClass(cDlgClass)
+
+    ::oContent := WebExDiv():New()
+    ::oContent:AddClass("modal-content")
+
+    ::oHeader := WebExDiv():New()
+    ::oHeader:AddClass("modal-header py-2")
+
+    ::oTitle := WebExH5():New()
+    ::oTitle:AddClass("modal-title")
+    ::oTitle:SetAttr("data-fwwebex-modal-title",::cModalID)
+    ::oTitle:SetContent(::cTitle)
+    ::oHeader:AddChild(::oTitle)
+
+    oCloseBtn := WebExControl():New("button")
+    oCloseBtn:SetAttr("type","button")
+    oCloseBtn:SetAttr("data-bs-dismiss","modal")
+    oCloseBtn:SetAttr("aria-label","Fechar")
+    oCloseBtn:AddClass("btn-close")
+    ::oHeader:AddChild(oCloseBtn)
+
+    ::oBody := WebExDiv():New()
+    ::oBody:AddClass("modal-body")
+
+    ::oContent:AddChild(::oHeader)
+    ::oContent:AddChild(::oBody)
+    ::oDialog:AddChild(::oContent)
+    ::AddChild(::oDialog)
+    ::AddInHeader(::__StyleTag())
+return(self)
+
+method __StyleTag() class WebExModal
+    local cCss as character
+    local oStyle as object
+
+    beginContent var cCss
+        .fwwebex-modal .modal-title,
+        .fwwebex-modal .modal-header,
+        .fwwebex-modal h1, .fwwebex-modal h2, .fwwebex-modal h3,
+        .fwwebex-modal h4, .fwwebex-modal h5, .fwwebex-modal h6 {
+            color: var(--totvs-text, var(--bs-body-color, inherit)) !important;
+        }
+    endContent
+
+    oStyle := WebExStyle():New()
+    oStyle:SetFixedID("fwwebex_core_modal_style")
+    oStyle:SetContent(cCss)
+return(oStyle)
+
+method SetTitle(cTitle) class WebExModal
+    paramtype 1 var cTitle as character
+    ::cTitle := cTitle
+    if (ValType(::oTitle) == "O")
+        ::oTitle:SetContent(cTitle)
+    endif
+return(self)
+
+method SetSize(cSize) class WebExModal
+    paramtype 1 var cSize as character
+    ::cSize := Lower(AllTrim(cSize))
+    if (!Empty(::cSize) .and. ValType(::oDialog) == "O")
+        ::oDialog:AddClass("modal-" + ::cSize)
+    endif
+return(self)
+
+method AddBodyChild(oChild) class WebExModal
+    paramtype 1 var oChild as object
+    if (ValType(::oBody) == "O")
+        ::oBody:AddChild(oChild)
+    endif
+return(self)
+
+method GetBody() class WebExModal
+return(::oBody)
+
+method AddFooterButton(cLabel,cClass,lDismiss,cAttrName,cAttrVal) class WebExModal
+    local oBtn as object
+
+    paramtype 1 var cLabel    as character
+    paramtype 2 var cClass    as character optional default "btn btn-sm btn-secondary"
+    paramtype 3 var lDismiss  as logical   optional default .F.
+    paramtype 4 var cAttrName as character optional default ""
+    paramtype 5 var cAttrVal  as character optional default ""
+
+    if (!::lHasFooter)
+        ::lHasFooter := .T.
+        ::oFooter := WebExDiv():New()
+        ::oFooter:AddClass("modal-footer py-2")
+        ::oContent:AddChild(::oFooter)
+    endif
+
+    oBtn := WebExControl():New("button")
+    oBtn:SetAttr("type","button")
+    oBtn:AddClass(cClass)
+    if (lDismiss)
+        oBtn:SetAttr("data-bs-dismiss","modal")
+    endif
+    if (!Empty(cAttrName))
+        oBtn:SetAttr(cAttrName,cAttrVal)
+    endif
+    oBtn:SetContent(cLabel)
+    ::oFooter:AddChild(oBtn)
+return(oBtn)
+
+method EnableDefaultCloseFooter(cLabel) class WebExModal
+    paramtype 1 var cLabel as character optional default "Fechar"
+    ::AddFooterButton(cLabel,"btn btn-sm btn-secondary",.T.)
+return(self)
+
+method Clean() class WebExModal
+    _Super:Clean()
+return(self)

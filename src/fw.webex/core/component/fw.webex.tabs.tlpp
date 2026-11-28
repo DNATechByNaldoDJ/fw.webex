@@ -1,0 +1,162 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExTabs - Generic Bootstrap 5 Tabs/Pills component (Dark, Light & SUNSET compatible)
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExTabs from WebExDiv
+
+    public data aTabs       as array
+
+    public data cTabsID     as character
+    public data cVariant    as character
+
+    public data oNavList    as object
+    public data oTabContent as object
+
+    protected method __StyleTag() as object
+
+    public method New(cTabsID as character,cVariant as character) as object
+    public method AddTab(cTabID as character,cTitle as character,oContent as object,lActive as logical) as object
+    public method GetTabPane(cTabID as character) as object
+    public method Count() as numeric
+    public method Clean() as object
+
+endclass
+
+method New(cTabsID,cVariant) class WebExTabs
+    local cNavClass as character
+
+    paramtype 1 var cTabsID  as character optional default ""
+    paramtype 2 var cVariant as character optional default "tabs"
+
+    ::aTabs    := Array(0)
+    ::cVariant := Lower(AllTrim(cVariant))
+
+    _Super:New()
+    if (!Empty(cTabsID))
+        ::SetFixedID(cTabsID)
+    endif
+    ::cTabsID := ::GetFixedID()
+    ::AddClass("fwwebex-tabs")
+
+    cNavClass := if(::cVariant == "pills","nav nav-pills mb-3","nav nav-tabs mb-3")
+
+    ::oNavList := WebExControl():New("ul")
+    ::oNavList:AddClass(cNavClass)
+    ::oNavList:SetAttr("role","tablist")
+
+    ::oTabContent := WebExDiv():New()
+    ::oTabContent:AddClass("tab-content")
+
+    ::AddChild(::oNavList)
+    ::AddChild(::oTabContent)
+    ::AddInHeader(::__StyleTag())
+return(self)
+
+method __StyleTag() class WebExTabs
+    local cCss as character
+    local oStyle as object
+
+    beginContent var cCss
+        :root {
+            --fwwebex-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
+            --fwwebex-text: var(--totvs-text, var(--bs-body-color, inherit));
+        }
+        .fwwebex-tabs .nav-link {
+            color: var(--fwwebex-text) !important;
+            background-color: transparent !important;
+            border-color: transparent transparent var(--bs-border-color) transparent !important;
+        }
+        .fwwebex-tabs .nav-tabs .nav-link.active {
+            background-color: var(--bs-body-bg) !important;
+            border-color: var(--bs-border-color) var(--bs-border-color) transparent var(--bs-border-color) !important;
+            border-top: 3px solid var(--fwwebex-accent) !important;
+            color: var(--fwwebex-accent) !important;
+            font-weight: 600;
+        }
+        .fwwebex-tabs .nav-pills .nav-link.active {
+            background-color: var(--fwwebex-accent) !important;
+            border-color: var(--fwwebex-accent) !important;
+            color: #ffffff !important;
+            font-weight: 600;
+        }
+    endContent
+
+    oStyle := WebExStyle():New()
+    oStyle:SetFixedID("fwwebex_core_tabs_style")
+    oStyle:SetContent(cCss)
+return(oStyle)
+
+method AddTab(cTabID,cTitle,oContent,lActive) class WebExTabs
+    local cKey as character
+    local cPaneID as character
+    local lIsActive as logical
+    local oBtn as object
+    local oLi as object
+    local oPane as object
+
+    paramtype 1 var cTabID   as character
+    paramtype 2 var cTitle   as character
+    paramtype 3 var oContent as object optional
+    paramtype 4 var lActive  as logical optional default .F.
+
+    cKey      := AllTrim(cTabID)
+    cPaneID   := ::cTabsID + "_pane_" + AllTrim(Str(Len(::aTabs) + 1))
+    lIsActive := (lActive .or. Len(::aTabs) == 0)
+
+    oLi := WebExControl():New("li")
+    oLi:AddClass("nav-item")
+    oLi:SetAttr("role","presentation")
+
+    oBtn := WebExControl():New("button")
+    oBtn:SetAttr("type","button")
+    oBtn:AddClass("nav-link" + if(lIsActive," active",""))
+    oBtn:SetAttr("data-bs-toggle","tab")
+    oBtn:SetAttr("data-bs-target","#" + cPaneID)
+    oBtn:SetAttr("role","tab")
+    oBtn:SetAttr("aria-selected",if(lIsActive,"true","false"))
+    oBtn:SetContent(cTitle)
+    oLi:AddChild(oBtn)
+    ::oNavList:AddChild(oLi)
+
+    oPane := WebExDiv():New()
+    oPane:SetFixedID(cPaneID)
+    oPane:AddClass("tab-pane fade" + if(lIsActive," show active",""))
+    oPane:SetAttr("role","tabpanel")
+    if (ValType(oContent) == "O")
+        oPane:AddChild(oContent)
+    endif
+    ::oTabContent:AddChild(oPane)
+
+    aAdd(::aTabs,{cKey,cPaneID,oPane})
+return(oPane)
+
+method GetTabPane(cTabID) class WebExTabs
+    local cKey := AllTrim(cTabID) as character
+    local nPos as numeric
+
+    paramtype 1 var cTabID as character
+    nPos := aScan(::aTabs,{|aT| aT[1] == cKey })
+    if (nPos > 0)
+        return(::aTabs[nPos][3])
+    endif
+return(NIL)
+
+method Count() class WebExTabs
+return(Len(::aTabs))
+
+method Clean() class WebExTabs
+    aSize(::aTabs,0)
+    _Super:Clean()
+return(self)

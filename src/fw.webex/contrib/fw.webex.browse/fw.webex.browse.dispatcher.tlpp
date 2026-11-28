@@ -6,7 +6,7 @@
 |_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
 
 WebExBrowseDispatcher - Roteamento de eventos TWebChannel (JS <-> TL++)
-Fases 1, 2 e 3: PAGE, SELECT, DBLCLICK, ACTION, FILTER, SEEK e MARK.
+Fases 1 a 4: PAGE, SELECT, DBLCLICK, ACTION, FILTER, SEEK, MARK, FORMVIEW e CHART.
 Released to Public Domain.
 --------------------------------------------------------------------------------------
 */
@@ -26,6 +26,7 @@ class WebExBrowseDispatcher
 
     static method Callback(oTWebChannel as object,cCodeType as character,cCodeContent as character) as logical
     static method BindChannel(oTWebChannel as object) as codeblock
+    static method LogError(cContext as character,oError as object) as logical
 
 endclass
 
@@ -98,6 +99,14 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
             cReplyEvent := FWWEBEX_BROWSE_EVT_SEEK_RESULT
         case (cEvent == FWWEBEX_BROWSE_EVT_MARK)
             cReplyEvent := FWWEBEX_BROWSE_EVT_MARK_RESULT
+        case (cEvent == FWWEBEX_FORMVIEW_EVT_SUBMIT)
+            cReplyEvent := FWWEBEX_FORMVIEW_EVT_SUBMIT_RESULT
+        case (cEvent == FWWEBEX_FORMVIEW_EVT_CANCEL)
+            cReplyEvent := FWWEBEX_FORMVIEW_EVT_CANCEL_RESULT
+        case (cEvent == FWWEBEX_FORMVIEW_EVT_VALID)
+            cReplyEvent := FWWEBEX_FORMVIEW_EVT_VALID_RESULT
+        case (cEvent == FWWEBEX_CHART_EVT_CLICK)
+            cReplyEvent := FWWEBEX_CHART_EVT_CLICK_RESULT
         otherwise
             FreeObj(@jRequest)
             return(.F.)
@@ -116,13 +125,15 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
             endif
             if (jRequest:HasProperty("browseId") .and. ValType(jRequest["browseId"]) == "C")
                 cBrowseID := jRequest["browseId"]
+            elseif (jRequest:HasProperty("targetId") .and. ValType(jRequest["targetId"]) == "C")
+                cBrowseID := jRequest["targetId"]
             endif
 
             oBrowse := WebExBrowseDispatcher():Get(cBrowseID)
             if (ValType(oBrowse) != "O")
                 jResponse := JSONObject():New()
                 jResponse["ok"]    := .F.
-                jResponse["error"] := "Instancia WebExBrowse nao encontrada para o ID: " + cBrowseID
+                jResponse["error"] := "Instancia nao encontrada no dispatcher para o ID: " + cBrowseID
             else
                 do case
                     case (cEvent == FWWEBEX_BROWSE_EVT_PAGE)
@@ -139,14 +150,22 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
                         jResponse := oBrowse:HandleSeekRequest(jRequest)
                     case (cEvent == FWWEBEX_BROWSE_EVT_MARK)
                         jResponse := oBrowse:HandleMarkRequest(jRequest)
+                    case (cEvent == FWWEBEX_FORMVIEW_EVT_SUBMIT)
+                        jResponse := oBrowse:HandleSubmitRequest(jRequest)
+                    case (cEvent == FWWEBEX_FORMVIEW_EVT_CANCEL)
+                        jResponse := oBrowse:HandleCancelRequest(jRequest)
+                    case (cEvent == FWWEBEX_FORMVIEW_EVT_VALID)
+                        jResponse := oBrowse:HandleValidRequest(jRequest)
+                    case (cEvent == FWWEBEX_CHART_EVT_CLICK)
+                        jResponse := oBrowse:HandleClickRequest(jRequest)
                 end case
             endif
         endif
     catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
         jResponse := JSONObject():New()
         jResponse["ok"]    := .F.
         jResponse["error"] := "Erro interno no dispatcher WebExBrowse: " + oError:Description
-        ConOut("FWWebEx.WebExBrowseDispatcher:Callback -> " + oError:Description)
         FreeObj(@oError)
     endtry
 
@@ -158,6 +177,7 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
 
     jResponse["id"]       := cReqID
     jResponse["browseId"] := cBrowseID
+    jResponse["targetId"] := cBrowseID
 
     oTWebChannel:AdvPLToJS(cReplyEvent,jResponse:ToJSON())
 
@@ -165,3 +185,32 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
     FreeObj(@jRequest)
 
 return(lHandled)
+
+static method LogError(cContext,oError) class WebExBrowseDispatcher
+    local cDesc := "" as character
+    local cEnv := "" as character
+    local cOut := "" as character
+    local cStack := "" as character
+
+    paramtype 1 var cContext as character optional default "FWWebEx.Browse"
+    paramtype 2 var oError   as object    optional
+
+    if (ValType(oError) == "O")
+        cDesc  := AllTrim(cValToChar(oError:Description))
+        cStack := AllTrim(cValToChar(oError:ErrorStack))
+        cEnv   := AllTrim(cValToChar(oError:ErrorEnv))
+    endif
+
+    cOut := CRLF + Replicate("=",78) + CRLF
+    cOut += "[FWWebEx.Browse][ERROR] " + AllTrim(cContext) + " (" + DToC(Date()) + " " + Time() + ")" + CRLF
+    cOut += "Description: " + cDesc + CRLF
+    if (!Empty(cStack))
+        cOut += "ErrorStack:" + CRLF + cStack + CRLF
+    endif
+    if (!Empty(cEnv))
+        cOut += "ErrorEnv:" + CRLF + cEnv + CRLF
+    endif
+    cOut += Replicate("=",78)
+
+    ConOut(cOut)
+return(.T.)

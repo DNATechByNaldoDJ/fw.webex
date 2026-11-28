@@ -1,0 +1,227 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Exemplo 044: WebExFormView (Fase 4 - Formulario MVC com Abas, Grupos, Validacao e Grid Filho)
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+#include "fw.webex.browse.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+user function FWWebExExample_044()
+    local bExecute as codeblock
+    local cTitle := "FWWebEx :: Example 044 - WebExFormView (Fase 4)" as character
+    bExecute := {|| FWWebExBrowseExample044() }
+    FWExampleTools():Execute(bExecute,cTitle,.F.,.F.)
+return
+
+static procedure FWWebExBrowseExample044()
+
+    local aItens as array
+    local bPrevious as codeblock
+    local cFile := "fwwebex-example-044" as character
+    local cHTML := "" as character
+    local cTitle := "FWWebEx :: Example 044 - WebExFormView (Pedido de Venda)" as character
+    local jValores := JSONObject():New() as json
+    local oChannel as object
+    local oError as object
+    local oFormView as object
+    local oGridItens as object
+    local oPage as object
+    local oStruct as object
+
+    aItens := {;
+        {"01","SRV-001","Consultoria Arquitetura TL++", 40,  350.00, 14000.00};
+        ,{"02","SRV-002","Implementacao FWWebEx.Browse", 20,  450.00,  9000.00};
+        ,{"03","TRN-001","Workshop Multi-Tema Protheus",  8,  300.00,  2400.00};
+    }
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (!oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        FWFreeArray(@aItens)
+        FreeObj(@jValores)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        // Estrutura compativel com FWFormViewStruct
+        oStruct := WebExFormViewStruct():New("SC5")
+        oStruct:AddFolder("GERAL","Dados Gerais")
+        oStruct:AddFolder("LOGISTICA","Entrega & Financeiro")
+
+        oStruct:AddGroup("GRP_ID","Identificacao do Pedido","GERAL",12)
+        oStruct:AddGroup("GRP_COM","Condicoes Comerciais","GERAL",12)
+        oStruct:AddGroup("GRP_ENT","Logistica & Observacoes","LOGISTICA",12)
+
+        oStruct:AddField("C5_NUM",     "01","Numero",          "Numero do Pedido",  {},"C","@!",NIL,"",.F.,"GERAL","GRP_ID",{},0,"",.T.,3)
+        oStruct:AddField("C5_EMISSAO", "02","Emissao",         "Data de Emissao",   {},"D","",  NIL,"",.T.,"GERAL","GRP_ID",{},0,"",.T.,3)
+        oStruct:AddField("C5_CLIENTE", "03","Cliente",         "Razao Social",      {},"C","@!",NIL,"",.T.,"GERAL","GRP_ID",{},0,"",.T.,6)
+
+        oStruct:AddField("C5_CONDPAG", "04","Cond. Pagto",     "Condicao Pagamento",{},"C","",  NIL,"",.T.,"GERAL","GRP_COM",{"001=A Vista","002=30 Dias","003=30/60/90 Dias"},0,"",.T.,4)
+        oStruct:AddField("C5_DESCONT", "05","Desconto (%)",    "Percentual Desconto",{},"N","@E 99.99",NIL,"",.T.,"GERAL","GRP_COM",{},0,"",.F.,4)
+        oStruct:AddField("C5_PRIOR",   "06","Prioridade",      "Prioridade",        {},"C","",  NIL,"",.T.,"GERAL","GRP_COM",{"N=Normal","A=Alta","U=Urgente"},0,"",.F.,4)
+
+        oStruct:AddField("C5_TPFRETE", "07","Tipo Frete",      "Modalidade Frete",  {},"C","",  NIL,"",.T.,"LOGISTICA","GRP_ENT",{"C=CIF (Pago)","F=FOB (Destinatario)","S=Sem Frete"},0,"",.F.,4)
+        oStruct:AddField("C5_ENTREGA", "08","Previsao Entrega","Data Prevista",     {},"D","",  NIL,"",.T.,"LOGISTICA","GRP_ENT",{},0,"",.F.,4)
+        oStruct:AddField("C5_APROV",   "09","Aprovacao Direta","Liberar Automatico",{},"L","",  NIL,"",.T.,"LOGISTICA","GRP_ENT",{},0,"",.F.,4)
+        oStruct:AddField("C5_OBS",     "10","Observacoes",     "Observacoes Gerais",{},"M","",  NIL,"",.T.,"LOGISTICA","GRP_ENT",{},0,"",.F.,12)
+
+        jValores["C5_NUM"]     := "PV0044"
+        jValores["C5_EMISSAO"] := Date()
+        jValores["C5_CLIENTE"] := "DNATech Engenharia Protheus Ltda"
+        jValores["C5_CONDPAG"] := "002"
+        jValores["C5_DESCONT"] := 5
+        jValores["C5_PRIOR"]   := "A"
+        jValores["C5_TPFRETE"] := "C"
+        jValores["C5_ENTREGA"] := Date() + 7
+        jValores["C5_APROV"]   := .T.
+        jValores["C5_OBS"]     := "Entrega prioritaria com acompanhamento via FWWebEx."
+
+        // Grid filho de itens usando WebExBrowse
+        oGridItens := WebExBrowse():New("Itens do Pedido")
+        oGridItens:SetDataArray()
+        oGridItens:SetArray(aItens)
+        oGridItens:SetPageLength(5)
+        oGridItens:SetServerSide(.T.)
+        oGridItens:AddColumn({"Item",    {|oB,aR| aR[1] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER, 6, 0})
+        oGridItens:AddColumn({"Codigo",  {|oB,aR| aR[2] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,10, 0})
+        oGridItens:AddColumn({"Produto", {|oB,aR| aR[3] },"C","@!",            FWWEBEX_BROWSE_ALIGN_LEFT,  35, 0})
+        oGridItens:AddColumn({"Qtd",     {|oB,aR| aR[4] },"N","@E 999,999",    FWWEBEX_BROWSE_ALIGN_RIGHT,  8, 0})
+        oGridItens:AddColumn({"Vl. Unit",{|oB,aR| aR[5] },"N","@E 999,999.99", FWWEBEX_BROWSE_ALIGN_RIGHT, 12, 2})
+        oGridItens:AddColumn({"Total",   {|oB,aR| aR[6] },"N","@E 999,999.99", FWWEBEX_BROWSE_ALIGN_RIGHT, 12, 2})
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        WITH WEBEXOBJECT oFormView CLASS WebExFormView ARGS "Pedido de Venda - WebExFormView (MVC)"
+                            .:SetOperation(FWWEBEX_OP_UPDATE)
+                            .:SetFeedbackMode("HEADER")
+                            .:AddField("VIEW_SC5",oStruct,"SC5MASTER")
+                            .:SetValues(jValores)
+
+                            // Validacoes server-side por campo (disparadas no blur)
+                            .:SetFieldValid("C5_DESCONT",{|oFV,cFld,xVal| FV044ValDesconto(xVal) })
+                            .:SetFieldValid("C5_CLIENTE",{|oFV,cFld,xVal| FV044ValCliente(xVal) })
+
+                            // Grid filho embutido
+                            .:AddGrid("VIEW_SC6",oGridItens,"Itens do Pedido (SC6)")
+
+                            // Botao de usuario + Confirmar/Cancelar
+                            .:AddUserButton("Simular Total","",{|oFV,jVals| FV044SimularTotal(jVals,aItens) },"outline-info")
+                            .:SetCommitAction({|oFV,jVals,nOp| FV044Confirmar(jVals,aItens) })
+                            .:SetCancelAction({|oFV,nOp| "Edicao do pedido cancelada pelo usuario." })
+
+                            .:Activate()
+                        END WEBEXOBJECT
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Exemplo 044: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+
+    if (ValType(oFormView) == "O")
+        oFormView:Clean()
+        FreeObj(@oFormView)
+    endif
+    if (ValType(oStruct) == "O")
+        oStruct:Clean()
+        FreeObj(@oStruct)
+    endif
+
+    WEBEXOBJECT CLEAN
+
+    if (!Empty(cFile) .and. File(cFile))
+        fErase(cFile)
+    endif
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+    FWFreeArray(@aItens)
+    FreeObj(@jValores)
+
+return
+
+static function FV044ValDesconto(xVal)
+    local nDesc := Val(AllTrim(cValToChar(xVal))) as numeric
+    if (nDesc < 0 .or. nDesc > 15)
+        return("Desconto permitido apenas entre 0% e 15%.")
+    endif
+return(.T.)
+
+static function FV044ValCliente(xVal)
+    local cCli := AllTrim(cValToChar(xVal)) as character
+    if (Len(cCli) < 4)
+        return("Informe pelo menos 4 caracteres para o nome do cliente.")
+    endif
+return(.T.)
+
+static function FV044SimularTotal(jVals,aItens)
+    local jRet := JSONObject():New() as json
+    local nBruto := 0 as numeric
+    local nDesc := 0 as numeric
+    local nI as numeric
+    local nLiq as numeric
+
+    for nI := 1 to Len(aItens)
+        nBruto += aItens[nI][6]
+    next nI
+    if (jVals:HasProperty("C5_DESCONT"))
+        nDesc := Val(AllTrim(cValToChar(jVals["C5_DESCONT"])))
+    endif
+    nLiq := nBruto * (1 - (Max(0,Min(100,nDesc)) / 100))
+
+    jRet["ok"]           := .T.
+    jRet["feedbackType"] := "info"
+    jRet["message"]      := "Simulacao: Bruto R$ " + AllTrim(Transform(nBruto,"@E 999,999.99")) + " | Desconto " + AllTrim(Str(nDesc)) + "% | Liquido R$ " + AllTrim(Transform(nLiq,"@E 999,999.99"))
+return(jRet)
+
+static function FV044Confirmar(jVals,aItens)
+    local cCli := "" as character
+    local cNum := "" as character
+    local jRet := JSONObject():New() as json
+    local nDesc := 0 as numeric
+
+    if (jVals:HasProperty("C5_NUM"))
+        cNum := AllTrim(cValToChar(jVals["C5_NUM"]))
+    endif
+    if (jVals:HasProperty("C5_CLIENTE"))
+        cCli := AllTrim(cValToChar(jVals["C5_CLIENTE"]))
+    endif
+    if (jVals:HasProperty("C5_DESCONT"))
+        nDesc := Val(AllTrim(cValToChar(jVals["C5_DESCONT"])))
+    endif
+
+    if (nDesc < 0 .or. nDesc > 15)
+        jRet["ok"]           := .F.
+        jRet["feedbackType"] := "warning"
+        jRet["message"]      := "Gravacao bloqueada: desconto (" + AllTrim(Str(nDesc)) + "%) excede o teto de 15%."
+        return(jRet)
+    endif
+
+    jRet["ok"]           := .T.
+    jRet["feedbackType"] := "success"
+    jRet["message"]      := "Pedido " + cNum + " (" + cCli + ") gravado com " + AllTrim(Str(Len(aItens))) + " itens e desconto de " + AllTrim(Str(nDesc)) + "%."
+return(jRet)

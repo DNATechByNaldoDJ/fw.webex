@@ -1,0 +1,397 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Exemplo 045: WebExChart (Chart.js, ApexCharts e SVG Puro) + WebExBrowse + WebExFormView Modal
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+#include "fw.webex.browse.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+user function FWWebExExample_045()
+    local bExecute as codeblock
+    local cTitle := "FWWebEx :: Example 045 - Dashboard Comercial + Consulta MVC" as character
+    bExecute := {|| FWWebExBrowseExample045() }
+    FWExampleTools():Execute(bExecute,cTitle,.F.,.F.)
+return
+
+static procedure FWWebExBrowseExample045()
+
+    local aItensAtuais := Array(0) as array
+    local aPedidos as array
+    local aPedidosBase as array
+    local aTodosItens as array
+    local bPrevious as codeblock
+    local cFile := "fwwebex-example-045" as character
+    local cHTML := "" as character
+    local cModalID := "fwwebex_045_modal_pedido" as character
+    local cTitle := "FWWebEx :: Example 045 - Dashboard Comercial (Chart.js + ApexCharts + SVG)" as character
+    local oBrowse as object
+    local oChartBar as object
+    local oChartLine as object
+    local oChartPie as object
+    local oChannel as object
+    local oError as object
+    local oFactory as object
+    local oFormPedido as object
+    local oGridItensPed as object
+    local oLayer as object
+    local oModal as object
+    local oPage as object
+    local oStruct as object
+    local oWinBar as object
+    local oWinGrid as object
+    local oWinLine as object
+    local oWinPie as object
+
+    // {Pedido, Cliente, Regiao, Valor, Status, Emissao, CondPag, Desconto, Prioridade, Frete, Entrega, Aprov, Obs}
+    aPedidosBase := {;
+        {"PV0101","DNATech Engenharia Ltda",     "Sudeste",  42500.00,"Aprovado", SToD("20261118"),"002", 5,"A","C",SToD("20261203"),.T.,"Pedido estrategico com entrega monitorada."};
+        ,{"PV0102","Metalurgica Capixaba SA",    "Sudeste",  38200.00,"Aprovado", SToD("20250819"),"003", 3,"N","C",SToD("20250828"),.T.,"Faturamento parcial autorizado."};
+        ,{"PV0103","Comercial Serra Logistica",  "Sudeste",  19400.00,"Pendente", SToD("20261020"),"001", 0,"U","F",SToD("20261105"),.F.,"Aguardando validacao de credito."};
+        ,{"PV0104","Agroindustrial Parana Ltda", "Sul",      51800.00,"Aprovado", SToD("20261121"),"002", 8,"A","C",SToD("20261208"),.T.,"Entrega programada na filial Curitiba."};
+        ,{"PV0105","Transportes Gaucho Express", "Sul",      22900.00,"Faturado", SToD("20250922"),"001", 2,"N","F",SToD("20250930"),.T.,"NF emitida e despachada."};
+        ,{"PV0106","Nordeste Alimentos SA",      "Nordeste", 31500.00,"Faturado", SToD("20251015"),"003", 4,"N","C",SToD("20251025"),.T.,"Conferencia de carga concluida."};
+        ,{"PV0107","Distribuidora Recife Sul",   "Nordeste", 16800.00,"Pendente", SToD("20260914"),"002", 0,"A","F",SToD("20260929"),.F.,"Pendente aprovacao comercial."};
+        ,{"PV0108","Centro-Oeste Graos Ltda",    "Centro",   44100.00,"Aprovado", SToD("20261125"),"003", 6,"A","C",SToD("20261210"),.T.,"Prioridade safra centro-oeste."};
+        ,{"PV0109","Goias Maquinas Agricolas",   "Centro",   18700.00,"Cancelado",SToD("20250712"),"001", 0,"N","S",SToD("20250724"),.F.,"Cancelado a pedido do cliente."};
+        ,{"PV0110","Amazonia Logistica Norte",   "Norte",    27300.00,"Faturado", SToD("20251110"),"002", 5,"U","C",SToD("20251120"),.T.,"Transporte fluvial agendado."};
+    }
+    aPedidos := aClone(aPedidosBase)
+
+    // {Pedido, Item, Codigo, Produto, Qtd, VlUnit, Total}
+    aTodosItens := {;
+        {"PV0101","01","SRV-001","Consultoria Arquitetura TL++",  50, 450.00, 22500.00};
+        ,{"PV0101","02","SRV-002","Implementacao FWWebEx.Browse", 40, 500.00, 20000.00};
+        ,{"PV0102","01","EQP-104","Controlador Industrial IoT",   20, 1910.00,38200.00};
+        ,{"PV0103","01","LOG-012","Modulo Rastreamento Frota",    10, 1940.00,19400.00};
+        ,{"PV0104","01","AGR-201","Automacao Silos Protheus",     30, 1200.00,36000.00};
+        ,{"PV0104","02","TRN-005","Treinamento Equipe TI",        20,  790.00,15800.00};
+        ,{"PV0105","01","LOG-022","Integracao TMS WebSocket",     10, 2290.00,22900.00};
+        ,{"PV0106","01","ERP-310","Portal Fornecedores FWWebEx",  15, 2100.00,31500.00};
+        ,{"PV0107","01","ERP-311","Painel Comercial Mobile",      12, 1400.00,16800.00};
+        ,{"PV0108","01","BI-401", "Dashboard Gerencial MVC/BI",   21, 2100.00,44100.00};
+        ,{"PV0109","01","EQP-209","Sensor Telemetria Agricola",   10, 1870.00,18700.00};
+        ,{"PV0110","01","LOG-099","Roteirizador Fluvial Protheus",15, 1820.00,27300.00};
+    }
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (!oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        FWFreeArray(@aPedidos)
+        FWFreeArray(@aPedidosBase)
+        FWFreeArray(@aTodosItens)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        oFactory := WebExChartFactory():New()
+
+        // 1) Motor CHARTJS (Chart.js): Faturamento por Regiao (clicavel para filtrar o grid)
+        oChartBar := oFactory:GetInstance(FWWEBEX_CHART_BAR,"Faturamento por Regiao",FWWEBEX_CHART_ENGINE_CHARTJS)
+        oChartBar:SetSubtitle("Engine: Chart.js")
+        oChartBar:SetMask("R$ @E 999,999.99")
+        oChartBar:SetShowLegend(.F.)
+        oChartBar:SetHeight("240px")
+        oChartBar:AddSerie("Sudeste",  100100.00)
+        oChartBar:AddSerie("Sul",       74700.00)
+        oChartBar:AddSerie("Centro",    62800.00)
+        oChartBar:AddSerie("Nordeste",  48300.00)
+        oChartBar:AddSerie("Norte",     27300.00)
+
+        // 2) Motor APEXCHARTS (ApexCharts): Participacao por Status (clicavel para filtrar o grid)
+        oChartPie := oFactory:GetInstance(FWWEBEX_CHART_PIE,"Pedidos por Status",FWWEBEX_CHART_ENGINE_APEXCHARTS)
+        oChartPie:SetSubtitle("Engine: ApexCharts")
+        oChartPie:SetLegend(FWWEBEX_ALIGN_BOTTOM)
+        oChartPie:SetHeight("240px")
+        oChartPie:AddSerie("Aprovado",  4, "#198754")
+        oChartPie:AddSerie("Faturado",  3, "#0dcaf0")
+        oChartPie:AddSerie("Pendente",  2, "#ffc107")
+        oChartPie:AddSerie("Cancelado", 1, "#dc3545")
+
+        // 3) Motor SVG (Vetorial puro, 100% offline/sem CDN): Comparativo Mensal 2025 x 2026
+        oChartLine := oFactory:GetInstance(FWWEBEX_CHART_LINE,"Evolucao Mensal (R$ mil)",FWWEBEX_CHART_ENGINE_SVG)
+        oChartLine:SetSubtitle("Engine: SVG Puro")
+        oChartLine:SetLegend(FWWEBEX_ALIGN_BOTTOM)
+        oChartLine:SetMask("R$ @E 999.99")
+        oChartLine:SetHeight("240px")
+        oChartLine:AddSerie("2025",{{"Jul",185},{"Ago",210},{"Set",198},{"Out",232},{"Nov",248}},"#0d6efd")
+        oChartLine:AddSerie("2026",{{"Jul",220},{"Ago",245},{"Set",262},{"Out",289},{"Nov",313}},"#198754")
+
+        // 4) Formulario MVC (WebExFormView - mesma interface do Exemplo 044) para consulta em Modal
+        oStruct := WebExFormViewStruct():New("SC5")
+        oStruct:AddFolder("GERAL","Dados Gerais")
+        oStruct:AddFolder("LOGISTICA","Entrega & Financeiro")
+
+        oStruct:AddGroup("GRP_ID","Identificacao do Pedido","GERAL",12)
+        oStruct:AddGroup("GRP_COM","Condicoes Comerciais","GERAL",12)
+        oStruct:AddGroup("GRP_ENT","Logistica & Observacoes","LOGISTICA",12)
+
+        oStruct:AddField("C5_NUM",     "01","Numero",          "Numero do Pedido",  {},"C","@!",NIL,"",.F.,"GERAL","GRP_ID",{},0,"",.F.,2)
+        oStruct:AddField("C5_EMISSAO", "02","Emissao",         "Data de Emissao",   {},"D","",  NIL,"",.F.,"GERAL","GRP_ID",{},0,"",.F.,3)
+        oStruct:AddField("C5_CLIENTE", "03","Cliente",         "Razao Social",      {},"C","@!",NIL,"",.F.,"GERAL","GRP_ID",{},0,"",.F.,5)
+        oStruct:AddField("C5_STATUS",  "04","Status",          "Status do Pedido",  {},"C","@!",NIL,"",.F.,"GERAL","GRP_ID",{},0,"",.F.,2)
+
+        oStruct:AddField("C5_REGIAO",  "05","Regiao",          "Regiao Comercial",  {},"C","@!",NIL,"",.F.,"GERAL","GRP_COM",{},0,"",.F.,3)
+        oStruct:AddField("C5_CONDPAG", "06","Cond. Pagto",     "Condicao Pagamento",{},"C","",  NIL,"",.F.,"GERAL","GRP_COM",{"001=A Vista","002=30 Dias","003=30/60/90 Dias"},0,"",.F.,3)
+        oStruct:AddField("C5_DESCONT", "07","Desconto (%)",    "Percentual Desconto",{},"N","@E 99.99",NIL,"",.F.,"GERAL","GRP_COM",{},0,"",.F.,3)
+        oStruct:AddField("C5_PRIOR",   "08","Prioridade",      "Prioridade",        {},"C","",  NIL,"",.F.,"GERAL","GRP_COM",{"N=Normal","A=Alta","U=Urgente"},0,"",.F.,3)
+
+        oStruct:AddField("C5_TPFRETE", "09","Tipo Frete",      "Modalidade Frete",  {},"C","",  NIL,"",.F.,"LOGISTICA","GRP_ENT",{"C=CIF (Pago)","F=FOB (Destinatario)","S=Sem Frete"},0,"",.F.,4)
+        oStruct:AddField("C5_ENTREGA", "10","Previsao Entrega","Data Prevista",     {},"D","",  NIL,"",.F.,"LOGISTICA","GRP_ENT",{},0,"",.F.,4)
+        oStruct:AddField("C5_APROV",   "11","Aprovacao Direta","Liberar Automatico",{},"L","",  NIL,"",.F.,"LOGISTICA","GRP_ENT",{},0,"",.F.,4)
+        oStruct:AddField("C5_OBS",     "12","Observacoes",     "Observacoes Gerais",{},"M","",  NIL,"",.F.,"LOGISTICA","GRP_ENT",{},0,"",.F.,12)
+
+        oGridItensPed := WebExBrowse():New("Itens do Pedido")
+        oGridItensPed:SetDataArray()
+        oGridItensPed:SetArray(aItensAtuais)
+        oGridItensPed:SetPageLength(5)
+        oGridItensPed:SetServerSide(.T.)
+        oGridItensPed:AddColumn({"Item",    {|oB,aR| aR[2] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER, 6, 0})
+        oGridItensPed:AddColumn({"Codigo",  {|oB,aR| aR[3] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,10, 0})
+        oGridItensPed:AddColumn({"Produto", {|oB,aR| aR[4] },"C","@!",            FWWEBEX_BROWSE_ALIGN_LEFT,  35, 0})
+        oGridItensPed:AddColumn({"Qtd",     {|oB,aR| aR[5] },"N","@E 999,999",    FWWEBEX_BROWSE_ALIGN_RIGHT,  8, 0})
+        oGridItensPed:AddColumn({"Vl. Unit",{|oB,aR| aR[6] },"N","@E 999,999.99", FWWEBEX_BROWSE_ALIGN_RIGHT, 12, 2})
+        oGridItensPed:AddColumn({"Total",   {|oB,aR| aR[7] },"N","@E 999,999.99", FWWEBEX_BROWSE_ALIGN_RIGHT, 12, 2})
+
+        oFormPedido := WebExFormView():New("Consulta de Pedido de Venda")
+        oFormPedido:SetOperation(FWWEBEX_OP_VIEW)
+        oFormPedido:SetModalDismiss(.T.)
+        oFormPedido:SetFeedbackMode("NONE")
+        oFormPedido:AddField("VIEW_SC5",oStruct,"SC5MASTER")
+        oFormPedido:AddGrid("VIEW_SC6",oGridItensPed,"Itens do Pedido (SC6)")
+        oFormPedido:Activate()
+
+        // 5) Grid operacional sincronizado com os graficos + botao Consultar por linha
+        oBrowse := WebExBrowse():New("Carteira de Pedidos (Clique nas barras/fatias para filtrar)")
+        oBrowse:SetDataArray()
+        oBrowse:SetArray(aPedidos)
+        oBrowse:SetPageLength(5)
+        oBrowse:SetServerSide(.T.)
+        // Coluna de cor 1: Status do Pedido (cores alinhadas ao grafico de pizza)
+        oBrowse:AddLegend({|oB,aR| aR[5] == "Aprovado"  },"#198754","Aprovado",  "STATUS","Status do Pedido")
+        oBrowse:AddLegend({|oB,aR| aR[5] == "Faturado"  },"#0dcaf0","Faturado",  "STATUS","Status do Pedido")
+        oBrowse:AddLegend({|oB,aR| aR[5] == "Pendente"  },"#ffc107","Pendente",  "STATUS","Status do Pedido")
+        oBrowse:AddLegend({|oB,aR| aR[5] == "Cancelado" },"#dc3545","Cancelado", "STATUS","Status do Pedido")
+
+        // Coluna de cor 2: Faturamento por Regiao (cores alinhadas ao grafico de barras)
+        oBrowse:AddLegend({|oB,aR| aR[3] == "Sudeste"  },"#0d6efd","Sudeste",  "REGIAO","Faturamento por Regiao")
+        oBrowse:AddLegend({|oB,aR| aR[3] == "Sul"      },"#198754","Sul",      "REGIAO","Faturamento por Regiao")
+        oBrowse:AddLegend({|oB,aR| aR[3] == "Centro"   },"#ffc107","Centro",   "REGIAO","Faturamento por Regiao")
+        oBrowse:AddLegend({|oB,aR| aR[3] == "Nordeste" },"#0dcaf0","Nordeste", "REGIAO","Faturamento por Regiao")
+        oBrowse:AddLegend({|oB,aR| aR[3] == "Norte"    },"#6f42c1","Norte",    "REGIAO","Faturamento por Regiao")
+
+        // Coluna de cor 3: Evolucao Mensal (cores alinhadas ao grafico de linhas por ano: 2025=Azul, 2026=Verde)
+        oBrowse:AddLegend({|oB,aR| Year(aR[6]) == 2025 },"#0d6efd","Ano 2025", "EVOLUCAO","Evolucao Mensal")
+        oBrowse:AddLegend({|oB,aR| Year(aR[6]) == 2026 },"#198754","Ano 2026", "EVOLUCAO","Evolucao Mensal")
+        oBrowse:AddColumn({"Pedido",  {|oB,aR| aR[1] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER, 8, 0})
+        oBrowse:AddColumn({"Cliente", {|oB,aR| aR[2] },"C","@!",            FWWEBEX_BROWSE_ALIGN_LEFT,  30, 0})
+        oBrowse:AddColumn({"Regiao",  {|oB,aR| aR[3] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,12, 0})
+        oBrowse:AddColumn({"Valor",   {|oB,aR| aR[4] },"N","@E 999,999.99", FWWEBEX_BROWSE_ALIGN_RIGHT, 14, 2})
+        oBrowse:AddColumn({"Status",  {|oB,aR| aR[5] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,12, 0})
+        oBrowse:AddButton("Limpar Filtro do Grafico",{|oB| BI045LimparFiltro(oB,aPedidosBase) },"","btn btn-sm btn-outline-secondary")
+        oBrowse:AddRowAction("Consultar",{|oB,nKey,aRow| BI045ConsultarPedido(aRow,aTodosItens,oGridItensPed,oFormPedido,cModalID) },"","btn btn-sm btn-outline-primary")
+        oBrowse:SetDoubleClick({|oB,nKey,aRow| BI045ConsultarPedido(aRow,aTodosItens,oGridItensPed,oFormPedido,cModalID) })
+
+        // Conecta cliques dos graficos ao filtro do WebExBrowse
+        oChartBar:SetOnClick({|oCh,cSer,cLbl,nVal| BI045FiltrarGrid(oBrowse,aPedidosBase,3,cLbl,"Regiao") })
+        oChartPie:SetOnClick({|oCh,cSer,cLbl,nVal| BI045FiltrarGrid(oBrowse,aPedidosBase,5,cLbl,"Status") })
+        oChartLine:SetOnClick({|oCh,cSer,cLbl,nVal| BI045FiltrarAno(oBrowse,aPedidosBase,cSer,cLbl,nVal) })
+
+        oChartBar:Build()
+        oChartPie:Build()
+        oChartLine:Build()
+        oBrowse:Activate()
+
+        // Modal generico WebExModal contendo o WebExFormView completo do pedido
+        oModal := WebExModal():New(cModalID,"Consulta de Pedido","xl",.T.,.T.)
+        oModal:GetBody():AddClass("p-2")
+        oModal:AddBodyChild(oFormPedido)
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        WITH WEBEXOBJECT oLayer CLASS WebExLayer
+                            .:AddLine("LIN_CHARTS",45,.F.)
+                            .:AddCollumn("COL_BAR", 34,.F.,"LIN_CHARTS")
+                            .:AddCollumn("COL_PIE", 30,.F.,"LIN_CHARTS")
+                            .:AddCollumn("COL_LINE",36,.F.,"LIN_CHARTS")
+
+                            oWinBar  := .:AddWindow("COL_BAR", "WIN_BAR", "",100,.F.,.F.,"LIN_CHARTS")
+                            oWinPie  := .:AddWindow("COL_PIE", "WIN_PIE", "",100,.F.,.F.,"LIN_CHARTS")
+                            oWinLine := .:AddWindow("COL_LINE","WIN_LINE","",100,.F.,.F.,"LIN_CHARTS")
+                            oWinBar:AddChild(oChartBar)
+                            oWinPie:AddChild(oChartPie)
+                            oWinLine:AddChild(oChartLine)
+
+                            .:AddLine("LIN_GRID",55,.F.)
+                            .:AddCollumn("COL_GRID",100,.F.,"LIN_GRID")
+                            oWinGrid := .:AddWindow("COL_GRID","WIN_GRID","Detalhamento de Pedidos",100,.T.,.T.,"LIN_GRID")
+                            oWinGrid:AddChild(oBrowse)
+                        END WEBEXOBJECT
+                        .:AddChild(oModal)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Exemplo 045: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+
+    if (ValType(oBrowse) == "O")
+        oBrowse:Clean()
+        FreeObj(@oBrowse)
+    endif
+    if (ValType(oFormPedido) == "O")
+        oFormPedido:Clean()
+        FreeObj(@oFormPedido)
+    endif
+    if (ValType(oStruct) == "O")
+        oStruct:Clean()
+        FreeObj(@oStruct)
+    endif
+    if (ValType(oChartBar) == "O")
+        oChartBar:Clean()
+        FreeObj(@oChartBar)
+    endif
+    if (ValType(oChartPie) == "O")
+        oChartPie:Clean()
+        FreeObj(@oChartPie)
+    endif
+    if (ValType(oChartLine) == "O")
+        oChartLine:Clean()
+        FreeObj(@oChartLine)
+    endif
+    if (ValType(oFactory) == "O")
+        FreeObj(@oFactory)
+    endif
+
+    WEBEXOBJECT CLEAN
+
+    if (!Empty(cFile) .and. File(cFile))
+        fErase(cFile)
+    endif
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+    FWFreeArray(@aPedidos)
+    FWFreeArray(@aPedidosBase)
+    FWFreeArray(@aTodosItens)
+    FWFreeArray(@aItensAtuais)
+
+return
+
+static function BI045DateToISO(dDate)
+    if (ValType(dDate) != "D" .or. Empty(dDate))
+        return("")
+    endif
+return(StrZero(Year(dDate),4) + "-" + StrZero(Month(dDate),2) + "-" + StrZero(Day(dDate),2))
+
+static function BI045ConsultarPedido(aRow,aTodosItens,oGridItens,oFormPedido,cModalID)
+    local aItensPed := Array(0) as array
+    local cPed as character
+    local jRet := JSONObject():New() as json
+    local jVals := JSONObject():New() as json
+    local nI as numeric
+
+    if (ValType(aRow) != "A" .or. Len(aRow) < 13)
+        jRet["ok"]      := .F.
+        jRet["message"] := "Selecione um pedido para consultar."
+        return(jRet)
+    endif
+
+    cPed := AllTrim(aRow[1])
+    for nI := 1 to Len(aTodosItens)
+        if (AllTrim(aTodosItens[nI][1]) == cPed)
+            aAdd(aItensPed,aTodosItens[nI])
+        endif
+    next nI
+
+    oGridItens:SetArray(aItensPed)
+
+    jVals["C5_NUM"]     := aRow[1]
+    jVals["C5_CLIENTE"] := aRow[2]
+    jVals["C5_REGIAO"]  := aRow[3]
+    jVals["C5_STATUS"]  := aRow[5]
+    jVals["C5_EMISSAO"] := BI045DateToISO(aRow[6])
+    jVals["C5_CONDPAG"] := aRow[7]
+    jVals["C5_DESCONT"] := aRow[8]
+    jVals["C5_PRIOR"]   := aRow[9]
+    jVals["C5_TPFRETE"] := aRow[10]
+    jVals["C5_ENTREGA"] := BI045DateToISO(aRow[11])
+    jVals["C5_APROV"]   := aRow[12]
+    jVals["C5_OBS"]     := aRow[13]
+
+    jRet["ok"]            := .T.
+    jRet["formId"]        := oFormPedido:GetFixedID()
+    jRet["formValues"]    := jVals
+    jRet["reloadTargets"] := {oGridItens:GetFixedID()}
+    jRet["openModal"]     := cModalID
+    jRet["modalTitle"]    := "Pedido " + cPed + " - " + AllTrim(aRow[2])
+    jRet["message"]       := "Consultando pedido " + cPed + " (" + AllTrim(Str(Len(aItensPed))) + " item(ns))."
+return(jRet)
+
+static function BI045FiltrarGrid(oBrowse,aBase,nColIdx,cFiltro,cCampo)
+    local aFiltrado := Array(0) as array
+    local jRet := JSONObject():New() as json
+    local nI as numeric
+
+    for nI := 1 to Len(aBase)
+        if (Upper(AllTrim(aBase[nI][nColIdx])) == Upper(AllTrim(cFiltro)))
+            aAdd(aFiltrado,aBase[nI])
+        endif
+    next nI
+
+    oBrowse:SetArray(aFiltrado)
+
+    jRet["ok"]            := .T.
+    jRet["message"]       := "Filtro ativo (" + cCampo + " = " + cFiltro + "): " + AllTrim(Str(Len(aFiltrado))) + " pedido(s)."
+    jRet["reloadTargets"] := {oBrowse:GetFixedID()}
+return(jRet)
+
+static function BI045LimparFiltro(oBrowse,aBase)
+    local jRet := JSONObject():New() as json
+    oBrowse:SetArray(aClone(aBase))
+    jRet["ok"]      := .T.
+    jRet["refresh"] := .T.
+    jRet["message"] := "Filtro removido. Exibindo todos os " + AllTrim(Str(Len(aBase))) + " pedidos."
+return(jRet)
+
+static function BI045FiltrarAno(oBrowse,aBase,cAno,cMes,nVal)
+    local aFiltrado := Array(0) as array
+    local jRet := JSONObject():New() as json
+    local nAno := Val(AllTrim(cAno)) as numeric
+    local nI as numeric
+
+    for nI := 1 to Len(aBase)
+        if (Year(aBase[nI][6]) == nAno)
+            aAdd(aFiltrado,aBase[nI])
+        endif
+    next nI
+
+    oBrowse:SetArray(aFiltrado)
+
+    jRet["ok"]            := .T.
+    jRet["message"]       := "Serie " + AllTrim(cAno) + " (" + AllTrim(cMes) + " - R$ " + AllTrim(Transform(nVal,"@E 999,999.99")) + " mil): " + AllTrim(Str(Len(aFiltrado))) + " pedido(s)."
+    jRet["reloadTargets"] := {oBrowse:GetFixedID()}
+return(jRet)

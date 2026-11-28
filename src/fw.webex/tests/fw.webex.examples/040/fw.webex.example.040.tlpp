@@ -109,6 +109,7 @@ static procedure FWWebExMarkBrowseExample040()
         endif
 
     catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
         MsgStop("Falha ao abrir WebExMarkBrowse: " + oError:Description,cTitle)
         FreeObj(@oError)
     endtry

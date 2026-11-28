@@ -316,8 +316,8 @@ method EvalRaw(oBrowse,xRowData,nRowIndex) class WebExBrowseColumn
         try
             xValue := Eval(::bData,oBrowse,xRowData,nRowIndex)
         catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
             xValue := ""
-            ConOut("FWWebEx.WebExBrowseColumn:EvalRaw -> " + oError:Description)
             FreeObj(@oError)
         endtry
     else

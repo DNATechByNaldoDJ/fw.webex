@@ -5,7 +5,8 @@
 |  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
 |_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
 
-WebExBrowseLegend - Equivalente Web para FWLegend com Modal Bootstrap 5
+WebExBrowseLegend - Equivalente Web para FWLegend reutilizando WebExModal e WebExTabs
+Suporta 1 ou multiplos grupos/colunas de legenda em qualquer tela do FWWebEx.
 Released to Public Domain.
 --------------------------------------------------------------------------------------
 */
@@ -19,11 +20,15 @@ class WebExBrowseLegend from ClassBase
     public data aLegends as array
     public data cTitle   as character
 
+    private method __BuildGroupList(aItems as array) as object
     private method __ColorToBadgeClass(cColor as character) as character
+    private method __IsRawCssColor(cColor as character) as logical
 
     public method New(cTitle as character) as object
-    public method Add(xCondition as variant,cColor as character,cTitle as character) as object
+    public method Add(xCondition as variant,cColor as character,cTitle as character,cGroupID as character,cGroupTitle as character) as object
     public method GetLegends() as array
+    public method GetGroups() as array
+    public method GroupCount() as numeric
     public method Count() as numeric
     public method GetModalID(cBrowseID as character) as character
     public method BuildModal(cBrowseID as character) as object
@@ -38,6 +43,10 @@ method New(cTitle) class WebExBrowseLegend
     ::aLegends := Array(0)
 return(self)
 
+method __IsRawCssColor(cColor) class WebExBrowseLegend
+    local cVal := Lower(AllTrim(cColor)) as character
+return(Left(cVal,1) == "#" .or. Left(cVal,4) == "rgb(" .or. Left(cVal,5) == "rgba(" .or. Left(cVal,4) == "var(")
+
 method __ColorToBadgeClass(cColor) class WebExBrowseLegend
     local cKey as character
     paramtype 1 var cColor as character optional default ""
@@ -51,6 +60,8 @@ method __ColorToBadgeClass(cColor) class WebExBrowseLegend
             return("bg-warning")
         case (cKey $ "BLUE|AZUL")
             return("bg-primary")
+        case (cKey $ "CYAN|CIANO|INFO")
+            return("bg-info")
         case (cKey $ "BLACK|PRETO")
             return("bg-dark")
         case (cKey $ "WHITE|BRANCO")
@@ -58,15 +69,65 @@ method __ColorToBadgeClass(cColor) class WebExBrowseLegend
     end case
 return("bg-secondary")
 
-method Add(xCondition,cColor,cTitle) class WebExBrowseLegend
-    paramtype 1 var xCondition as block,character
-    paramtype 2 var cColor     as character optional default "GRAY"
-    paramtype 3 var cTitle     as character optional default ""
-    aAdd(::aLegends,{xCondition,Upper(AllTrim(cColor)),cTitle})
+method Add(xCondition,cColor,cTitle,cGroupID,cGroupTitle) class WebExBrowseLegend
+    local cClr as character
+    local cGrp as character
+    local cGrpTit as character
+
+    paramtype 1 var xCondition  as block,character
+    paramtype 2 var cColor      as character optional default "GRAY"
+    paramtype 3 var cTitle      as character optional default ""
+    paramtype 4 var cGroupID    as character optional default "DEFAULT"
+    paramtype 5 var cGroupTitle as character optional default "Legenda"
+
+    cClr    := if(::__IsRawCssColor(cColor),AllTrim(cColor),Upper(AllTrim(cColor)))
+    cGrp    := Upper(AllTrim(if(Empty(cGroupID),"DEFAULT",cGroupID)))
+    cGrpTit := if(Empty(cGroupTitle),if(cGrp == "DEFAULT","Legenda",cGrp),AllTrim(cGroupTitle))
+
+    aAdd(::aLegends,{xCondition,cClr,cTitle,cGrp,cGrpTit})
 return(self)
 
 method GetLegends() class WebExBrowseLegend
 return(::aLegends)
+
+method GetGroups() class WebExBrowseLegend
+    local aGroups := Array(0) as array
+    local aItem as array
+    local cGrp as character
+    local cTit as character
+    local nI as numeric
+    local nPos as numeric
+
+    for nI := 1 to Len(::aLegends)
+        aItem := ::aLegends[nI]
+        cGrp  := if(Len(aItem) >= 4 .and. !Empty(aItem[4]),aItem[4],"DEFAULT")
+        cTit  := if(Len(aItem) >= 5 .and. !Empty(aItem[5]),aItem[5],cGrp)
+        nPos  := aScan(aGroups,{|aG| aG[1] == cGrp })
+        if (nPos == 0)
+            aAdd(aGroups,{cGrp,cTit,Array(0)})
+            nPos := Len(aGroups)
+        endif
+        aAdd(aGroups[nPos][3],aItem)
+    next nI
+return(aGroups)
+
+method GroupCount() class WebExBrowseLegend
+    local aItem as array
+    local aSeen := Array(0) as array
+    local cGrp as character
+    local nCount as numeric
+    local nI as numeric
+
+    for nI := 1 to Len(::aLegends)
+        aItem := ::aLegends[nI]
+        cGrp  := if(ValType(aItem) == "A" .and. Len(aItem) >= 4 .and. !Empty(aItem[4]),aItem[4],"DEFAULT")
+        if (aScan(aSeen,{|cG| cG == cGrp }) == 0)
+            aAdd(aSeen,cGrp)
+        endif
+    next nI
+    nCount := Len(aSeen)
+    FWFreeArray(@aSeen)
+return(nCount)
 
 method Count() class WebExBrowseLegend
 return(Len(::aLegends))
@@ -75,72 +136,32 @@ method GetModalID(cBrowseID) class WebExBrowseLegend
     paramtype 1 var cBrowseID as character
 return(cBrowseID + "_legend_modal")
 
-method BuildModal(cBrowseID) class WebExBrowseLegend
+method __BuildGroupList(aItems) class WebExBrowseLegend
     local aItem as array
     local cBadgeClass as character
-    local cModalID as character
     local nI as numeric
     local oBadge as object
-    local oBody as object
-    local oCloseBtn as object
-    local oCloseFooter as object
-    local oContent as object
-    local oDialog as object
-    local oFooter as object
-    local oHeader as object
     local oLabel as object
     local oList as object
-    local oModal as object
     local oRow as object
-    local oTitle as object
-
-    paramtype 1 var cBrowseID as character
-
-    cModalID := ::GetModalID(cBrowseID)
-
-    oModal := WebExDiv():New()
-    oModal:SetFixedID(cModalID)
-    oModal:AddClass("modal fade")
-    oModal:SetAttr("tabindex","-1")
-    oModal:SetAttr("aria-hidden","true")
-
-    oDialog := WebExDiv():New()
-    oDialog:AddClass("modal-dialog modal-dialog-centered")
-
-    oContent := WebExDiv():New()
-    oContent:AddClass("modal-content")
-
-    oHeader := WebExDiv():New()
-    oHeader:AddClass("modal-header py-2")
-
-    oTitle := WebExH5():New()
-    oTitle:AddClass("modal-title")
-    oTitle:SetContent(::cTitle)
-    oHeader:AddChild(oTitle)
-
-    oCloseBtn := WebExControl():New("button")
-    oCloseBtn:SetAttr("type","button")
-    oCloseBtn:SetAttr("data-bs-dismiss","modal")
-    oCloseBtn:SetAttr("aria-label","Fechar")
-    oCloseBtn:AddClass("btn-close")
-    oHeader:AddChild(oCloseBtn)
-
-    oBody := WebExDiv():New()
-    oBody:AddClass("modal-body")
 
     oList := WebExDiv():New()
     oList:AddClass("d-flex flex-column gap-2")
 
-    for nI := 1 to Len(::aLegends)
-        aItem := ::aLegends[nI]
-        cBadgeClass := ::__ColorToBadgeClass(aItem[2])
-
-        oRow := WebExDiv():New()
+    for nI := 1 to Len(aItems)
+        aItem := aItems[nI]
+        oRow  := WebExDiv():New()
         oRow:AddClass("d-flex align-items-center gap-2")
 
         oBadge := WebExSpan():New()
-        oBadge:AddClass("d-inline-block rounded-circle " + cBadgeClass)
-        oBadge:SetAttr("style","width:14px;height:14px;flex:0 0 14px;")
+        if (::__IsRawCssColor(aItem[2]))
+            oBadge:AddClass("d-inline-block rounded-circle")
+            oBadge:SetAttr("style","width:14px;height:14px;flex:0 0 14px;background-color:" + aItem[2] + ";")
+        else
+            cBadgeClass := ::__ColorToBadgeClass(aItem[2])
+            oBadge:AddClass("d-inline-block rounded-circle " + cBadgeClass)
+            oBadge:SetAttr("style","width:14px;height:14px;flex:0 0 14px;")
+        endif
         oRow:AddChild(oBadge)
 
         oLabel := WebExSpan():New()
@@ -149,25 +170,35 @@ method BuildModal(cBrowseID) class WebExBrowseLegend
 
         oList:AddChild(oRow)
     next nI
+return(oList)
 
-    oBody:AddChild(oList)
+method BuildModal(cBrowseID) class WebExBrowseLegend
+    local aGroups as array
+    local cModalID as character
+    local cSize as character
+    local nG as numeric
+    local oModal as object
+    local oTabs as object
 
-    oFooter := WebExDiv():New()
-    oFooter:AddClass("modal-footer py-2")
+    paramtype 1 var cBrowseID as character
 
-    oCloseFooter := WebExControl():New("button")
-    oCloseFooter:SetAttr("type","button")
-    oCloseFooter:SetAttr("data-bs-dismiss","modal")
-    oCloseFooter:AddClass("btn btn-sm btn-secondary")
-    oCloseFooter:SetContent("Fechar")
-    oFooter:AddChild(oCloseFooter)
+    cModalID := ::GetModalID(cBrowseID)
+    aGroups  := ::GetGroups()
+    cSize    := if(Len(aGroups) > 1,"lg","")
 
-    oContent:AddChild(oHeader)
-    oContent:AddChild(oBody)
-    oContent:AddChild(oFooter)
-    oDialog:AddChild(oContent)
-    oModal:AddChild(oDialog)
+    oModal := WebExModal():New(cModalID,::cTitle,cSize,.T.,.F.)
+    if (Len(aGroups) <= 1)
+        oModal:AddBodyChild(::__BuildGroupList(::aLegends))
+    else
+        oTabs := WebExTabs():New(cModalID + "_tabs")
+        for nG := 1 to Len(aGroups)
+            oTabs:AddTab(aGroups[nG][1],aGroups[nG][2],::__BuildGroupList(aGroups[nG][3]),(nG == 1))
+        next nG
+        oModal:AddBodyChild(oTabs)
+    endif
+    oModal:EnableDefaultCloseFooter("Fechar")
 
+    aSize(aGroups,0)
 return(oModal)
 
 method Clean() class WebExBrowseLegend

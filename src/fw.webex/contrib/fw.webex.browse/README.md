@@ -1,29 +1,18 @@
-# FWWebEx.Browse (Fases 1 e 2)
+# FWWebEx.Browse (Fases 1, 2, 3 e 4)
 
-Módulo `contrib` do **FWWebEx** para portabilidade Web das classes de visualização do TOTVS Protheus (`FWBrowse`, `FWFormBrowse`, `FWLayer`, `FWLegend`, `FWFilter` e `FWSeek`), mantendo WorkArea, codeblocks e paginação no AppServer com transporte bidirecional via `TWebChannel`.
+Portabilidade Web das classes de visualização e BI do TOTVS Protheus (`FWBrowse`, `FWFormBrowse`, `FWMBrowse`, `FWMarkBrowse`, `FWBrwRelation`, `FWLayer`, `FWFilter`, `FWSeek`, `FWLegend`, `FWFormView` e `FWChart`) construída sobre [dnatechbynaldodj/fw.webex](https://github.com/dnatechbynaldodj/fw.webex) via `TWebEngine` + `TWebChannel` (`JSToAdvPL`).
 
-## Arquitetura entregue
+## Componentes Entregues
 
-### Fase 1 — Core Grid
-* `include/fw.webex.browse.th` — Constantes de alinhamento, eventos `TWebChannel` e provedores.
-* `fw.webex.browse.column.tlpp` (`WebExBrowseColumn`) — Equivalente a `FWBrwColumn`.
-* `fw.webex.browse.provider.tlpp` (`WebExBrowseArrayProvider`, `WebExBrowseTableProvider`, `WebExBrowseQueryProvider`) — Provedores server-side com integração a `Filter` e `Seek`.
-* `fw.webex.browse.dispatcher.tlpp` (`WebExBrowseDispatcher`) — Roteamento de eventos `PAGE`, `SELECT`, `DBLCLICK`, `ACTION`, `FILTER` e `SEEK`.
-* `fw.webex.browse.tlpp` (`WebExBrowse`) — Grid base sobre `WebExControl` + `WebExDataTable`.
+- **Fase 1 — Core Grid:** `WebExBrowse`, `WebExBrowseColumn`, `WebExBrowseProvider` (`Array`, `Table`, `Query`), `WebExBrowseDispatcher`, Exemplo `038`.
+- **Fase 2 — Form & UX:** `WebExLayer`, `WebExFormBrowse`, `WebExBrowseLegend`, `WebExBrowseFilter`, `WebExBrowseSeek`, Exemplo `039`.
+- **Fase 3 — Protheus ERP & Master-Detail:** `WebExMBrowse`, `WebExMarkBrowse`, `WebExBrowseRelation`, `AddRowAction`, Modal Bootstrap 5, `SetFeedbackMode`, destaque de seleção e checkboxes multi-tema (`Dark`, `Light`, `SUNSET`), Exemplos `040` a `043`.
+- **Fase 4 — MVC & BI:**
+  - `WebExFormView` e `WebExFormViewStruct` (`fw.webex.form.view.tlpp`): formulários com abas/pastas, grupos, campos tipados, validação *server-side* no `blur`, modos de operação (`VIEW`/`INSERT`/`UPDATE`/`DELETE`) e grids filhos `WebExBrowse`.
+  - `WebExChart`, `WebExChartBar`, `WebExChartLine`, `WebExChartPie` e `WebExChartFactory` (`fw.webex.chart.tlpp`): gráficos sobre Chart.js (`WebExFeatureChart`), adaptação automática aos temas `Dark`/`Light`/`SUNSET` e clique interativo conectado ao `WebExBrowse` via `reloadTargets`.
+  - Exemplos `044` (`u_FWWebExExample_044`) e `045` (`u_FWWebExExample_045`).
 
-### Fase 2 — Form & UX
-* `fw.webex.layer.tlpp` (`WebExLayer`) — Equivalente Web para `FWLayer` (`AddLine`, `AddCollumn`, `AddWindow`, `GetWinPanel`) sobre `WebExRow`/`WebExCol` e cards recolhíveis Bootstrap 5.
-* `fw.webex.browse.legend.tlpp` (`WebExBrowseLegend`) — Modal explicativo Bootstrap 5 para legendas.
-* `fw.webex.browse.filter.tlpp` (`WebExBrowseFilter`) — Filtros pré-definidos (codeblock/expressão) + construtor dinâmico por campo/operador/valor avaliado no servidor.
-* `fw.webex.browse.seek.tlpp` (`WebExBrowseSeek`) — Barra de pesquisa rápida por ordem/campo.
-* `fw.webex.form.browse.tlpp` (`WebExFormBrowse`) — Equivalente a `FWFormBrowse` sobre `WebExLayer`, integrando `oPanelOptions`, `oPanelBrowse`, `oPanelDetails`, banner de filtros ativos, `SetBeforeExec`/`SetAfterExec` e modal de legenda.
-
-## Exemplos
-
-* `u_FWWebExExample_038()` — `WebExBrowse` (Fase 1).
-* `u_FWWebExExample_039()` — `WebExFormBrowse` completo com `WebExLayer`, `Filter`, `Seek`, `Legend` e `Details` (Fase 2).
-
-## Testes de contrato JS
+## Testes Automatizados (Node.js)
 
 ```bash
 node --test src/fw.webex/contrib/fw.webex.browse/tests/browse-runtime.test.mjs

@@ -197,6 +197,7 @@ method MatchRow(oBrowse,xRowData,nRowIndex,jRowJSON) class WebExBrowseFilter
                 lOk   := &(cExpr)
             endif
         catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
             lOk := .F.
             FreeObj(@oError)
         endtry

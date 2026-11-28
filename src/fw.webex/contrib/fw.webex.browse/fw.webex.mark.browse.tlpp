@@ -185,8 +185,8 @@ method __PersistTableMark(xKey,lMarked) class WebExMarkBrowse
             endif
         endif
     catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
         lOk := .F.
-        ConOut("FWWebEx.WebExMarkBrowse:__PersistTableMark -> " + oError:Description)
         FreeObj(@oError)
     endtry
 
@@ -223,6 +223,7 @@ method MarkRec(xKey,lForceState) class WebExMarkBrowse
                 lValid := (ValType(xValidRet) == "L" .and. xValidRet)
             endif
         catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
             lValid := .F.
             ::cLastRejectMsg := "Erro na validacao: " + oError:Description
             FreeObj(@oError)
@@ -252,6 +253,7 @@ method MarkRec(xKey,lForceState) class WebExMarkBrowse
         try
             Eval(::bAfterMark,self,xKey,lNewState,::GetRowData())
         catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
             FreeObj(@oError)
         endtry
     endif
@@ -324,6 +326,7 @@ method MarkAll(lChecked) class WebExMarkBrowse
         try
             Eval(::bAllMark,self,lChecked)
         catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
             FreeObj(@oError)
         endtry
     endif
@@ -547,6 +550,7 @@ method HandleMarkRequest(jRequest) class WebExMarkBrowse
                 try
                     Eval(::bAllMark,self,lChecked)
                 catch oError
+                    WebExBrowseDispatcher():LogError(ProcName(0),oError)
                     FreeObj(@oError)
                 endtry
             endif

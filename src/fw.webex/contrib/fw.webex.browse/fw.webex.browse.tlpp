@@ -73,7 +73,7 @@ class WebExBrowse from WebExControl
 
     public method SetColumns(aColumns as array) as object
     public method AddColumn(xColumn as variant) as object
-    public method AddLegend(xCondition as variant,cColor as character,cTitle as character) as object
+    public method AddLegend(xCondition as variant,cColor as character,cTitle as character,cGroupID as character,cGroupTitle as character) as object
     public method AddButton(cTitle as character,bAction as codeblock,cIcon as character,cClass as character) as character
     public method AddRowAction(cTitle as character,bAction as codeblock,cIcon as character,cClass as character) as character
 
@@ -103,6 +103,7 @@ class WebExBrowse from WebExControl
     public method HandleSeekRequest(jRequest as json) as json
     public method HandleMarkRequest(jRequest as json) as json
 
+    public method Activate() as object
     public method RenderHTML() as character
     public method Clean() as object
 
@@ -275,13 +276,17 @@ method AddColumn(xColumn) class WebExBrowse
     aAdd(::aColumns,oCol)
 return(oCol)
 
-method AddLegend(xCondition,cColor,cTitle) class WebExBrowse
-    paramtype 1 var xCondition as block,character
-    paramtype 2 var cColor     as character optional default "SECONDARY"
-    paramtype 3 var cTitle     as character optional default ""
-    aAdd(::aLegends,{xCondition,Upper(AllTrim(cColor)),cTitle})
+method AddLegend(xCondition,cColor,cTitle,cGroupID,cGroupTitle) class WebExBrowse
+    local cClr as character
+    paramtype 1 var xCondition  as block,character
+    paramtype 2 var cColor      as character optional default "SECONDARY"
+    paramtype 3 var cTitle      as character optional default ""
+    paramtype 4 var cGroupID    as character optional default "DEFAULT"
+    paramtype 5 var cGroupTitle as character optional default "Legenda"
+    cClr := if(Left(AllTrim(cColor),1) == "#" .or. Left(Lower(AllTrim(cColor)),4) == "rgb(",AllTrim(cColor),Upper(AllTrim(cColor)))
+    aAdd(::aLegends,{xCondition,cClr,cTitle,Upper(AllTrim(cGroupID)),cGroupTitle})
     if (ValType(::oLegend) == "O")
-        ::oLegend:Add(xCondition,cColor,cTitle)
+        ::oLegend:Add(xCondition,cColor,cTitle,cGroupID,cGroupTitle)
     endif
 return(self)
 
@@ -398,7 +403,7 @@ method HandlePageRequest(jRequest) class WebExBrowse
         return(jResult)
     endif
 
-    nColOffset := if(!Empty(::aLegends),1,0)
+    nColOffset := if(ValType(::oLegend) == "O" .and. ::oLegend:GroupCount() > 0,::oLegend:GroupCount(),if(!Empty(::aLegends),1,0))
     if (jRequest:HasProperty("order") .and. ValType(jRequest["order"]) == "J")
         jOrder := jRequest["order"]
         if (jOrder:HasProperty("column") .and. ValType(jOrder["column"]) == "N")
@@ -438,6 +443,7 @@ method HandleSelectRequest(jRequest) class WebExBrowse
                 jResult["details"] := xDetail
             endif
         catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
             jResult["ok"]    := .F.
             jResult["error"] := "Erro no evento bChange: " + oError:Description
             FreeObj(@oError)
@@ -454,7 +460,7 @@ method HandleSelectRequest(jRequest) class WebExBrowse
                     Eval(bSyncRel,self,oDetailRel,xKey,::oProvider:GetCurrentRow())
                     aAdd(jResult["reloadTargets"],oDetailRel:GetFixedID())
                 catch oError
-                    ConOut("FWWebEx.WebExBrowse:HandleSelectRequest (relation) -> " + oError:Description)
+                    WebExBrowseDispatcher():LogError(ProcName(0),oError)
                     FreeObj(@oError)
                 endtry
             endif
@@ -489,7 +495,7 @@ method HandleDblClickRequest(jRequest) class WebExBrowse
         return(jResult)
     endif
 
-    nColOffset := if(!Empty(::aLegends),1,0)
+    nColOffset := if(ValType(::oLegend) == "O" .and. ::oLegend:GroupCount() > 0,::oLegend:GroupCount(),if(!Empty(::aLegends),1,0))
     if (jRequest:HasProperty("colIndex") .and. ValType(jRequest["colIndex"]) == "N")
         nColIdx := (jRequest["colIndex"] - nColOffset) + 1
     endif
@@ -526,9 +532,16 @@ method HandleDblClickRequest(jRequest) class WebExBrowse
                 if (xRet:HasProperty("reloadTargets"))
                     jResult["reloadTargets"] := xRet["reloadTargets"]
                 endif
+                if (xRet:HasProperty("formId"))
+                    jResult["formId"] := xRet["formId"]
+                endif
+                if (xRet:HasProperty("formValues"))
+                    jResult["formValues"] := xRet["formValues"]
+                endif
                 FreeObj(@xRet)
             endif
         catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
             jResult["ok"]    := .F.
             jResult["error"] := "Erro no duplo clique: " + oError:Description
             FreeObj(@oError)
@@ -598,9 +611,16 @@ method HandleActionRequest(jRequest) class WebExBrowse
             if (xRet:HasProperty("reloadTargets"))
                 jResult["reloadTargets"] := xRet["reloadTargets"]
             endif
+            if (xRet:HasProperty("formId"))
+                jResult["formId"] := xRet["formId"]
+            endif
+            if (xRet:HasProperty("formValues"))
+                jResult["formValues"] := xRet["formValues"]
+            endif
             FreeObj(@xRet)
         endif
     catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
         jResult["ok"]    := .F.
         jResult["error"] := "Erro ao executar acao: " + oError:Description
         FreeObj(@oError)
@@ -696,22 +716,40 @@ return(jResult)
 
 method __BuildDataTableConfig() class WebExBrowse
     local aFields := Array(0) as array
+    local aLegGroups as array
     local jCol as json
     local jFields := JSONObject():New() as json
     local nCol as numeric
     local nCols as numeric
+    local nG as numeric
     local oCol as object
 
     if (!Empty(::aLegends))
-        jCol := JSONObject():New()
-        jCol["data"]       := "__legend"
-        jCol["title"]      := ""
-        jCol["orderable"]  := .F.
-        jCol["searchable"] := .F.
-        jCol["width"]      := "36px"
-        jCol["className"]  := "text-center"
-        jCol["bRender"]    := {|| "function(data){ return window.FWWebEx.Browse.renderLegend(data); }" }
-        aAdd(aFields,jCol)
+        aLegGroups := if(ValType(::oLegend) == "O",::oLegend:GetGroups(),Array(0))
+        if (Len(aLegGroups) > 1)
+            for nG := 1 to Len(aLegGroups)
+                jCol := JSONObject():New()
+                jCol["data"]       := "__legend_" + AllTrim(Str(nG))
+                jCol["title"]      := Left(aLegGroups[nG][1],3)
+                jCol["orderable"]  := .F.
+                jCol["searchable"] := .F.
+                jCol["width"]      := "34px"
+                jCol["className"]  := "text-center"
+                jCol["bRender"]    := {|| "function(data){ return window.FWWebEx.Browse.renderLegend(data); }" }
+                aAdd(aFields,jCol)
+            next nG
+        else
+            jCol := JSONObject():New()
+            jCol["data"]       := "__legend"
+            jCol["title"]      := ""
+            jCol["orderable"]  := .F.
+            jCol["searchable"] := .F.
+            jCol["width"]      := "36px"
+            jCol["className"]  := "text-center"
+            jCol["bRender"]    := {|| "function(data){ return window.FWWebEx.Browse.renderLegend(data); }" }
+            aAdd(aFields,jCol)
+        endif
+        aSize(aLegGroups,0)
     endif
 
     nCols := Len(::aColumns)
@@ -996,9 +1034,13 @@ method __RuntimeScript() class WebExBrowse
         if (!legend || typeof legend !== 'object') {
             return '';
         }
-        const colorKey = String(legend.color || '').toUpperCase();
-        const badgeClass = LEGEND_COLORS[colorKey] || 'bg-secondary';
+        const rawColor = String(legend.color || '').trim();
         const title = escapeHtml(legend.title || '');
+        if (/^(#|rgb\(|rgba\(|var\()/i.test(rawColor)) {
+            return '<span class="d-inline-block rounded-circle" title="' + title + '" style="width:12px;height:12px;background-color:' + escapeHtml(rawColor) + ';"></span>';
+        }
+        const colorKey = rawColor.toUpperCase();
+        const badgeClass = LEGEND_COLORS[colorKey] || 'bg-secondary';
         return '<span class="d-inline-block rounded-circle ' + badgeClass + '" title="' + title + '" style="width:12px;height:12px;"></span>';
     }
 
@@ -1201,6 +1243,9 @@ method __RuntimeScript() class WebExBrowse
                         if (res && Array.isArray(res.reloadTargets)) {
                             reloadTargets(res.reloadTargets);
                         }
+                        if (res && res.formId && res.formValues && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.loadValues === 'function') {
+                            root.FWWebEx.FormView.loadValues(res.formId, res.formValues);
+                        }
                         if (res && res.openModal) {
                             openModal(res.openModal, res.modalTitle);
                         }
@@ -1270,6 +1315,9 @@ method __RuntimeScript() class WebExBrowse
                     if (res && Array.isArray(res.reloadTargets)) {
                         reloadTargets(res.reloadTargets);
                     }
+                    if (res && res.formId && res.formValues && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.loadValues === 'function') {
+                        root.FWWebEx.FormView.loadValues(res.formId, res.formValues);
+                    }
                     if (res && res.openModal) {
                         openModal(res.openModal, res.modalTitle);
                     }
@@ -1298,6 +1346,9 @@ method __RuntimeScript() class WebExBrowse
                         }
                         if (res && Array.isArray(res.reloadTargets)) {
                             reloadTargets(res.reloadTargets);
+                        }
+                        if (res && res.formId && res.formValues && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.loadValues === 'function') {
+                            root.FWWebEx.FormView.loadValues(res.formId, res.formValues);
                         }
                         if (res && res.openModal) {
                             openModal(res.openModal, res.modalTitle);
@@ -1509,6 +1560,22 @@ method __SelectionStyle() class WebExBrowse
         :root {
             --fwwebex-browse-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
             --fwwebex-browse-selected-bg: color-mix(in srgb, var(--fwwebex-browse-accent) 18%, transparent);
+            --fwwebex-browse-text: var(--totvs-text, var(--bs-body-color, inherit));
+        }
+        .fwwebex-browse,
+        .fwwebex-browse h1, .fwwebex-browse h2, .fwwebex-browse h3,
+        .fwwebex-browse h4, .fwwebex-browse h5, .fwwebex-browse h6,
+        .fwwebex-browse .modal-title,
+        .fwwebex-browse .form-label,
+        .fwwebex-layer .card-header,
+        .fwwebex-layer h1, .fwwebex-layer h2, .fwwebex-layer h3,
+        .fwwebex-layer h4, .fwwebex-layer h5, .fwwebex-layer h6,
+        .fwwebex-chart,
+        .fwwebex-chart .card-header,
+        .modal .modal-title,
+        .modal .modal-header,
+        .modal h1, .modal h2, .modal h3, .modal h4, .modal h5, .modal h6 {
+            color: var(--fwwebex-browse-text) !important;
         }
         .fwwebex-browse table.dataTable tbody tr {
             cursor: pointer;
@@ -1539,6 +1606,18 @@ method __SelectionStyle() class WebExBrowse
         .fwwebex-browse .form-check-input:focus {
             border-color: var(--fwwebex-browse-accent) !important;
             box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--fwwebex-browse-accent) 28%, transparent) !important;
+        }
+        .fwwebex-legend-tabs .nav-link {
+            color: var(--fwwebex-browse-text) !important;
+            background-color: transparent !important;
+            border-color: transparent transparent var(--bs-border-color) transparent !important;
+        }
+        .fwwebex-legend-tabs .nav-link.active {
+            background-color: var(--bs-body-bg) !important;
+            border-color: var(--bs-border-color) var(--bs-border-color) transparent var(--bs-border-color) !important;
+            border-top: 3px solid var(--fwwebex-browse-accent) !important;
+            color: var(--fwwebex-browse-accent) !important;
+            font-weight: 600;
         }
     endContent
 
@@ -1602,6 +1681,10 @@ return(self)
 
 method __RenderControlHTML() class WebExBrowse
 return(_Super:RenderHTML())
+
+method Activate() class WebExBrowse
+    WebExBrowseDispatcher():Register(self)
+return(self)
 
 method RenderHTML() class WebExBrowse
     local cBrowseID := ::GetFixedID() as character
