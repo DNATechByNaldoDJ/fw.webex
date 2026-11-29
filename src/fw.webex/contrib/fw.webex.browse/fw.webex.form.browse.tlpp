@@ -189,6 +189,7 @@ method HandleActionRequest(jRequest) class WebExFormBrowse
     local jResult as json
     local lAllow := .T. as logical
     local oError as object
+    local xHtml as variant
 
     if (jRequest:HasProperty("actionId") .and. ValType(jRequest["actionId"]) == "C")
         cActionID := jRequest["actionId"]
@@ -218,6 +219,19 @@ method HandleActionRequest(jRequest) class WebExFormBrowse
             Eval(::bAfterExec,self,cActionID,jResult)
         catch oError
             WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            FreeObj(@oError)
+        endtry
+    endif
+
+    if (jResult:HasProperty("ok") .and. jResult["ok"] .and. ::lDetails .and. ValType(::bDetails) == "B" .and. !Empty(::At()))
+        try
+            xHtml := Eval(::bDetails,self,::At(),::GetRowData())
+            if (ValType(xHtml) == "C")
+                jResult["detailsHtml"] := xHtml
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            jResult["detailsHtml"] := '<div class="text-danger small">Erro ao montar detalhes: ' + oError:Description + '</div>'
             FreeObj(@oError)
         endtry
     endif

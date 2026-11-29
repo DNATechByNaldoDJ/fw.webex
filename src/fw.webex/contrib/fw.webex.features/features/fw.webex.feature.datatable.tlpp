@@ -446,6 +446,65 @@ method Load(oControl) class WebExFeatureDataTable
                 box-sizing: border-box; /* Garante que padding e borda sejam incluidos na largura total */
             }
 
+            /* Padrao visual unificado e compacto para botoes de exportacao (.dt-buttons) e paginacao (.dt-paging) */
+            .dt-container {
+                --fwwebex-dt-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
+                --fwwebex-dt-text: var(--totvs-text, var(--bs-body-color, inherit));
+            }
+            .dt-container .dt-buttons,
+            .dt-container .dt-length,
+            .dt-container .dt-search,
+            .dt-container .dt-info,
+            .dt-container .dt-paging {
+                margin-top: 0.25rem !important;
+                margin-bottom: 0.25rem !important;
+                font-size: 0.78rem !important;
+            }
+            .dt-container .dt-buttons.btn-group > .btn,
+            .dt-container .dt-buttons > .btn,
+            .dt-container .dt-buttons > button.dt-button,
+            .dt-container .dt-paging .pagination .page-link {
+                padding: 0.18rem 0.55rem !important;
+                font-size: 0.78rem !important;
+                line-height: 1.25 !important;
+                min-height: 26px !important;
+                background-color: var(--bs-body-bg) !important;
+                color: var(--fwwebex-dt-text) !important;
+                border: 1px solid var(--bs-border-color) !important;
+                box-shadow: none !important;
+                transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+            }
+            .dt-container .dt-buttons.btn-group > .btn:hover,
+            .dt-container .dt-buttons > .btn:hover,
+            .dt-container .dt-buttons > button.dt-button:hover,
+            .dt-container .dt-paging .pagination .page-item:not(.disabled):not(.active) .page-link:hover {
+                background-color: color-mix(in srgb, var(--fwwebex-dt-accent) 14%, var(--bs-body-bg)) !important;
+                border-color: color-mix(in srgb, var(--fwwebex-dt-accent) 55%, var(--bs-border-color)) !important;
+                color: var(--fwwebex-dt-accent) !important;
+            }
+            .dt-container .dt-buttons.btn-group > .btn:active,
+            .dt-container .dt-buttons.btn-group > .btn.active,
+            .dt-container .dt-paging .pagination .page-item.active .page-link {
+                background-color: var(--fwwebex-dt-accent) !important;
+                border-color: var(--fwwebex-dt-accent) !important;
+                color: #ffffff !important;
+                font-weight: 600;
+            }
+            .dt-container .dt-paging .pagination .page-item.disabled .page-link {
+                opacity: 0.45 !important;
+                background-color: var(--bs-tertiary-bg, var(--bs-body-bg)) !important;
+            }
+            .dt-container .dt-paging .pagination {
+                margin-bottom: 0 !important;
+            }
+            .dt-container .dt-length select.form-select,
+            .dt-container .dt-search input.form-control {
+                padding-top: 0.18rem !important;
+                padding-bottom: 0.18rem !important;
+                font-size: 0.78rem !important;
+                min-height: 26px !important;
+            }
+
         endContent
         WITH WEBEXOBJECT CLASS WebExStyle
             .:SetContent(cDataTableStyle)
