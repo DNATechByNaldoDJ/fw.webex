@@ -1,0 +1,244 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Exemplo 047: WebExCalendar + WebExBrowse + WebExModal (Fase 5 - Agenda Corporativa)
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+#include "fw.webex.browse.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+user function FWWebExExample_047()
+    local bExecute as codeblock
+    local cTitle := "FWWebEx :: Example 047 - WebExCalendar (Fase 5)" as character
+    bExecute := {|| FWWebExBrowseExample047() }
+    FWExampleTools():Execute(bExecute,cTitle,.F.,.F.)
+return
+
+static procedure FWWebExBrowseExample047()
+
+    local aAgenda as array
+    local aAgendaBase as array
+    local bPrevious as codeblock
+    local cFile := "fwwebex-example-047" as character
+    local cHTML := "" as character
+    local cModalID := "fwwebex_047_modal_evento" as character
+    local cTitle := "FWWebEx :: Example 047 - Agenda Comercial & Fiscal (WebExCalendar)" as character
+    local dBase := FirstDate(Date()) as date
+    local nI as numeric
+    local oBrowse as object
+    local oCal as object
+    local oChannel as object
+    local oError as object
+    local oFormDet as object
+    local oLayer as object
+    local oModal as object
+    local oPage as object
+    local oStruct as object
+    local oWinCal as object
+    local oWinGrid as object
+
+    // {ID, Data, Titulo, Categoria, Cor, Responsavel, Detalhe}
+    aAgendaBase := {;
+        {"EV01",dBase + 2, "Reuniao Kickoff FWWebEx",  "Reuniao", "#0d6efd","Marinaldo","Alinhamento tecnico da Fase 5 com equipe de arquitetura."};
+        ,{"EV02",dBase + 4, "Entrega Lote PV0101",     "Entrega", "#198754","Logistica","Despacho programado para DNATech Engenharia Ltda."};
+        ,{"EV03",dBase + 9, "Fechamento SPED Fiscal",  "Fiscal",  "#dc3545","Controladoria","Validacao final dos blocos EFD ICMS/IPI antes da transmissao."};
+        ,{"EV04",dBase + 14,"Vencimento Titulos Lote", "Financeiro","#ffc107","Tesouraria","Conferencia de baixa bancaria e CNAB retorno."};
+        ,{"EV05",dBase + 14,"Revisao Sprint Protheus", "Reuniao", "#0d6efd","Squad ERP","Demonstracao de WebExWizard e WebExCalendar no RPO."};
+        ,{"EV06",dBase + 19,"Entrega Lote PV0104",     "Entrega", "#198754","Logistica","Entrega filial Curitiba - Agroindustrial Parana Ltda."};
+        ,{"EV07",dBase + 24,"Fechamento Mensal ERP",   "Fiscal",  "#dc3545","Controladoria","Encerramento contabil e conciliacao de estoques."};
+    }
+    aAgenda := aClone(aAgendaBase)
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (!oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        FWFreeArray(@aAgenda)
+        FWFreeArray(@aAgendaBase)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        // Formulario de consulta do compromisso dentro de WebExModal
+        oStruct := WebExFormViewStruct():New("AGD")
+        oStruct:AddField("EV_ID",     "01","Codigo",      "Codigo",      {},"C","",NIL,"",.F.,"","",{},0,"",.F.,3)
+        oStruct:AddField("EV_DATA",   "02","Data",        "Data",        {},"D","",NIL,"",.F.,"","",{},0,"",.F.,3)
+        oStruct:AddField("EV_CAT",    "03","Categoria",   "Categoria",   {},"C","",NIL,"",.F.,"","",{},0,"",.F.,3)
+        oStruct:AddField("EV_RESP",   "04","Responsavel", "Responsavel", {},"C","",NIL,"",.F.,"","",{},0,"",.F.,3)
+        oStruct:AddField("EV_TITULO", "05","Compromisso", "Compromisso", {},"C","",NIL,"",.F.,"","",{},0,"",.F.,12)
+        oStruct:AddField("EV_DETALHE","06","Detalhes",    "Detalhes",    {},"M","",NIL,"",.F.,"","",{},0,"",.F.,12)
+
+        oFormDet := WebExFormView():New("Detalhes do Compromisso")
+        oFormDet:SetOperation(FWWEBEX_OP_VIEW)
+        oFormDet:SetModalDismiss(.T.)
+        oFormDet:SetFeedbackMode("NONE")
+        oFormDet:AddField("VIEW_AGD",oStruct,"AGDMASTER")
+        oFormDet:Activate()
+
+        oModal := WebExModal():New(cModalID,"Detalhes do Compromisso","lg",.T.,.F.)
+        oModal:GetBody():AddClass("p-2")
+        oModal:AddBodyChild(oFormDet)
+
+        // Browse lateral de compromissos
+        oBrowse := WebExBrowse():New("Compromissos (Clique no dia ou evento)")
+        oBrowse:SetDataArray()
+        oBrowse:SetArray(aAgenda)
+        oBrowse:SetPageLength(7)
+        oBrowse:SetServerSide(.T.)
+        oBrowse:AddLegend({|oB,aR| aR[4] == "Reuniao"    },"#0d6efd","Reuniao")
+        oBrowse:AddLegend({|oB,aR| aR[4] == "Entrega"    },"#198754","Entrega")
+        oBrowse:AddLegend({|oB,aR| aR[4] == "Fiscal"     },"#dc3545","Fiscal")
+        oBrowse:AddLegend({|oB,aR| aR[4] == "Financeiro" },"#ffc107","Financeiro")
+        oBrowse:AddColumn({"Data",       {|oB,aR| aR[2] },"D","", FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
+        oBrowse:AddColumn({"Compromisso",{|oB,aR| aR[3] },"C","", FWWEBEX_BROWSE_ALIGN_LEFT,  28,0})
+        oBrowse:AddColumn({"Categoria",  {|oB,aR| aR[4] },"C","", FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
+        oBrowse:AddButton("Mostrar Todos",{|oB| CAL047MostrarTodos(oB,aAgendaBase) },"","btn btn-sm btn-outline-secondary")
+        oBrowse:AddRowAction("Ver",{|oB,nK,aR| CAL047AbrirModal(aR,oFormDet,cModalID) },"","btn btn-sm btn-outline-primary")
+        oBrowse:Activate()
+
+        // Calendario mensal interativo (WebExCalendar)
+        oCal := WebExCalendar():New("Agenda Corporativa",Date())
+        for nI := 1 to Len(aAgendaBase)
+            oCal:InsertInfo(aAgendaBase[nI][2],aAgendaBase[nI][3],aAgendaBase[nI][5],aAgendaBase[nI][7],aAgendaBase[nI][1])
+        next nI
+        oCal:SetSelectDay({|oC,dSel,cISO| CAL047FiltrarDia(oBrowse,aAgendaBase,dSel) })
+        oCal:SetEventClick({|oC,cEvtID| CAL047AbrirPorID(cEvtID,aAgendaBase,oFormDet,cModalID) })
+        oCal:SetChangeMonth({|oC,nY,nM| "Visualizando " + StrZero(nM,2) + "/" + AllTrim(Str(nY)) + "." })
+        oCal:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        WITH WEBEXOBJECT oLayer CLASS WebExLayer
+                            .:AddLine("LIN_MAIN",100,.F.)
+                            .:AddCollumn("COL_CAL", 58,.F.,"LIN_MAIN")
+                            .:AddCollumn("COL_LIST",42,.F.,"LIN_MAIN")
+
+                            oWinCal  := .:AddWindow("COL_CAL", "WIN_CAL", "",100,.F.,.F.,"LIN_MAIN")
+                            oWinGrid := .:AddWindow("COL_LIST","WIN_LIST","Lista de Compromissos",100,.T.,.T.,"LIN_MAIN")
+                            oWinCal:AddChild(oCal)
+                            oWinGrid:AddChild(oBrowse)
+                        END WEBEXOBJECT
+                        .:AddChild(oModal)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Exemplo 047: " + oError:Description,cTitle)
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+
+    if (ValType(oCal) == "O")
+        oCal:Clean()
+        FreeObj(@oCal)
+    endif
+    if (ValType(oBrowse) == "O")
+        oBrowse:Clean()
+        FreeObj(@oBrowse)
+    endif
+    if (ValType(oFormDet) == "O")
+        oFormDet:Clean()
+        FreeObj(@oFormDet)
+    endif
+    if (ValType(oStruct) == "O")
+        oStruct:Clean()
+        FreeObj(@oStruct)
+    endif
+
+    WEBEXOBJECT CLEAN
+
+    if (!Empty(cFile) .and. File(cFile))
+        fErase(cFile)
+    endif
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+    FWFreeArray(@aAgenda)
+    FWFreeArray(@aAgendaBase)
+
+return
+
+static function CAL047DateISO(dDt)
+    if (ValType(dDt) != "D" .or. Empty(dDt))
+        return("")
+    endif
+return(StrZero(Year(dDt),4) + "-" + StrZero(Month(dDt),2) + "-" + StrZero(Day(dDt),2))
+
+static function CAL047FiltrarDia(oBrowse,aBase,dSel)
+    local aDia := Array(0) as array
+    local jRet := JSONObject():New() as json
+    local nI as numeric
+
+    for nI := 1 to Len(aBase)
+        if (aBase[nI][2] == dSel)
+            aAdd(aDia,aBase[nI])
+        endif
+    next nI
+
+    oBrowse:SetArray(aDia)
+    jRet["ok"]            := .T.
+    jRet["message"]       := "Dia " + DToC(dSel) + ": " + AllTrim(Str(Len(aDia))) + " compromisso(s)."
+    jRet["reloadTargets"] := {oBrowse:GetFixedID()}
+return(jRet)
+
+static function CAL047MostrarTodos(oBrowse,aBase)
+    local jRet := JSONObject():New() as json
+    oBrowse:SetArray(aClone(aBase))
+    jRet["ok"]      := .T.
+    jRet["refresh"] := .T.
+    jRet["message"] := "Exibindo todos os " + AllTrim(Str(Len(aBase))) + " compromissos do mes."
+return(jRet)
+
+static function CAL047AbrirModal(aRow,oFormDet,cModalID)
+    local jRet := JSONObject():New() as json
+    local jVals := JSONObject():New() as json
+
+    if (ValType(aRow) != "A" .or. Len(aRow) < 7)
+        jRet["ok"]      := .F.
+        jRet["message"] := "Compromisso nao encontrado."
+        return(jRet)
+    endif
+
+    jVals["EV_ID"]      := aRow[1]
+    jVals["EV_DATA"]    := CAL047DateISO(aRow[2])
+    jVals["EV_TITULO"]  := aRow[3]
+    jVals["EV_CAT"]     := aRow[4]
+    jVals["EV_RESP"]    := aRow[6]
+    jVals["EV_DETALHE"] := aRow[7]
+
+    jRet["ok"]         := .T.
+    jRet["formId"]     := oFormDet:GetFixedID()
+    jRet["formValues"] := jVals
+    jRet["openModal"]  := cModalID
+    jRet["modalTitle"] := aRow[3] + " (" + DToC(aRow[2]) + ")"
+    jRet["message"]    := "Evento selecionado: " + aRow[3]
+return(jRet)
+
+static function CAL047AbrirPorID(cEvtID,aBase,oFormDet,cModalID)
+    local nPos := aScan(aBase,{|aE| aE[1] == cEvtID }) as numeric
+    if (nPos > 0)
+        return(CAL047AbrirModal(aBase[nPos],oFormDet,cModalID))
+    endif
+return("Evento nao localizado.")

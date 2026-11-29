@@ -221,6 +221,7 @@ class WebExFormView from WebExControl
 
     public data lModalDismiss as logical
     public data nOperation    as numeric
+    public data oModel        as object
 
     protected method __BuildActionBar() as object
     protected method __BuildFeedbackSlot() as object
@@ -236,6 +237,10 @@ class WebExFormView from WebExControl
 
     public method SetDescription(cDescription as character) as object
     public method GetDescription() as character
+    public method SetModel(oModel as object) as object
+    public method GetModel() as object
+    public method SyncFromModel() as logical
+    public method CommitToModel() as json
     public method SetOperation(nOperation as numeric) as object
     public method GetOperation() as numeric
     public method SetFeedbackMode(cMode as character) as object
@@ -296,6 +301,113 @@ return(self)
 
 method GetDescription() class WebExFormView
 return(::cDescription)
+
+
+method SetModel(oModel) class WebExFormView
+    paramtype 1 var oModel as object
+    ::oModel := oModel
+    ::SyncFromModel()
+return(self)
+
+method GetModel() class WebExFormView
+return(::oModel)
+
+method SyncFromModel() class WebExFormView
+    local aFields as array
+    local cFieldID as character
+    local cLinkID as character
+    local jFld as json
+    local nI as numeric
+    local nJ as numeric
+    local oError as object
+    local oSubModel as object
+    local oStruct as object
+
+    if (ValType(::oModel) != "O")
+        return(.F.)
+    endif
+
+    for nI := 1 to Len(::aFieldViews)
+        oStruct := ::aFieldViews[nI][2]
+        cLinkID := ::aFieldViews[nI][3]
+        try
+            oSubModel := ::oModel:GetModel(cLinkID)
+            if (ValType(oSubModel) == "O" .and. ValType(oStruct) == "O")
+                aFields := oStruct:GetFields()
+                for nJ := 1 to Len(aFields)
+                    jFld     := ::__NormalizeField(aFields[nJ])
+                    cFieldID := jFld["id"]
+                    ::SetValue(cFieldID,oSubModel:GetValue(cFieldID))
+                next nJ
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            if (ValType(oError) == "O")
+                FreeObj(@oError)
+            endif
+        endtry
+    next nI
+return(.T.)
+
+method CommitToModel() class WebExFormView
+    local aErr as array
+    local aFields as array
+    local cFieldID as character
+    local cLinkID as character
+    local cMsg := "" as character
+    local jFld as json
+    local jRes := JSONObject():New() as json
+    local lOk := .T. as logical
+    local nI as numeric
+    local nJ as numeric
+    local oError as object
+    local oStruct as object
+    local oSubModel as object
+
+    if (ValType(::oModel) != "O")
+        jRes["ok"] := .F.
+        jRes["message"] := "Nenhum MPFormModel associado."
+        return(jRes)
+    endif
+
+    try
+        for nI := 1 to Len(::aFieldViews)
+            oStruct   := ::aFieldViews[nI][2]
+            cLinkID   := ::aFieldViews[nI][3]
+            oSubModel := ::oModel:GetModel(cLinkID)
+            if (ValType(oSubModel) == "O" .and. ValType(oStruct) == "O")
+                aFields := oStruct:GetFields()
+                for nJ := 1 to Len(aFields)
+                    jFld     := ::__NormalizeField(aFields[nJ])
+                    cFieldID := jFld["id"]
+                    if (::jValues:HasProperty(cFieldID) .and. jFld["canChange"])
+                        oSubModel:SetValue(cFieldID,::jValues[cFieldID])
+                    endif
+                next nJ
+            endif
+        next nI
+
+        if (::oModel:VldData())
+            lOk := ::oModel:CommitData()
+            cMsg := if(lOk,"Modelo MVC gravado com sucesso.","Falha ao gravar o modelo MVC.")
+        else
+            lOk  := .F.
+            aErr := ::oModel:GetErrorMessage()
+            cMsg := if(ValType(aErr) == "A" .and. Len(aErr) >= 6,AllTrim(cValToChar(aErr[6])),"Validacao do modelo MVC recusada.")
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        lOk  := .F.
+        cMsg := "Erro ao gravar modelo MVC: " + oError:Description
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    jRes["ok"]           := lOk
+    jRes["feedbackType"] := if(lOk,"success","warning")
+    jRes["message"]      := cMsg
+return(jRes)
 
 method SetOperation(nOperation) class WebExFormView
     paramtype 1 var nOperation as numeric
@@ -929,6 +1041,11 @@ method HandleSubmitRequest(jRequest) class WebExFormView
     jResult["ok"]           := .T.
     jResult["message"]      := "Operacao confirmada com sucesso."
     jResult["feedbackType"] := "success"
+
+    if (ValType(bAct) != "B" .and. Empty(cBtnID) .and. ValType(::oModel) == "O")
+        FreeObj(@jResult)
+        return(::CommitToModel())
+    endif
 
     if (ValType(bAct) == "B")
         try

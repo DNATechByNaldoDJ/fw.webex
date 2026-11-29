@@ -5,7 +5,7 @@
 |  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
 |_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
 
-FWWebEx.Browse - Fases 1, 2, 3 e 4 (Core Grid, FormBrowse, MBrowse, MarkBrowse, Relation, FormView & Chart)
+FWWebEx.Browse - Fases 1 a 5 (Browse, FormBrowse, MBrowse, MarkBrowse, Relation, FormView, Chart, Wizard & Calendar)
 Released to Public Domain.
 --------------------------------------------------------------------------------------
 */
@@ -46,13 +46,21 @@ Released to Public Domain.
     // Eventos Fase 4: WebExFormView e WebExChart
     #IFNDEF FWWEBEX_FORMVIEW_EVT_SUBMIT
         #define FWWEBEX_FORMVIEW_EVT_SUBMIT        "FWWEBEX_FORMVIEW_SUBMIT"
-        #define FWWEBEX_FORMVIEW_EVT_SUBMIT_RESULT "FWWEBEX_FORMVIEW_SUBMIT_RESULT"
-        #define FWWEBEX_FORMVIEW_EVT_CANCEL        "FWWEBEX_FORMVIEW_CANCEL"
-        #define FWWEBEX_FORMVIEW_EVT_CANCEL_RESULT "FWWEBEX_FORMVIEW_CANCEL_RESULT"
+        #define FWWEBEX_FORMVIEW_EVT_SUBMIT_RESULT "FWWEBEX_FORMVIEW_EVT_SUBMIT_RESULT"
+        #define FWWEBEX_FORMVIEW_EVT_CANCEL        "FWWEBEX_FORMVIEW_EVT_CANCEL"
+        #define FWWEBEX_FORMVIEW_EVT_CANCEL_RESULT "FWWEBEX_FORMVIEW_EVT_CANCEL_RESULT"
         #define FWWEBEX_FORMVIEW_EVT_VALID         "FWWEBEX_FORMVIEW_VALID"
         #define FWWEBEX_FORMVIEW_EVT_VALID_RESULT  "FWWEBEX_FORMVIEW_VALID_RESULT"
         #define FWWEBEX_CHART_EVT_CLICK            "FWWEBEX_CHART_CLICK"
         #define FWWEBEX_CHART_EVT_CLICK_RESULT     "FWWEBEX_CHART_CLICK_RESULT"
+    #ENDIF
+
+    // Eventos Fase 5: WebExWizard e WebExCalendar
+    #IFNDEF FWWEBEX_WIZARD_EVT_STEP
+        #define FWWEBEX_WIZARD_EVT_STEP            "FWWEBEX_WIZARD_STEP"
+        #define FWWEBEX_WIZARD_EVT_STEP_RESULT     "FWWEBEX_WIZARD_STEP_RESULT"
+        #define FWWEBEX_CALENDAR_EVT_ACTION        "FWWEBEX_CALENDAR_ACTION"
+        #define FWWEBEX_CALENDAR_EVT_ACTION_RESULT "FWWEBEX_CALENDAR_ACTION_RESULT"
     #ENDIF
 
     // Operacoes MVC compativeis com MODEL_OPERATION_*

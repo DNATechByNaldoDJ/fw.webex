@@ -1,0 +1,314 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Exemplo 046: WebExWizard (Fase 5 - Assistente em 4 Etapas com Validacao e WebExBrowse)
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+#include "fw.webex.browse.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+user function FWWebExExample_046()
+    local bExecute as codeblock
+    local cTitle := "FWWebEx :: Example 046 - WebExWizard (Fase 5)" as character
+    bExecute := {|| FWWebExBrowseExample046() }
+    FWExampleTools():Execute(bExecute,cTitle,.F.,.F.)
+return
+
+static procedure FWWebExBrowseExample046()
+
+    local aPedidos as array
+    local bPrevious as codeblock
+    local cFile := "fwwebex-example-046" as character
+    local cHTML := "" as character
+    local cTitle := "FWWebEx :: Example 046 - Assistente de Faturamento em Lote (WebExWizard)" as character
+    local oBrowse as object
+    local oChannel as object
+    local oError as object
+    local oPage as object
+    local oStep1 as object
+    local oStep2 as object
+    local oStep4 as object
+    local oWizard as object
+
+    aPedidos := {;
+        {"PV0201","DNATech Engenharia Ltda",    28400.00,"Liberado"};
+        ,{"PV0202","Metalurgica Capixaba SA",   41200.00,"Liberado"};
+        ,{"PV0203","Comercial Serra Logistica", 15900.00,"Liberado"};
+        ,{"PV0204","Agroindustrial Parana Ltda",36750.00,"Liberado"};
+    }
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (!oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        FWFreeArray(@aPedidos)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        // Grid de revisao embutido na Etapa 3
+        oBrowse := WebExBrowse():New("Pedidos Aptos para Faturamento")
+        oBrowse:SetDataArray()
+        oBrowse:SetArray(aPedidos)
+        oBrowse:SetPageLength(5)
+        oBrowse:SetServerSide(.T.)
+        oBrowse:AddLegend({|oB,aR| aR[4] == "Liberado" },"GREEN","Liberado")
+        oBrowse:AddColumn({"Pedido",  {|oB,aR| aR[1] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
+        oBrowse:AddColumn({"Cliente", {|oB,aR| aR[2] },"C","@!",            FWWEBEX_BROWSE_ALIGN_LEFT,  35,0})
+        oBrowse:AddColumn({"Valor",   {|oB,aR| aR[3] },"N","@E 999,999.99", FWWEBEX_BROWSE_ALIGN_RIGHT, 14,2})
+        oBrowse:AddColumn({"Status",  {|oB,aR| aR[4] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
+        oBrowse:Activate()
+
+        oStep1 := WIZ046BuildStep1()
+        oStep2 := WIZ046BuildStep2()
+        oStep4 := WebExDiv():New()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        WITH WEBEXOBJECT oWizard CLASS WebExWizard ARGS "Assistente de Faturamento em Lote","Compativel com APWizard / FWStepWiz"
+                            oStep4:SetFixedID(oWizard:GetFixedID() + "_summary")
+                            oStep4:AddClass("p-3 border rounded")
+                            oStep4:SetContent("Avance ate esta etapa para visualizar o resumo do lote.")
+
+                            .:AddStep("PARAM","1. Parametros","Informe filial, serie e data de emissao das notas.",oStep1,{|oW,jV| WIZ046ValStep1(jV) })
+                            .:AddStep("FISCAL","2. Regras Fiscais","Defina TES padrao, modalidade de frete e transmissao SEFAZ.",oStep2,{|oW,jV| WIZ046ValStep2(jV) })
+                            .:AddStep("PEDIDOS","3. Conferencia","Revise os pedidos que compoem este lote de faturamento.",oBrowse,{|oW,jV| WIZ046PrepResumo(jV,aPedidos) })
+                            .:AddStep("CONFIRMA","4. Confirmacao","Confira os parametros selecionados antes de faturar.",oStep4)
+
+                            .:SetFinishAction({|oW,jV| WIZ046Finalizar(jV,aPedidos) })
+                            .:SetCancelAction({|oW| "Assistente cancelado pelo usuario." })
+                            .:Activate()
+                        END WEBEXOBJECT
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Exemplo 046: " + oError:Description,cTitle)
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+
+    if (ValType(oBrowse) == "O")
+        oBrowse:Clean()
+        FreeObj(@oBrowse)
+    endif
+    if (ValType(oWizard) == "O")
+        oWizard:Clean()
+        FreeObj(@oWizard)
+    endif
+
+    WEBEXOBJECT CLEAN
+
+    if (!Empty(cFile) .and. File(cFile))
+        fErase(cFile)
+    endif
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+    FWFreeArray(@aPedidos)
+
+return
+
+static function WIZ046BuildStep1()
+    local cToday := StrZero(Year(Date()),4) + "-" + StrZero(Month(Date()),2) + "-" + StrZero(Day(Date()),2) as character
+    local oCol1 as object
+    local oCol2 as object
+    local oCol3 as object
+    local oInp1 as object
+    local oInp2 as object
+    local oInp3 as object
+    local oLbl1 as object
+    local oLbl2 as object
+    local oLbl3 as object
+    local oRow := WebExDiv():New() as object
+
+    oRow:AddClass("row g-3")
+
+    oCol1 := WebExDiv():New()
+    oCol1:AddClass("col-12 col-md-4")
+    oLbl1 := WebExControl():New("label")
+    oLbl1:AddClass("form-label small fw-semibold")
+    oLbl1:SetContent("Filial *")
+    oInp1 := WebExControl():New("input")
+    oInp1:SetAttr("type","text")
+    oInp1:SetAttr("name","WIZ_FILIAL")
+    oInp1:SetAttr("value","01")
+    oInp1:AddClass("form-control form-control-sm")
+    oCol1:AddChild(oLbl1)
+    oCol1:AddChild(oInp1)
+
+    oCol2 := WebExDiv():New()
+    oCol2:AddClass("col-12 col-md-4")
+    oLbl2 := WebExControl():New("label")
+    oLbl2:AddClass("form-label small fw-semibold")
+    oLbl2:SetContent("Serie NF *")
+    oInp2 := WebExControl():New("input")
+    oInp2:SetAttr("type","text")
+    oInp2:SetAttr("name","WIZ_SERIE")
+    oInp2:SetAttr("value","1")
+    oInp2:AddClass("form-control form-control-sm")
+    oCol2:AddChild(oLbl2)
+    oCol2:AddChild(oInp2)
+
+    oCol3 := WebExDiv():New()
+    oCol3:AddClass("col-12 col-md-4")
+    oLbl3 := WebExControl():New("label")
+    oLbl3:AddClass("form-label small fw-semibold")
+    oLbl3:SetContent("Data de Emissao")
+    oInp3 := WebExControl():New("input")
+    oInp3:SetAttr("type","date")
+    oInp3:SetAttr("name","WIZ_EMISSAO")
+    oInp3:SetAttr("value",cToday)
+    oInp3:AddClass("form-control form-control-sm")
+    oCol3:AddChild(oLbl3)
+    oCol3:AddChild(oInp3)
+
+    oRow:AddChild(oCol1)
+    oRow:AddChild(oCol2)
+    oRow:AddChild(oCol3)
+return(oRow)
+
+static function WIZ046BuildStep2()
+    local oChk as object
+    local oCol1 as object
+    local oCol2 as object
+    local oCol3 as object
+    local oLbl1 as object
+    local oLbl2 as object
+    local oLbl3 as object
+    local oOpt1 as object
+    local oOpt2 as object
+    local oOpt3 as object
+    local oOpt4 as object
+    local oRow := WebExDiv():New() as object
+    local oSel1 as object
+    local oSel2 as object
+
+    oRow:AddClass("row g-3")
+
+    oCol1 := WebExDiv():New()
+    oCol1:AddClass("col-12 col-md-4")
+    oLbl1 := WebExControl():New("label")
+    oLbl1:AddClass("form-label small fw-semibold")
+    oLbl1:SetContent("TES Padrao *")
+    oSel1 := WebExControl():New("select")
+    oSel1:SetAttr("name","WIZ_TES")
+    oSel1:AddClass("form-select form-select-sm")
+    oOpt1 := WebExControl():New("option")
+    oOpt1:SetAttr("value","501")
+    oOpt1:SetContent("501 - Venda Mercadoria")
+    oOpt2 := WebExControl():New("option")
+    oOpt2:SetAttr("value","502")
+    oOpt2:SetContent("502 - Prestacao de Servico")
+    oSel1:AddChild(oOpt1)
+    oSel1:AddChild(oOpt2)
+    oCol1:AddChild(oLbl1)
+    oCol1:AddChild(oSel1)
+
+    oCol2 := WebExDiv():New()
+    oCol2:AddClass("col-12 col-md-4")
+    oLbl2 := WebExControl():New("label")
+    oLbl2:AddClass("form-label small fw-semibold")
+    oLbl2:SetContent("Modalidade Frete")
+    oSel2 := WebExControl():New("select")
+    oSel2:SetAttr("name","WIZ_FRETE")
+    oSel2:AddClass("form-select form-select-sm")
+    oOpt3 := WebExControl():New("option")
+    oOpt3:SetAttr("value","CIF")
+    oOpt3:SetContent("CIF - Por conta do Emitente")
+    oOpt4 := WebExControl():New("option")
+    oOpt4:SetAttr("value","FOB")
+    oOpt4:SetContent("FOB - Por conta do Destinatario")
+    oSel2:AddChild(oOpt3)
+    oSel2:AddChild(oOpt4)
+    oCol2:AddChild(oLbl2)
+    oCol2:AddChild(oSel2)
+
+    oCol3 := WebExDiv():New()
+    oCol3:AddClass("col-12 col-md-4")
+    oLbl3 := WebExControl():New("label")
+    oLbl3:AddClass("form-label small fw-semibold")
+    oLbl3:SetContent("Transmitir SEFAZ Automatico")
+    oChk := WebExControl():New("input")
+    oChk:SetAttr("type","checkbox")
+    oChk:SetAttr("name","WIZ_TRANSMITIR")
+    oChk:SetAttr("checked","checked")
+    oChk:AddClass("form-check-input d-block mt-1")
+    oCol3:AddChild(oLbl3)
+    oCol3:AddChild(oChk)
+
+    oRow:AddChild(oCol1)
+    oRow:AddChild(oCol2)
+    oRow:AddChild(oCol3)
+return(oRow)
+
+static function WIZ046ValStep1(jV)
+    local cFil := if(jV:HasProperty("WIZ_FILIAL"),AllTrim(cValToChar(jV["WIZ_FILIAL"])),"") as character
+    local cSer := if(jV:HasProperty("WIZ_SERIE"),AllTrim(cValToChar(jV["WIZ_SERIE"])),"") as character
+    if (Empty(cFil))
+        return("Informe a Filial antes de avancar.")
+    endif
+    if (Empty(cSer))
+        return("Informe a Serie da NF antes de avancar.")
+    endif
+return(.T.)
+
+static function WIZ046ValStep2(jV)
+    local cTes := if(jV:HasProperty("WIZ_TES"),AllTrim(cValToChar(jV["WIZ_TES"])),"") as character
+    if (Empty(cTes))
+        return("Selecione uma TES valida.")
+    endif
+return(.T.)
+
+static function WIZ046PrepResumo(jV,aPedidos)
+    local cFil := if(jV:HasProperty("WIZ_FILIAL"),AllTrim(cValToChar(jV["WIZ_FILIAL"])),"") as character
+    local cFrete := if(jV:HasProperty("WIZ_FRETE"),AllTrim(cValToChar(jV["WIZ_FRETE"])),"") as character
+    local cHtml as character
+    local cSer := if(jV:HasProperty("WIZ_SERIE"),AllTrim(cValToChar(jV["WIZ_SERIE"])),"") as character
+    local cTes := if(jV:HasProperty("WIZ_TES"),AllTrim(cValToChar(jV["WIZ_TES"])),"") as character
+    local jRet := JSONObject():New() as json
+    local lTrans := if(jV:HasProperty("WIZ_TRANSMITIR"),jV["WIZ_TRANSMITIR"] == .T.,.F.) as logical
+    local nI as numeric
+    local nTotal := 0 as numeric
+
+    for nI := 1 to Len(aPedidos)
+        nTotal += aPedidos[nI][3]
+    next nI
+
+    cHtml := "<div class='small'>"
+    cHtml += "<div><strong>Filial / Serie:</strong> " + cFil + " / " + cSer + "</div>"
+    cHtml += "<div><strong>TES / Frete:</strong> " + cTes + " / " + cFrete + "</div>"
+    cHtml += "<div><strong>Transmissao SEFAZ:</strong> " + if(lTrans,"Automatica","Manual") + "</div>"
+    cHtml += "<div><strong>Lote:</strong> " + AllTrim(Str(Len(aPedidos))) + " pedidos - Total R$ " + AllTrim(Transform(nTotal,"@E 999,999.99")) + "</div>"
+    cHtml += "</div>"
+
+    jRet["ok"]          := .T.
+    jRet["allow"]       := .T.
+    jRet["summaryHtml"] := cHtml
+return(jRet)
+
+static function WIZ046Finalizar(jV,aPedidos)
+    local cSer := if(jV:HasProperty("WIZ_SERIE"),AllTrim(cValToChar(jV["WIZ_SERIE"])),"1") as character
+return("Lote faturado com sucesso! " + AllTrim(Str(Len(aPedidos))) + " nota(s) gerada(s) na serie " + cSer + ".")

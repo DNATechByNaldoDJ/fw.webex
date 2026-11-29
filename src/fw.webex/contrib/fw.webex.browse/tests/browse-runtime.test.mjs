@@ -819,3 +819,141 @@ test("renderLegend aceita cor hexadecimal para multiplas colunas de legenda", ()
     assert.match(html, /background-color:#6f42c1/);
     assert.match(html, /title="Norte"/);
 });
+
+// =========================================================================
+// Fase 5: Testes de contrato para WebExWizard e WebExCalendar
+// =========================================================================
+const wizardRuntimeCode = await extractBeginContent("../../core/component/fw.webex.wizard.tlpp", "method __RuntimeScript() class WebExWizard");
+const calendarRuntimeCode = await extractBeginContent("../../core/component/fw.webex.calendar.tlpp", "method __RuntimeScript() class WebExCalendar");
+
+test("Wizard.goToStep alterna etapas, atualiza pills e alterna botoes Avancar/Finalizar", () => {
+    const pane1 = { getAttribute: () => "1", style: {} };
+    const pane2 = { getAttribute: () => "2", style: {} };
+    const pill1Cls = new Set(["is-active"]);
+    const pill2Cls = new Set();
+    const makePill = (idx, set) => ({
+        getAttribute: () => String(idx),
+        classList: { add: (c) => set.add(c), remove: (c) => set.delete(c) }
+    });
+    const btnBack = { disabled: false };
+    const btnNext = { style: {} };
+    const btnFin  = { style: {} };
+    const host = {
+        querySelectorAll(sel) {
+            if (sel === "[data-fwwebex-wiz-pane]") return [pane1, pane2];
+            if (sel === "[data-fwwebex-wiz-pill]") return [makePill(1, pill1Cls), makePill(2, pill2Cls)];
+            return [];
+        },
+        querySelector(sel) {
+            if (sel.includes("BACK")) return btnBack;
+            if (sel.includes("NEXT")) return btnNext;
+            if (sel.includes("FINISH")) return btnFin;
+            return null;
+        }
+    };
+    const windowObj = { FWWebEx: {}, document: { getElementById: (id) => id === "wiz_1" ? host : null } };
+    vm.runInNewContext(wizardRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.Wizard.bind("wiz_1", 2);
+    assert.equal(btnBack.disabled, true);
+    assert.equal(btnFin.style.display, "none");
+
+    windowObj.FWWebEx.Wizard.goToStep("wiz_1", 2);
+    assert.equal(pane1.style.display, "none");
+    assert.equal(pane2.style.display, "block");
+    assert.equal(pill1Cls.has("is-done"), true);
+    assert.equal(pill2Cls.has("is-active"), true);
+    assert.equal(btnBack.disabled, false);
+    assert.equal(btnNext.style.display, "none");
+    assert.equal(btnFin.style.display, "");
+});
+
+test("Wizard.sendEvent envia FWWEBEX_WIZARD_STEP e recebe resposta correlacionada", async () => {
+    let sentEvt = null;
+    const ws = {
+        advplToJs: null,
+        jsToAdvpl(evt, content) {
+            sentEvt = evt;
+            const req = JSON.parse(content);
+            setTimeout(() => {
+                ws.advplToJs("FWWEBEX_WIZARD_STEP_RESULT", JSON.stringify({
+                    id: req.id, ok: true, allow: true, step: 2
+                }));
+            }, 2);
+        }
+    };
+    const windowObj = { FWWebEx: {}, twebchannel: ws };
+    vm.runInNewContext(wizardRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const res = await windowObj.FWWebEx.Wizard.sendEvent({ targetId: "wiz_1", action: "NEXT", step: 1 });
+    assert.equal(sentEvt, "FWWEBEX_WIZARD_STEP");
+    assert.equal(res.allow, true);
+    assert.equal(res.step, 2);
+});
+
+test("Calendar.buildMonthMarkup gera grade mensal com dias e eventos coloridos", () => {
+    const windowObj = { FWWebEx: {} };
+    vm.runInNewContext(calendarRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const html = windowObj.FWWebEx.Calendar.buildMonthMarkup("cal_1", 2026, 11, [
+        { id: "EV01", date: "2026-11-15", title: "Fechamento SPED", color: "#dc3545", detail: "EFD" }
+    ], "2026-11-15");
+    assert.match(html, /data-fwwebex-cal-day="2026-11-15"/);
+    assert.match(html, /is-selected/);
+    assert.match(html, /Fechamento SPED/);
+    assert.match(html, /background-color:#dc3545/);
+});
+
+test("Calendar.changeMonth avanca mes e vira ano corretamente", () => {
+    const gridHost = { innerHTML: "" };
+    const monthLbl = { textContent: "" };
+    const windowObj = {
+        FWWebEx: {},
+        document: {
+            getElementById(id) {
+                if (id === "cal_1_grid") return gridHost;
+                if (id === "cal_1_month_label") return monthLbl;
+                return null;
+            }
+        }
+    };
+    vm.runInNewContext(calendarRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.Calendar.mount("cal_1", { year: 2026, month: 12, events: [] });
+    assert.equal(monthLbl.textContent, "Dezembro / 2026");
+    windowObj.FWWebEx.Calendar.changeMonth("cal_1", 1);
+    assert.equal(monthLbl.textContent, "Janeiro / 2027");
+});
+
+test("Todos os fontes .tlpp e .th usam apenas caracteres ASCII (evita corrupcao CP1252 no Protheus)", async () => {
+    const {readdir} = await import("node:fs/promises");
+    const rootDir = resolve(__dirname, "../../../../..");
+    async function walk(dir) {
+        const entries = await readdir(dir, { withFileTypes: true });
+        let out = [];
+        for (const e of entries) {
+            const full = resolve(dir, e.name);
+            if (e.isDirectory()) {
+                out = out.concat(await walk(full));
+            } else if (e.name.endsWith(".tlpp") || e.name.endsWith(".th")) {
+                out.push(full);
+            }
+        }
+        return out;
+    }
+    const files = await walk(rootDir);
+    assert.ok(files.length > 0);
+    for (const file of files) {
+        const content = await readFile(file, "utf8");
+        const nonAscii = content.match(/[^\x00-\x7F]/);
+        assert.equal(nonAscii, null, `Caractere nao-ASCII encontrado em ${file}: ${nonAscii && nonAscii[0]}`);
+    }
+});
