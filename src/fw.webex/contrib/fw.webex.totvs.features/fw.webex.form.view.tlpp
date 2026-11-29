@@ -672,10 +672,8 @@ method __BuildFieldControl(jField) class WebExFormView
     oCol := WebExDiv():New()
     oCol:AddClass("col-12 col-md-" + AllTrim(Str(Max(2,Min(12,nColSize)))))
 
-    oLabel := WebExControl():New("label")
-    oLabel:AddClass("form-label small fw-semibold mb-1")
-    oLabel:SetAttr("for",cInputID)
-    oLabel:SetContent(jField["title"] + if(lRequired," *",""))
+    oLabel := WebExLabel():New(cInputID,jField["title"] + if(lRequired," *",""))
+    oLabel:AddClass("small fw-semibold mb-1")
     oCol:AddChild(oLabel)
 
     cLookUp := Upper(AllTrim(if(jField:HasProperty("lookup") .and. ValType(jField["lookup"]) == "C",jField["lookup"],"")))
