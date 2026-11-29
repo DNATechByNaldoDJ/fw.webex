@@ -1,18 +1,31 @@
-# FWWebEx.Browse (Fases 1, 2, 3 e 4)
+# FWWebEx.Browse (Fases 1 a 6)
 
-Portabilidade Web das classes de visualização e BI do TOTVS Protheus (`FWBrowse`, `FWFormBrowse`, `FWMBrowse`, `FWMarkBrowse`, `FWBrwRelation`, `FWLayer`, `FWFilter`, `FWSeek`, `FWLegend`, `FWFormView` e `FWChart`) construída sobre [dnatechbynaldodj/fw.webex](https://github.com/dnatechbynaldodj/fw.webex) via `TWebEngine` + `TWebChannel` (`JSToAdvPL`).
+Portabilidade Web das classes de visualização e BI do TOTVS Protheus (`FWBrowse`, `FWFormBrowse`, `FWMBrowse`, `FWMarkBrowse`, `FWBrwRelation`, `FWLayer`, `FWFilter`, `FWSeek`, `FWLegend`, `FWFormView`, `FWChart`, `APWizard`/`FWStepWiz`, `FWCalend`, `DBTree` e `Kanban`) construída sobre [DNATechByNaldoDJ/fw.webex](https://github.com/DNATechByNaldoDJ/fw.webex) via `TWebEngine` + `TWebChannel` (`JSToAdvPL`), sem dependência de REST.
 
 ## Componentes Entregues
 
-- **Fase 1 — Core Grid:** `WebExBrowse`, `WebExBrowseColumn`, `WebExBrowseProvider` (`Array`, `Table`, `Query`), `WebExBrowseDispatcher`, Exemplo `038`.
-- **Fase 2 — Form & UX:** `WebExLayer`, `WebExFormBrowse`, `WebExBrowseLegend`, `WebExBrowseFilter`, `WebExBrowseSeek`, Exemplo `039`.
-- **Fase 3 — Protheus ERP & Master-Detail:** `WebExMBrowse`, `WebExMarkBrowse`, `WebExBrowseRelation`, `AddRowAction`, Modal Bootstrap 5, `SetFeedbackMode`, destaque de seleção e checkboxes multi-tema (`Dark`, `Light`, `SUNSET`), Exemplos `040` a `043`.
+- **Fase 1 — Core Grid:** `WebExBrowse`, `WebExBrowseColumn`, `WebExBrowseProvider` (`Array`, `Table`, `Query`), `WebExBrowseDispatcher` — [Exemplo 038](../../tests/fw.webex.examples/038/README.md).
+- **Fase 2 — Form & UX:** `WebExLayer`, `WebExFormBrowse`, `WebExBrowseLegend`, `WebExBrowseFilter`, `WebExBrowseSeek` — [Exemplo 039](../../tests/fw.webex.examples/039/README.md).
+- **Fase 3 — Protheus ERP & Master-Detail:** `WebExMBrowse`, `WebExMarkBrowse`, `WebExBrowseRelation`, `AddRowAction`, Modal Bootstrap 5, `SetFeedbackMode`, destaque de seleção e checkboxes multi-tema (`Dark`, `Light`, `SUNSET`) — [Exemplos 040](../../tests/fw.webex.examples/040/README.md), [041](../../tests/fw.webex.examples/041/README.md), [042](../../tests/fw.webex.examples/042/README.md) e [043](../../tests/fw.webex.examples/043/README.md).
 - **Fase 4 — MVC & BI:**
-  - `WebExFormView` e `WebExFormViewStruct` (`fw.webex.form.view.tlpp`): formulários com abas/pastas, grupos, campos tipados, validação *server-side* no `blur`, modos de operação (`VIEW`/`INSERT`/`UPDATE`/`DELETE`) e grids filhos `WebExBrowse`.
-  - `WebExChart`, `WebExChartBar`, `WebExChartLine`, `WebExChartPie` e `WebExChartFactory` (`fw.webex.chart.tlpp`): gráficos sobre Chart.js (`WebExFeatureChart`), adaptação automática aos temas `Dark`/`Light`/`SUNSET` e clique interativo conectado ao `WebExBrowse` via `reloadTargets`.
-  - Exemplos `044` (`u_FWWebExExample_044`) e `045` (`u_FWWebExExample_045`).
+  - `WebExFormView` e `WebExFormViewStruct` (`fw.webex.form.view.tlpp`): formulários com abas/pastas, grupos, campos tipados, validação *server-side* no `blur`, modos de operação (`VIEW`/`INSERT`/`UPDATE`/`DELETE`) e grids filhos `WebExBrowse` — [Exemplo 044](../../tests/fw.webex.examples/044/README.md).
+  - `WebExChart`, `WebExChartBar`, `WebExChartLine`, `WebExChartPie` e `WebExChartFactory` (`fw.webex.chart.tlpp`): gráficos sobre Chart.js, ApexCharts e SVG 100% offline com adaptação automática aos temas `Dark`/`Light`/`SUNSET` e clique interativo conectado ao `WebExBrowse` via `reloadTargets` — [Exemplo 045](../../tests/fw.webex.examples/045/README.md).
+- **Fase 5 — Assistentes & Agenda (`core/component/`):**
+  - `WebExWizard` (`../../core/component/fw.webex.wizard.tlpp`): assistente multi-etapas com barra de progresso, validação *server-side* e grid embutido — [Exemplo 046](../../tests/fw.webex.examples/046/README.md).
+  - `WebExCalendar` (`../../core/component/fw.webex.calendar.tlpp`): agenda mensal 100% offline com badges de eventos, sincronização com `WebExBrowse` e modal `WebExFormView` — [Exemplo 047](../../tests/fw.webex.examples/047/README.md).
+- **Fase 6 — Árvore Hierárquica & Kanban (`core/component/`):**
+  - `WebExTree` (`../../core/component/fw.webex.tree.tlpp`): equivalente ao `DBTree` com busca instantânea, suporte a cores de legenda Protheus (`BR_*`), ícones/imagens e customização via `SetIconMap()` — [Exemplo 048](../../tests/fw.webex.examples/048/README.md).
+  - `WebExKanban` (`../../core/component/fw.webex.kanban.tlpp`): quadro operacional offline com Drag & Drop HTML5, botões `< / >`, limite WIP, validação/reversão *server-side* e integração com `WebExModal` + `WebExFormView` — [Exemplo 049](../../tests/fw.webex.examples/049/README.md).
 
-## Testes Automatizados (Node.js)
+## Auditoria & Testes Automatizados (Node.js)
+
+Execute o validador completo do repositório (checagens estáticas + 63 testes de contrato):
+
+```bash
+node scripts/check-fwwebex.mjs
+```
+
+Ou apenas a suíte de runtime do `FWWebEx.Browse` e componentes:
 
 ```bash
 node --test src/fw.webex/contrib/fw.webex.browse/tests/browse-runtime.test.mjs
