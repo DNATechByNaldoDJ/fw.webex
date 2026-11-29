@@ -2,8 +2,28 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Add reusable wizard and calendar components)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Use shared TWebChannel for component events)"
  */
+
+2026-11-29 11:04 UTC naldodj (Use shared TWebChannel for component events)
+  Use shared TWebChannel for component events
+    Route chart, calendar, wizard, and form-view events through the shared bridge to avoid listener collisions, with request correlation, timeouts, and cleanup.
+    Add static checks for event alignment, bridge usage, ASCII, and loop declarations; update related tests and signatures.
+    + scripts/check-fwwebex.mjs
+    * AGENTS.md
+    * AGENTS.pt-BR.md
+    * include/fw.webex.browse.th
+    * src/fw.webex/contrib/fw.webex.browse/fw.webex.chart.tlpp
+    * src/fw.webex/contrib/fw.webex.browse/fw.webex.form.view.tlpp
+    * src/fw.webex/contrib/fw.webex.browse/tests/browse-runtime.test.mjs
+    * src/fw.webex/contrib/fw.webex.labels/fw.webex.label.generator.panel.tlpp
+    * src/fw.webex/contrib/fw.webex.labels/fw.webex.labels.tlpp
+    * src/fw.webex/core/component/fw.webex.calendar.tlpp
+    * src/fw.webex/core/component/fw.webex.page.tlpp
+    * src/fw.webex/core/component/fw.webex.wizard.tlpp
+    * src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.tools.tlpp
+    * src/fw.webex/tests/fw.webex.examples/033/fw.webex.example.033.tlpp
+    * src/fw.webex/tests/fw.webex.examples/034/fw.webex.example.034.tlpp
 
 2026-11-29 00:35 UTC naldodj (Add reusable wizard and calendar components)
   Add reusable wizard and calendar components

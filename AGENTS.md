@@ -123,3 +123,22 @@
   UTF-8 dashes, curly quotes or accented literals in source code) to prevent
   CP1252/ANSI mojibake in the Protheus AppServer; use HTML entities when
   accented web text is required.
+- Always route client-side JS events through the shared `window.FWWebEx.TWebChannel`
+  bridge (`onAdvplToJs` with `unsubscribe()` + `send()`); never overwrite
+  `window.twebchannel.advplToJs` directly when `FWWebEx.TWebChannel` is present,
+  so multiple components on the same page never collide or time out.
+- Never pass `forceReconnect: true` by default in component runtimes when calling
+  `FWWebEx.TWebChannel.send()` or `connect()`; it replaces the preloader's active
+  `MessageChannel` transport. Reserve `forceReconnect: true` strictly for explicit
+  stale-channel recovery diagnostics.
+- Keep `#define FWWEBEX_*_EVT_*` event strings in `include/fw.webex.browse.th`,
+  `WebExBrowseDispatcher:Callback`, and client JS runtimes strictly synchronized
+  (never include `_EVT_` inside the string literal); `scripts/check-fwwebex.mjs`
+  enforces this contract automatically via `[EVENT]` and `[DISPATCHER]` checks.
+- Apply surgical edits rather than rewriting existing validated `.tlpp`/`.th`
+  files from scratch, and review `diff -u` before packaging or committing so
+  unchanged modules stay untouched.
+- Run `node scripts/check-fwwebex.mjs` before every commit; it validates zero
+  `W0004`, 7-bit ASCII, zero `:RemoveClass(`, `FWWebEx.TWebChannel` bridge usage,
+  `.th` <-> Dispatcher <-> JS event alignment, and runs both
+  `twebchannel-bridge.test.mjs` and `browse-runtime.test.mjs`.

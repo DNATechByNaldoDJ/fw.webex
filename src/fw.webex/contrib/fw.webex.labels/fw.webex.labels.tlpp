@@ -5935,7 +5935,7 @@ method RenderHTML() class WebExLabelDesigner
         if(!parts.length)parts.push("Imagem importada sem dimensoes identificaveis");
         if(metadata.warnings&&metadata.warnings.length)
             parts.push(metadata.warnings[0]);
-        return parts.join(" · ");
+        return parts.join(" | ");
     }
     function supersededBackgroundError(){
         const error=new Error("A importacao foi substituida por uma imagem mais recente.");

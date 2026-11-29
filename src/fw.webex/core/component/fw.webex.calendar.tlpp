@@ -341,29 +341,85 @@ method __RuntimeScript() class WebExCalendar
     }
 
     function sendAction(calId, payload) {
-        const ws = root.twebchannel;
-        if (!ws || typeof ws.jsToAdvpl !== 'function') {
-            return Promise.resolve({ ok: true });
+        const timeout = 20000;
+        const reqId = 'cal_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+        const body = Object.assign({}, Object.assign({ targetId: calId }, payload), { id: reqId });
+        const bridge = root.FWWebEx && root.FWWebEx.TWebChannel;
+
+        if (bridge && typeof bridge.send === 'function' && typeof bridge.onAdvplToJs === 'function') {
+            return new Promise(function (resolve, reject) {
+                let settled = false;
+                let unsubscribe = function () {};
+                const finish = function (err, data) {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    unsubscribe();
+                    if (err) reject(err); else resolve(data);
+                };
+                unsubscribe = bridge.onAdvplToJs(function (codeType, codeContent) {
+                    if (codeType !== 'FWWEBEX_CALENDAR_ACTION_RESULT') return false;
+                    let parsed;
+                    try {
+                        parsed = typeof codeContent === 'string' ? JSON.parse(codeContent) : codeContent;
+                    } catch (e) {
+                        return true;
+                    }
+                    if (!parsed || parsed.id !== reqId) return false;
+                    finish(null, parsed);
+                    return true;
+                });
+                const timer = setTimeout(function () {
+                    finish(new Error('Timeout aguardando ' + 'FWWEBEX_CALENDAR_ACTION_RESULT'));
+                }, timeout);
+                Promise.resolve().then(function () {
+                    if (!settled) return bridge.send('FWWEBEX_CALENDAR_ACTION', JSON.stringify(body));
+                }).catch(function (err) {
+                    finish(err);
+                });
+            });
         }
-        return new Promise(function (resolve) {
-            const reqId = 'cal_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
-            const req = Object.assign({ id: reqId, targetId: calId }, payload);
+
+        return new Promise(function (resolve, reject) {
+            const ws = root.twebchannel;
+            if (!ws || typeof ws.jsToAdvpl !== 'function') {
+                resolve({ ok: true });
+                return;
+            }
             const prev = ws.advplToJs;
+            let settled = false;
+            const timer = setTimeout(function () {
+                if (!settled) {
+                    settled = true;
+                    reject(new Error('Timeout aguardando ' + 'FWWEBEX_CALENDAR_ACTION_RESULT'));
+                }
+            }, timeout);
             ws.advplToJs = function (codeType, codeContent) {
                 if (codeType === 'FWWEBEX_CALENDAR_ACTION_RESULT') {
                     try {
                         const data = typeof codeContent === 'string' ? JSON.parse(codeContent) : codeContent;
                         if (data && data.id === reqId) {
-                            resolve(data);
+                            if (!settled) {
+                                settled = true;
+                                clearTimeout(timer);
+                                resolve(data);
+                            }
                             return;
                         }
-                    } catch (e) {}
+                    } catch (e) {
+                        if (!settled) {
+                            settled = true;
+                            clearTimeout(timer);
+                            reject(e);
+                        }
+                        return;
+                    }
                 }
                 if (typeof prev === 'function') {
                     return prev(codeType, codeContent);
                 }
             };
-            ws.jsToAdvpl('FWWEBEX_CALENDAR_ACTION', JSON.stringify(req));
+            ws.jsToAdvpl('FWWEBEX_CALENDAR_ACTION', JSON.stringify(body));
         });
     }
 

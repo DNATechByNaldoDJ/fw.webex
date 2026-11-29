@@ -105,8 +105,8 @@ static function FWWebExExample_033(cHTML as character,cSVGFile as character) as 
         }
         document.getElementById('fwwebex-example-033-results').innerHTML = results.map(result =>
             '<div class="border-bottom py-2"><b class="' + (result.ok?'text-success':'text-danger') + '">' +
-            (result.ok?'OK':'FALHA') + '</b> · ' + esc(result.name) + '<br><small class="text-break">' +
-            esc(result.url) + '</small><br>HTTP ' + result.status + (result.bytes?' · '+result.bytes+' bytes':'') + '</div>'
+            (result.ok?'OK':'FALHA') + '</b> | ' + esc(result.name) + '<br><small class="text-break">' +
+            esc(result.url) + '</small><br>HTTP ' + result.status + (result.bytes?' | '+result.bytes+' bytes':'') + '</div>'
         ).join('');
         if (preview) document.getElementById('fwwebex-example-033-preview').innerHTML = preview;
         await FWWebEx.TWebChannel.send('FWWEBEX_EXAMPLE_033_RESULT', JSON.stringify(results));

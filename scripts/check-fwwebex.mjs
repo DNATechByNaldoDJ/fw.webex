@@ -1,0 +1,229 @@
+#!/usr/bin/env node
+/*
+  FWWebEx Pre-Commit / Quality Guardrails Checker
+  Validates:
+    1. Zero W0004 (every `for` loop variable declared as `local` in .tlpp files)
+    2. Strictly 7-bit ASCII in all .tlpp and .th files (prevents CP1252 mojibake)
+    3. Zero forbidden `:RemoveClass(` calls on WebExControl/WebExDiv
+    4. All interactive JS runtimes use `FWWebEx.TWebChannel` (`onAdvplToJs` + `send`)
+    5. Full Node.js contract test suite (`node --test`)
+  Usage:
+    node scripts/check-fwwebex.mjs
+    node scripts/check-fwwebex.mjs --fix-ascii
+*/
+
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { resolve, relative, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const rootDir = resolve(__dirname, "..");
+const srcDir = resolve(rootDir, "src");
+const incDir = resolve(rootDir, "include");
+const fixAscii = process.argv.includes("--fix-ascii");
+
+const IGNORED_DIRS = new Set([".vscode", ".advpl", ".git", "node_modules", "tmp"]);
+
+function isIgnoredSegment(name) {
+    const lower = String(name || "").toLowerCase();
+    return lower.startsWith(".") || IGNORED_DIRS.has(lower);
+}
+
+function hasIgnoredPathSegment(relPath) {
+    return String(relPath || "").split(/[\\/]+/).some((seg) => seg && isIgnoredSegment(seg));
+}
+
+function sanitizeAscii(text) {
+    return text
+        .replace(/[\u2014\u2013]/g, "-")
+        .replace(/[\u00B7\u2022]/g, "|")
+        .replace(/[\u201C\u201D]/g, "\"")
+        .replace(/[\u2018\u2019]/g, "'")
+        .replace(/\u2026/g, "...")
+        .replace(/\u00A0/g, " ");
+}
+
+function extractDeclaredVars(declPart) {
+    const vars = [];
+    // Strip inline comments and split top-level comma-separated declarations
+    const clean = declPart.replace(/\/\/.*$/, "").replace(/\/\*.*?\*\//g, "");
+    let depth = 0;
+    let cur = "";
+    const parts = [];
+    for (let i = 0; i < clean.length; i++) {
+        const ch = clean[i];
+        if (ch === "(" || ch === "[" || ch === "{") depth++;
+        else if (ch === ")" || ch === "]" || ch === "}") depth = Math.max(0, depth - 1);
+        else if (ch === "," && depth === 0) {
+            parts.push(cur);
+            cur = "";
+            continue;
+        }
+        cur += ch;
+    }
+    if (cur.trim()) parts.push(cur);
+    for (const part of parts) {
+        const m = part.trim().match(/^@?([A-Za-z_][A-Za-z0-9_]*)/);
+        if (m) vars.push(m[1].toLowerCase());
+    }
+    return vars;
+}
+
+async function walk(dir, exts) {
+    let results = [];
+    let entries = [];
+    try {
+        entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+        return results;
+    }
+    for (const entry of entries) {
+        // Ignore .vscode, .advpl, .git, hidden dot-entries, node_modules, tmp at any depth
+        if (isIgnoredSegment(entry.name)) {
+            continue;
+        }
+        const full = resolve(dir, entry.name);
+        if (hasIgnoredPathSegment(relative(rootDir, full))) {
+            continue;
+        }
+        if (entry.isDirectory()) {
+            results = results.concat(await walk(full, exts));
+        } else if (exts.some((ext) => entry.name.endsWith(ext))) {
+            results.push(full);
+        }
+    }
+    return results;
+}
+
+const errors = [];
+
+// 1, 2, 3, 4: Static checks on .tlpp and .th
+const tlppFiles = await walk(srcDir, [".tlpp"]);
+const thFiles = await walk(incDir, [".th"]);
+
+for (const file of [...tlppFiles, ...thFiles]) {
+    const rel = relative(rootDir, file);
+    if (hasIgnoredPathSegment(rel)) {
+        continue;
+    }
+    let content = await readFile(file, "utf8");
+
+    if (fixAscii && /[^\x00-\x7F]/.test(content)) {
+        const fixed = sanitizeAscii(content);
+        if (fixed !== content) {
+            await writeFile(file, fixed, "utf8");
+            content = fixed;
+            console.log(`[FIXED ASCII] ${rel}`);
+        }
+    }
+
+    // Check ASCII 7-bit
+    const nonAscii = content.match(/[^\x00-\x7F]/);
+    if (nonAscii) {
+        errors.push(`[ASCII] ${rel}: non-ASCII character found (${JSON.stringify(nonAscii[0])})`);
+    }
+
+    if (!file.endsWith(".tlpp")) continue;
+
+    // Check RemoveClass
+    if (content.includes(":RemoveClass(")) {
+        errors.push(`[API] ${rel}: forbidden :RemoveClass() call`);
+    }
+
+    // Check TWebChannel bridge usage: if a runtime calls jsToAdvpl, it MUST prioritize FWWebEx.TWebChannel
+    if (content.includes("jsToAdvpl(") && !content.includes("FWWebEx.TWebChannel")) {
+        errors.push(`[BRIDGE] ${rel}: calls jsToAdvpl() directly without using FWWebEx.TWebChannel bridge`);
+    }
+
+    // Check W0004: every `for <var> :=` must be declared `local <var>` (or parameter) in the same method/function
+    const lines = content.split(/\r?\n/);
+    let curFn = rel;
+    let locals = new Set();
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const mFn = line.match(/^\s*(?:static\s+)?(?:user\s+)?(?:method|function|procedure)\s+([A-Za-z0-9_]+)\s*(?:\(([^)]*)\))?/i);
+        if (mFn) {
+            curFn = `${rel}:${mFn[1]}`;
+            locals = new Set();
+            if (mFn[2]) {
+                for (const v of extractDeclaredVars(mFn[2])) locals.add(v);
+            }
+            continue;
+        }
+        const mLoc = line.match(/^\s*local\s+(.+)$/i);
+        if (mLoc) {
+            for (const v of extractDeclaredVars(mLoc[1])) locals.add(v);
+            continue;
+        }
+        const mFor = line.match(/^\s*for\s+([A-Za-z0-9_]+)\s*:=/i);
+        if (mFor && !locals.has(mFor[1].toLowerCase())) {
+            errors.push(`[W0004] ${curFn} line ${i + 1}: loop variable '${mFor[1]}' is not declared local`);
+        }
+    }
+}
+
+// 4b: Cross-check JS event literals against include/fw.webex.browse.th #defines
+const browseTh = thFiles.find((f) => f.endsWith("fw.webex.browse.th"));
+if (browseTh) {
+    const thText = await readFile(browseTh, "utf8");
+    const definedEvents = new Set();
+    for (const m of thText.matchAll(/^\s*#define\s+(FWWEBEX_[A-Z0-9_]+_EVT_[A-Z0-9_]+)\s+"([^"]+)"/gm)) {
+        const [, macro, val] = m;
+        definedEvents.add(val);
+        if (val.includes("_EVT_")) {
+            errors.push(`[EVENT] include/fw.webex.browse.th: ${macro} value ${JSON.stringify(val)} should not contain '_EVT_'`);
+        }
+    }
+    for (const file of tlppFiles) {
+        const rel = relative(rootDir, file);
+        const content = await readFile(file, "utf8");
+        for (const m of content.matchAll(/['"](FWWEBEX_(?:BROWSE|FORMVIEW|CHART|WIZARD|CALENDAR)_[A-Z0-9_]+)['"]/g)) {
+            const evt = m[1];
+            if (!definedEvents.has(evt)) {
+                errors.push(`[EVENT] ${rel}: JS event literal ${JSON.stringify(evt)} is not defined in include/fw.webex.browse.th`);
+            }
+        }
+        // Guard against forceReconnect: true outside core fw.webex.page.tlpp
+        if (!rel.endsWith("fw.webex.page.tlpp") && /forceReconnect\s*:\s*true/.test(content)) {
+            errors.push(`[BRIDGE] ${rel}: do not pass forceReconnect: true by default (replaces preloader MessageChannel)`);
+        }
+    }
+    // 4c: Verify every #define FWWEBEX_*_EVT_* macro in fw.webex.browse.th is routed in WebExBrowseDispatcher
+    const dispatcherFile = tlppFiles.find((f) => f.endsWith("fw.webex.browse.dispatcher.tlpp"));
+    if (dispatcherFile) {
+        const dispText = await readFile(dispatcherFile, "utf8");
+        for (const m of thText.matchAll(/^\s*#define\s+(FWWEBEX_[A-Z0-9_]+_EVT_[A-Z0-9_]+)\s+"([^"]+)"/gm)) {
+            const macro = m[1];
+            if (!dispText.includes(macro)) {
+                errors.push(`[DISPATCHER] fw.webex.browse.dispatcher.tlpp: missing route for macro ${macro}`);
+            }
+        }
+    }
+}
+
+if (errors.length > 0) {
+    console.error("FWWebEx static checks FAILED:");
+    for (const err of errors) {
+        console.error("  -", err);
+    }
+    process.exit(1);
+}
+
+console.log(`Static checks PASSED (${tlppFiles.length} .tlpp, ${thFiles.length} .th): 0 W0004, 0 non-ASCII, 0 RemoveClass, all bridges use FWWebEx.TWebChannel.`);
+
+// 5: Run Node.js contract test suites (core TWebChannel bridge + Browse/FormView/Chart/Wizard/Calendar)
+const { existsSync } = await import("node:fs");
+const testSuites = [
+    resolve(rootDir, "src/fw.webex/core/tests/twebchannel-bridge.test.mjs"),
+    resolve(rootDir, "src/fw.webex/contrib/fw.webex.browse/tests/browse-runtime.test.mjs")
+].filter((p) => existsSync(p));
+
+for (const suite of testSuites) {
+    console.log(`\nRunning test suite: ${relative(rootDir, suite)}`);
+    const res = spawnSync(process.execPath, ["--test", suite], { stdio: "inherit", cwd: rootDir });
+    if ((res.status ?? 1) !== 0) {
+        process.exit(res.status ?? 1);
+    }
+}
+process.exit(0);

@@ -935,12 +935,27 @@ test("Calendar.changeMonth avanca mes e vira ano corretamente", () => {
 
 test("Todos os fontes .tlpp e .th usam apenas caracteres ASCII (evita corrupcao CP1252 no Protheus)", async () => {
     const {readdir} = await import("node:fs/promises");
+    const {relative} = await import("node:path");
     const rootDir = resolve(__dirname, "../../../../..");
+    const ignored = new Set([".vscode", ".advpl", ".git", "node_modules", "tmp"]);
+    const isIgnored = (name) => {
+        const lower = String(name || "").toLowerCase();
+        return lower.startsWith(".") || ignored.has(lower);
+    };
+    const hasIgnoredSegment = (relPath) =>
+        String(relPath || "").split(/[\\/]+/).some((seg) => seg && isIgnored(seg));
+
     async function walk(dir) {
         const entries = await readdir(dir, { withFileTypes: true });
         let out = [];
         for (const e of entries) {
+            if (isIgnored(e.name)) {
+                continue;
+            }
             const full = resolve(dir, e.name);
+            if (hasIgnoredSegment(relative(rootDir, full))) {
+                continue;
+            }
             if (e.isDirectory()) {
                 out = out.concat(await walk(full));
             } else if (e.name.endsWith(".tlpp") || e.name.endsWith(".th")) {
@@ -956,4 +971,119 @@ test("Todos os fontes .tlpp e .th usam apenas caracteres ASCII (evita corrupcao 
         const nonAscii = content.match(/[^\x00-\x7F]/);
         assert.equal(nonAscii, null, `Caractere nao-ASCII encontrado em ${file}: ${nonAscii && nonAscii[0]}`);
     }
+});
+
+test("FormView.sendEvent prioriza bridge FWWebEx.TWebChannel quando disponivel", async () => {
+    const listeners = new Set();
+    let unsubscribed = false;
+    const windowObj = {
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs(fn) {
+                    listeners.add(fn);
+                    return () => { listeners.delete(fn); unsubscribed = true; };
+                },
+                send(evt, content) {
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn("FWWEBEX_FORMVIEW_SUBMIT_RESULT", JSON.stringify({
+                            id: req.id, ok: true, message: "Via FWWebEx.TWebChannel!"
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        }
+    };
+    vm.runInNewContext(formViewRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const res = await windowObj.FWWebEx.FormView.sendEvent(
+        "FWWEBEX_FORMVIEW_SUBMIT",
+        "FWWEBEX_FORMVIEW_SUBMIT_RESULT",
+        { targetId: "fv_bridge", values: { C5_NUM: "PV0044" } }
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.message, "Via FWWebEx.TWebChannel!");
+    assert.equal(unsubscribed, true);
+});
+
+test("Todos os runtimes coexistem no mesmo bridge FWWebEx.TWebChannel sem colisao", async () => {
+    const listeners = new Set();
+    const sent = [];
+    const windowObj = {
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs(fn) {
+                    listeners.add(fn);
+                    return () => listeners.delete(fn);
+                },
+                send(evt, content) {
+                    sent.push(evt);
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn(evt + "_RESULT", JSON.stringify({
+                            id: req.id, ok: true, allow: true, step: 2, message: "ok:" + evt
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        }
+    };
+    const ctx = {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    };
+    vm.runInNewContext(formViewRuntimeCode, ctx);
+    vm.runInNewContext(chartRuntimeCode, ctx);
+    vm.runInNewContext(wizardRuntimeCode, ctx);
+    vm.runInNewContext(calendarRuntimeCode, ctx);
+
+    const [rFv, rCh, rWz] = await Promise.all([
+        windowObj.FWWebEx.FormView.sendEvent("FWWEBEX_FORMVIEW_SUBMIT", "FWWEBEX_FORMVIEW_SUBMIT_RESULT", { targetId: "fv1" }),
+        windowObj.FWWebEx.Chart.sendClick("ch1", { label: "Sudeste" }),
+        windowObj.FWWebEx.Wizard.sendEvent({ targetId: "wz1", action: "NEXT", step: 1 })
+    ]);
+    assert.equal(rFv.message, "ok:FWWEBEX_FORMVIEW_SUBMIT");
+    assert.equal(rCh.message, "ok:FWWEBEX_CHART_CLICK");
+    assert.equal(rWz.message, "ok:FWWEBEX_WIZARD_STEP");
+    assert.equal(listeners.size, 0, "Todos os listeners devem ser removidos apos resposta");
+});
+
+test("FormView.sendEvent usa FWWebEx.TWebChannel.send sem forceReconnect (preserva transporte do preloader)", async () => {
+    const listeners = new Set();
+    let capturedOpts = "unset";
+    const windowObj = {
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs(fn) {
+                    listeners.add(fn);
+                    return () => listeners.delete(fn);
+                },
+                send(evt, content, opts) {
+                    capturedOpts = opts;
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn("FWWEBEX_FORMVIEW_SUBMIT_RESULT", JSON.stringify({
+                            id: req.id, ok: true, message: "Simulacao OK"
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        }
+    };
+    vm.runInNewContext(formViewRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const res = await windowObj.FWWebEx.FormView.sendEvent(
+        "FWWEBEX_FORMVIEW_SUBMIT",
+        "FWWEBEX_FORMVIEW_SUBMIT_RESULT",
+        { targetId: "fv_clean", userButton: "fv_btn_1", values: {} }
+    );
+    assert.equal(capturedOpts, undefined);
+    assert.equal(res.ok, true);
 });

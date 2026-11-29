@@ -39,7 +39,7 @@ static __cUserPassWord as character
 class FWExampleTools
 
     static method Execute(bExecute as codeblock,cTitle as character,lPrepareEnvironment as logical,lChangeCompanyAndBranch as logical) as variant
-    static method HtmlFileShow(cHTML as character,cTitle as character,cHTMLFile as character,bJSToAdvPL as codeblock,bCallBack as codeblock,cCallBackActRet as character) as variant
+    static method HtmlFileShow(cHTML as character,cTitle as character,cHTMLFile as character,oTWebChannel as object,bJSToAdvPL as codeblock,bCallBack as codeblock,cCallBackActRet as character) as variant
 
     static method GetRESTCredential(cUSR as character,cPDW as character,cRESTURL as character,lUseOAuth2 as logical) as logical
     static method EnableRESTCredentialParameters() as logical
@@ -174,10 +174,10 @@ static method HtmlFileShow(cHTML,cTitle,cHTMLFile,oTWebChannel,bJSToAdvPL,bCallB
     paramtype 1 var cHTML as character
     paramtype 2 var cTitle as character
     paramtype 3 var cHTMLFile as character
-    paramtype 3 var oTWebChannel as object class TWEBCHANNEL optional
-    paramtype 4 var bJSToAdvPL as block optional
-    paramtype 5 var bCallBack as block optional
-    paramtype 6 var cCallBackActRet as character optional
+    paramtype 4 var oTWebChannel as object class TWEBCHANNEL optional
+    paramtype 5 var bJSToAdvPL as block optional
+    paramtype 6 var bCallBack as block optional
+    paramtype 7 var cCallBackActRet as character optional
 
     lTWebChannel:=(ValType(oTWebChannel)=="O")
 

@@ -155,3 +155,24 @@
   travessões UTF-8, aspas tipográficas ou acentos literais no código) para
   evitar corrupção CP1252/ANSI no AppServer do Protheus; use entidades HTML
   quando precisar exibir acentuação na interface Web.
+* Roteie sempre os eventos JS do cliente pelo bridge compartilhado
+  `window.FWWebEx.TWebChannel` (`onAdvplToJs` com `unsubscribe()` + `send()`);
+  nunca sobrescreva `window.twebchannel.advplToJs` diretamente quando
+  `FWWebEx.TWebChannel` estiver presente, evitando colisoes e timeouts entre
+  multiplos componentes na mesma pagina.
+* Nunca passe `forceReconnect: true` por padrão nos runtimes de componentes ao
+  chamar `FWWebEx.TWebChannel.send()` ou `connect()`; isso substitui o
+  `MessageChannel` ativo criado pelo preloader. Reserve `forceReconnect: true`
+  apenas para recuperação explícita de canal obsoleto em diagnóstico.
+* Mantenha as strings de eventos `#define FWWEBEX_*_EVT_*` em
+  `include/fw.webex.browse.th`, `WebExBrowseDispatcher:Callback` e nos runtimes
+  JS estritamente sincronizadas (nunca coloque `_EVT_` dentro da string
+  literal); o `scripts/check-fwwebex.mjs` valida esse contrato automaticamente
+  via checagens `[EVENT]` e `[DISPATCHER]`.
+* Faça alterações cirúrgicas em vez de reescrever arquivos `.tlpp`/`.th` já
+  validados do zero, revisando `diff -u` antes de empacotar ou commitar para
+  garantir zero regressão nos módulos não afetados.
+* Antes de cada commit, execute `node scripts/check-fwwebex.mjs` para validar
+  zero `W0004`, ASCII 7-bit, zero `:RemoveClass(`, uso correto de
+  `FWWebEx.TWebChannel`, sincronismo `.th` <-> Dispatcher <-> JS e as suítes
+  `twebchannel-bridge.test.mjs` + `browse-runtime.test.mjs`.
