@@ -28,7 +28,7 @@ class WebExFormViewStruct from WebExClassBase
 
     public method New(cAlias as character) as object
 
-    public method AddField(cIdField as character,cOrdem as character,cTitulo as character,cDescric as character,aHelp as array,cType as character,cPicture as character,bPictVar as codeblock,cLookUp as character,lCanChange as logical,cFolder as character,cGroup as character,aComboValues as array,nMaxLenCombo as numeric,cIniBrow as character,lRequired as logical,nColSize as numeric) as object
+    public method AddField(cIdField as character,cOrdem as character,cTitulo as character,cDescric as character,aHelp as array,cType as character,cPicture as character,bPictVar as codeblock,cLookUp as character,lCanChange as logical,cFolder as character,cGroup as character,aComboValues as variant,nMaxLenCombo as numeric,cIniBrow as character,lRequired as logical,nColSize as numeric) as object
     public method AddFolder(cId as character,cTitulo as character) as object
     public method AddGroup(cId as character,cTitulo as character,cIDFolder as character,nColSize as numeric) as object
     public method SetFieldProperty(cIdField as character,cProp as character,xValue as variant) as object
@@ -65,7 +65,7 @@ method AddField(cIdField,cOrdem,cTitulo,cDescric,aHelp,cType,cPicture,bPictVar,c
     paramtype 10 var lCanChange   as logical   optional default .T.
     paramtype 11 var cFolder      as character optional default ""
     paramtype 12 var cGroup       as character optional default ""
-    paramtype 13 var aComboValues as array     optional default Array(0)
+    paramtype 13 var aComboValues as array,character optional default Array(0)
     paramtype 14 var nMaxLenCombo as numeric   optional default 0
     paramtype 15 var cIniBrow     as character optional default ""
     paramtype 16 var lRequired    as logical   optional default .F.
@@ -82,7 +82,7 @@ method AddField(cIdField,cOrdem,cTitulo,cDescric,aHelp,cType,cPicture,bPictVar,c
     jField["canChange"]   := lCanChange
     jField["folder"]      := AllTrim(cFolder)
     jField["group"]       := AllTrim(cGroup)
-    jField["combo"]       := aComboValues
+    jField["combo"]       := if(ValType(aComboValues) == "C",WebExFormView():ParseX3CBox(aComboValues),aComboValues)
     jField["maxLenCombo"] := nMaxLenCombo
     jField["iniBrow"]     := cIniBrow
     jField["required"]    := lRequired
@@ -225,6 +225,7 @@ class WebExFormView from WebExControl
 
     protected method __BuildActionBar() as object
     protected method __BuildFeedbackSlot() as object
+    static method ParseX3CBox(xCBox as variant) as array
     protected method __BuildFieldControl(jField as json) as object
     protected method __BuildFieldsGrid(aFields as array,aGroups as array,cFolderID as character) as object
     protected method __BuildFormBody() as object
@@ -579,25 +580,79 @@ method __NormalizeField(xField) class WebExFormView
     endif
 return(jOut)
 
+static method ParseX3CBox(xCBox) class WebExFormView
+    local aParts as array
+    local aResult := Array(0) as array
+    local cBox as character
+    local cItem as character
+    local nI as numeric
+    local oError as object
+    local xEval as variant
+
+    paramtype 1 var xCBox as array,character optional default Array(0)
+
+    if (ValType(xCBox) == "A")
+        return(xCBox)
+    endif
+
+    cBox := AllTrim(cValToChar(xCBox))
+    if (Empty(cBox))
+        return(aResult)
+    endif
+
+    // Suporte a X3_CBOX dinamico com prefixo '#' conforme Ap5Translate.prw (X3CBox)
+    if (Left(cBox,1) == "#")
+        try
+            xEval := &(SubStr(cBox,2))
+            if (ValType(xEval) == "A")
+                return(xEval)
+            elseif (ValType(xEval) == "C")
+                cBox := AllTrim(xEval)
+            else
+                cBox := ""
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            FreeObj(@oError)
+            return(aResult)
+        endtry
+    endif
+
+    if (!Empty(cBox))
+        aParts := StrTokArr(cBox,";")
+        for nI := 1 to Len(aParts)
+            cItem := AllTrim(aParts[nI])
+            if (!Empty(cItem))
+                aAdd(aResult,cItem)
+            endif
+        next nI
+        FWFreeArray(@aParts)
+    endif
+return(aResult)
+
 method __BuildFieldControl(jField) class WebExFormView
     local aCombo as array
     local aPair as array
     local cFieldID := jField["id"] as character
     local cFormID := ::GetFixedID() as character
     local cInputID as character
+    local cLookUp := "" as character
     local cOptLabel as character
     local cOptVal as character
     local cType := Upper(AllTrim(if(jField:HasProperty("type"),jField["type"],"C"))) as character
     local cValStr := "" as character
     local lCanChange := if(jField:HasProperty("canChange"),jField["canChange"],.T.) as logical
+    local lFoundCombo := .F. as logical
     local lHasServerValid := ::jFieldValids:HasProperty(cFieldID) as logical
     local lReadOnly := (::nOperation == FWWEBEX_OP_VIEW .or. ::nOperation == FWWEBEX_OP_DELETE .or. !lCanChange) as logical
     local lRequired := if(jField:HasProperty("required"),jField["required"],.F.) as logical
     local nColSize := if(jField:HasProperty("colSize") .and. ValType(jField["colSize"]) == "N",jField["colSize"],4) as numeric
     local nI as numeric
     local oCol as object
+    local oBtnLookUp as object
     local oFeedback as object
     local oInput as object
+    local oInputGrp as object
     local oLabel as object
     local oOpt as object
     local xVal as variant
@@ -623,15 +678,22 @@ method __BuildFieldControl(jField) class WebExFormView
     oLabel:SetContent(jField["title"] + if(lRequired," *",""))
     oCol:AddChild(oLabel)
 
-    aCombo := if(jField:HasProperty("combo") .and. ValType(jField["combo"]) == "A",jField["combo"],Array(0))
+    cLookUp := Upper(AllTrim(if(jField:HasProperty("lookup") .and. ValType(jField["lookup"]) == "C",jField["lookup"],"")))
+    if (jField:HasProperty("combo"))
+        aCombo := if(ValType(jField["combo"]) == "A",jField["combo"],if(ValType(jField["combo"]) == "C",WebExFormView():ParseX3CBox(jField["combo"]),Array(0)))
+    else
+        aCombo := Array(0)
+    endif
 
     do case
-        case (Len(aCombo) > 0)
+        // Regra msmgetpr.prw: ComboBox quando X3_CBOX preenchido e F3 (cLookUp) vazio
+        case (Len(aCombo) > 0 .and. Empty(cLookUp))
             oInput := WebExControl():New("select")
             oInput:AddClass("form-select form-select-sm")
             if (lReadOnly)
                 oInput:SetAttr("disabled","disabled")
             endif
+            lFoundCombo := .F.
             for nI := 1 to Len(aCombo)
                 if ("=" $ aCombo[nI])
                     aPair     := StrTokArr(aCombo[nI],"=")
@@ -646,10 +708,18 @@ method __BuildFieldControl(jField) class WebExFormView
                 oOpt:SetAttr("value",cOptVal)
                 if (cValStr == cOptVal)
                     oOpt:SetAttr("selected","selected")
+                    lFoundCombo := .T.
                 endif
                 oOpt:SetContent(cOptLabel)
                 oInput:AddChild(oOpt)
             next nI
+            if (lReadOnly .and. !Empty(cValStr) .and. !lFoundCombo)
+                oOpt := WebExControl():New("option")
+                oOpt:SetAttr("value",cValStr)
+                oOpt:SetAttr("selected","selected")
+                oOpt:SetContent(cValStr)
+                oInput:AddChild(oOpt)
+            endif
         case (cType == "M")
             oInput := WebExControl():New("textarea")
             oInput:AddClass("form-control form-control-sm")
@@ -696,7 +766,26 @@ method __BuildFieldControl(jField) class WebExFormView
     if (lHasServerValid .and. !lReadOnly)
         oInput:SetAttr("data-fwwebex-fv-valid","true")
     endif
-    oCol:AddChild(oInput)
+    if (!Empty(cLookUp) .and. cType != "M" .and. cType != "L")
+        oInput:SetAttr("data-fwwebex-lookup",cLookUp)
+        oInputGrp := WebExDiv():New()
+        oInputGrp:AddClass("input-group input-group-sm")
+        oInputGrp:AddChild(oInput)
+        oBtnLookUp := WebExControl():New("button")
+        oBtnLookUp:SetAttr("type","button")
+        oBtnLookUp:AddClass("btn btn-outline-secondary btn-sm")
+        oBtnLookUp:SetAttr("data-fwwebex-lookup-btn",cLookUp)
+        oBtnLookUp:SetAttr("data-fwwebex-lookup-target",cInputID)
+        oBtnLookUp:SetAttr("title","Consulta Padrao (F3)")
+        if (lReadOnly)
+            oBtnLookUp:SetAttr("disabled","disabled")
+        endif
+        oBtnLookUp:SetContent('<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85zm-5.242.656a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg>')
+        oInputGrp:AddChild(oBtnLookUp)
+        oCol:AddChild(oInputGrp)
+    else
+        oCol:AddChild(oInput)
+    endif
 
     oFeedback := WebExDiv():New()
     oFeedback:SetFixedID(cInputID + "_fb")

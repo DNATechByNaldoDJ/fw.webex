@@ -1,0 +1,1059 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExParamBox - ParamBox / Pergunte (SX1) Web via TWebChannel (100% offline, multi-tema)
+Suporta modos INLINE e MODAL (atalho F12), campos tipados, faixas De/Ate e F3 WebExLookup.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.browse.th"
+
+class WebExParamBox from WebExControl
+
+    protected data aParams        as array
+    protected data aReloadTargets as array
+    protected data bOnConfirm     as codeblock
+    protected data bOnReset       as codeblock
+    protected data cConfirmLabel  as character
+    protected data cMode          as character
+    protected data cResetLabel    as character
+    protected data cTitle         as character
+    protected data cTriggerLabel  as character
+    protected data jValues        as json
+    protected data lActivated     as logical
+    protected data lBindF12       as logical
+
+    public method New(cTitle as character,cMode as character) as object
+    public method SetTitle(cTitle as character) as object
+    public method SetMode(cMode as character) as object
+    public method SetConfirmLabel(cLabel as character) as object
+    public method SetResetLabel(cLabel as character) as object
+    public method SetTriggerLabel(cLabel as character) as object
+    public method SetBindF12(lBind as logical) as object
+    public method AddGet(cId as character,cLabel as character,cDefault as character,cLookUp as character,lRequired as logical,nColSize as numeric) as object
+    public method AddDate(cId as character,cLabel as character,dDefault as date,lRequired as logical,nColSize as numeric) as object
+    public method AddNumber(cId as character,cLabel as character,nDefault as numeric,lRequired as logical,nColSize as numeric) as object
+    public method AddCombo(cId as character,cLabel as character,aOptions as variant,cDefault as character,nColSize as numeric) as object
+    public method AddRadio(cId as character,cLabel as character,aOptions as variant,cDefault as character,nColSize as numeric) as object
+    public method AddCheck(cId as character,cLabel as character,lDefault as logical,nColSize as numeric) as object
+    public method AddRange(cId as character,cLabel as character,cDefaultFrom as character,cDefaultTo as character,cType as character,cLookUp as character,nColSize as numeric) as object
+    public method SetOnConfirm(bBlock as codeblock) as object
+    public method SetOnReset(bBlock as codeblock) as object
+    public method AddReloadTarget(cTargetID as character) as object
+    public method GetParams() as json
+    public method GetParam(cId as character) as variant
+    public method Activate() as object
+
+    public method HandleParamBoxRequest(jRequest as json) as json
+
+    protected method __BuildStyles() as character
+    protected method __BuildRuntimeScript() as character
+    protected method __BuildFieldsContainer(cID as character) as object
+    protected method __BuildLookupSvg() as character
+    protected method __DateToISO(dVal as date) as character
+    protected method __ResetDefaults() as logical
+
+endclass
+
+method New(cTitle,cMode) class WebExParamBox
+    paramtype 1 var cTitle as character optional default "Parametros"
+    paramtype 2 var cMode  as character optional default "INLINE"
+
+    _Super:New("div")
+    ::aParams        := Array(0)
+    ::aReloadTargets := Array(0)
+    ::cConfirmLabel  := "&Aplicar Parametros"
+    ::cMode          := Upper(AllTrim(cMode))
+    ::cResetLabel    := "&Limpar"
+    ::cTitle         := cTitle
+    ::cTriggerLabel  := "Parametros (F12)"
+    ::jValues        := JSONObject():New()
+    ::lActivated     := .F.
+    ::lBindF12       := (::cMode == "MODAL")
+
+    ::AddClass("fwwebex-parambox mb-3")
+return(self)
+
+method SetTitle(cTitle) class WebExParamBox
+    paramtype 1 var cTitle as character
+    ::cTitle := cTitle
+return(self)
+
+method SetMode(cMode) class WebExParamBox
+    paramtype 1 var cMode as character
+    ::cMode := Upper(AllTrim(cMode))
+    if (::cMode == "MODAL")
+        ::lBindF12 := .T.
+    endif
+return(self)
+
+method SetConfirmLabel(cLabel) class WebExParamBox
+    paramtype 1 var cLabel as character
+    ::cConfirmLabel := cLabel
+return(self)
+
+method SetResetLabel(cLabel) class WebExParamBox
+    paramtype 1 var cLabel as character
+    ::cResetLabel := cLabel
+return(self)
+
+method SetTriggerLabel(cLabel) class WebExParamBox
+    paramtype 1 var cLabel as character
+    ::cTriggerLabel := cLabel
+return(self)
+
+method SetBindF12(lBind) class WebExParamBox
+    paramtype 1 var lBind as logical
+    ::lBindF12 := lBind
+return(self)
+
+method __DateToISO(dVal) class WebExParamBox
+    if (ValType(dVal) != "D" .or. Empty(dVal))
+        return("")
+    endif
+return(StrZero(Year(dVal),4) + "-" + StrZero(Month(dVal),2) + "-" + StrZero(Day(dVal),2))
+
+method AddGet(cId,cLabel,cDefault,cLookUp,lRequired,nColSize) class WebExParamBox
+    local cKey := Upper(AllTrim(cId)) as character
+    local jP := JSONObject():New() as json
+
+    paramtype 1 var cId       as character
+    paramtype 2 var cLabel    as character
+    paramtype 3 var cDefault  as character optional default ""
+    paramtype 4 var cLookUp   as character optional default ""
+    paramtype 5 var lRequired as logical   optional default .F.
+    paramtype 6 var nColSize  as numeric   optional default 4
+
+    jP["id"]       := cKey
+    jP["label"]    := cLabel
+    jP["type"]     := "GET"
+    jP["default"]  := cDefault
+    jP["lookup"]   := Upper(AllTrim(cLookUp))
+    jP["required"] := lRequired
+    jP["colSize"]  := nColSize
+
+    aAdd(::aParams,jP)
+    ::jValues[cKey] := cDefault
+return(self)
+
+method AddDate(cId,cLabel,dDefault,lRequired,nColSize) class WebExParamBox
+    local cIso := "" as character
+    local cKey := Upper(AllTrim(cId)) as character
+    local jP := JSONObject():New() as json
+
+    paramtype 1 var cId       as character
+    paramtype 2 var cLabel    as character
+    paramtype 3 var dDefault  as date      optional default CToD("")
+    paramtype 4 var lRequired as logical   optional default .F.
+    paramtype 5 var nColSize  as numeric   optional default 3
+
+    cIso := ::__DateToISO(dDefault)
+    jP["id"]       := cKey
+    jP["label"]    := cLabel
+    jP["type"]     := "DATE"
+    jP["default"]  := cIso
+    jP["required"] := lRequired
+    jP["colSize"]  := nColSize
+
+    aAdd(::aParams,jP)
+    ::jValues[cKey] := cIso
+return(self)
+
+method AddNumber(cId,cLabel,nDefault,lRequired,nColSize) class WebExParamBox
+    local cKey := Upper(AllTrim(cId)) as character
+    local jP := JSONObject():New() as json
+
+    paramtype 1 var cId       as character
+    paramtype 2 var cLabel    as character
+    paramtype 3 var nDefault  as numeric   optional default 0
+    paramtype 4 var lRequired as logical   optional default .F.
+    paramtype 5 var nColSize  as numeric   optional default 3
+
+    jP["id"]       := cKey
+    jP["label"]    := cLabel
+    jP["type"]     := "NUMBER"
+    jP["default"]  := nDefault
+    jP["required"] := lRequired
+    jP["colSize"]  := nColSize
+
+    aAdd(::aParams,jP)
+    ::jValues[cKey] := nDefault
+return(self)
+
+method AddCombo(cId,cLabel,aOptions,cDefault,nColSize) class WebExParamBox
+    local cKey := Upper(AllTrim(cId)) as character
+    local jP := JSONObject():New() as json
+
+    paramtype 1 var cId      as character
+    paramtype 2 var cLabel   as character
+    paramtype 3 var aOptions as array,character
+    paramtype 4 var cDefault as character optional default ""
+    paramtype 5 var nColSize as numeric   optional default 4
+
+    jP["id"]      := cKey
+    jP["label"]   := cLabel
+    jP["type"]    := "COMBO"
+    jP["options"] := if(ValType(aOptions) == "C",WebExFormView():ParseX3CBox(aOptions),aOptions)
+    jP["default"] := cDefault
+    jP["colSize"] := nColSize
+
+    aAdd(::aParams,jP)
+    ::jValues[cKey] := cDefault
+return(self)
+
+method AddRadio(cId,cLabel,aOptions,cDefault,nColSize) class WebExParamBox
+    local cKey := Upper(AllTrim(cId)) as character
+    local jP := JSONObject():New() as json
+
+    paramtype 1 var cId      as character
+    paramtype 2 var cLabel   as character
+    paramtype 3 var aOptions as array,character
+    paramtype 4 var cDefault as character optional default ""
+    paramtype 5 var nColSize as numeric   optional default 4
+
+    jP["id"]      := cKey
+    jP["label"]   := cLabel
+    jP["type"]    := "RADIO"
+    jP["options"] := if(ValType(aOptions) == "C",WebExFormView():ParseX3CBox(aOptions),aOptions)
+    jP["default"] := cDefault
+    jP["colSize"] := nColSize
+
+    aAdd(::aParams,jP)
+    ::jValues[cKey] := cDefault
+return(self)
+
+method AddCheck(cId,cLabel,lDefault,nColSize) class WebExParamBox
+    local cKey := Upper(AllTrim(cId)) as character
+    local jP := JSONObject():New() as json
+
+    paramtype 1 var cId      as character
+    paramtype 2 var cLabel   as character
+    paramtype 3 var lDefault as logical   optional default .F.
+    paramtype 4 var nColSize as numeric   optional default 4
+
+    jP["id"]      := cKey
+    jP["label"]   := cLabel
+    jP["type"]    := "CHECK"
+    jP["default"] := lDefault
+    jP["colSize"] := nColSize
+
+    aAdd(::aParams,jP)
+    ::jValues[cKey] := lDefault
+return(self)
+
+method AddRange(cId,cLabel,cDefaultFrom,cDefaultTo,cType,cLookUp,nColSize) class WebExParamBox
+    local cKey := Upper(AllTrim(cId)) as character
+    local jP := JSONObject():New() as json
+
+    paramtype 1 var cId          as character
+    paramtype 2 var cLabel       as character
+    paramtype 3 var cDefaultFrom as character optional default ""
+    paramtype 4 var cDefaultTo   as character optional default ""
+    paramtype 5 var cType        as character optional default "C"
+    paramtype 6 var cLookUp      as character optional default ""
+    paramtype 7 var nColSize     as numeric   optional default 6
+
+    jP["id"]          := cKey
+    jP["label"]       := cLabel
+    jP["type"]        := "RANGE"
+    jP["valueType"]   := Upper(AllTrim(cType))
+    jP["defaultFrom"] := cDefaultFrom
+    jP["defaultTo"]   := cDefaultTo
+    jP["lookup"]      := Upper(AllTrim(cLookUp))
+    jP["colSize"]     := nColSize
+
+    aAdd(::aParams,jP)
+    ::jValues[cKey + "_DE"]  := cDefaultFrom
+    ::jValues[cKey + "_ATE"] := cDefaultTo
+return(self)
+
+method SetOnConfirm(bBlock) class WebExParamBox
+    paramtype 1 var bBlock as block
+    ::bOnConfirm := bBlock
+return(self)
+
+method SetOnReset(bBlock) class WebExParamBox
+    paramtype 1 var bBlock as block
+    ::bOnReset := bBlock
+return(self)
+
+method AddReloadTarget(cTargetID) class WebExParamBox
+    paramtype 1 var cTargetID as character
+    if (!Empty(cTargetID) .and. aScan(::aReloadTargets,{|x| x == cTargetID}) == 0)
+        aAdd(::aReloadTargets,cTargetID)
+    endif
+return(self)
+
+method GetParams() class WebExParamBox
+return(::jValues)
+
+method GetParam(cId) class WebExParamBox
+    local cKey := Upper(AllTrim(cId)) as character
+    paramtype 1 var cId as character
+    if (::jValues:HasProperty(cKey))
+        return(::jValues[cKey])
+    endif
+return(NIL)
+
+method __ResetDefaults() class WebExParamBox
+    local cKey as character
+    local jP as json
+    local nI as numeric
+
+    FreeObj(@::jValues)
+    ::jValues := JSONObject():New()
+    for nI := 1 to Len(::aParams)
+        jP   := ::aParams[nI]
+        cKey := jP["id"]
+        if (jP["type"] == "RANGE")
+            ::jValues[cKey + "_DE"]  := jP["defaultFrom"]
+            ::jValues[cKey + "_ATE"] := jP["defaultTo"]
+        else
+            ::jValues[cKey] := jP["default"]
+        endif
+    next nI
+return(.T.)
+
+method HandleParamBoxRequest(jRequest) class WebExParamBox
+    local aNames as array
+    local cAction := "confirm" as character
+    local jIncoming as json
+    local jRes := JSONObject():New() as json
+    local nI as numeric
+    local oError as object
+    local xRet as variant
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("action") .and. ValType(jRequest["action"]) == "C")
+        cAction := Lower(AllTrim(jRequest["action"]))
+    endif
+
+    if (cAction == "reset")
+        ::__ResetDefaults()
+        jRes["ok"]      := .T.
+        jRes["values"]  := ::jValues
+        jRes["message"] := "Parametros restaurados para os valores padrao."
+        if (ValType(::bOnReset) == "B")
+            try
+                xRet := Eval(::bOnReset,::jValues)
+                if (ValType(xRet) == "C" .and. !Empty(xRet))
+                    jRes["message"] := xRet
+                endif
+            catch oError
+                WebExBrowseDispatcher():LogError(ProcName(0),oError)
+                jRes["ok"]    := .F.
+                jRes["error"] := "Erro ao restaurar parametros: " + oError:Description
+                FreeObj(@oError)
+            endtry
+        endif
+        if (Len(::aReloadTargets) > 0)
+            jRes["reloadTargets"] := ::aReloadTargets
+        endif
+        return(jRes)
+    endif
+
+    if (jRequest:HasProperty("values") .and. ValType(jRequest["values"]) == "J")
+        jIncoming := jRequest["values"]
+        aNames    := jIncoming:GetNames()
+        for nI := 1 to Len(aNames)
+            ::jValues[Upper(AllTrim(aNames[nI]))] := jIncoming[aNames[nI]]
+        next nI
+    endif
+
+    jRes["ok"]     := .T.
+    jRes["values"] := ::jValues
+
+    if (ValType(::bOnConfirm) == "B")
+        try
+            xRet := Eval(::bOnConfirm,::jValues)
+            if (ValType(xRet) == "J")
+                if (xRet:HasProperty("ok"))
+                    jRes["ok"] := xRet["ok"]
+                endif
+                if (xRet:HasProperty("message"))
+                    jRes["message"] := xRet["message"]
+                endif
+                if (xRet:HasProperty("error"))
+                    jRes["error"] := xRet["error"]
+                endif
+                if (xRet:HasProperty("type"))
+                    jRes["type"] := xRet["type"]
+                endif
+                if (xRet:HasProperty("fieldErrors") .and. ValType(xRet["fieldErrors"]) == "J")
+                    jRes["fieldErrors"] := xRet["fieldErrors"]
+                endif
+                if (xRet:HasProperty("reloadTargets") .and. ValType(xRet["reloadTargets"]) == "A")
+                    jRes["reloadTargets"] := xRet["reloadTargets"]
+                endif
+            elseif (ValType(xRet) == "L")
+                jRes["ok"] := xRet
+            elseif (ValType(xRet) == "C" .and. !Empty(xRet))
+                jRes["message"] := xRet
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            jRes["ok"]    := .F.
+            jRes["error"] := "Erro ao aplicar parametros: " + oError:Description
+            FreeObj(@oError)
+        endtry
+    endif
+
+    if (jRes["ok"] .and. !jRes:HasProperty("reloadTargets") .and. Len(::aReloadTargets) > 0)
+        jRes["reloadTargets"] := ::aReloadTargets
+    endif
+return(jRes)
+
+method __BuildLookupSvg() class WebExParamBox
+return('<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85zm-5.242.656a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg>')
+
+method __BuildStyles() class WebExParamBox
+    local cCSS as character
+
+    beginContent var cCSS
+.fwwebex-pb-card {
+    background: var(--bs-body-bg, #1c1f24);
+    border: 1px solid var(--bs-border-color, #373b3e);
+    border-radius: 0.375rem;
+}
+.fwwebex-pb-header {
+    padding: 0.55rem 0.85rem;
+    border-bottom: 1px solid var(--bs-border-color, #373b3e);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.fwwebex-pb-body {
+    padding: 0.85rem;
+}
+.fwwebex-pb-footer {
+    padding: 0.55rem 0.85rem;
+    border-top: 1px solid var(--bs-border-color, #373b3e);
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+.fwwebex-pb-range-sep {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 0.35rem;
+    font-size: 0.78rem;
+    color: var(--bs-secondary-color, #adb5bd);
+}
+.fwwebex-pb-radio-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding-top: 0.25rem;
+}
+    endContent
+return(cCSS)
+
+method __BuildRuntimeScript() class WebExParamBox
+    local cJS as character
+
+    beginContent var cJS
+(function (root) {
+    'use strict';
+    root.FWWebEx = root.FWWebEx || {};
+    if (root.FWWebEx.ParamBox) return;
+
+    const registries = {};
+    let seq = 0;
+
+    function esc(str) {
+        return String(str === null || str === undefined ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function sendAction(pbId, payload) {
+        const reqId = 'pb_' + (++seq) + '_' + Date.now();
+        const body = Object.assign({ id: reqId, targetId: pbId }, payload || {});
+        const bridge = root.FWWebEx && root.FWWebEx.TWebChannel;
+        if (!bridge || typeof bridge.send !== 'function' || typeof bridge.onAdvplToJs !== 'function') {
+            return Promise.reject(new Error('FWWebEx.TWebChannel nao esta disponivel.'));
+        }
+        return new Promise(function (resolve, reject) {
+            let settled = false;
+            let unsubscribe = function () {};
+            const finish = function (err, data) {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                unsubscribe();
+                if (err) reject(err); else resolve(data);
+            };
+            unsubscribe = bridge.onAdvplToJs(function (codeType, codeContent) {
+                if (codeType !== 'FWWEBEX_PARAMBOX_ACTION_RESULT') return false;
+                let parsed;
+                try {
+                    parsed = typeof codeContent === 'string' ? JSON.parse(codeContent) : codeContent;
+                } catch (_) {
+                    return false;
+                }
+                if (!parsed || parsed.id !== reqId) return false;
+                finish(null, parsed);
+                return true;
+            });
+            const timer = setTimeout(function () {
+                finish(new Error('Timeout aguardando FWWEBEX_PARAMBOX_ACTION_RESULT'));
+            }, 15000);
+            Promise.resolve(bridge.send('FWWEBEX_PARAMBOX_ACTION', JSON.stringify(body))).catch(function (err) {
+                finish(err);
+            });
+        });
+    }
+
+    function showFeedback(pbId, message, type) {
+        const doc = root.document;
+        if (!doc || !message) return false;
+        const slot = doc.getElementById ? doc.getElementById(pbId + '_feedback') : null;
+        if (!slot) return false;
+        const bsType = (type === 'danger' || type === 'warning' || type === 'success' || type === 'info') ? type : 'info';
+        slot.innerHTML = '<div class="alert alert-' + bsType + ' fade show d-flex align-items-center justify-content-between gap-2 py-1 px-2 mb-2 small" role="alert">'
+            + '<span>' + esc(message) + '</span>'
+            + '<button type="button" class="btn-close flex-shrink-0" style="width:0.65em;height:0.65em;padding:0.25rem;" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+        return true;
+    }
+
+    function collectValues(pbId) {
+        const doc = root.document;
+        const values = {};
+        if (!doc) return values;
+        const container = doc.getElementById(pbId + '_fields');
+        if (!container || !container.querySelectorAll) return values;
+        container.querySelectorAll('[data-fwwebex-pb-field]').forEach(function (el) {
+            const key = el.getAttribute('data-fwwebex-pb-field');
+            const ptype = el.getAttribute('data-fwwebex-pb-type') || 'GET';
+            if (ptype === 'CHECK') {
+                values[key] = !!el.checked;
+            } else if (ptype === 'RADIO') {
+                if (el.checked) values[key] = el.value;
+            } else if (ptype === 'NUMBER') {
+                const parsed = parseFloat(el.value);
+                values[key] = isNaN(parsed) ? 0 : parsed;
+            } else {
+                values[key] = el.value;
+            }
+        });
+        return values;
+    }
+
+    function applyValues(pbId, values) {
+        const doc = root.document;
+        if (!doc || !values || typeof values !== 'object') return;
+        const container = doc.getElementById(pbId + '_fields');
+        if (!container || !container.querySelectorAll) return;
+        container.querySelectorAll('[data-fwwebex-pb-field]').forEach(function (el) {
+            const key = el.getAttribute('data-fwwebex-pb-field');
+            const ptype = el.getAttribute('data-fwwebex-pb-type') || 'GET';
+            if (!(key in values)) return;
+            if (ptype === 'CHECK') {
+                el.checked = !!values[key];
+            } else if (ptype === 'RADIO') {
+                el.checked = (String(el.value) === String(values[key]));
+            } else {
+                el.value = values[key] === null || values[key] === undefined ? '' : String(values[key]);
+            }
+        });
+    }
+
+    function openModal(pbId) {
+        const doc = root.document;
+        const modalEl = doc && doc.getElementById ? doc.getElementById(pbId + '_modal') : null;
+        if (!modalEl) return false;
+        if (root.bootstrap && root.bootstrap.Modal) {
+            root.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        } else {
+            modalEl.classList.add('show');
+            modalEl.style.display = 'block';
+        }
+        return true;
+    }
+
+    function hideModal(pbId) {
+        const doc = root.document;
+        const modalEl = doc && doc.getElementById ? doc.getElementById(pbId + '_modal') : null;
+        if (!modalEl) return;
+        if (root.bootstrap && root.bootstrap.Modal) {
+            const inst = root.bootstrap.Modal.getInstance(modalEl);
+            if (inst) inst.hide();
+        } else {
+            modalEl.classList.remove('show');
+            modalEl.style.display = 'none';
+        }
+    }
+
+    function confirm(pbId) {
+        const cfg = registries[pbId];
+        const values = collectValues(pbId);
+        return sendAction(pbId, { action: 'confirm', values: values }).then(function (res) {
+            if (!res || res.ok === false) {
+                showFeedback(pbId, (res && (res.error || res.message)) || 'Verifique os parametros informados.', 'danger');
+                return res;
+            }
+            if (res.message) {
+                showFeedback(pbId, res.message, res.type || 'success');
+            }
+            if (cfg && cfg.mode === 'MODAL') {
+                hideModal(pbId);
+            }
+            if (Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
+                root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
+            }
+            return res;
+        }).catch(function (err) {
+            showFeedback(pbId, err && err.message ? err.message : 'Erro ao aplicar parametros.', 'danger');
+            return { ok: false };
+        });
+    }
+
+    function reset(pbId) {
+        return sendAction(pbId, { action: 'reset' }).then(function (res) {
+            if (res && res.values) {
+                applyValues(pbId, res.values);
+            }
+            if (res && res.message) {
+                showFeedback(pbId, res.message, 'info');
+            }
+            if (res && Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
+                root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
+            }
+            return res;
+        });
+    }
+
+    function mount(config) {
+        if (!config || !config.id) return;
+        const pbId = config.id;
+        registries[pbId] = config;
+        const doc = root.document;
+        if (!doc) return;
+
+        const btnConfirm = doc.getElementById(pbId + '_confirm');
+        const btnReset = doc.getElementById(pbId + '_reset');
+        const btnTrigger = doc.getElementById(pbId + '_trigger');
+
+        if (btnConfirm) btnConfirm.addEventListener('click', function () { confirm(pbId); });
+        if (btnReset) btnReset.addEventListener('click', function () { reset(pbId); });
+        if (btnTrigger) btnTrigger.addEventListener('click', function () { openModal(pbId); });
+
+        if (config.bindF12 && typeof doc.addEventListener === 'function') {
+            doc.addEventListener('keydown', function (ev) {
+                if (ev.key === 'F12') {
+                    ev.preventDefault();
+                    openModal(pbId);
+                }
+            });
+        }
+    }
+
+    root.FWWebEx.ParamBox = {
+        mount: mount,
+        collectValues: collectValues,
+        applyValues: applyValues,
+        confirm: confirm,
+        reset: reset,
+        openModal: openModal,
+        sendAction: sendAction,
+        showFeedback: showFeedback,
+        registries: registries
+    };
+})(typeof window !== 'undefined' ? window : globalThis);
+    endContent
+return(cJS)
+
+method __BuildFieldsContainer(cID) class WebExParamBox
+    local aOpts as array
+    local aPair as array
+    local cFieldKey as character
+    local cInputID as character
+    local cInputID2 as character
+    local cInputType as character
+    local cLookUp as character
+    local cOptLabel as character
+    local cOptVal as character
+    local cType as character
+    local jP as json
+    local nColSize as numeric
+    local nI as numeric
+    local nJ as numeric
+    local oBtnLkp as object
+    local oBtnLkp2 as object
+    local oCol as object
+    local oGrp as object
+    local oGrp2 as object
+    local oInput as object
+    local oInput2 as object
+    local oLabel as object
+    local oOpt as object
+    local oRadioItem as object
+    local oRadioLbl as object
+    local oRadioWrap as object
+    local oRangeRow as object
+    local oRow as object
+    local oSep as object
+
+    oRow := WebExDiv():New()
+    oRow:SetFixedID(cID + "_fields")
+    oRow:AddClass("row g-2")
+
+    for nI := 1 to Len(::aParams)
+        jP        := ::aParams[nI]
+        cFieldKey := jP["id"]
+        cType     := jP["type"]
+        cLookUp   := if(jP:HasProperty("lookup"),jP["lookup"],"")
+        nColSize  := if(jP:HasProperty("colSize") .and. ValType(jP["colSize"]) == "N",jP["colSize"],4)
+        cInputID  := cID + "_p_" + Lower(cFieldKey)
+
+        oCol := WebExDiv():New()
+        oCol:AddClass("col-12 col-md-" + AllTrim(Str(Max(2,Min(12,nColSize)))))
+
+        if (cType == "CHECK")
+            oRadioItem := WebExDiv():New()
+            oRadioItem:AddClass("form-check mt-4")
+            oInput := WebExControl():New("input")
+            oInput:SetFixedID(cInputID)
+            oInput:SetAttr("type","checkbox")
+            oInput:AddClass("form-check-input")
+            oInput:SetAttr("data-fwwebex-pb-field",cFieldKey)
+            oInput:SetAttr("data-fwwebex-pb-type","CHECK")
+            if (jP["default"])
+                oInput:SetAttr("checked","checked")
+            endif
+            oLabel := WebExControl():New("label")
+            oLabel:AddClass("form-check-label small")
+            oLabel:SetAttr("for",cInputID)
+            oLabel:SetContent(jP["label"])
+            oRadioItem:AddChild(oInput)
+            oRadioItem:AddChild(oLabel)
+            oCol:AddChild(oRadioItem)
+            oRow:AddChild(oCol)
+            loop
+        endif
+
+        oLabel := WebExControl():New("label")
+        oLabel:AddClass("form-label small fw-semibold mb-1")
+        oLabel:SetAttr("for",cInputID)
+        oLabel:SetContent(jP["label"])
+        oCol:AddChild(oLabel)
+
+        do case
+            case (cType == "COMBO")
+                oInput := WebExControl():New("select")
+                oInput:SetFixedID(cInputID)
+                oInput:AddClass("form-select form-select-sm")
+                oInput:SetAttr("data-fwwebex-pb-field",cFieldKey)
+                oInput:SetAttr("data-fwwebex-pb-type","COMBO")
+                aOpts := jP["options"]
+                for nJ := 1 to Len(aOpts)
+                    if ("=" $ aOpts[nJ])
+                        aPair     := StrTokArr(aOpts[nJ],"=")
+                        cOptVal   := AllTrim(aPair[1])
+                        cOptLabel := if(Len(aPair) >= 2,AllTrim(aPair[2]),cOptVal)
+                        FWFreeArray(@aPair)
+                    else
+                        cOptVal   := AllTrim(aOpts[nJ])
+                        cOptLabel := cOptVal
+                    endif
+                    oOpt := WebExControl():New("option")
+                    oOpt:SetAttr("value",cOptVal)
+                    if (AllTrim(cValToChar(jP["default"])) == cOptVal)
+                        oOpt:SetAttr("selected","selected")
+                    endif
+                    oOpt:SetContent(cOptLabel)
+                    oInput:AddChild(oOpt)
+                next nJ
+                oCol:AddChild(oInput)
+
+            case (cType == "RADIO")
+                oRadioWrap := WebExDiv():New()
+                oRadioWrap:AddClass("fwwebex-pb-radio-group")
+                aOpts := jP["options"]
+                for nJ := 1 to Len(aOpts)
+                    if ("=" $ aOpts[nJ])
+                        aPair     := StrTokArr(aOpts[nJ],"=")
+                        cOptVal   := AllTrim(aPair[1])
+                        cOptLabel := if(Len(aPair) >= 2,AllTrim(aPair[2]),cOptVal)
+                        FWFreeArray(@aPair)
+                    else
+                        cOptVal   := AllTrim(aOpts[nJ])
+                        cOptLabel := cOptVal
+                    endif
+                    oRadioItem := WebExDiv():New()
+                    oRadioItem:AddClass("form-check form-check-inline mb-0")
+                    oInput := WebExControl():New("input")
+                    oInput:SetFixedID(cInputID + "_" + AllTrim(Str(nJ)))
+                    oInput:SetAttr("type","radio")
+                    oInput:SetAttr("name",cInputID)
+                    oInput:SetAttr("value",cOptVal)
+                    oInput:AddClass("form-check-input")
+                    oInput:SetAttr("data-fwwebex-pb-field",cFieldKey)
+                    oInput:SetAttr("data-fwwebex-pb-type","RADIO")
+                    if (AllTrim(cValToChar(jP["default"])) == cOptVal .or. (Empty(jP["default"]) .and. nJ == 1))
+                        oInput:SetAttr("checked","checked")
+                    endif
+                    oRadioLbl := WebExControl():New("label")
+                    oRadioLbl:AddClass("form-check-label small")
+                    oRadioLbl:SetAttr("for",cInputID + "_" + AllTrim(Str(nJ)))
+                    oRadioLbl:SetContent(cOptLabel)
+                    oRadioItem:AddChild(oInput)
+                    oRadioItem:AddChild(oRadioLbl)
+                    oRadioWrap:AddChild(oRadioItem)
+                next nJ
+                oCol:AddChild(oRadioWrap)
+
+            case (cType == "RANGE")
+                cInputType := if(jP["valueType"] == "D","date",if(jP["valueType"] == "N","number","text"))
+                cInputID2  := cInputID + "_ate"
+                cInputID   := cInputID + "_de"
+
+                oRangeRow := WebExDiv():New()
+                oRangeRow:AddClass("d-flex align-items-center gap-1")
+
+                oInput := WebExControl():New("input")
+                oInput:SetFixedID(cInputID)
+                oInput:SetAttr("type",cInputType)
+                oInput:AddClass("form-control form-control-sm")
+                oInput:SetAttr("value",jP["defaultFrom"])
+                oInput:SetAttr("placeholder","De")
+                oInput:SetAttr("data-fwwebex-pb-field",cFieldKey + "_DE")
+                oInput:SetAttr("data-fwwebex-pb-type","GET")
+
+                if (!Empty(cLookUp))
+                    oInput:SetAttr("data-fwwebex-lookup",cLookUp)
+                    oGrp := WebExDiv():New()
+                    oGrp:AddClass("input-group input-group-sm")
+                    oGrp:AddChild(oInput)
+                    oBtnLkp := WebExControl():New("button")
+                    oBtnLkp:SetAttr("type","button")
+                    oBtnLkp:AddClass("btn btn-outline-secondary btn-sm")
+                    oBtnLkp:SetAttr("data-fwwebex-lookup-btn",cLookUp)
+                    oBtnLkp:SetAttr("data-fwwebex-lookup-target",cInputID)
+                    oBtnLkp:SetAttr("title","Consulta Padrao (F3)")
+                    oBtnLkp:SetContent(::__BuildLookupSvg())
+                    oGrp:AddChild(oBtnLkp)
+                    oRangeRow:AddChild(oGrp)
+                else
+                    oRangeRow:AddChild(oInput)
+                endif
+
+                oSep := WebExControl():New("span")
+                oSep:AddClass("fwwebex-pb-range-sep")
+                oSep:SetContent("ate")
+                oRangeRow:AddChild(oSep)
+
+                oInput2 := WebExControl():New("input")
+                oInput2:SetFixedID(cInputID2)
+                oInput2:SetAttr("type",cInputType)
+                oInput2:AddClass("form-control form-control-sm")
+                oInput2:SetAttr("value",jP["defaultTo"])
+                oInput2:SetAttr("placeholder","Ate")
+                oInput2:SetAttr("data-fwwebex-pb-field",cFieldKey + "_ATE")
+                oInput2:SetAttr("data-fwwebex-pb-type","GET")
+
+                if (!Empty(cLookUp))
+                    oInput2:SetAttr("data-fwwebex-lookup",cLookUp)
+                    oGrp2 := WebExDiv():New()
+                    oGrp2:AddClass("input-group input-group-sm")
+                    oGrp2:AddChild(oInput2)
+                    oBtnLkp2 := WebExControl():New("button")
+                    oBtnLkp2:SetAttr("type","button")
+                    oBtnLkp2:AddClass("btn btn-outline-secondary btn-sm")
+                    oBtnLkp2:SetAttr("data-fwwebex-lookup-btn",cLookUp)
+                    oBtnLkp2:SetAttr("data-fwwebex-lookup-target",cInputID2)
+                    oBtnLkp2:SetAttr("title","Consulta Padrao (F3)")
+                    oBtnLkp2:SetContent(::__BuildLookupSvg())
+                    oGrp2:AddChild(oBtnLkp2)
+                    oRangeRow:AddChild(oGrp2)
+                else
+                    oRangeRow:AddChild(oInput2)
+                endif
+
+                oCol:AddChild(oRangeRow)
+
+            otherwise
+                cInputType := if(cType == "DATE","date",if(cType == "NUMBER","number","text"))
+                oInput := WebExControl():New("input")
+                oInput:SetFixedID(cInputID)
+                oInput:SetAttr("type",cInputType)
+                oInput:AddClass("form-control form-control-sm")
+                oInput:SetAttr("value",AllTrim(cValToChar(jP["default"])))
+                oInput:SetAttr("data-fwwebex-pb-field",cFieldKey)
+                oInput:SetAttr("data-fwwebex-pb-type",cType)
+
+                if (!Empty(cLookUp))
+                    oInput:SetAttr("data-fwwebex-lookup",cLookUp)
+                    oGrp := WebExDiv():New()
+                    oGrp:AddClass("input-group input-group-sm")
+                    oGrp:AddChild(oInput)
+                    oBtnLkp := WebExControl():New("button")
+                    oBtnLkp:SetAttr("type","button")
+                    oBtnLkp:AddClass("btn btn-outline-secondary btn-sm")
+                    oBtnLkp:SetAttr("data-fwwebex-lookup-btn",cLookUp)
+                    oBtnLkp:SetAttr("data-fwwebex-lookup-target",cInputID)
+                    oBtnLkp:SetAttr("title","Consulta Padrao (F3)")
+                    oBtnLkp:SetContent(::__BuildLookupSvg())
+                    oGrp:AddChild(oBtnLkp)
+                    oCol:AddChild(oGrp)
+                else
+                    oCol:AddChild(oInput)
+                endif
+        end case
+
+        oRow:AddChild(oCol)
+    next nI
+return(oRow)
+
+method Activate() class WebExParamBox
+    local cID as character
+    local jConfig := JSONObject():New() as json
+    local oBody as object
+    local oBtnClose as object
+    local oBtnConfirm as object
+    local oBtnReset as object
+    local oBtnTrigger as object
+    local oCard as object
+    local oContent as object
+    local oDialog as object
+    local oFeedback as object
+    local oFooter as object
+    local oHeader as object
+    local oInitScript as object
+    local oModal as object
+    local oRuntime as object
+    local oStyle as object
+    local oTitle as object
+
+    if (::lActivated)
+        return(self)
+    endif
+    ::lActivated := .T.
+
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+        ::SetFixedID(cID)
+    endif
+
+    WebExBrowseDispatcher():Register(self)
+
+    oStyle := WebExStyle():New()
+    oStyle:SetContent(::__BuildStyles())
+
+    oFeedback := WebExDiv():New()
+    oFeedback:SetFixedID(cID + "_feedback")
+
+    oBtnReset := WebExControl():New("button")
+    oBtnReset:SetFixedID(cID + "_reset")
+    oBtnReset:SetAttr("type","button")
+    oBtnReset:AddClass("btn btn-outline-secondary btn-sm")
+    oBtnReset:SetContent(::cResetLabel)
+
+    oBtnConfirm := WebExControl():New("button")
+    oBtnConfirm:SetFixedID(cID + "_confirm")
+    oBtnConfirm:SetAttr("type","button")
+    oBtnConfirm:AddClass("btn btn-primary btn-sm")
+    oBtnConfirm:SetContent(::cConfirmLabel)
+
+    if (::cMode == "MODAL")
+        oBtnTrigger := WebExControl():New("button")
+        oBtnTrigger:SetFixedID(cID + "_trigger")
+        oBtnTrigger:SetAttr("type","button")
+        oBtnTrigger:AddClass("btn btn-outline-primary btn-sm")
+        oBtnTrigger:SetContent(::cTriggerLabel)
+        ::AddChild(oBtnTrigger)
+
+        oModal := WebExDiv():New()
+        oModal:SetFixedID(cID + "_modal")
+        oModal:AddClass("modal fade")
+        oModal:SetAttr("tabindex","-1")
+        oModal:SetAttr("aria-hidden","true")
+
+        oDialog := WebExDiv():New()
+        oDialog:AddClass("modal-dialog modal-lg modal-dialog-centered")
+
+        oContent := WebExDiv():New()
+        oContent:AddClass("modal-content")
+
+        oHeader := WebExDiv():New()
+        oHeader:AddClass("modal-header py-2 px-3")
+        oTitle := WebExControl():New("h6")
+        oTitle:AddClass("modal-title mb-0")
+        oTitle:SetContent(::cTitle)
+        oHeader:AddChild(oTitle)
+
+        oBtnClose := WebExControl():New("button")
+        oBtnClose:SetAttr("type","button")
+        oBtnClose:AddClass("btn-close")
+        oBtnClose:SetAttr("data-bs-dismiss","modal")
+        oBtnClose:SetAttr("aria-label","Fechar")
+        oHeader:AddChild(oBtnClose)
+
+        oBody := WebExDiv():New()
+        oBody:AddClass("modal-body p-3")
+        oBody:AddChild(oFeedback)
+        oBody:AddChild(::__BuildFieldsContainer(cID))
+
+        oFooter := WebExDiv():New()
+        oFooter:AddClass("modal-footer py-2 px-3")
+        oFooter:AddChild(oBtnReset)
+        oFooter:AddChild(oBtnConfirm)
+
+        oContent:AddChild(oHeader)
+        oContent:AddChild(oBody)
+        oContent:AddChild(oFooter)
+        oDialog:AddChild(oContent)
+        oModal:AddChild(oDialog)
+        ::AddChild(oModal)
+    else
+        oCard := WebExDiv():New()
+        oCard:AddClass("fwwebex-pb-card")
+
+        oHeader := WebExDiv():New()
+        oHeader:AddClass("fwwebex-pb-header")
+        oTitle := WebExControl():New("span")
+        oTitle:AddClass("fw-semibold small")
+        oTitle:SetContent(::cTitle)
+        oHeader:AddChild(oTitle)
+
+        oBody := WebExDiv():New()
+        oBody:AddClass("fwwebex-pb-body")
+        oBody:AddChild(oFeedback)
+        oBody:AddChild(::__BuildFieldsContainer(cID))
+
+        oFooter := WebExDiv():New()
+        oFooter:AddClass("fwwebex-pb-footer")
+        oFooter:AddChild(oBtnReset)
+        oFooter:AddChild(oBtnConfirm)
+
+        oCard:AddChild(oHeader)
+        oCard:AddChild(oBody)
+        oCard:AddChild(oFooter)
+        ::AddChild(oCard)
+    endif
+
+    jConfig["id"]      := cID
+    jConfig["mode"]    := ::cMode
+    jConfig["bindF12"] := ::lBindF12
+
+    oRuntime := WebExScript():New()
+    oRuntime:SetContent(::__BuildRuntimeScript())
+
+    oInitScript := WebExScript():New()
+    oInitScript:SetContent("if(window.FWWebEx && window.FWWebEx.ParamBox){window.FWWebEx.ParamBox.mount(" + jConfig:ToJSON() + ");}")
+
+    FreeObj(@jConfig)
+return(self)

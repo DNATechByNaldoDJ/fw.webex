@@ -1,6 +1,6 @@
-# Catálogo de Exemplos — FWWebEx (`000` a `049`)
+# Catálogo de Exemplos — FWWebEx (`000` a `051`)
 
-Todos os exemplos oficiais do **fw.webex** estão organizados por pasta numérica (`000` a `049`) e podem ser executados individualmente (`u_FWWebExExample_NNN()`) ou pelo menu centralizador [`u_FWWebExExample_000()`](./000/README.md) (wrapper `u_FWWeb000()` para menu do Protheus).
+Todos os exemplos oficiais do **fw.webex** estão organizados por pasta numérica (`000` a `051`) e podem ser executados individualmente (`u_FWWebExExample_NNN()`) ou pelo menu centralizador [`u_FWWebExExample_000()`](./000/README.md) (wrapper `u_FWWeb000()` para menu do Protheus).
 
 ## Menu Principal & Ferramentas
 
@@ -8,7 +8,7 @@ Todos os exemplos oficiais do **fw.webex** estão organizados por pasta numéric
 | :--- | :--- | :--- | :--- |
 | `000` | Menu centralizador dos exemplos e utilitários (`u_FWWeb000`) | [README](./000/README.md) | [`fw.webex.example.000.tlpp`](./000/fw.webex.example.000.tlpp) |
 
-## TOTVS Features & FWWebEx.Browse (Fases 1 a 6)
+## TOTVS Features & FWWebEx.Browse (Fases 1 a 7)
 
 | Exemplo | Fase | Componente Principal | Documentação | Código-fonte |
 | :--- | :--- | :--- | :--- | :--- |
@@ -24,6 +24,8 @@ Todos os exemplos oficiais do **fw.webex** estão organizados por pasta numéric
 | `047` | Fase 5 | `WebExCalendar` (Agenda corporativa + Browse + Modal MVC) | [README](./047/README.md) | [`fw.webex.example.047.tlpp`](./047/fw.webex.example.047.tlpp) |
 | `048` | Fase 6 | `WebExTree` (`DBTree` com legendas `BR_*` e `SetIconMap`) + Browse | [README](./048/README.md) | [`fw.webex.example.048.tlpp`](./048/fw.webex.example.048.tlpp) |
 | `049` | Fase 6 | `WebExKanban` (Drag & Drop, WIP Limit e Modal `WebExFormView`) | [README](./049/README.md) | [`fw.webex.example.049.tlpp`](./049/fw.webex.example.049.tlpp) |
+| `050` | Fase 7 | `WebExLookup` (Consulta Padrão F3 / `SXB`) + `WebExFormView` | [README](./050/README.md) | [`fw.webex.example.050.tlpp`](./050/fw.webex.example.050.tlpp) |
+| `051` | Fase 7 | `WebExParamBox` (`ParamBox` / `Pergunte` `SX1`) + `WebExBrowse` | [README](./051/README.md) | [`fw.webex.example.051.tlpp`](./051/fw.webex.example.051.tlpp) |
 
 ## Demais Categorias (`001` a `037`)
 

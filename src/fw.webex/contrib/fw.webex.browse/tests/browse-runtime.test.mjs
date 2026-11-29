@@ -1282,3 +1282,218 @@ test("Tree.renderNodeIcon suporta legenda Protheus (BR_*), cor hex, classe CSS, 
     assert.match(render("CUSTOM_KEY", false, false, { CUSTOM_KEY: "BR_VERMELHO" }), /#dc3545/);
     assert.match(render("folder", true, true, {}), /<svg/);
 });
+
+const lookupRuntimeCode = await extractBeginContent("../../core/component/fw.webex.lookup.tlpp", "method __BuildRuntimeScript() class WebExLookup");
+const paramBoxRuntimeCode = await extractBeginContent("../../core/component/fw.webex.parambox.tlpp", "method __BuildRuntimeScript() class WebExParamBox");
+
+test("Lookup.buildTableMarkup renderiza colunas, linhas com destaque ativo e estado vazio escapando HTML", () => {
+    const windowObj = { FWWebEx: {} };
+    vm.runInNewContext(lookupRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const cols = [{ title: "Codigo", field: "CODIGO", align: "left" }, { title: "Nome", field: "NOME", align: "left" }];
+    const html = windowObj.FWWebEx.Lookup.buildTableMarkup(cols, [{ CODIGO: "000001", NOME: "DNA <Tech>" }], 0);
+    assert.match(html, /is-active/);
+    assert.match(html, /DNA &lt;Tech&gt;/);
+    const emptyHtml = windowObj.FWWebEx.Lookup.buildTableMarkup(cols, [], -1);
+    assert.match(emptyHtml, /Nenhum registro encontrado/);
+});
+
+test("Lookup.applyFillToForm preenche input alvo e campos irmaos via fillValues", () => {
+    const events = [];
+    const targetInput = {
+        value: "",
+        closest() { return formScope; },
+        dispatchEvent(ev) { events.push(ev.type); }
+    };
+    const nomeInput = { value: "", dispatchEvent() {} };
+    const formScope = {
+        querySelector(sel) {
+            if (sel.includes("C5_NOMCLI")) return nomeInput;
+            return null;
+        }
+    };
+    const windowObj = {
+        FWWebEx: {},
+        Event: function (type) { this.type = type; },
+        document: {
+            getElementById(id) { return id === "fv_fld_cli" ? targetInput : null; }
+        }
+    };
+    vm.runInNewContext(lookupRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.Lookup.applyFillToForm("fv_fld_cli", "000001", { C5_NOMCLI: "DNATech Ltda" });
+    assert.equal(targetInput.value, "000001");
+    assert.equal(nomeInput.value, "DNATech Ltda");
+    assert.deepEqual(events, ["input", "change", "blur"]);
+});
+
+test("Lookup.sendQuery usa FWWebEx.TWebChannel.onAdvplToJs e limpa listener apos resposta", async () => {
+    const listeners = new Set();
+    let sentEvent = "";
+    const windowObj = {
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs(fn) {
+                    listeners.add(fn);
+                    return () => listeners.delete(fn);
+                },
+                send(evt, content) {
+                    sentEvent = evt;
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn("FWWEBEX_LOOKUP_QUERY_RESULT", JSON.stringify({
+                            id: req.id, ok: true, rows: [{ CODIGO: "000001" }], total: 1, page: 1, totalPages: 1
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        }
+    };
+    vm.runInNewContext(lookupRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const res = await windowObj.FWWebEx.Lookup.sendQuery("lkp_1", { action: "query", term: "000001", orderField: "CODIGO" });
+    assert.equal(sentEvent, "FWWEBEX_LOOKUP_QUERY");
+    assert.equal(res.ok, true);
+    assert.equal(res.rows.length, 1);
+    assert.equal(listeners.size, 0);
+});
+
+test("ParamBox.collectValues e applyValues tratam GET, NUMBER, CHECK e RADIO", () => {
+    const fields = [
+        { getAttribute: (k) => k === "data-fwwebex-pb-field" ? "CLIENTE_DE" : "GET", value: "000001" },
+        { getAttribute: (k) => k === "data-fwwebex-pb-field" ? "VALOR_MIN" : "NUMBER", value: "1500.5" },
+        { getAttribute: (k) => k === "data-fwwebex-pb-field" ? "SOMENTE_VENC" : "CHECK", checked: true },
+        { getAttribute: (k) => k === "data-fwwebex-pb-field" ? "ORDEM" : "RADIO", value: "VALOR", checked: true }
+    ];
+    const windowObj = {
+        FWWebEx: {},
+        document: {
+            getElementById(id) {
+                return id === "pb_1_fields" ? { querySelectorAll: () => fields } : null;
+            }
+        }
+    };
+    vm.runInNewContext(paramBoxRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const vals = windowObj.FWWebEx.ParamBox.collectValues("pb_1");
+    assert.deepEqual({ ...vals }, { CLIENTE_DE: "000001", VALOR_MIN: 1500.5, SOMENTE_VENC: true, ORDEM: "VALOR" });
+
+    windowObj.FWWebEx.ParamBox.applyValues("pb_1", { CLIENTE_DE: "", VALOR_MIN: 0, SOMENTE_VENC: false, ORDEM: "VENCTO" });
+    assert.equal(fields[0].value, "");
+    assert.equal(fields[1].value, "0");
+    assert.equal(fields[2].checked, false);
+    assert.equal(fields[3].checked, false);
+});
+
+test("ParamBox.confirm envia FWWEBEX_PARAMBOX_ACTION via TWebChannel e recarrega reloadTargets", async () => {
+    const listeners = new Set();
+    const reloaded = [];
+    const fbSlot = { innerHTML: "" };
+    const windowObj = {
+        FWWebEx: {
+            Browse: {
+                reloadTargets(targets) { reloaded.push(...targets); }
+            },
+            TWebChannel: {
+                onAdvplToJs(fn) {
+                    listeners.add(fn);
+                    return () => listeners.delete(fn);
+                },
+                send(evt, content) {
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn("FWWEBEX_PARAMBOX_ACTION_RESULT", JSON.stringify({
+                            id: req.id, ok: true, message: "3 titulos encontrados", reloadTargets: ["brw_051_se1"]
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        },
+        document: {
+            getElementById(id) {
+                if (id === "pb_1_fields") return { querySelectorAll: () => [] };
+                if (id === "pb_1_feedback") return fbSlot;
+                return null;
+            }
+        }
+    };
+    vm.runInNewContext(paramBoxRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.ParamBox.mount({ id: "pb_1", mode: "INLINE", bindF12: false });
+    const res = await windowObj.FWWebEx.ParamBox.confirm("pb_1");
+    assert.equal(res.ok, true);
+    assert.deepEqual(reloaded, ["brw_051_se1"]);
+    assert.match(fbSlot.innerHTML, /3 titulos encontrados/);
+    assert.equal(listeners.size, 0);
+});
+
+const pageTlppSrc = await readFile(resolve(__dirname, "../../../core/component/fw.webex.page.tlpp"), "utf8");
+const mnemStart = pageTlppSrc.indexOf("FWWebEx.Mnemonics = (() => {");
+const mnemEnd = pageTlppSrc.indexOf("FWWebEx.Actions = (() => {", mnemStart);
+const pageRuntimeCode = pageTlppSrc.slice(mnemStart, mnemEnd);
+
+test("FWWebEx.Mnemonics converte &Letra em <u>Letra</u>, preserva && literal e aciona ALT+tecla", () => {
+    let clicked = "";
+    const btnSelect = {
+        tagName: "BUTTON",
+        textContent: "&Selecionar",
+        innerHTML: "",
+        attrs: {},
+        children: [],
+        disabled: false,
+        offsetParent: {},
+        matches: (s) => s.includes("button"),
+        hasAttribute: (k) => k in btnSelect.attrs,
+        setAttribute: (k, v) => { btnSelect.attrs[k] = v; },
+        getAttribute: (k) => btnSelect.attrs[k] || null,
+        focus() {},
+        click() { clicked = "Selecionar"; }
+    };
+    const keyListeners = [];
+    const doc = {
+        readyState: "complete",
+        body: {},
+        addEventListener(ev, fn) { if (ev === "keydown") keyListeners.push(fn); },
+        removeEventListener() {},
+        querySelectorAll(sel) {
+            if (sel === ".modal.show") return [];
+            if (sel.includes("button")) return [btnSelect];
+            if (sel.includes('data-fwwebex-accesskey="s"')) return [btnSelect];
+            return [];
+        }
+    };
+    const windowObj = {
+        document: doc,
+        FWWebEx: {},
+        CustomEvent: function (t, d) { this.type = t; this.detail = d && d.detail; }
+    };
+    vm.runInNewContext(pageRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: doc, FWWebEx: windowObj.FWWebEx,
+        setTimeout, clearTimeout, setInterval, clearInterval,
+        Promise, Date, Object, Array, String, Number, Error, JSON, Set, Map
+    });
+    const parsedEsc = windowObj.FWWebEx.Mnemonics.parseMnemonic("Salvar && &Fechar");
+    assert.equal(parsedEsc.key, "f");
+    assert.match(parsedEsc.html, /Salvar &amp; <u class="fwwebex-mnemonic"[^>]*>F<\/u>echar/);
+
+    windowObj.FWWebEx.Mnemonics.bind(doc);
+    assert.equal(btnSelect.getAttribute("data-fwwebex-accesskey"), "s");
+    assert.match(btnSelect.innerHTML, /<u class="fwwebex-mnemonic"[^>]*>S<\/u>elecionar/);
+
+    let prevented = false;
+    keyListeners.forEach((fn) => fn({ altKey: true, ctrlKey: false, metaKey: false, key: "s", preventDefault() { prevented = true; } }));
+    assert.equal(prevented, true);
+    assert.equal(clicked, "Selecionar");
+});

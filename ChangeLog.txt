@@ -2,8 +2,21 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Document examples 040-049 and enforce READMEs)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Add WebExLookup and WebExParamBox components)"
  */
+
+2026-11-29 14:51 UTC naldodj (Add WebExLookup and WebExParamBox components)
+  Add WebExLookup and WebExParamBox components
+    Introduce reusable F3 lookup and SX1-style parameter components with TWebChannel dispatch, form and browse integration, and examples 050–051. 
+    Add runtime contract tests and mnemonic shortcut support.
+      * include/fw.webex.browse.th
+      * src/fw.webex/contrib/fw.webex.browse/fw.webex.browse.dispatcher.tlpp
+      * src/fw.webex/contrib/fw.webex.browse/fw.webex.form.view.tlpp
+      * src/fw.webex/contrib/fw.webex.browse/README.md
+      * src/fw.webex/contrib/fw.webex.browse/tests/browse-runtime.test.mjs
+      * src/fw.webex/core/component/fw.webex.page.tlpp
+      * src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp
+      * src/fw.webex/tests/fw.webex.examples/README.md
 
 2026-11-29 13:15 UTC naldodj (Document examples 040-049 and enforce READMEs)
   Document examples 040-049 and enforce READMEs
