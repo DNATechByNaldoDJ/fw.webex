@@ -241,6 +241,24 @@ if (browseTh) {
     }
 }
 
+// 4.5: Verify every numeric example folder has a README.md
+const examplesDir = resolve(rootDir, "src/fw.webex/tests/fw.webex.examples");
+try {
+    const exEntries = await readdir(examplesDir, { withFileTypes: true });
+    for (const ent of exEntries) {
+        if (ent.isDirectory() && /^\d{3}$/.test(ent.name)) {
+            const readmePath = join(examplesDir, ent.name, "README.md");
+            try {
+                await readFile(readmePath, "utf8");
+            } catch {
+                errors.push(`[README] ${relative(rootDir, join(examplesDir, ent.name))}: missing README.md`);
+            }
+        }
+    }
+} catch {
+    // examplesDir not present
+}
+
 if (errors.length > 0) {
     console.error("FWWebEx static checks FAILED:");
     for (const err of errors) {
