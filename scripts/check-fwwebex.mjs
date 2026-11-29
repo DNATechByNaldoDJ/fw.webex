@@ -136,16 +136,46 @@ for (const file of [...tlppFiles, ...thFiles]) {
         errors.push(`[BRIDGE] ${rel}: calls jsToAdvpl() directly without using FWWebEx.TWebChannel bridge`);
     }
 
-    // Check W0004: every `for <var> :=` must be declared `local <var>` (or parameter) in the same method/function
+    // Check W0004 & W0003 (unused local variable in fw.webex.browse / core/component / examples 038+)
+    const checkW0003 = rel.includes("fw.webex.browse") || /fw\.webex\.(tabs|modal|wizard|calendar)\.tlpp$/.test(rel) || /fw\.webex\.example\.0(3[89]|4[0-9])\.tlpp$/.test(rel);
     const lines = content.split(/\r?\n/);
     let curFn = rel;
     let locals = new Set();
+    let declaredLocals = new Map(); // varLower -> { name, line }
+    let bodyLines = [];
+    let inContent = false;
+
+    const flushW0003 = () => {
+        if (!checkW0003 || declaredLocals.size === 0) return;
+        const bodyText = bodyLines.join("\n");
+        for (const [vLower, meta] of declaredLocals.entries()) {
+            const re = new RegExp(`\\b${vLower}\\b`, "i");
+            if (!re.test(bodyText)) {
+                errors.push(`[W0003] ${curFn} line ${meta.line}: local variable '${meta.name}' is never used`);
+            }
+        }
+    };
+
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
+        if (/^\s*beginContent\b/i.test(line)) {
+            inContent = true;
+            bodyLines.push(line);
+            continue;
+        }
+        if (/^\s*endContent\b/i.test(line)) {
+            inContent = false;
+            continue;
+        }
+        if (inContent) continue;
+
         const mFn = line.match(/^\s*(?:static\s+)?(?:user\s+)?(?:method|function|procedure)\s+([A-Za-z0-9_]+)\s*(?:\(([^)]*)\))?/i);
         if (mFn) {
+            flushW0003();
             curFn = `${rel}:${mFn[1]}`;
             locals = new Set();
+            declaredLocals = new Map();
+            bodyLines = [];
             if (mFn[2]) {
                 for (const v of extractDeclaredVars(mFn[2])) locals.add(v);
             }
@@ -153,14 +183,23 @@ for (const file of [...tlppFiles, ...thFiles]) {
         }
         const mLoc = line.match(/^\s*local\s+(.+)$/i);
         if (mLoc) {
-            for (const v of extractDeclaredVars(mLoc[1])) locals.add(v);
+            for (const v of extractDeclaredVars(mLoc[1])) {
+                locals.add(v);
+                declaredLocals.set(v, { name: v, line: i + 1 });
+            }
+            const assignIdx = mLoc[1].indexOf(":=");
+            if (assignIdx >= 0) {
+                bodyLines.push(mLoc[1].slice(assignIdx + 2).replace(/\/\/.*$/, ""));
+            }
             continue;
         }
+        bodyLines.push(line.replace(/\/\/.*$/, ""));
         const mFor = line.match(/^\s*for\s+([A-Za-z0-9_]+)\s*:=/i);
         if (mFor && !locals.has(mFor[1].toLowerCase())) {
             errors.push(`[W0004] ${curFn} line ${i + 1}: loop variable '${mFor[1]}' is not declared local`);
         }
     }
+    flushW0003();
 }
 
 // 4b: Cross-check JS event literals against include/fw.webex.browse.th #defines

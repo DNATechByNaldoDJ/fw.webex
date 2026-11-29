@@ -2,8 +2,16 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Use shared TWebChannel for component events)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Refresh browse details and polish DataTables)"
  */
+
+2026-11-29 12:13 UTC naldodj (Refresh browse details and polish DataTables)
+  Refresh browse details and polish DataTables
+    Update browse detail panels after successful actions, add compact theme-aware DataTables controls, and extend the checker to detect unused locals in selected modules.
+    * scripts/check-fwwebex.mjs
+    * src/fw.webex/contrib/fw.webex.browse/fw.webex.browse.tlpp
+    * src/fw.webex/contrib/fw.webex.browse/fw.webex.form.browse.tlpp
+    * src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.datatable.tlpp
 
 2026-11-29 11:04 UTC naldodj (Use shared TWebChannel for component events)
   Use shared TWebChannel for component events

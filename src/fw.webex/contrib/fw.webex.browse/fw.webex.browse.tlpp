@@ -1240,6 +1240,9 @@ method __RuntimeScript() class WebExBrowse
                         if (res && res.refresh) {
                             table.ajax.reload(null, false);
                         }
+                        if (detailsEl && res && typeof res.detailsHtml === 'string') {
+                            detailsEl.innerHTML = res.detailsHtml;
+                        }
                         if (res && Array.isArray(res.reloadTargets)) {
                             reloadTargets(res.reloadTargets);
                         }
@@ -1312,6 +1315,9 @@ method __RuntimeScript() class WebExBrowse
                     if (res && res.refresh) {
                         table.ajax.reload(null, false);
                     }
+                    if (detailsEl && res && typeof res.detailsHtml === 'string') {
+                        detailsEl.innerHTML = res.detailsHtml;
+                    }
                     if (res && Array.isArray(res.reloadTargets)) {
                         reloadTargets(res.reloadTargets);
                     }
@@ -1343,6 +1349,9 @@ method __RuntimeScript() class WebExBrowse
                         }
                         if (res && res.refresh) {
                             table.ajax.reload(null, false);
+                        }
+                        if (detailsEl && res && typeof res.detailsHtml === 'string') {
+                            detailsEl.innerHTML = res.detailsHtml;
                         }
                         if (res && Array.isArray(res.reloadTargets)) {
                             reloadTargets(res.reloadTargets);
