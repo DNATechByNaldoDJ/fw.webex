@@ -1501,6 +1501,127 @@ static function FWWebExScripts() as character
         * - Registro generico de acoes declarativas via data-fwwebex-action
         * - Evita onclick inline
         **********************************************************************/
+
+        /***********************************************************************
+        * FWWebEx.Mnemonics
+        * - Converte "&Letra" (padrao desktop Protheus) em atalho sublinhado
+        *   (<u>L</u>) e ativa execucao via ALT+<Tecla>
+        * - Suporta escape duplo "&&" -> "&" literal
+        * - Prioriza modais abertos (.modal.show) sobre a pagina de fundo
+        **********************************************************************/
+        FWWebEx.Mnemonics = (() => {
+            const SELECTOR = 'button, a.btn, [role="button"], label[for], .nav-link, [data-fwwebex-mnemonic]';
+            let listenerBound = false;
+
+            function escapeHtml(text) {
+                return String(text == null ? '' : text)
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+            }
+
+            function parseMnemonic(rawText) {
+                const text = String(rawText == null ? '' : rawText);
+                let out = '';
+                let key = '';
+                let i = 0;
+                while (i < text.length) {
+                    const ch = text[i];
+                    if (ch === '&') {
+                        if (i + 1 < text.length && text[i + 1] === '&') {
+                            out += '&amp;';
+                            i += 2;
+                            continue;
+                        }
+                        if (!key && i + 1 < text.length && /[A-Za-z0-9]/.test(text[i + 1])) {
+                            key = text[i + 1].toLowerCase();
+                            out += '<u class="fwwebex-mnemonic" style="text-underline-offset:2px;">' + escapeHtml(text[i + 1]) + '</u>';
+                            i += 2;
+                            continue;
+                        }
+                    }
+                    out += escapeHtml(ch);
+                    i += 1;
+                }
+                return { key, html: out };
+            }
+
+            function processElement(el) {
+                if (!el || el.__fwwebexMnemonicBound) return;
+                if (el.children && el.children.length > 0 && !el.hasAttribute('data-fwwebex-mnemonic')) return;
+                const raw = el.textContent;
+                if (!raw || raw.indexOf('&') === -1) return;
+                const parsed = parseMnemonic(raw);
+                if (!parsed.key && raw.indexOf('&&') === -1) return;
+                el.__fwwebexMnemonicBound = true;
+                el.innerHTML = parsed.html;
+                if (parsed.key) {
+                    el.setAttribute('data-fwwebex-accesskey', parsed.key);
+                    el.setAttribute('accesskey', parsed.key);
+                }
+            }
+
+            function isVisible(el) {
+                if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+                if (typeof el.offsetParent !== 'undefined') {
+                    const cs = typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(el) : null;
+                    if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+                    if (el.offsetParent === null && (!cs || cs.position !== 'fixed')) return false;
+                }
+                return true;
+            }
+
+            function findTarget(key) {
+                if (typeof document === 'undefined') return null;
+                const modals = document.querySelectorAll ? Array.from(document.querySelectorAll('.modal.show')) : [];
+                const scopes = modals.length > 0 ? [modals[modals.length - 1], document] : [document];
+                const q = '[data-fwwebex-accesskey="' + key + '"]';
+                for (let s = 0; s < scopes.length; s += 1) {
+                    const candidates = scopes[s].querySelectorAll ? scopes[s].querySelectorAll(q) : [];
+                    for (let c = 0; c < candidates.length; c += 1) {
+                        if (isVisible(candidates[c])) return candidates[c];
+                    }
+                }
+                return null;
+            }
+
+            function onKeyDown(ev) {
+                if (!ev || !ev.altKey || ev.ctrlKey || ev.metaKey) return;
+                const key = String(ev.key || '').toLowerCase();
+                if (!/^[a-z0-9]$/.test(key)) return;
+                const target = findTarget(key);
+                if (!target) return;
+                ev.preventDefault();
+                if (target.tagName && target.tagName.toUpperCase() === 'LABEL') {
+                    const forId = target.getAttribute('for');
+                    const inputEl = forId && document.getElementById ? document.getElementById(forId) : null;
+                    if (inputEl && typeof inputEl.focus === 'function') {
+                        inputEl.focus();
+                        return;
+                    }
+                }
+                if (typeof target.focus === 'function') target.focus();
+                if (typeof target.click === 'function') target.click();
+            }
+
+            function bind(rootNode = document) {
+                if (!rootNode) return;
+                if (rootNode.matches && rootNode.matches(SELECTOR)) {
+                    processElement(rootNode);
+                }
+                if (rootNode.querySelectorAll) {
+                    rootNode.querySelectorAll(SELECTOR).forEach(processElement);
+                }
+                if (!listenerBound && typeof document !== 'undefined' && document.addEventListener) {
+                    document.addEventListener('keydown', onKeyDown);
+                    listenerBound = true;
+                }
+            }
+
+            return { parseMnemonic, processElement, findTarget, onKeyDown, bind };
+        })();
+
         FWWebEx.Actions = (() => {
 
             const registry = {};
@@ -2317,7 +2438,9 @@ static function FWWebExScripts() as character
 
                 FWWebEx.Events.on('FWWebEx:ui:ready', function () {
                     FWWebEx.Actions.bind(document);
+                    FWWebEx.Mnemonics.bind(document);
                 });
+                FWWebEx.Mnemonics.bind(document);
 
                 if (
                     config.actions.observeMutations !== false &&
@@ -2330,6 +2453,7 @@ static function FWWebExScripts() as character
                             mutation.addedNodes.forEach(function(node) {
                                 if (node.nodeType === 1) {
                                     FWWebEx.Actions.bind(node);
+                                    FWWebEx.Mnemonics.bind(node);
                                 }
                             });
                         });
