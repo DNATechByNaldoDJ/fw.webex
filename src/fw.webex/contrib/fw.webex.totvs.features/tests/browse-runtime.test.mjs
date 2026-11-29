@@ -348,7 +348,7 @@ test("openModal atualiza titulo e exibe instancia Bootstrap Modal", () => {
         }
     };
     vm.runInNewContext(runtimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Map, Object, Array, String, Number, Error, JSON
     });
     const ok = windowObj.FWWebEx.Browse.openModal("modal_itens", "Itens do Pedido PV0002");
@@ -370,7 +370,7 @@ test("renderRowActions gera botoes vinculados a linha com data-key", () => {
         }
     };
     vm.runInNewContext(runtimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Map, Object, Array, String, Number, Error, JSON
     });
     const html = windowObj.FWWebEx.Browse.renderRowActions("brw_043", 2);
@@ -419,7 +419,7 @@ test("showFeedback renderiza alerta contextual no slot HEADER/FOOTER", () => {
         }
     };
     vm.runInNewContext(runtimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Map, Object, Array, String, Number, Error, JSON
     });
     const ok = windowObj.FWWebEx.Browse.showFeedback("brw_fb", "Titulos ja baixados nao podem ser marcados.", "warning");
@@ -442,7 +442,7 @@ test("showFeedback delega para FWWebExAlert quando modo e POPUP", () => {
         }
     };
     vm.runInNewContext(runtimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Map, Object, Array, String, Number, Error, JSON
     });
     const ok = windowObj.FWWebEx.Browse.showFeedback("brw_pop", "Acao bloqueada.", "warning");
@@ -509,7 +509,7 @@ const chartRuntimeCode = await extractBeginContent("fw.webex.chart.tlpp", "metho
 test("FormView.collectValues extrai campos C, N e L com tipagem correta", () => {
     const windowObj = { FWWebEx: {} };
     vm.runInNewContext(formViewRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const fakeForm = {
@@ -533,7 +533,7 @@ test("FormView.applyFieldValidation aplica classes is-invalid/is-valid e mensage
         document: { getElementById: (id) => id === "fld1_fb" ? fb : null }
     };
     vm.runInNewContext(formViewRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const inputEl = {
@@ -568,7 +568,7 @@ test("FormView.sendEvent envia FWWEBEX_FORMVIEW_SUBMIT e recebe resposta correla
     };
     const windowObj = { FWWebEx: {}, twebchannel: ws };
     vm.runInNewContext(formViewRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const res = await windowObj.FWWebEx.FormView.sendEvent(
@@ -609,7 +609,7 @@ test("Chart.resolveTheme prioriza --totvs-red no tema SUNSET e faz fallback para
 test("Chart.formatValue formata valores monetarios e percentuais conforme mascara", () => {
     const windowObj = { FWWebEx: {} };
     vm.runInNewContext(chartRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     assert.match(windowObj.FWWebEx.Chart.formatValue(1250.5, "R$ @E 999,999.99"), /^R\$ 1\.250,50$/);
@@ -656,7 +656,7 @@ test("Chart.mount registra clique interativo via TWebChannel e recarrega reloadT
         getComputedStyle: () => ({ getPropertyValue: () => "" })
     };
     vm.runInNewContext(chartRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     windowObj.FWWebEx.Chart.mount("ch_1", {
@@ -706,7 +706,7 @@ test("Chart.mount com engine APEXCHARTS inicializa ApexCharts e dispara clique i
         getComputedStyle: () => ({ getPropertyValue: () => "" })
     };
     vm.runInNewContext(chartRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     windowObj.FWWebEx.Chart.mount("ch_apex", {
@@ -735,7 +735,7 @@ test("Chart.mount com engine SVG renderiza SVG vetorial para bar/pie/line sem CD
         getComputedStyle: () => ({ getPropertyValue: (k) => k === "--totvs-red" ? "#c62828" : "" })
     };
     vm.runInNewContext(chartRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const hBar = windowObj.FWWebEx.Chart.mount("ch_svg", {
@@ -780,7 +780,7 @@ test("Chart.mount faz fallback automatico para SVG quando CDN Chart.js esta offl
         getComputedStyle: () => ({ getPropertyValue: () => "" })
     };
     vm.runInNewContext(chartRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const handle = windowObj.FWWebEx.Chart.mount("ch_off", {
@@ -803,7 +803,7 @@ test("FormView.loadValues preenche campos C, N, select e checkbox e limpa valida
         document: { getElementById: (id) => id === "fv_modal" ? host : null }
     };
     vm.runInNewContext(formViewRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const ok = windowObj.FWWebEx.FormView.loadValues("fv_modal", { C5_NUM: "PV0101", C5_DESCONT: 5, C5_APROV: true });
@@ -853,7 +853,7 @@ test("Wizard.goToStep alterna etapas, atualiza pills e alterna botoes Avancar/Fi
     };
     const windowObj = { FWWebEx: {}, document: { getElementById: (id) => id === "wiz_1" ? host : null } };
     vm.runInNewContext(wizardRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     windowObj.FWWebEx.Wizard.bind("wiz_1", 2);
@@ -886,7 +886,7 @@ test("Wizard.sendEvent envia FWWEBEX_WIZARD_STEP e recebe resposta correlacionad
     };
     const windowObj = { FWWebEx: {}, twebchannel: ws };
     vm.runInNewContext(wizardRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const res = await windowObj.FWWebEx.Wizard.sendEvent({ targetId: "wiz_1", action: "NEXT", step: 1 });
@@ -898,7 +898,7 @@ test("Wizard.sendEvent envia FWWEBEX_WIZARD_STEP e recebe resposta correlacionad
 test("Calendar.buildMonthMarkup gera grade mensal com dias e eventos coloridos", () => {
     const windowObj = { FWWebEx: {} };
     vm.runInNewContext(calendarRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const html = windowObj.FWWebEx.Calendar.buildMonthMarkup("cal_1", 2026, 11, [
@@ -924,7 +924,7 @@ test("Calendar.changeMonth avanca mes e vira ano corretamente", () => {
         }
     };
     vm.runInNewContext(calendarRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     windowObj.FWWebEx.Calendar.mount("cal_1", { year: 2026, month: 12, events: [] });
@@ -996,7 +996,7 @@ test("FormView.sendEvent prioriza bridge FWWebEx.TWebChannel quando disponivel",
         }
     };
     vm.runInNewContext(formViewRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const res = await windowObj.FWWebEx.FormView.sendEvent(
@@ -1033,7 +1033,7 @@ test("Todos os runtimes coexistem no mesmo bridge FWWebEx.TWebChannel sem colisa
         }
     };
     const ctx = {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     };
     vm.runInNewContext(formViewRuntimeCode, ctx);
@@ -1076,7 +1076,7 @@ test("FormView.sendEvent usa FWWebEx.TWebChannel.send sem forceReconnect (preser
         }
     };
     vm.runInNewContext(formViewRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const res = await windowObj.FWWebEx.FormView.sendEvent(
@@ -1097,7 +1097,7 @@ const kanbanRuntimeCode = await extractBeginContent("../../core/component/fw.web
 test("Tree.buildTreeMarkup gera estrutura hierarquica com toggle e no selecionado", () => {
     const windowObj = { FWWebEx: {} };
     vm.runInNewContext(treeRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const html = windowObj.FWWebEx.Tree.buildTreeMarkup("tr_1", [
@@ -1114,7 +1114,7 @@ test("Tree.buildTreeMarkup gera estrutura hierarquica com toggle e no selecionad
 test("Tree.filterNodes filtra itens preservando ancestrais expandidos", () => {
     const windowObj = { FWWebEx: {} };
     vm.runInNewContext(treeRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const filtered = windowObj.FWWebEx.Tree.filterNodes([
@@ -1153,7 +1153,7 @@ test("Tree.sendAction usa bridge FWWebEx.TWebChannel e limpa listener apos respo
         }
     };
     vm.runInNewContext(treeRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const res = await windowObj.FWWebEx.Tree.sendAction("tr_1", { action: "SELECT", cargo: "PI-2000" });
@@ -1165,7 +1165,7 @@ test("Tree.sendAction usa bridge FWWebEx.TWebChannel e limpa listener apos respo
 test("Kanban.buildBoardMarkup gera colunas com indicador WIP e cards com prioridade", () => {
     const windowObj = { FWWebEx: {} };
     vm.runInNewContext(kanbanRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const html = windowObj.FWWebEx.Kanban.buildBoardMarkup("kb_1", [
@@ -1210,7 +1210,7 @@ test("Kanban.moveCard persiste movimento quando Protheus aprova via FWWebEx.TWeb
         }
     };
     vm.runInNewContext(kanbanRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     windowObj.FWWebEx.Kanban.mount("kb_1", {
@@ -1254,7 +1254,7 @@ test("Kanban.moveCard reverte card para coluna de origem quando servidor bloquei
         }
     };
     vm.runInNewContext(kanbanRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     windowObj.FWWebEx.Kanban.mount("kb_1", {
@@ -1271,7 +1271,7 @@ test("Kanban.moveCard reverte card para coluna de origem quando servidor bloquei
 test("Tree.renderNodeIcon suporta legenda Protheus (BR_*), cor hex, classe CSS, imagem e iconMap customizado", () => {
     const windowObj = { FWWebEx: {} };
     vm.runInNewContext(treeRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const render = windowObj.FWWebEx.Tree.renderNodeIcon;
@@ -1289,7 +1289,7 @@ const paramBoxRuntimeCode = await extractBeginContent("../../core/component/fw.w
 test("Lookup.buildTableMarkup renderiza colunas, linhas com destaque ativo e estado vazio escapando HTML", () => {
     const windowObj = { FWWebEx: {} };
     vm.runInNewContext(lookupRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const cols = [{ title: "Codigo", field: "CODIGO", align: "left" }, { title: "Nome", field: "NOME", align: "left" }];
@@ -1322,7 +1322,7 @@ test("Lookup.applyFillToForm preenche input alvo e campos irmaos via fillValues"
         }
     };
     vm.runInNewContext(lookupRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     windowObj.FWWebEx.Lookup.applyFillToForm("fv_fld_cli", "000001", { C5_NOMCLI: "DNATech Ltda" });
@@ -1355,7 +1355,7 @@ test("Lookup.sendQuery usa FWWebEx.TWebChannel.onAdvplToJs e limpa listener apos
         }
     };
     vm.runInNewContext(lookupRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const res = await windowObj.FWWebEx.Lookup.sendQuery("lkp_1", { action: "query", term: "000001", orderField: "CODIGO" });
@@ -1381,7 +1381,7 @@ test("ParamBox.collectValues e applyValues tratam GET, NUMBER, CHECK e RADIO", (
         }
     };
     vm.runInNewContext(paramBoxRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     const vals = windowObj.FWWebEx.ParamBox.collectValues("pb_1");
@@ -1428,7 +1428,7 @@ test("ParamBox.confirm envia FWWEBEX_PARAMBOX_ACTION via TWebChannel e recarrega
         }
     };
     vm.runInNewContext(paramBoxRuntimeCode, {
-        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
         Promise, Date, Object, Array, String, Number, Error, JSON
     });
     windowObj.FWWebEx.ParamBox.mount({ id: "pb_1", mode: "INLINE", bindF12: false });
@@ -1496,4 +1496,130 @@ test("FWWebEx.Mnemonics converte &Letra em <u>Letra</u>, preserva && literal e a
     keyListeners.forEach((fn) => fn({ altKey: true, ctrlKey: false, metaKey: false, key: "s", preventDefault() { prevented = true; } }));
     assert.equal(prevented, true);
     assert.equal(clicked, "Selecionar");
+});
+
+const timelineRuntimeCode = await extractBeginContent("../../core/component/fw.webex.timeline.tlpp", "method __RuntimeScript() class WebExTimeline");
+
+test("Timeline.filterItems e buildTimelineMarkup filtram por status/texto e escapam HTML", () => {
+    const windowObj = { FWWebEx: {}, document: {} };
+    vm.runInNewContext(timelineRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const items = [
+        { id: "ev1", dateTime: "29/11/2026 09:00", title: "Pedido <Criado>", description: "Inclusao SC5", user: "admin", status: "INFO", badge: "Inclusao" },
+        { id: "ev2", dateTime: "29/11/2026 10:15", title: "NF-e Autorizada", description: "SEFAZ OK", user: "faturamento", status: "SUCCESS", badge: "SEFAZ" }
+    ];
+    const onlySuccess = windowObj.FWWebEx.Timeline.filterItems(items, "sefaz", "SUCCESS");
+    assert.equal(onlySuccess.length, 1);
+    assert.equal(onlySuccess[0].id, "ev2");
+
+    const html = windowObj.FWWebEx.Timeline.buildTimelineMarkup({ emptyText: "Vazio" }, items, "ev1");
+    assert.match(html, /Pedido &lt;Criado&gt;/);
+    assert.match(html, /is-selected/);
+    assert.match(html, /status-success/);
+});
+
+test("Timeline.onSelectItem envia FWWEBEX_TIMELINE_ACTION via TWebChannel e recarrega reloadTargets", async () => {
+    const listeners = new Set();
+    const reloaded = [];
+    const listEl = { innerHTML: "", querySelectorAll: () => [] };
+    const countEl = { textContent: "" };
+    const fbSlot = { innerHTML: "" };
+    const windowObj = {
+        FWWebEx: {
+            Browse: { reloadTargets(t) { reloaded.push(...t); } },
+            TWebChannel: {
+                onAdvplToJs(fn) {
+                    listeners.add(fn);
+                    return () => listeners.delete(fn);
+                },
+                send(evt, content) {
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn("FWWEBEX_TIMELINE_ACTION_RESULT", JSON.stringify({
+                            id: req.id, ok: true, message: "Etapa selecionada", reloadTargets: ["brw_052"]
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        },
+        document: {
+            getElementById(id) {
+                if (id === "tl_1_list") return listEl;
+                if (id === "tl_1_count") return countEl;
+                if (id === "tl_1_feedback") return fbSlot;
+                return null;
+            }
+        }
+    };
+    vm.runInNewContext(timelineRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.Timeline.mount({
+        id: "tl_1",
+        reloadTargets: ["brw_052"],
+        items: [{ id: "ev1", dateTime: "29/11/2026", title: "Etapa 1", status: "INFO" }]
+    });
+    const res = await windowObj.FWWebEx.Timeline.onSelectItem("tl_1", "ev1");
+    assert.equal(res.ok, true);
+    assert.deepEqual(reloaded, ["brw_052"]);
+    assert.match(fbSlot.innerHTML, /Etapa selecionada/);
+    assert.equal(listeners.size, 0);
+});
+
+const uploadRuntimeCode = await extractBeginContent("../../core/component/fw.webex.upload.tlpp", "method __RuntimeScript() class WebExUpload");
+
+test("Upload.validateFile e sliceBase64Chunks validam extensao/tamanho e particionam Base64", () => {
+    const windowObj = { FWWebEx: {}, document: {} };
+    vm.runInNewContext(uploadRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const cfg = { accept: ".xml,.pdf", maxFileSizeMB: 2, maxFiles: 3 };
+    assert.equal(windowObj.FWWebEx.Upload.validateFile({ name: "nfe.xml", size: 1024, type: "text/xml" }, cfg, 0).ok, true);
+    assert.equal(windowObj.FWWebEx.Upload.validateFile({ name: "script.exe", size: 1024, type: "" }, cfg, 0).ok, false);
+    assert.equal(windowObj.FWWebEx.Upload.validateFile({ name: "grande.pdf", size: 3 * 1024 * 1024, type: "application/pdf" }, cfg, 0).ok, false);
+    assert.equal(windowObj.FWWebEx.Upload.validateFile({ name: "extra.pdf", size: 100, type: "application/pdf" }, cfg, 3).ok, false);
+
+    const chunks = windowObj.FWWebEx.Upload.sliceBase64Chunks("A".repeat(2500), 1024);
+    assert.equal(chunks.length, 3);
+    assert.equal(chunks.join("").length, 2500);
+});
+
+test("Upload.sendChunk envia FWWEBEX_UPLOAD_CHUNK via TWebChannel e recebe confirmacao", async () => {
+    const listeners = new Set();
+    const windowObj = {
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs(fn) {
+                    listeners.add(fn);
+                    return () => listeners.delete(fn);
+                },
+                send(evt, content) {
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn("FWWEBEX_UPLOAD_CHUNK_RESULT", JSON.stringify({
+                            id: req.id, ok: true, done: true, fileName: req.fileName
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        },
+        document: {}
+    };
+    vm.runInNewContext(uploadRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const res = await windowObj.FWWebEx.Upload.sendChunk("up_1", {
+        action: "CHUNK", uploadId: "u1", fileName: "nota.xml", chunkIndex: 0, totalChunks: 1, chunkData: "PD94bWw+"
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.done, true);
+    assert.equal(res.fileName, "nota.xml");
+    assert.equal(listeners.size, 0);
 });

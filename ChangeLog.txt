@@ -2,8 +2,28 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Improve form label associations)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Add timeline and offline upload components)"
  */
+
+2026-11-29 19:09 UTC naldodj (Add timeline and offline upload components)
+  Add timeline and offline upload components
+    Introduce reusable WebExTimeline and chunked WebExUpload components with TWebChannel events, plus examples 052/053 and runtime contract tests.
+    Update the example catalog, patch manifests, and temporary-file ignore rules.
+      * .gitignore
+      + src/fw.webex/core/component/fw.webex.timeline.tlpp
+      + src/fw.webex/core/component/fw.webex.upload.tlpp
+      + src/fw.webex/tests/fw.webex.examples/052/fw.webex.example.052.tlpp
+      + src/fw.webex/tests/fw.webex.examples/052/README.md
+      + src/fw.webex/tests/fw.webex.examples/053/fw.webex.example.053.tlpp
+      + src/fw.webex/tests/fw.webex.examples/053/README.md
+      * bin/patches/makepatch.lst
+      * include/fw.webex.browse.th
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.browse.dispatcher.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/README.md
+      * src/fw.webex/contrib/fw.webex.totvs.features/tests/browse-runtime.test.mjs
+      * src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp
+      * src/fw.webex/tests/fw.webex.examples/README.md
+      * bin/patches/makepatch.txt
 
 2026-11-29 16:50 UTC naldodj (Improve form label associations)
   Improve form label associations

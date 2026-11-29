@@ -1,6 +1,6 @@
-# Catálogo de Exemplos — FWWebEx (`000` a `051`)
+# Catálogo de Exemplos — FWWebEx (`000` a `053`)
 
-Todos os exemplos oficiais do **fw.webex** estão organizados por pasta numérica (`000` a `051`) e podem ser executados individualmente (`u_FWWebExExample_NNN()`) ou pelo menu centralizador [`u_FWWebExExample_000()`](./000/README.md) (wrapper `u_FWWeb000()` para menu do Protheus).
+Todos os exemplos oficiais do **fw.webex** estão organizados por pasta numérica (`000` a `053`) e podem ser executados individualmente (`u_FWWebExExample_NNN()`) ou pelo menu centralizador [`u_FWWebExExample_000()`](./000/README.md) (wrapper `u_FWWeb000()` para menu do Protheus).
 
 ## Menu Principal & Ferramentas
 
@@ -8,7 +8,7 @@ Todos os exemplos oficiais do **fw.webex** estão organizados por pasta numéric
 | :--- | :--- | :--- | :--- |
 | `000` | Menu centralizador dos exemplos e utilitários (`u_FWWeb000`) | [README](./000/README.md) | [`fw.webex.example.000.tlpp`](./000/fw.webex.example.000.tlpp) |
 
-## TOTVS Features & FWWebEx.Browse (Fases 1 a 7)
+## TOTVS Features & FWWebEx.Browse (Fases 1 a 8)
 
 | Exemplo | Fase | Componente Principal | Documentação | Código-fonte |
 | :--- | :--- | :--- | :--- | :--- |
@@ -26,6 +26,8 @@ Todos os exemplos oficiais do **fw.webex** estão organizados por pasta numéric
 | `049` | Fase 6 | `WebExKanban` (Drag & Drop, WIP Limit e Modal `WebExFormView`) | [README](./049/README.md) | [`fw.webex.example.049.tlpp`](./049/fw.webex.example.049.tlpp) |
 | `050` | Fase 7 | `WebExLookup` (Consulta Padrão F3 / `SXB`) + `WebExFormView` | [README](./050/README.md) | [`fw.webex.example.050.tlpp`](./050/fw.webex.example.050.tlpp) |
 | `051` | Fase 7 | `WebExParamBox` (`ParamBox` / `Pergunte` `SX1`) + `WebExBrowse` | [README](./051/README.md) | [`fw.webex.example.051.tlpp`](./051/fw.webex.example.051.tlpp) |
+| `052` | Fase 8 | `WebExTimeline` (Linha do Tempo de Auditoria / Workflow) + `WebExBrowse` | [README](./052/README.md) | [`fw.webex.example.052.tlpp`](./052/fw.webex.example.052.tlpp) |
+| `053` | Fase 8 | `WebExUpload` (Dropzone Chunked Base64 via `TWebChannel`) + `WebExBrowse` | [README](./053/README.md) | [`fw.webex.example.053.tlpp`](./053/fw.webex.example.053.tlpp) |
 
 ## Demais Categorias (`001` a `037`)
 

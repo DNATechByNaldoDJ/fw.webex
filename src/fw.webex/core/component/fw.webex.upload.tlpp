@@ -1,0 +1,676 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExUpload - Dropzone Offline de Upload Chunked (Base64) via TWebChannel
+100% HTML/CSS/JS puro (zero CDN externo, sem REST obrigatorio), multi-tema e acessivel.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.browse.th"
+
+class WebExUpload from WebExDiv
+
+    public data aReloadTargets as array
+    public data bOnChunk       as codeblock
+    public data bOnComplete    as codeblock
+    public data bOnRemove      as codeblock
+    public data cAccept        as character
+    public data cFeedbackMode  as character
+    public data cSubtitle      as character
+    public data cTargetDir     as character
+    public data cTitle         as character
+    public data jUploads       as json
+    public data lAutoUpload    as logical
+    public data lMultiple      as logical
+    public data nChunkSizeKB   as numeric
+    public data nMaxFileSizeMB as numeric
+    public data nMaxFiles      as numeric
+
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method SetTitle(cTitle as character,cSubtitle as character) as object
+    public method SetAccept(cAccept as character) as object
+    public method SetMaxFileSizeMB(nMaxMB as numeric) as object
+    public method SetMaxFiles(nMaxFiles as numeric) as object
+    public method SetChunkSizeKB(nChunkKB as numeric) as object
+    public method SetMultiple(lMultiple as logical) as object
+    public method SetAutoUpload(lAuto as logical) as object
+    public method SetTargetDir(cDir as character) as object
+    public method SetFeedbackMode(cMode as character) as object
+
+    public method AddReloadTarget(cTargetID as character) as object
+    public method SetOnChunk(bOnChunk as codeblock) as object
+    public method SetOnComplete(bOnComplete as codeblock) as object
+    public method SetOnRemove(bOnRemove as codeblock) as object
+
+    public method Activate() as object
+    public method HandleUploadRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExUpload
+    paramtype 1 var cTitle    as character optional default "Upload de Arquivos"
+    paramtype 2 var cSubtitle as character optional default ""
+
+    ::aReloadTargets := Array(0)
+    ::cAccept        := ""
+    ::cFeedbackMode  := "HEADER"
+    ::cSubtitle      := cSubtitle
+    ::cTargetDir     := ""
+    ::cTitle         := cTitle
+    ::jUploads       := JSONObject():New()
+    ::lAutoUpload    := .T.
+    ::lMultiple      := .T.
+    ::nChunkSizeKB   := 64
+    ::nMaxFileSizeMB := 10
+    ::nMaxFiles      := 5
+
+    _Super:New()
+    ::AddClass("fwwebex-upload card shadow-sm border-0")
+return(self)
+
+method SetTitle(cTitle,cSubtitle) class WebExUpload
+    paramtype 1 var cTitle    as character
+    paramtype 2 var cSubtitle as character optional default ::cSubtitle
+    ::cTitle    := cTitle
+    ::cSubtitle := cSubtitle
+return(self)
+
+method SetAccept(cAccept) class WebExUpload
+    paramtype 1 var cAccept as character
+    ::cAccept := AllTrim(cAccept)
+return(self)
+
+method SetMaxFileSizeMB(nMaxMB) class WebExUpload
+    paramtype 1 var nMaxMB as numeric
+    ::nMaxFileSizeMB := Max(1,nMaxMB)
+return(self)
+
+method SetMaxFiles(nMaxFiles) class WebExUpload
+    paramtype 1 var nMaxFiles as numeric
+    ::nMaxFiles := Max(1,nMaxFiles)
+return(self)
+
+method SetChunkSizeKB(nChunkKB) class WebExUpload
+    paramtype 1 var nChunkKB as numeric
+    ::nChunkSizeKB := Max(8,Min(256,nChunkKB))
+return(self)
+
+method SetMultiple(lMultiple) class WebExUpload
+    paramtype 1 var lMultiple as logical
+    ::lMultiple := lMultiple
+return(self)
+
+method SetAutoUpload(lAuto) class WebExUpload
+    paramtype 1 var lAuto as logical
+    ::lAutoUpload := lAuto
+return(self)
+
+method SetTargetDir(cDir) class WebExUpload
+    paramtype 1 var cDir as character
+    ::cTargetDir := AllTrim(cDir)
+return(self)
+
+method SetFeedbackMode(cMode) class WebExUpload
+    local cNorm as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm $ "HEADER|FOOTER|NONE")
+        ::cFeedbackMode := cNorm
+    endif
+return(self)
+
+method AddReloadTarget(cTargetID) class WebExUpload
+    paramtype 1 var cTargetID as character
+    if (!Empty(cTargetID))
+        aAdd(::aReloadTargets,AllTrim(cTargetID))
+    endif
+return(self)
+
+method SetOnChunk(bOnChunk) class WebExUpload
+    paramtype 1 var bOnChunk as block
+    ::bOnChunk := bOnChunk
+return(self)
+
+method SetOnComplete(bOnComplete) class WebExUpload
+    paramtype 1 var bOnComplete as block
+    ::bOnComplete := bOnComplete
+return(self)
+
+method SetOnRemove(bOnRemove) class WebExUpload
+    paramtype 1 var bOnRemove as block
+    ::bOnRemove := bOnRemove
+return(self)
+
+method Activate() class WebExUpload
+    WebExBrowseDispatcher():Register(self)
+return(self)
+
+method HandleUploadRequest(jRequest) class WebExUpload
+    local cAction     := "" as character
+    local cBase64     := "" as character
+    local cChunkData  := "" as character
+    local cFileName   := "" as character
+    local cMimeType   := "" as character
+    local cUploadID   := "" as character
+    local jEntry      as json
+    local jFileInfo   := JSONObject():New() as json
+    local jRes        := JSONObject():New() as json
+    local nChunkIdx   := 0 as numeric
+    local nFileSize   := 0 as numeric
+    local nTotalChunk := 1 as numeric
+    local xRet        as variant
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("action") .and. ValType(jRequest["action"]) == "C")
+        cAction := Upper(AllTrim(jRequest["action"]))
+    endif
+    if (jRequest:HasProperty("uploadId") .and. ValType(jRequest["uploadId"]) == "C")
+        cUploadID := AllTrim(jRequest["uploadId"])
+    endif
+    if (jRequest:HasProperty("fileName") .and. ValType(jRequest["fileName"]) == "C")
+        cFileName := AllTrim(jRequest["fileName"])
+    endif
+    if (jRequest:HasProperty("mimeType") .and. ValType(jRequest["mimeType"]) == "C")
+        cMimeType := AllTrim(jRequest["mimeType"])
+    endif
+    if (jRequest:HasProperty("fileSize") .and. ValType(jRequest["fileSize"]) == "N")
+        nFileSize := jRequest["fileSize"]
+    endif
+    if (jRequest:HasProperty("chunkIndex") .and. ValType(jRequest["chunkIndex"]) == "N")
+        nChunkIdx := jRequest["chunkIndex"]
+    endif
+    if (jRequest:HasProperty("totalChunks") .and. ValType(jRequest["totalChunks"]) == "N")
+        nTotalChunk := Max(1,jRequest["totalChunks"])
+    endif
+    if (jRequest:HasProperty("chunkData") .and. ValType(jRequest["chunkData"]) == "C")
+        cChunkData := jRequest["chunkData"]
+    endif
+
+    jRes["ok"] := .T.
+
+    do case
+        case (cAction == "REMOVE")
+            if (!Empty(cUploadID) .and. ::jUploads:HasProperty(cUploadID))
+                ::jUploads:DelName(cUploadID)
+            endif
+            if (ValType(::bOnRemove) == "B")
+                xRet := Eval(::bOnRemove,self,cUploadID,cFileName,jRequest)
+                if (ValType(xRet) == "L")
+                    jRes["ok"] := xRet
+                elseif (ValType(xRet) == "J")
+                    FreeObj(@jRes)
+                    jRes := xRet
+                endif
+            endif
+            jRes["uploadId"] := cUploadID
+            jRes["fileName"] := cFileName
+            if (!jRes:HasProperty("reloadTargets") .and. Len(::aReloadTargets) > 0)
+                jRes["reloadTargets"] := ::aReloadTargets
+            endif
+
+        case (cAction == "CHUNK" .or. Empty(cAction))
+            if (Empty(cUploadID) .or. Empty(cFileName))
+                jRes["ok"]    := .F.
+                jRes["error"] := "uploadId e fileName sao obrigatorios."
+                FreeObj(@jFileInfo)
+                return(jRes)
+            endif
+
+            if (ValType(::bOnChunk) == "B")
+                xRet := Eval(::bOnChunk,self,jRequest)
+                if (ValType(xRet) == "L" .and. !xRet)
+                    jRes["ok"]    := .F.
+                    jRes["error"] := "Chunk rejeitado pelo servidor."
+                    FreeObj(@jFileInfo)
+                    return(jRes)
+                endif
+            endif
+
+            if (!::jUploads:HasProperty(cUploadID))
+                jEntry := JSONObject():New()
+                jEntry["fileName"]    := cFileName
+                jEntry["mimeType"]    := cMimeType
+                jEntry["fileSize"]    := nFileSize
+                jEntry["totalChunks"] := nTotalChunk
+                jEntry["buffer"]      := ""
+                ::jUploads[cUploadID] := jEntry
+            else
+                jEntry := ::jUploads[cUploadID]
+            endif
+
+            jEntry["buffer"] += cChunkData
+
+            jRes["uploadId"]    := cUploadID
+            jRes["fileName"]    := cFileName
+            jRes["chunkIndex"]  := nChunkIdx
+            jRes["totalChunks"] := nTotalChunk
+            jRes["done"]        := (nChunkIdx + 1 >= nTotalChunk)
+
+            if (jRes["done"])
+                cBase64 := jEntry["buffer"]
+                jFileInfo["uploadId"]  := cUploadID
+                jFileInfo["fileName"]  := cFileName
+                jFileInfo["mimeType"]  := cMimeType
+                jFileInfo["fileSize"]  := nFileSize
+                jFileInfo["targetDir"] := ::cTargetDir
+                jFileInfo["base64Len"] := Len(cBase64)
+
+                ::jUploads:DelName(cUploadID)
+
+                if (ValType(::bOnComplete) == "B")
+                    xRet := Eval(::bOnComplete,self,jFileInfo,cBase64,jRequest)
+                    if (ValType(xRet) == "L")
+                        jRes["ok"] := xRet
+                        if (!xRet)
+                            jRes["error"] := "Falha ao processar arquivo " + cFileName
+                        endif
+                    elseif (ValType(xRet) == "J")
+                        FreeObj(@jRes)
+                        jRes := xRet
+                        jRes["uploadId"] := cUploadID
+                        jRes["fileName"] := cFileName
+                        jRes["done"]     := .T.
+                    endif
+                endif
+
+                if (jRes["ok"] .and. !jRes:HasProperty("message"))
+                    jRes["message"] := "Arquivo '" + cFileName + "' recebido com sucesso."
+                endif
+                if (!jRes:HasProperty("reloadTargets") .and. Len(::aReloadTargets) > 0)
+                    jRes["reloadTargets"] := ::aReloadTargets
+                endif
+            endif
+
+        otherwise
+            jRes["ok"]    := .F.
+            jRes["error"] := "Acao invalida na WebExUpload: " + cAction
+    end case
+
+    FreeObj(@jFileInfo)
+return(jRes)
+
+method RenderHTML() class WebExUpload
+    local cHints     := "" as character
+    local cID        as character
+    local cInputID   as character
+    local jCfg       := JSONObject():New() as json
+    local oActions   as object
+    local oBody      as object
+    local oBtnLabel  as object
+    local oBtnSend   as object
+    local oDropText  as object
+    local oDropZone  as object
+    local oFeedback  as object
+    local oHeader    as object
+    local oHintEl    as object
+    local oInput     as object
+    local oQueue     as object
+    local oScript    as object
+    local oSub       as object
+    local oTitleEl   as object
+    local oTitleWrap as object
+
+    ::Activate()
+
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+    endif
+    cInputID := cID + "_file"
+
+    ::CleanChildren()
+
+    // Header
+    oHeader := WebExDiv():New()
+    oHeader:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2")
+
+    oTitleWrap := WebExDiv():New()
+    oTitleEl := WebExControl():New("h6")
+    oTitleEl:AddClass("mb-0 fw-semibold")
+    oTitleEl:SetContent(::cTitle)
+    oTitleWrap:AddChild(oTitleEl)
+    if (!Empty(::cSubtitle))
+        oSub := WebExControl():New("div")
+        oSub:AddClass("small text-body-secondary")
+        oSub:SetContent(::cSubtitle)
+        oTitleWrap:AddChild(oSub)
+    endif
+    oHeader:AddChild(oTitleWrap)
+
+    oActions := WebExDiv():New()
+    oActions:AddClass("d-flex align-items-center gap-2")
+    if (!::lAutoUpload)
+        oBtnSend := WebExControl():New("button")
+        oBtnSend:SetFixedID(cID + "_send")
+        oBtnSend:SetAttr("type","button")
+        oBtnSend:AddClass("btn btn-sm btn-primary")
+        oBtnSend:SetContent("Enviar Fila")
+        oActions:AddChild(oBtnSend)
+    endif
+    oHeader:AddChild(oActions)
+    ::AddChild(oHeader)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body py-3")
+
+    if (::cFeedbackMode == "HEADER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cID + "_feedback")
+        oBody:AddChild(oFeedback)
+    endif
+
+    // Dropzone area
+    oDropZone := WebExDiv():New()
+    oDropZone:SetFixedID(cID + "_dropzone")
+    oDropZone:AddClass("fwwebex-upload-dropzone text-center p-4 rounded-3 mb-3")
+
+    oDropText := WebExControl():New("div")
+    oDropText:AddClass("fw-semibold small mb-2")
+    oDropText:SetContent("Arraste e solte arquivos aqui ou selecione abaixo")
+    oDropZone:AddChild(oDropText)
+
+    oInput := WebExControl():New("input")
+    oInput:SetFixedID(cInputID)
+    oInput:SetAttr("type","file")
+    oInput:AddClass("d-none")
+    if (!Empty(::cAccept))
+        oInput:SetAttr("accept",::cAccept)
+    endif
+    if (::lMultiple)
+        oInput:SetAttr("multiple","multiple")
+    endif
+
+    oBtnLabel := WebExLabel():New(cInputID,"Selecionar Arquivos")
+    oBtnLabel:AddClass("btn btn-sm btn-outline-primary mb-2")
+
+    cHints := "Limite: " + AllTrim(Str(::nMaxFileSizeMB)) + " MB por arquivo | Max: " + AllTrim(Str(::nMaxFiles)) + " arquivo(s)"
+    if (!Empty(::cAccept))
+        cHints += " | Tipos: " + ::cAccept
+    endif
+    oHintEl := WebExControl():New("div")
+    oHintEl:AddClass("small text-body-secondary")
+    oHintEl:SetContent(cHints)
+
+    oDropZone:AddChild(oInput)
+    oDropZone:AddChild(oBtnLabel)
+    oDropZone:AddChild(oHintEl)
+    oBody:AddChild(oDropZone)
+
+    oQueue := WebExDiv():New()
+    oQueue:SetFixedID(cID + "_queue")
+    oQueue:AddClass("fwwebex-upload-queue d-flex flex-column gap-2")
+    oBody:AddChild(oQueue)
+
+    if (::cFeedbackMode == "FOOTER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cID + "_feedback")
+        oFeedback:AddClass("mt-2")
+        oBody:AddChild(oFeedback)
+    endif
+
+    ::AddChild(oBody)
+    ::AddChild(::__StyleTag())
+
+    jCfg["id"]            := cID
+    jCfg["inputId"]       := cInputID
+    jCfg["accept"]        := ::cAccept
+    jCfg["maxFileSizeMB"] := ::nMaxFileSizeMB
+    jCfg["maxFiles"]      := ::nMaxFiles
+    jCfg["chunkSizeKB"]   := ::nChunkSizeKB
+    jCfg["multiple"]      := ::lMultiple
+    jCfg["autoUpload"]    := ::lAutoUpload
+    jCfg["reloadTargets"] := ::aReloadTargets
+
+    oScript := WebExScript():New()
+    oScript:SetContent(::__RuntimeScript() + CRLF + ;
+        "(function(){ var cfg = " + jCfg:ToJSON() + "; " + ;
+        "if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', function(){ window.FWWebEx.Upload.mount(cfg); }); } " + ;
+        "else { window.FWWebEx.Upload.mount(cfg); } })();")
+    ::AddChild(oScript)
+
+    FreeObj(@jCfg)
+return(_Super:RenderHTML())
+
+method __StyleTag() class WebExUpload
+    local cCSS as character
+    local oStyle := WebExControl():New("style") as object
+
+    cCSS := ;
+        ".fwwebex-upload-dropzone { border: 2px dashed var(--bs-border-color, #adb5bd); background: var(--bs-tertiary-bg, rgba(13,110,253,0.03)); transition: border-color .15s ease, background-color .15s ease; }" + CRLF + ;
+        ".fwwebex-upload-dropzone.is-dragover { border-color: var(--totvs-red, var(--bs-primary, #0d6efd)); background: rgba(13,110,253,0.08); }" + CRLF + ;
+        ".fwwebex-upload-item { border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 0.5rem; padding: 0.6rem 0.75rem; background: var(--bs-body-bg, #ffffff); }"
+
+    oStyle:SetContent(cCSS)
+return(oStyle)
+
+method __RuntimeScript() class WebExUpload
+    local cJS as character
+
+        beginContent var cJS
+window.FWWebEx = window.FWWebEx || {};
+window.FWWebEx.Upload = window.FWWebEx.Upload || (function(){
+    const instances = {};
+    let reqSeq = 0;
+    function esc(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function formatSize(bytes){
+        const n = Number(bytes || 0);
+        if (n < 1024) return n + ' B';
+        if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+        return (n / 1048576).toFixed(2) + ' MB';
+    }
+    function validateFile(file, cfg, currentCount){
+        if (!file || !file.name) return { ok: false, error: 'Arquivo invalido.' };
+        const maxFiles = Number(cfg && cfg.maxFiles || 5);
+        if (Number(currentCount || 0) >= maxFiles) return { ok: false, error: 'Limite de ' + maxFiles + ' arquivo(s) atingido.' };
+        const maxBytes = Number(cfg && cfg.maxFileSizeMB || 10) * 1024 * 1024;
+        if (Number(file.size || 0) > maxBytes) return { ok: false, error: 'Arquivo excede ' + (cfg && cfg.maxFileSizeMB || 10) + ' MB.' };
+        const accept = String(cfg && cfg.accept || '').trim();
+        if (accept) {
+            const allowed = accept.split(',').map(function(s){ return s.trim().toLowerCase(); }).filter(Boolean);
+            const nameLow = String(file.name).toLowerCase();
+            const typeLow = String(file.type || '').toLowerCase();
+            const match = allowed.some(function(rule){
+                if (rule.startsWith('.')) return nameLow.endsWith(rule);
+                if (rule.endsWith('/*')) return typeLow.startsWith(rule.slice(0, -1));
+                return typeLow === rule;
+            });
+            if (!match) return { ok: false, error: 'Tipo nao permitido (' + accept + ').' };
+        }
+        return { ok: true };
+    }
+    function sliceBase64Chunks(base64Str, chunkSizeChars){
+        const str = String(base64Str || '');
+        const size = Math.max(1024, Number(chunkSizeChars || 65536));
+        if (!str.length) return [''];
+        const chunks = [];
+        for (let i = 0; i < str.length; i += size) {
+            chunks.push(str.slice(i, i + size));
+        }
+        return chunks;
+    }
+    function showFeedback(id, ok, msg){
+        const slot = document.getElementById(id + '_feedback');
+        if (!slot || !msg) return;
+        const cls = ok ? 'alert-success' : 'alert-danger';
+        slot.innerHTML = '<div class="alert ' + cls + ' alert-dismissible fade show py-2 px-3 small mb-2" role="alert">' + esc(msg) + '<button type="button" class="btn-close py-2" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+    }
+    function sendChunk(id, payload){
+        const bridge = window.FWWebEx && window.FWWebEx.TWebChannel;
+        if (!bridge) return Promise.resolve({ ok: false, error: 'TWebChannel indisponivel' });
+        const reqId = 'up_' + (++reqSeq) + '_' + Date.now();
+        const msg = Object.assign({ id: reqId, targetId: id, browseId: id }, payload || {});
+        return new Promise(function(resolve){
+            let settled = false;
+            const unsub = bridge.onAdvplToJs(function(evt, raw){
+                if (evt !== 'FWWEBEX_UPLOAD_CHUNK_RESULT') return;
+                let data = {};
+                try { data = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch(_) { return; }
+                if (data.id !== reqId) return;
+                settled = true;
+                if (typeof unsub === 'function') unsub();
+                resolve(data);
+            });
+            setTimeout(function(){ if (!settled) { settled = true; if (typeof unsub === 'function') unsub(); resolve({ ok: false, error: 'Timeout no envio do chunk' }); } }, 20000);
+            bridge.send('FWWEBEX_UPLOAD_CHUNK', JSON.stringify(msg));
+        });
+    }
+    function renderQueue(id){
+        const inst = instances[id];
+        const qEl = document.getElementById(id + '_queue');
+        if (!inst || !qEl) return;
+        if (!inst.queue.length) { qEl.innerHTML = ''; return; }
+        qEl.innerHTML = inst.queue.map(function(item){
+            const badgeCls = item.status === 'DONE' ? 'text-bg-success' : (item.status === 'ERROR' ? 'text-bg-danger' : (item.status === 'UPLOADING' ? 'text-bg-primary' : 'text-bg-secondary'));
+            const statusTxt = item.status === 'DONE' ? 'Concluido' : (item.status === 'ERROR' ? 'Erro' : (item.status === 'UPLOADING' ? 'Enviando...' : 'Na fila'));
+            const barCls = item.status === 'DONE' ? 'bg-success' : (item.status === 'ERROR' ? 'bg-danger' : 'bg-primary');
+            return '<div class="fwwebex-upload-item" data-upload-id="' + esc(item.uploadId) + '">' +
+                '<div class="d-flex justify-content-between align-items-center gap-2 mb-1">' +
+                    '<div class="small fw-semibold text-truncate">' + esc(item.file.name) + ' <span class="text-body-secondary fw-normal">(' + formatSize(item.file.size) + ')</span></div>' +
+                    '<div class="d-flex align-items-center gap-2">' +
+                        '<span class="badge ' + badgeCls + '">' + statusTxt + '</span>' +
+                        '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fwwebex-up-remove" data-upload-id="' + esc(item.uploadId) + '">Remover</button>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="progress" style="height: 6px;"><div class="progress-bar ' + barCls + '" style="width: ' + item.progress + '%"></div></div>' +
+                (item.error ? '<div class="small text-danger mt-1">' + esc(item.error) + '</div>' : '') +
+            '</div>';
+        }).join('');
+        qEl.querySelectorAll('.fwwebex-up-remove').forEach(function(btn){
+            btn.addEventListener('click', function(){ removeItem(id, btn.getAttribute('data-upload-id')); });
+        });
+    }
+    function removeItem(id, uploadId){
+        const inst = instances[id];
+        if (!inst) return;
+        const item = inst.queue.find(function(x){ return x.uploadId === uploadId; });
+        inst.queue = inst.queue.filter(function(x){ return x.uploadId !== uploadId; });
+        renderQueue(id);
+        if (item && (item.status === 'DONE' || item.status === 'UPLOADING')) {
+            sendChunk(id, { action: 'REMOVE', uploadId: uploadId, fileName: item.file.name });
+        }
+    }
+    function readFileAsBase64(file){
+        return new Promise(function(resolve, reject){
+            const reader = new FileReader();
+            reader.onload = function(){
+                const res = String(reader.result || '');
+                const idx = res.indexOf(',');
+                resolve(idx >= 0 ? res.slice(idx + 1) : res);
+            };
+            reader.onerror = function(){ reject(new Error('Falha ao ler arquivo local')); };
+            reader.readAsDataURL(file);
+        });
+    }
+    async function uploadItem(id, item){
+        const inst = instances[id];
+        if (!inst || !item) return { ok: false };
+        item.status = 'UPLOADING';
+        item.progress = 5;
+        renderQueue(id);
+        try {
+            const b64 = await readFileAsBase64(item.file);
+            const chunkChars = Number(inst.cfg.chunkSizeKB || 64) * 1024;
+            const chunks = sliceBase64Chunks(b64, chunkChars);
+            let lastRes = { ok: true };
+            for (let i = 0; i < chunks.length; i++) {
+                lastRes = await sendChunk(id, {
+                    action: 'CHUNK',
+                    uploadId: item.uploadId,
+                    fileName: item.file.name,
+                    mimeType: item.file.type || 'application/octet-stream',
+                    fileSize: item.file.size || 0,
+                    chunkIndex: i,
+                    totalChunks: chunks.length,
+                    chunkData: chunks[i]
+                });
+                if (!lastRes || !lastRes.ok) {
+                    item.status = 'ERROR';
+                    item.error = (lastRes && lastRes.error) || 'Erro no envio';
+                    renderQueue(id);
+                    showFeedback(id, false, item.error);
+                    return lastRes;
+                }
+                item.progress = Math.round(((i + 1) / chunks.length) * 100);
+                renderQueue(id);
+            }
+            item.status = 'DONE';
+            item.progress = 100;
+            renderQueue(id);
+            if (lastRes && lastRes.message) showFeedback(id, true, lastRes.message);
+            const targets = (lastRes && Array.isArray(lastRes.reloadTargets) ? lastRes.reloadTargets : inst.cfg.reloadTargets) || [];
+            if (targets.length && window.FWWebEx && window.FWWebEx.Browse && typeof window.FWWebEx.Browse.reloadTargets === 'function') {
+                window.FWWebEx.Browse.reloadTargets(targets);
+            }
+            return lastRes;
+        } catch(err) {
+            item.status = 'ERROR';
+            item.error = err && err.message ? err.message : 'Erro ao processar arquivo';
+            renderQueue(id);
+            showFeedback(id, false, item.error);
+            return { ok: false, error: item.error };
+        }
+    }
+    function enqueueFiles(id, fileList){
+        const inst = instances[id];
+        if (!inst || !fileList) return;
+        const files = Array.from(fileList);
+        for (let i = 0; i < files.length; i++) {
+            const val = validateFile(files[i], inst.cfg, inst.queue.length);
+            if (!val.ok) { showFeedback(id, false, files[i].name + ': ' + val.error); continue; }
+            const item = { uploadId: 'u_' + (++reqSeq) + '_' + Date.now(), file: files[i], status: 'PENDING', progress: 0, error: '' };
+            inst.queue.push(item);
+            renderQueue(id);
+            if (inst.cfg.autoUpload) uploadItem(id, item);
+        }
+    }
+    function uploadPending(id){
+        const inst = instances[id];
+        if (!inst) return Promise.resolve([]);
+        const pending = inst.queue.filter(function(x){ return x.status === 'PENDING'; });
+        return Promise.all(pending.map(function(item){ return uploadItem(id, item); }));
+    }
+    function mount(cfg){
+        if (!cfg || !cfg.id) return;
+        instances[cfg.id] = { cfg: cfg, queue: [] };
+        const dz = document.getElementById(cfg.id + '_dropzone');
+        const inp = document.getElementById(cfg.inputId || (cfg.id + '_file'));
+        const sendBtn = document.getElementById(cfg.id + '_send');
+        if (inp) {
+            inp.addEventListener('change', function(){ enqueueFiles(cfg.id, inp.files); inp.value = ''; });
+        }
+        if (dz) {
+            ['dragenter','dragover'].forEach(function(ev){ dz.addEventListener(ev, function(e){ e.preventDefault(); e.stopPropagation(); dz.classList.add('is-dragover'); }); });
+            ['dragleave','drop'].forEach(function(ev){ dz.addEventListener(ev, function(e){ e.preventDefault(); e.stopPropagation(); dz.classList.remove('is-dragover'); }); });
+            dz.addEventListener('drop', function(e){ if (e.dataTransfer && e.dataTransfer.files) enqueueFiles(cfg.id, e.dataTransfer.files); });
+        }
+        if (sendBtn) sendBtn.addEventListener('click', function(){ uploadPending(cfg.id); });
+    }
+    return { mount, validateFile, sliceBase64Chunks, sendChunk, enqueueFiles, uploadPending, removeItem };
+})();
+    endContent
+return(cJS)
+
+method Clean() class WebExUpload
+    local cID as character
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+    endif
+    WebExBrowseDispatcher():Unregister(cID)
+    FreeObj(@::jUploads)
+    ::jUploads := JSONObject():New()
+    FWFreeArray(@::aReloadTargets)
+return(_Super:Clean())
