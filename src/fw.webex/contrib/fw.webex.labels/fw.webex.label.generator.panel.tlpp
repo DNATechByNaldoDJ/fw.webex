@@ -342,7 +342,7 @@ method RenderHTML() class WebExLabelGeneratorPanel
             warnings.length?"warning":"success");
         reportNode.dataset.state=visualState;
         statusNode.textContent=(title||"Relat\u00f3rio")+
-            " — "+groups.length+" causa(s), "+issues.length+" ocorrencia(s): "+
+            " - "+groups.length+" causa(s), "+issues.length+" ocorrencia(s): "+
             errors.length+" erro(s), "+warnings.length+" alerta(s).";
         issuesNode.innerHTML="";
         groups.forEach(function(group){
@@ -366,7 +366,7 @@ method RenderHTML() class WebExLabelGeneratorPanel
                 group.records&&group.records.length?
                     "registro(s) "+group.records.map(function(index){return index+1;}).join(", "):"",
                 group.items.length>1?group.items.length+" ocorr\u00eancias":""
-            ].filter(Boolean).join(" · ");
+            ].filter(Boolean).join(" | ");
             if(location)appendText(row,
                 "fwwebex-label-generator-path",location);
             if(item.suggestion)appendText(row,

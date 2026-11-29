@@ -1122,14 +1122,51 @@ method __RuntimeScript() class WebExFormView
     }
 
     function sendEvent(eventName, replyEventName, payload) {
+        const timeout = 20000;
+        const reqId = payload.id || nextReqId('fv_');
+        const body = Object.assign({}, payload, { id: reqId });
+        const bridge = root.FWWebEx && root.FWWebEx.TWebChannel;
+
+        if (bridge && typeof bridge.send === 'function' && typeof bridge.onAdvplToJs === 'function') {
+            return new Promise(function (resolve, reject) {
+                let settled = false;
+                let unsubscribe = function () {};
+                const finish = function (err, data) {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    unsubscribe();
+                    if (err) reject(err); else resolve(data);
+                };
+                unsubscribe = bridge.onAdvplToJs(function (codeType, codeContent) {
+                    if (codeType !== replyEventName) return false;
+                    let parsed;
+                    try {
+                        parsed = typeof codeContent === 'string' ? JSON.parse(codeContent) : codeContent;
+                    } catch (e) {
+                        return true;
+                    }
+                    if (!parsed || parsed.id !== reqId) return false;
+                    finish(null, parsed);
+                    return true;
+                });
+                const timer = setTimeout(function () {
+                    finish(new Error('Timeout aguardando ' + replyEventName));
+                }, timeout);
+                Promise.resolve().then(function () {
+                    if (!settled) return bridge.send(eventName, JSON.stringify(body));
+                }).catch(function (err) {
+                    finish(err);
+                });
+            });
+        }
+
         return new Promise(function (resolve, reject) {
             const ws = root.twebchannel;
             if (!ws || typeof ws.jsToAdvpl !== 'function') {
                 reject(new Error('twebchannel indisponivel'));
                 return;
             }
-            const reqId = payload.id || nextReqId('fv_');
-            payload.id = reqId;
             const prev = ws.advplToJs;
             let settled = false;
             const timer = setTimeout(function () {
@@ -1137,8 +1174,7 @@ method __RuntimeScript() class WebExFormView
                     settled = true;
                     reject(new Error('Timeout aguardando ' + replyEventName));
                 }
-            }, 20000);
-
+            }, timeout);
             ws.advplToJs = function (codeType, codeContent) {
                 if (codeType === replyEventName) {
                     try {
@@ -1164,7 +1200,7 @@ method __RuntimeScript() class WebExFormView
                     return prev(codeType, codeContent);
                 }
             };
-            ws.jsToAdvpl(eventName, JSON.stringify(payload));
+            ws.jsToAdvpl(eventName, JSON.stringify(body));
         });
     }
 
@@ -1265,8 +1301,9 @@ method __RuntimeScript() class WebExFormView
                     targetId: formId,
                     values: values
                 }).then(function (res) {
-                    if (res && res.message) {
-                        showFeedback(formId, res.message, res.feedbackType || (res.ok ? 'success' : 'warning'));
+                    const msg = res && (res.message || res.error);
+                    if (msg) {
+                        showFeedback(formId, msg, res.feedbackType || (res.ok ? 'success' : (res.error ? 'danger' : 'warning')));
                     }
                     if (res && Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
                         root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
@@ -1283,10 +1320,13 @@ method __RuntimeScript() class WebExFormView
                 sendEvent('FWWEBEX_FORMVIEW_CANCEL', 'FWWEBEX_FORMVIEW_CANCEL_RESULT', {
                     targetId: formId
                 }).then(function (res) {
-                    if (res && res.message) {
-                        showFeedback(formId, res.message, res.feedbackType || 'info');
+                    const msg = res && (res.message || res.error);
+                    if (msg) {
+                        showFeedback(formId, msg, res.feedbackType || (res.ok === false ? 'danger' : 'info'));
                     }
-                }).catch(function () {});
+                }).catch(function (err) {
+                    showFeedback(formId, err && err.message ? err.message : 'Erro ao cancelar formulario.', 'danger');
+                });
             });
         }
 
@@ -1299,13 +1339,16 @@ method __RuntimeScript() class WebExFormView
                     userButton: btnId,
                     values: values
                 }).then(function (res) {
-                    if (res && res.message) {
-                        showFeedback(formId, res.message, res.feedbackType || (res.ok ? 'info' : 'warning'));
+                    const msg = res && (res.message || res.error);
+                    if (msg) {
+                        showFeedback(formId, msg, res.feedbackType || (res.ok ? 'info' : (res.error ? 'danger' : 'warning')));
                     }
                     if (res && Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
                         root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
                     }
-                }).catch(function () {});
+                }).catch(function (err) {
+                    showFeedback(formId, err && err.message ? err.message : 'Erro ao executar acao do botao.', 'danger');
+                });
             });
         });
 
@@ -1391,11 +1434,9 @@ method RenderHTML() class WebExFormView
 
     oRuntimeScript := WebExScript():New()
     oRuntimeScript:SetContent(::__RuntimeScript())
-    ::AddChild(oRuntimeScript)
 
     oInitScript := WebExScript():New()
     oInitScript:SetContent('document.addEventListener("DOMContentLoaded",function(){ if(window.FWWebEx && window.FWWebEx.FormView){ window.FWWebEx.FormView.bind("' + cFormID + '"); } });')
-    ::AddChild(oInitScript)
 
     cHTML := _Super:RenderHTML()
 return(cHTML)

@@ -813,8 +813,19 @@ return(cHTML)
 
 static function FWWebExScripts() as character
 
+    local cAPPRootURI as character
+    local cEnvServer as character
     local cPageScript as character
     local cTWebChannelURI:="https://cdn.jsdelivr.net/gh/totvs/twebchannel-js@master/twebchannel.js" as character
+
+    if (.F.)
+        /*TODO: Rever este conceito de Obter o AppRoot e cEnvServer*/
+        cAPPRootURI:=WebApp():GetAPPRoot()
+        cEnvServer:="preindex_env_"+Lower(AllTrim(GetEnvServer()))+"/"
+        if (!Empty(cAPPRootURI))
+            cTWebChannelURI:=cAPPRootURI+cEnvServer+"twebchannel.js"
+        endif
+    endif
 
     //FWWebEx Scripts
     beginContent var cPageScript
