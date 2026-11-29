@@ -151,3 +151,7 @@
 
   * Execute a suíte completa de testes Node.js e confirme ausência de warnings
     `W0004` antes de cada commit e pull request.
+* Mantenha todos os fontes `.tlpp` e `.th` estritamente ASCII 7-bit (sem
+  travessões UTF-8, aspas tipográficas ou acentos literais no código) para
+  evitar corrupção CP1252/ANSI no AppServer do Protheus; use entidades HTML
+  quando precisar exibir acentuação na interface Web.

@@ -1,0 +1,619 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExCalendar - Generic Monthly Calendar & Agenda component (compatible with FWCalend)
+100% pure HTML/CSS/JS (zero external CDN), Dark/Light/SUNSET multi-theme & TWebChannel.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExCalendar from WebExDiv
+
+    public data aEvents        as array
+
+    public data bChangeMonth   as codeblock
+    public data bEventClick    as codeblock
+    public data bSelectDay     as codeblock
+
+    public data cCalendarID    as character
+    public data cTitle         as character
+
+    public data dReference     as date
+
+    protected method __BuildEventsJSON() as json
+    protected method __DateToISO(dDate as date) as character
+    protected method __LogError(cContext as character,oError as object) as logical
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cTitle as character,dReference as date) as object
+
+    // API compativel com FWCalend / FWGridCalend
+    public method SetMonthYear(dDate as date) as object
+    public method InsertInfo(dDate as date,cAppointment as character,cColor as character,cDetail as character,cEventID as character) as object
+    public method Reset() as object
+    public method SetChangeMonth(bChangeMonth as codeblock) as object
+    public method SetSelectDay(bSelectDay as codeblock) as object
+    public method SetEventClick(bEventClick as codeblock) as object
+
+    public method Activate() as object
+    public method HandleCalendarRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,dReference) class WebExCalendar
+    paramtype 1 var cTitle     as character optional default "Calendario"
+    paramtype 2 var dReference as date      optional default Date()
+
+    ::aEvents    := Array(0)
+    ::cTitle     := cTitle
+    ::dReference := if(Empty(dReference),Date(),dReference)
+
+    _Super:New()
+    ::cCalendarID := ::GetFixedID()
+    ::AddClass("fwwebex-calendar card shadow-sm border")
+return(self)
+
+method __DateToISO(dDate) class WebExCalendar
+    if (ValType(dDate) != "D" .or. Empty(dDate))
+        return("")
+    endif
+return(StrZero(Year(dDate),4) + "-" + StrZero(Month(dDate),2) + "-" + StrZero(Day(dDate),2))
+
+method __LogError(cContext,oError) class WebExCalendar
+    local cDesc := "" as character
+    local cEnv := "" as character
+    local cOut := "" as character
+    local cStack := "" as character
+
+    paramtype 1 var cContext as character optional default "WebExCalendar"
+    paramtype 2 var oError   as object    optional
+
+    if (ValType(oError) == "O")
+        cDesc  := AllTrim(cValToChar(oError:Description))
+        cStack := AllTrim(cValToChar(oError:ErrorStack))
+        cEnv   := AllTrim(cValToChar(oError:ErrorEnv))
+    endif
+
+    cOut := CRLF + Replicate("=",78) + CRLF
+    cOut += "[FWWebEx.Calendar][ERROR] " + AllTrim(cContext) + " (" + DToC(Date()) + " " + Time() + ")" + CRLF
+    cOut += "Description: " + cDesc + CRLF
+    if (!Empty(cStack))
+        cOut += "ErrorStack:" + CRLF + cStack + CRLF
+    endif
+    if (!Empty(cEnv))
+        cOut += "ErrorEnv:" + CRLF + cEnv + CRLF
+    endif
+    cOut += Replicate("=",78)
+    ConOut(cOut)
+return(.T.)
+
+method SetMonthYear(dDate) class WebExCalendar
+    paramtype 1 var dDate as date
+    if (!Empty(dDate))
+        ::dReference := dDate
+    endif
+return(self)
+
+method InsertInfo(dDate,cAppointment,cColor,cDetail,cEventID) class WebExCalendar
+    local cID as character
+
+    paramtype 1 var dDate        as date
+    paramtype 2 var cAppointment as character
+    paramtype 3 var cColor       as character optional default ""
+    paramtype 4 var cDetail      as character optional default ""
+    paramtype 5 var cEventID     as character optional default ""
+
+    cID := if(!Empty(cEventID),AllTrim(cEventID),"evt_" + AllTrim(Str(Len(::aEvents) + 1)))
+    aAdd(::aEvents,{cID,dDate,cAppointment,AllTrim(cColor),cDetail})
+return(self)
+
+method Reset() class WebExCalendar
+    FWFreeArray(@::aEvents)
+    ::aEvents := Array(0)
+return(self)
+
+method SetChangeMonth(bChangeMonth) class WebExCalendar
+    paramtype 1 var bChangeMonth as block
+    ::bChangeMonth := bChangeMonth
+return(self)
+
+method SetSelectDay(bSelectDay) class WebExCalendar
+    paramtype 1 var bSelectDay as block
+    ::bSelectDay := bSelectDay
+return(self)
+
+method SetEventClick(bEventClick) class WebExCalendar
+    paramtype 1 var bEventClick as block
+    ::bEventClick := bEventClick
+return(self)
+
+method Activate() class WebExCalendar
+    WebExBrowseDispatcher():Register(self)
+return(self)
+
+method __BuildEventsJSON() class WebExCalendar
+    local aList := Array(0) as array
+    local jCfg := JSONObject():New() as json
+    local jEvt as json
+    local nI as numeric
+
+    for nI := 1 to Len(::aEvents)
+        jEvt := JSONObject():New()
+        jEvt["id"]     := ::aEvents[nI][1]
+        jEvt["date"]   := ::__DateToISO(::aEvents[nI][2])
+        jEvt["title"]  := ::aEvents[nI][3]
+        jEvt["color"]  := ::aEvents[nI][4]
+        jEvt["detail"] := ::aEvents[nI][5]
+        aAdd(aList,jEvt)
+    next nI
+
+    jCfg["calendarId"] := ::GetFixedID()
+    jCfg["year"]       := Year(::dReference)
+    jCfg["month"]      := Month(::dReference)
+    jCfg["events"]     := aList
+return(jCfg)
+
+method HandleCalendarRequest(jRequest) class WebExCalendar
+    local cAction := "" as character
+    local cDateISO := "" as character
+    local cEvtID := "" as character
+    local dSel as date
+    local jResult := JSONObject():New() as json
+    local nMonth := Month(::dReference) as numeric
+    local nPos as numeric
+    local nYear := Year(::dReference) as numeric
+    local oError as object
+    local xRet as variant
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("action") .and. ValType(jRequest["action"]) == "C")
+        cAction := Upper(AllTrim(jRequest["action"]))
+    endif
+    if (jRequest:HasProperty("date") .and. ValType(jRequest["date"]) == "C")
+        cDateISO := AllTrim(jRequest["date"])
+        if (Len(cDateISO) == 10)
+            dSel := SToD(StrTran(cDateISO,"-",""))
+        endif
+    endif
+    if (jRequest:HasProperty("year") .and. ValType(jRequest["year"]) == "N")
+        nYear := jRequest["year"]
+    endif
+    if (jRequest:HasProperty("month") .and. ValType(jRequest["month"]) == "N")
+        nMonth := jRequest["month"]
+    endif
+    if (jRequest:HasProperty("eventId") .and. ValType(jRequest["eventId"]) == "C")
+        cEvtID := AllTrim(jRequest["eventId"])
+    endif
+
+    jResult["ok"] := .T.
+
+    try
+        do case
+            case (cAction == "SELECT_DAY")
+                if (ValType(::bSelectDay) == "B")
+                    xRet := Eval(::bSelectDay,self,dSel,cDateISO)
+                endif
+            case (cAction == "EVENT_CLICK")
+                if (ValType(::bEventClick) == "B")
+                    nPos := aScan(::aEvents,{|aE| aE[1] == cEvtID })
+                    xRet := Eval(::bEventClick,self,cEvtID,if(nPos > 0,::aEvents[nPos],NIL))
+                endif
+            case (cAction == "CHANGE_MONTH")
+                ::dReference := SToD(StrZero(nYear,4) + StrZero(nMonth,2) + "01")
+                if (ValType(::bChangeMonth) == "B")
+                    xRet := Eval(::bChangeMonth,self,nYear,nMonth)
+                endif
+        end case
+
+        do case
+            case (ValType(xRet) == "J")
+                FreeObj(@jResult)
+                jResult := xRet
+                if (!jResult:HasProperty("ok"))
+                    jResult["ok"] := .T.
+                endif
+            case (ValType(xRet) == "C")
+                jResult["message"] := xRet
+        end case
+    catch oError
+        ::__LogError(ProcName(0),oError)
+        jResult["ok"]      := .F.
+        jResult["message"] := "Erro no calendario: " + oError:Description
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+return(jResult)
+
+method __StyleTag() class WebExCalendar
+    local cCss as character
+    local oStyle as object
+
+    beginContent var cCss
+        :root {
+            --fwwebex-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
+            --fwwebex-text: var(--totvs-text, var(--bs-body-color, inherit));
+        }
+        .fwwebex-calendar,
+        .fwwebex-calendar h1, .fwwebex-calendar h2, .fwwebex-calendar h3,
+        .fwwebex-calendar h4, .fwwebex-calendar h5, .fwwebex-calendar h6,
+        .fwwebex-calendar .card-header {
+            color: var(--fwwebex-text) !important;
+        }
+        .fwwebex-cal-grid {
+            display: grid;
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+            gap: 4px;
+        }
+        .fwwebex-cal-dow {
+            text-align: center;
+            font-size: 0.78rem;
+            font-weight: 600;
+            padding: 0.3rem 0;
+            opacity: 0.8;
+        }
+        .fwwebex-cal-day {
+            min-height: 76px;
+            border: 1px solid var(--bs-border-color);
+            border-radius: 6px;
+            padding: 4px 6px;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            transition: border-color 0.12s ease, background-color 0.12s ease;
+        }
+        .fwwebex-cal-day:hover {
+            border-color: var(--fwwebex-accent);
+        }
+        .fwwebex-cal-day.is-selected {
+            border-color: var(--fwwebex-accent);
+            background-color: color-mix(in srgb, var(--fwwebex-accent) 14%, transparent);
+        }
+        .fwwebex-cal-day.is-empty {
+            opacity: 0.35;
+            cursor: default;
+            border-style: dashed;
+        }
+        .fwwebex-cal-daynum {
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+        .fwwebex-cal-day.is-today .fwwebex-cal-daynum {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background-color: var(--fwwebex-accent);
+            color: #ffffff;
+        }
+        .fwwebex-cal-evt {
+            font-size: 0.72rem;
+            padding: 1px 5px;
+            border-radius: 4px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            color: #ffffff;
+            cursor: pointer;
+        }
+    endContent
+
+    oStyle := WebExStyle():New()
+    oStyle:SetFixedID("fwwebex_core_calendar_style")
+    oStyle:SetContent(cCss)
+return(oStyle)
+
+method __RuntimeScript() class WebExCalendar
+    local cJS as character
+
+    beginContent var cJS
+(function (root) {
+    root.FWWebEx = root.FWWebEx || {};
+    if (root.FWWebEx.Calendar) {
+        return;
+    }
+
+    const MONTHS_PT = ['Janeiro','Fevereiro','Marco','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+    const DOW_PT    = ['Dom','Seg','Ter','Qua','Qui','Sex','Sab'];
+    const states    = {};
+
+    function escapeHtml(s) {
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function pad2(n) {
+        return (n < 10 ? '0' : '') + n;
+    }
+
+    function sendAction(calId, payload) {
+        const ws = root.twebchannel;
+        if (!ws || typeof ws.jsToAdvpl !== 'function') {
+            return Promise.resolve({ ok: true });
+        }
+        return new Promise(function (resolve) {
+            const reqId = 'cal_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+            const req = Object.assign({ id: reqId, targetId: calId }, payload);
+            const prev = ws.advplToJs;
+            ws.advplToJs = function (codeType, codeContent) {
+                if (codeType === 'FWWEBEX_CALENDAR_ACTION_RESULT') {
+                    try {
+                        const data = typeof codeContent === 'string' ? JSON.parse(codeContent) : codeContent;
+                        if (data && data.id === reqId) {
+                            resolve(data);
+                            return;
+                        }
+                    } catch (e) {}
+                }
+                if (typeof prev === 'function') {
+                    return prev(codeType, codeContent);
+                }
+            };
+            ws.jsToAdvpl('FWWEBEX_CALENDAR_ACTION', JSON.stringify(req));
+        });
+    }
+
+    function handleResponse(calId, res) {
+        const doc = root.document;
+        if (!res) return;
+        const statusEl = doc && doc.getElementById ? doc.getElementById(calId + '_status') : null;
+        if (statusEl && res.message) {
+            statusEl.textContent = res.message;
+        }
+        if (res.formId && res.formValues && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.loadValues === 'function') {
+            root.FWWebEx.FormView.loadValues(res.formId, res.formValues);
+        }
+        if (Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
+            root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
+        }
+        if (res.openModal && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.openModal === 'function') {
+            root.FWWebEx.Browse.openModal(res.openModal, res.modalTitle);
+        }
+    }
+
+    function buildMonthMarkup(calId, year, month, events, selectedISO) {
+        const firstDow = new Date(year, month - 1, 1).getDay();
+        const daysInMonth = new Date(year, month, 0).getDate();
+        const today = new Date();
+        const todayISO = today.getFullYear() + '-' + pad2(today.getMonth() + 1) + '-' + pad2(today.getDate());
+        const byDate = {};
+
+        (events || []).forEach(function (ev) {
+            if (!ev || !ev.date) return;
+            if (!byDate[ev.date]) byDate[ev.date] = [];
+            byDate[ev.date].push(ev);
+        });
+
+        const parts = ['<div class="fwwebex-cal-grid">'];
+        DOW_PT.forEach(function (d) {
+            parts.push('<div class="fwwebex-cal-dow">' + d + '</div>');
+        });
+        for (let b = 0; b < firstDow; b++) {
+            parts.push('<div class="fwwebex-cal-day is-empty"></div>');
+        }
+        for (let day = 1; day <= daysInMonth; day++) {
+            const iso = year + '-' + pad2(month) + '-' + pad2(day);
+            const cls = ['fwwebex-cal-day'];
+            if (iso === todayISO) cls.push('is-today');
+            if (iso === selectedISO) cls.push('is-selected');
+            parts.push('<div class="' + cls.join(' ') + '" data-fwwebex-cal-day="' + iso + '">');
+            parts.push('<span class="fwwebex-cal-daynum">' + day + '</span>');
+            (byDate[iso] || []).forEach(function (ev) {
+                const bg = ev.color ? ev.color : 'var(--fwwebex-accent)';
+                parts.push('<div class="fwwebex-cal-evt" style="background-color:' + escapeHtml(bg) + ';" title="' + escapeHtml(ev.detail || ev.title) + '" data-fwwebex-cal-evt="' + escapeHtml(ev.id) + '" data-fwwebex-cal-date="' + iso + '">' + escapeHtml(ev.title) + '</div>');
+            });
+            parts.push('</div>');
+        }
+        parts.push('</div>');
+        return parts.join('');
+    }
+
+    function render(calId) {
+        const doc = root.document;
+        const st = states[calId];
+        if (!doc || !st) return false;
+        const gridHost = doc.getElementById(calId + '_grid');
+        const labelEl  = doc.getElementById(calId + '_month_label');
+        if (labelEl) {
+            labelEl.textContent = (MONTHS_PT[st.month - 1] || '') + ' / ' + st.year;
+        }
+        if (!gridHost) return false;
+
+        gridHost.innerHTML = buildMonthMarkup(calId, st.year, st.month, st.events, st.selectedISO);
+
+        if (typeof gridHost.querySelectorAll === 'function') {
+            gridHost.querySelectorAll('[data-fwwebex-cal-evt]').forEach(function (el) {
+                el.addEventListener('click', function (ev) {
+                    ev.stopPropagation();
+                    const evtId = el.getAttribute('data-fwwebex-cal-evt');
+                    const dtIso = el.getAttribute('data-fwwebex-cal-date');
+                    st.selectedISO = dtIso;
+                    render(calId);
+                    sendAction(calId, { action: 'EVENT_CLICK', eventId: evtId, date: dtIso }).then(function (res) {
+                        handleResponse(calId, res);
+                    });
+                });
+            });
+            gridHost.querySelectorAll('[data-fwwebex-cal-day]').forEach(function (el) {
+                el.addEventListener('click', function () {
+                    const dtIso = el.getAttribute('data-fwwebex-cal-day');
+                    st.selectedISO = dtIso;
+                    render(calId);
+                    sendAction(calId, { action: 'SELECT_DAY', date: dtIso }).then(function (res) {
+                        handleResponse(calId, res);
+                    });
+                });
+            });
+        }
+        return true;
+    }
+
+    function changeMonth(calId, delta) {
+        const st = states[calId];
+        if (!st) return false;
+        let m = st.month + delta;
+        let y = st.year;
+        if (m < 1) { m = 12; y -= 1; }
+        if (m > 12) { m = 1; y += 1; }
+        st.month = m;
+        st.year = y;
+        render(calId);
+        sendAction(calId, { action: 'CHANGE_MONTH', year: y, month: m }).then(function (res) {
+            handleResponse(calId, res);
+        });
+        return true;
+    }
+
+    function mount(calId, cfg) {
+        const doc = root.document;
+        if (!doc || !doc.getElementById) return false;
+        states[calId] = {
+            year: Number(cfg.year) || new Date().getFullYear(),
+            month: Number(cfg.month) || (new Date().getMonth() + 1),
+            events: Array.isArray(cfg.events) ? cfg.events : [],
+            selectedISO: ''
+        };
+        const prevBtn = doc.getElementById(calId + '_prev');
+        const nextBtn = doc.getElementById(calId + '_next');
+        if (prevBtn && !prevBtn.__fwwebexCalBound) {
+            prevBtn.__fwwebexCalBound = true;
+            prevBtn.addEventListener('click', function () { changeMonth(calId, -1); });
+        }
+        if (nextBtn && !nextBtn.__fwwebexCalBound) {
+            nextBtn.__fwwebexCalBound = true;
+            nextBtn.addEventListener('click', function () { changeMonth(calId, 1); });
+        }
+        return render(calId);
+    }
+
+    function mountFromScript(calId) {
+        const doc = root.document;
+        if (!doc || !doc.getElementById) return false;
+        const el = doc.getElementById(calId + '_cfg');
+        if (!el) return false;
+        try {
+            return mount(calId, JSON.parse(el.textContent || '{}'));
+        } catch (e) {
+            return false;
+        }
+    }
+
+    root.FWWebEx.Calendar = {
+        buildMonthMarkup: buildMonthMarkup,
+        changeMonth: changeMonth,
+        mount: mount,
+        mountFromScript: mountFromScript,
+        render: render,
+        states: states
+    };
+})(typeof window !== 'undefined' ? window : globalThis);
+    endContent
+return(cJS)
+
+method RenderHTML() class WebExCalendar
+    local cCalID := ::GetFixedID() as character
+    local cHTML as character
+    local jCfg as json
+    local oBody as object
+    local oBtnNext as object
+    local oBtnPrev as object
+    local oCfgScript as object
+    local oGridHost as object
+    local oHeader as object
+    local oInitScript as object
+    local oMonthLbl as object
+    local oNav as object
+    local oRuntime as object
+    local oStatus as object
+    local oTitle as object
+
+    ::AddInHeader(::__StyleTag())
+
+    oHeader := WebExDiv():New()
+    oHeader:AddClass("card-header py-2 px-3 d-flex justify-content-between align-items-center")
+
+    oTitle := WebExControl():New("span")
+    oTitle:AddClass("fw-bold")
+    oTitle:SetContent(::cTitle)
+    oHeader:AddChild(oTitle)
+
+    oNav := WebExDiv():New()
+    oNav:AddClass("d-flex align-items-center gap-2")
+
+    oBtnPrev := WebExControl():New("button")
+    oBtnPrev:SetFixedID(cCalID + "_prev")
+    oBtnPrev:SetAttr("type","button")
+    oBtnPrev:AddClass("btn btn-sm btn-outline-secondary py-0 px-2")
+    oBtnPrev:SetContent("&lt;")
+    oNav:AddChild(oBtnPrev)
+
+    oMonthLbl := WebExSpan():New()
+    oMonthLbl:SetFixedID(cCalID + "_month_label")
+    oMonthLbl:AddClass("small fw-semibold")
+    oNav:AddChild(oMonthLbl)
+
+    oBtnNext := WebExControl():New("button")
+    oBtnNext:SetFixedID(cCalID + "_next")
+    oBtnNext:SetAttr("type","button")
+    oBtnNext:AddClass("btn btn-sm btn-outline-secondary py-0 px-2")
+    oBtnNext:SetContent("&gt;")
+    oNav:AddChild(oBtnNext)
+
+    oHeader:AddChild(oNav)
+    ::AddChild(oHeader)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body p-2")
+
+    oGridHost := WebExDiv():New()
+    oGridHost:SetFixedID(cCalID + "_grid")
+    oBody:AddChild(oGridHost)
+
+    oStatus := WebExDiv():New()
+    oStatus:SetFixedID(cCalID + "_status")
+    oStatus:AddClass("small text-muted mt-2")
+    oBody:AddChild(oStatus)
+
+    ::AddChild(oBody)
+
+    jCfg := ::__BuildEventsJSON()
+    oCfgScript := WebExControl():New("script")
+    oCfgScript:SetFixedID(cCalID + "_cfg")
+    oCfgScript:SetAttr("type","application/json")
+    oCfgScript:SetContent(jCfg:ToJSON())
+    ::AddChild(oCfgScript)
+    FreeObj(@jCfg)
+
+    oRuntime := WebExScript():New()
+    oRuntime:SetContent(::__RuntimeScript())
+    ::AddChild(oRuntime)
+
+    oInitScript := WebExScript():New()
+    oInitScript:SetContent('document.addEventListener("DOMContentLoaded",function(){ if(window.FWWebEx && window.FWWebEx.Calendar){ window.FWWebEx.Calendar.mountFromScript("' + cCalID + '"); } });')
+    ::AddChild(oInitScript)
+
+    cHTML := _Super:RenderHTML()
+return(cHTML)
+
+method Clean() class WebExCalendar
+    WebExBrowseDispatcher():Unregister(::GetFixedID())
+    FWFreeArray(@::aEvents)
+    ::bChangeMonth := NIL
+    ::bEventClick  := NIL
+    ::bSelectDay   := NIL
+    _Super:Clean()
+return(self)

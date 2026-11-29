@@ -118,3 +118,8 @@
     `node --test src/fw.webex/contrib/fw.webex.browse/tests/browse-runtime.test.mjs`).
   - Run the full Node.js test suite and verify zero `W0004` undeclared loop
     variables before every commit and pull request.
+
+- Keep all `.tlpp` and `.th` source files strictly 7-bit ASCII (no
+  UTF-8 dashes, curly quotes or accented literals in source code) to prevent
+  CP1252/ANSI mojibake in the Protheus AppServer; use HTML entities when
+  accented web text is required.

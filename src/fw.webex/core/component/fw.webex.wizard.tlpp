@@ -1,0 +1,700 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExWizard - Generic Multi-Step Wizard component (compatible with APWizard / FWStepWiz)
+Multi-theme (Dark, Light & SUNSET) with server-side step validation via TWebChannel.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExWizard from WebExDiv
+
+    public data aSteps         as array
+
+    public data bCancelAction  as codeblock
+    public data bFinishAction  as codeblock
+
+    public data cDescription   as character
+    public data cSubtitle      as character
+    public data cWizardID      as character
+
+    public data jValues        as json
+
+    public data nCurrentStep   as numeric
+
+    protected method __LogError(cContext as character,oError as object) as logical
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cTitle as character,cSubtitle as character) as object
+
+    // API compativel com FWStepWiz e APWizard
+    public method AddStep(cStepID as character,cTitle as character,cDescription as character,oContent as object,bNext as codeblock,bBack as codeblock) as object
+    public method NewPanel(cTitle as character,cMsg as character,bBack as codeblock,bNext as codeblock,bFinish as codeblock) as object
+    public method GetPanel(nStep as numeric) as object
+    public method SetFinishAction(bFinish as codeblock) as object
+    public method SetCancelAction(bCancel as codeblock) as object
+    public method StepCount() as numeric
+
+    public method GetValue(cField as character) as variant
+    public method GetValues() as json
+    public method SetValue(cField as character,xValue as variant) as object
+
+    public method Activate() as object
+    public method HandleStepRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExWizard
+    paramtype 1 var cTitle    as character optional default "Assistente"
+    paramtype 2 var cSubtitle as character optional default ""
+
+    ::aSteps       := Array(0)
+    ::cDescription := cTitle
+    ::cSubtitle    := cSubtitle
+    ::jValues      := JSONObject():New()
+    ::nCurrentStep := 1
+
+    _Super:New()
+    ::cWizardID := ::GetFixedID()
+    ::AddClass("fwwebex-wizard card shadow-sm border")
+return(self)
+
+method __LogError(cContext,oError) class WebExWizard
+    local cDesc := "" as character
+    local cEnv := "" as character
+    local cOut := "" as character
+    local cStack := "" as character
+
+    paramtype 1 var cContext as character optional default "WebExWizard"
+    paramtype 2 var oError   as object    optional
+
+    if (ValType(oError) == "O")
+        cDesc  := AllTrim(cValToChar(oError:Description))
+        cStack := AllTrim(cValToChar(oError:ErrorStack))
+        cEnv   := AllTrim(cValToChar(oError:ErrorEnv))
+    endif
+
+    cOut := CRLF + Replicate("=",78) + CRLF
+    cOut += "[FWWebEx.Wizard][ERROR] " + AllTrim(cContext) + " (" + DToC(Date()) + " " + Time() + ")" + CRLF
+    cOut += "Description: " + cDesc + CRLF
+    if (!Empty(cStack))
+        cOut += "ErrorStack:" + CRLF + cStack + CRLF
+    endif
+    if (!Empty(cEnv))
+        cOut += "ErrorEnv:" + CRLF + cEnv + CRLF
+    endif
+    cOut += Replicate("=",78)
+    ConOut(cOut)
+return(.T.)
+
+method AddStep(cStepID,cTitle,cDescription,oContent,bNext,bBack) class WebExWizard
+    local cID as character
+    local oPanel as object
+
+    paramtype 1 var cStepID      as character
+    paramtype 2 var cTitle       as character
+    paramtype 3 var cDescription as character optional default ""
+    paramtype 4 var oContent     as object    optional
+    paramtype 5 var bNext        as block     optional
+    paramtype 6 var bBack        as block     optional
+
+    cID    := AllTrim(cStepID)
+    oPanel := WebExDiv():New()
+    oPanel:AddClass("fwwebex-wizard-step-body")
+    if (ValType(oContent) == "O")
+        oPanel:AddChild(oContent)
+    endif
+
+    // {cStepID, cTitle, cDescription, oPanel, bNext, bBack}
+    aAdd(::aSteps,{cID,cTitle,cDescription,oPanel,bNext,bBack})
+return(oPanel)
+
+method NewPanel(cTitle,cMsg,bBack,bNext,bFinish) class WebExWizard
+    local cStepID as character
+    local oPanel as object
+
+    paramtype 1 var cTitle  as character
+    paramtype 2 var cMsg    as character optional default ""
+    paramtype 3 var bBack   as block     optional
+    paramtype 4 var bNext   as block     optional
+    paramtype 5 var bFinish as block     optional
+
+    cStepID := "STEP_" + AllTrim(Str(Len(::aSteps) + 1))
+    oPanel  := ::AddStep(cStepID,cTitle,cMsg,NIL,bNext,bBack)
+    if (ValType(bFinish) == "B")
+        ::bFinishAction := bFinish
+    endif
+return(oPanel)
+
+method GetPanel(nStep) class WebExWizard
+    paramtype 1 var nStep as numeric
+    if (nStep >= 1 .and. nStep <= Len(::aSteps))
+        return(::aSteps[nStep][4])
+    endif
+return(NIL)
+
+method SetFinishAction(bFinish) class WebExWizard
+    paramtype 1 var bFinish as block
+    ::bFinishAction := bFinish
+return(self)
+
+method SetCancelAction(bCancel) class WebExWizard
+    paramtype 1 var bCancel as block
+    ::bCancelAction := bCancel
+return(self)
+
+method StepCount() class WebExWizard
+return(Len(::aSteps))
+
+method GetValue(cField) class WebExWizard
+    local cKey := Upper(AllTrim(cField)) as character
+    paramtype 1 var cField as character
+    if (::jValues:HasProperty(cKey))
+        return(::jValues[cKey])
+    endif
+return("")
+
+method GetValues() class WebExWizard
+return(::jValues)
+
+method SetValue(cField,xValue) class WebExWizard
+    paramtype 1 var cField as character
+    ::jValues[Upper(AllTrim(cField))] := xValue
+return(self)
+
+method Activate() class WebExWizard
+    WebExBrowseDispatcher():Register(self)
+return(self)
+
+method HandleStepRequest(jRequest) class WebExWizard
+    local aNames as array
+    local bHook as codeblock
+    local cAction := "NEXT" as character
+    local jIncoming as json
+    local jResult := JSONObject():New() as json
+    local lAllow := .T. as logical
+    local nFrom := 1 as numeric
+    local nI as numeric
+    local nTarget := 1 as numeric
+    local oError as object
+    local xRet as variant
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("action") .and. ValType(jRequest["action"]) == "C")
+        cAction := Upper(AllTrim(jRequest["action"]))
+    endif
+    if (jRequest:HasProperty("step") .and. ValType(jRequest["step"]) == "N")
+        nFrom := jRequest["step"]
+    endif
+    if (jRequest:HasProperty("values") .and. ValType(jRequest["values"]) == "J")
+        jIncoming := jRequest["values"]
+        aNames    := jIncoming:GetNames()
+        for nI := 1 to Len(aNames)
+            ::SetValue(aNames[nI],jIncoming[aNames[nI]])
+        next nI
+        FWFreeArray(@aNames)
+    endif
+
+    nTarget := nFrom
+    jResult["ok"]           := .T.
+    jResult["allow"]        := .T.
+    jResult["feedbackType"] := "info"
+
+    do case
+        case (cAction == "NEXT")
+            if (nFrom >= 1 .and. nFrom <= Len(::aSteps))
+                bHook := ::aSteps[nFrom][5]
+            endif
+            nTarget := Min(Len(::aSteps),nFrom + 1)
+        case (cAction == "BACK")
+            if (nFrom >= 1 .and. nFrom <= Len(::aSteps))
+                bHook := ::aSteps[nFrom][6]
+            endif
+            nTarget := Max(1,nFrom - 1)
+        case (cAction == "FINISH")
+            bHook   := ::bFinishAction
+            nTarget := Len(::aSteps)
+        case (cAction == "CANCEL")
+            bHook   := ::bCancelAction
+            nTarget := nFrom
+    end case
+
+    if (ValType(bHook) == "B")
+        try
+            xRet := Eval(bHook,self,::jValues,nFrom)
+            do case
+                case (ValType(xRet) == "L")
+                    lAllow := xRet
+                    if (!lAllow)
+                        jResult["feedbackType"] := "warning"
+                        jResult["message"]      := "Validacao da etapa nao permitiu prosseguir."
+                    elseif (cAction == "FINISH")
+                        jResult["feedbackType"] := "success"
+                        jResult["message"]      := "Assistente concluido com sucesso."
+                    endif
+                case (ValType(xRet) == "C")
+                    if (cAction == "FINISH" .or. cAction == "CANCEL")
+                        lAllow                  := .T.
+                        jResult["feedbackType"] := if(cAction == "FINISH","success","info")
+                        jResult["message"]      := xRet
+                    else
+                        lAllow                  := Empty(xRet)
+                        jResult["feedbackType"] := if(lAllow,"info","warning")
+                        jResult["message"]      := xRet
+                    endif
+                case (ValType(xRet) == "J")
+                    FreeObj(@jResult)
+                    jResult := xRet
+                    if (!jResult:HasProperty("ok"))
+                        jResult["ok"] := .T.
+                    endif
+                    lAllow := if(jResult:HasProperty("allow") .and. ValType(jResult["allow"]) == "L",jResult["allow"],jResult["ok"])
+            end case
+        catch oError
+            ::__LogError(ProcName(0),oError)
+            lAllow                  := .F.
+            jResult["ok"]           := .F.
+            jResult["feedbackType"] := "danger"
+            jResult["message"]      := "Erro na etapa: " + oError:Description
+            if (ValType(oError) == "O")
+                FreeObj(@oError)
+            endif
+        endtry
+    elseif (cAction == "FINISH")
+        jResult["feedbackType"] := "success"
+        jResult["message"]      := "Assistente concluido com sucesso."
+    elseif (cAction == "CANCEL")
+        jResult["feedbackType"] := "info"
+        jResult["message"]      := "Operacao cancelada."
+    endif
+
+    jResult["allow"] := lAllow
+    if (lAllow)
+        ::nCurrentStep := nTarget
+    endif
+    jResult["step"] := ::nCurrentStep
+return(jResult)
+
+method __StyleTag() class WebExWizard
+    local cCss as character
+    local oStyle as object
+
+    beginContent var cCss
+        :root {
+            --fwwebex-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
+            --fwwebex-text: var(--totvs-text, var(--bs-body-color, inherit));
+        }
+        .fwwebex-wizard,
+        .fwwebex-wizard h1, .fwwebex-wizard h2, .fwwebex-wizard h3,
+        .fwwebex-wizard h4, .fwwebex-wizard h5, .fwwebex-wizard h6,
+        .fwwebex-wizard .card-header,
+        .fwwebex-wizard .form-label {
+            color: var(--fwwebex-text) !important;
+        }
+        .fwwebex-wizard-stepper {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            border-bottom: 1px solid var(--bs-border-color);
+            padding-bottom: 0.75rem;
+            margin-bottom: 1rem;
+        }
+        .fwwebex-wizard-step-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.35rem 0.75rem;
+            border-radius: 999px;
+            border: 1px solid var(--bs-border-color);
+            font-size: 0.85rem;
+            opacity: 0.65;
+            transition: all 0.15s ease-in-out;
+        }
+        .fwwebex-wizard-step-pill.is-active {
+            opacity: 1;
+            border-color: var(--fwwebex-accent);
+            background-color: color-mix(in srgb, var(--fwwebex-accent) 16%, transparent);
+            font-weight: 600;
+        }
+        .fwwebex-wizard-step-pill.is-done {
+            opacity: 0.9;
+            border-color: var(--fwwebex-accent);
+        }
+        .fwwebex-wizard-step-num {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            font-size: 0.75rem;
+            font-weight: 700;
+            border: 1px solid var(--fwwebex-accent);
+            color: var(--fwwebex-accent);
+        }
+        .fwwebex-wizard-step-pill.is-active .fwwebex-wizard-step-num,
+        .fwwebex-wizard-step-pill.is-done .fwwebex-wizard-step-num {
+            background-color: var(--fwwebex-accent);
+            color: #ffffff;
+        }
+        .fwwebex-wizard-btn-primary {
+            background-color: var(--fwwebex-accent) !important;
+            border-color: var(--fwwebex-accent) !important;
+            color: #ffffff !important;
+        }
+        .fwwebex-wizard-btn-primary:hover {
+            filter: brightness(0.92);
+        }
+    endContent
+
+    oStyle := WebExStyle():New()
+    oStyle:SetFixedID("fwwebex_core_wizard_style")
+    oStyle:SetContent(cCss)
+return(oStyle)
+
+method __RuntimeScript() class WebExWizard
+    local cJS as character
+
+    beginContent var cJS
+(function (root) {
+    root.FWWebEx = root.FWWebEx || {};
+    if (root.FWWebEx.Wizard) {
+        return;
+    }
+
+    const states = {};
+
+    function sendEvent(payload) {
+        return new Promise(function (resolve, reject) {
+            const ws = root.twebchannel;
+            if (!ws || typeof ws.jsToAdvpl !== 'function') {
+                resolve({ ok: true, allow: true, step: payload.nextFallback || payload.step });
+                return;
+            }
+            const reqId = 'wiz_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+            const req = Object.assign({ id: reqId }, payload);
+            const prev = ws.advplToJs;
+            let settled = false;
+            const timer = setTimeout(function () {
+                if (!settled) {
+                    settled = true;
+                    reject(new Error('Timeout aguardando FWWEBEX_WIZARD_STEP_RESULT'));
+                }
+            }, 20000);
+            ws.advplToJs = function (codeType, codeContent) {
+                if (codeType === 'FWWEBEX_WIZARD_STEP_RESULT') {
+                    try {
+                        const data = typeof codeContent === 'string' ? JSON.parse(codeContent) : codeContent;
+                        if (data && data.id === reqId) {
+                            if (!settled) {
+                                settled = true;
+                                clearTimeout(timer);
+                                resolve(data);
+                            }
+                            return;
+                        }
+                    } catch (e) {
+                        if (!settled) {
+                            settled = true;
+                            clearTimeout(timer);
+                            reject(e);
+                        }
+                        return;
+                    }
+                }
+                if (typeof prev === 'function') {
+                    return prev(codeType, codeContent);
+                }
+            };
+            ws.jsToAdvpl('FWWEBEX_WIZARD_STEP', JSON.stringify(req));
+        });
+    }
+
+    function collectValues(host) {
+        const vals = {};
+        if (!host || !host.querySelectorAll) return vals;
+        host.querySelectorAll('[data-fwwebex-wiz-field], input[name], select[name], textarea[name]').forEach(function (el) {
+            const key = el.getAttribute('data-fwwebex-wiz-field') || el.getAttribute('name');
+            if (!key) return;
+            if (el.type === 'checkbox') {
+                vals[key] = !!el.checked;
+            } else if (el.type === 'number') {
+                vals[key] = el.value === '' ? 0 : Number(el.value);
+            } else {
+                vals[key] = el.value;
+            }
+        });
+        return vals;
+    }
+
+    function showFeedback(wizId, message, type) {
+        const doc = root.document;
+        if (!doc || !doc.getElementById) return false;
+        const slot = doc.getElementById(wizId + '_feedback');
+        if (!slot) return false;
+        if (!message) {
+            slot.innerHTML = '';
+            return true;
+        }
+        const bsType = (type === 'danger' || type === 'warning' || type === 'success' || type === 'info') ? type : 'info';
+        slot.innerHTML = '<div class="alert alert-' + bsType + ' py-2 px-3 small mb-2" role="alert">'
+            + String(message).replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</div>';
+        return true;
+    }
+
+    function goToStep(wizId, stepNum) {
+        const doc = root.document;
+        const st = states[wizId];
+        if (!doc || !st) return false;
+        const host = doc.getElementById(wizId);
+        if (!host) return false;
+
+        const target = Math.max(1, Math.min(st.total, Number(stepNum) || 1));
+        st.current = target;
+
+        host.querySelectorAll('[data-fwwebex-wiz-pane]').forEach(function (pane) {
+            const idx = Number(pane.getAttribute('data-fwwebex-wiz-pane'));
+            pane.style.display = idx === target ? 'block' : 'none';
+        });
+        host.querySelectorAll('[data-fwwebex-wiz-pill]').forEach(function (pill) {
+            const idx = Number(pill.getAttribute('data-fwwebex-wiz-pill'));
+            pill.classList.remove('is-active');
+            pill.classList.remove('is-done');
+            if (idx === target) {
+                pill.classList.add('is-active');
+            } else if (idx < target) {
+                pill.classList.add('is-done');
+            }
+        });
+
+        const btnBack = host.querySelector('[data-fwwebex-wiz-act="BACK"]');
+        const btnNext = host.querySelector('[data-fwwebex-wiz-act="NEXT"]');
+        const btnFin  = host.querySelector('[data-fwwebex-wiz-act="FINISH"]');
+        if (btnBack) btnBack.disabled = (target <= 1);
+        if (btnNext) btnNext.style.display = (target < st.total) ? '' : 'none';
+        if (btnFin)  btnFin.style.display  = (target === st.total) ? '' : 'none';
+        return true;
+    }
+
+    function bind(wizId, totalSteps) {
+        const doc = root.document;
+        if (!doc || !doc.getElementById) return false;
+        const host = doc.getElementById(wizId);
+        if (!host || host.__fwwebexWizBound) return false;
+        host.__fwwebexWizBound = true;
+
+        states[wizId] = { current: 1, total: Math.max(1, Number(totalSteps) || 1) };
+        goToStep(wizId, 1);
+
+        host.querySelectorAll('[data-fwwebex-wiz-act]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const action = btn.getAttribute('data-fwwebex-wiz-act');
+                const st = states[wizId];
+                const values = collectValues(host);
+                const fallbackStep = action === 'NEXT' ? Math.min(st.total, st.current + 1) : (action === 'BACK' ? Math.max(1, st.current - 1) : st.current);
+
+                sendEvent({
+                    targetId: wizId,
+                    action: action,
+                    step: st.current,
+                    values: values,
+                    nextFallback: fallbackStep
+                }).then(function (res) {
+                    if (res && res.message) {
+                        showFeedback(wizId, res.message, res.feedbackType || (res.allow ? 'info' : 'warning'));
+                    } else if (res && res.allow) {
+                        showFeedback(wizId, '', 'info');
+                    }
+                    if (res && res.allow && (action === 'NEXT' || action === 'BACK')) {
+                        goToStep(wizId, res.step || fallbackStep);
+                    }
+                    if (res && Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
+                        root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
+                    }
+                    if (res && res.summaryHtml) {
+                        const sumEl = doc.getElementById(wizId + '_summary');
+                        if (sumEl) sumEl.innerHTML = res.summaryHtml;
+                    }
+                }).catch(function (err) {
+                    showFeedback(wizId, err && err.message ? err.message : 'Erro ao processar etapa.', 'danger');
+                });
+            });
+        });
+
+        return true;
+    }
+
+    root.FWWebEx.Wizard = {
+        collectValues: collectValues,
+        showFeedback: showFeedback,
+        goToStep: goToStep,
+        sendEvent: sendEvent,
+        bind: bind,
+        states: states
+    };
+})(typeof window !== 'undefined' ? window : globalThis);
+    endContent
+return(cJS)
+
+method RenderHTML() class WebExWizard
+    local cHTML as character
+    local cWizID := ::GetFixedID() as character
+    local nI as numeric
+    local nTotal := Len(::aSteps) as numeric
+    local oActions as object
+    local oBody as object
+    local oBtnBack as object
+    local oBtnCancel as object
+    local oBtnFinish as object
+    local oBtnNext as object
+    local oFeedback as object
+    local oHeader as object
+    local oInitScript as object
+    local oNavGroup as object
+    local oNum as object
+    local oPane as object
+    local oPaneDesc as object
+    local oPaneTitle as object
+    local oPill as object
+    local oPillText as object
+    local oRuntime as object
+    local oStepper as object
+    local oSub as object
+    local oTitle as object
+
+    ::AddInHeader(::__StyleTag())
+
+    oHeader := WebExDiv():New()
+    oHeader:AddClass("card-header py-2 px-3 d-flex justify-content-between align-items-center")
+    oTitle := WebExControl():New("span")
+    oTitle:AddClass("fw-bold")
+    oTitle:SetContent(::cDescription)
+    oHeader:AddChild(oTitle)
+    if (!Empty(::cSubtitle))
+        oSub := WebExControl():New("span")
+        oSub:AddClass("small text-muted")
+        oSub:SetContent(::cSubtitle)
+        oHeader:AddChild(oSub)
+    endif
+    ::AddChild(oHeader)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body p-3")
+
+    // Stepper bar
+    oStepper := WebExDiv():New()
+    oStepper:AddClass("fwwebex-wizard-stepper")
+    for nI := 1 to nTotal
+        oPill := WebExDiv():New()
+        oPill:AddClass("fwwebex-wizard-step-pill" + if(nI == 1," is-active",""))
+        oPill:SetAttr("data-fwwebex-wiz-pill",AllTrim(Str(nI)))
+
+        oNum := WebExSpan():New()
+        oNum:AddClass("fwwebex-wizard-step-num")
+        oNum:SetContent(AllTrim(Str(nI)))
+        oPill:AddChild(oNum)
+
+        oPillText := WebExSpan():New()
+        oPillText:SetContent(::aSteps[nI][2])
+        oPill:AddChild(oPillText)
+        oStepper:AddChild(oPill)
+    next nI
+    oBody:AddChild(oStepper)
+
+    oFeedback := WebExDiv():New()
+    oFeedback:SetFixedID(cWizID + "_feedback")
+    oFeedback:SetAttr("aria-live","polite")
+    oBody:AddChild(oFeedback)
+
+    for nI := 1 to nTotal
+        oPane := WebExDiv():New()
+        oPane:SetAttr("data-fwwebex-wiz-pane",AllTrim(Str(nI)))
+        oPane:SetAttr("style",if(nI == 1,"display:block;","display:none;"))
+
+        oPaneTitle := WebExH5():New()
+        oPaneTitle:AddClass("mb-1")
+        oPaneTitle:SetContent(::aSteps[nI][2])
+        oPane:AddChild(oPaneTitle)
+
+        if (!Empty(::aSteps[nI][3]))
+            oPaneDesc := WebExControl():New("p")
+            oPaneDesc:AddClass("small text-muted mb-3")
+            oPaneDesc:SetContent(::aSteps[nI][3])
+            oPane:AddChild(oPaneDesc)
+        endif
+
+        oPane:AddChild(::aSteps[nI][4])
+        oBody:AddChild(oPane)
+    next nI
+
+    // Action bar
+    oActions := WebExDiv():New()
+    oActions:AddClass("d-flex justify-content-between align-items-center mt-4 pt-3 border-top")
+
+    oBtnCancel := WebExControl():New("button")
+    oBtnCancel:SetAttr("type","button")
+    oBtnCancel:AddClass("btn btn-sm btn-outline-secondary")
+    oBtnCancel:SetAttr("data-fwwebex-wiz-act","CANCEL")
+    oBtnCancel:SetContent("Cancelar")
+    oActions:AddChild(oBtnCancel)
+
+    oNavGroup := WebExDiv():New()
+    oNavGroup:AddClass("d-flex gap-2")
+
+    oBtnBack := WebExControl():New("button")
+    oBtnBack:SetAttr("type","button")
+    oBtnBack:AddClass("btn btn-sm btn-outline-secondary")
+    oBtnBack:SetAttr("data-fwwebex-wiz-act","BACK")
+    oBtnBack:SetContent("Voltar")
+    oNavGroup:AddChild(oBtnBack)
+
+    oBtnNext := WebExControl():New("button")
+    oBtnNext:SetAttr("type","button")
+    oBtnNext:AddClass("btn btn-sm fwwebex-wizard-btn-primary")
+    oBtnNext:SetAttr("data-fwwebex-wiz-act","NEXT")
+    oBtnNext:SetContent("Avancar")
+    oNavGroup:AddChild(oBtnNext)
+
+    oBtnFinish := WebExControl():New("button")
+    oBtnFinish:SetAttr("type","button")
+    oBtnFinish:AddClass("btn btn-sm fwwebex-wizard-btn-primary")
+    oBtnFinish:SetAttr("data-fwwebex-wiz-act","FINISH")
+    oBtnFinish:SetAttr("style","display:none;")
+    oBtnFinish:SetContent("Finalizar")
+    oNavGroup:AddChild(oBtnFinish)
+
+    oActions:AddChild(oNavGroup)
+    oBody:AddChild(oActions)
+    ::AddChild(oBody)
+
+    oRuntime := WebExScript():New()
+    oRuntime:SetContent(::__RuntimeScript())
+    ::AddChild(oRuntime)
+
+    oInitScript := WebExScript():New()
+    oInitScript:SetContent('document.addEventListener("DOMContentLoaded",function(){ if(window.FWWebEx && window.FWWebEx.Wizard){ window.FWWebEx.Wizard.bind("' + cWizID + '",' + AllTrim(Str(nTotal)) + '); } });')
+    ::AddChild(oInitScript)
+
+    cHTML := _Super:RenderHTML()
+return(cHTML)
+
+method Clean() class WebExWizard
+    WebExBrowseDispatcher():Unregister(::GetFixedID())
+    aSize(::aSteps,0)
+    FreeObj(@::jValues)
+    ::bCancelAction := NIL
+    ::bFinishAction := NIL
+    _Super:Clean()
+return(self)
