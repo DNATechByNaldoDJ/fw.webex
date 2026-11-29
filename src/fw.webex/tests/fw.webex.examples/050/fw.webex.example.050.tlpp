@@ -1,0 +1,253 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Exemplo 050: WebExLookup (Consulta Padrao F3 / SXB) integrado ao WebExFormView
+Demonstracao de F3 em Cliente (SA1) e Produto (SB1) com ordens SXB, filtro fixo e preenchimento automatico.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+#include "fw.webex.browse.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+user function FWWebExExample_050()
+    local bExecute as codeblock
+    local cTitle := "FWWebEx :: Example 050 - WebExLookup (F3 / SXB) + WebExFormView" as character
+    bExecute := {|| FWWebExExample050Run() }
+    FWExampleTools():Execute(bExecute,cTitle,.F.,.F.)
+return
+
+static procedure FWWebExExample050Run()
+    local aClientes as array
+    local aProdutos as array
+    local bPrevious as codeblock
+    local cFile := "fwwebex-example-050" as character
+    local cHTML := "" as character
+    local cTitle := "FWWebEx :: Example 050 - Consulta Padrao F3 (WebExLookup)" as character
+    local jFillCli := JSONObject():New() as json
+    local jFillPrd := JSONObject():New() as json
+    local jValores := JSONObject():New() as json
+    local oChannel as object
+    local oError as object
+    local oForm as object
+    local oLkpCli as object
+    local oLkpPrd as object
+    local oPage as object
+    local oStruct as object
+
+    aClientes := BuildClientes050()
+    aProdutos := BuildProdutos050()
+
+    oStruct := WebExFormViewStruct():New("SC5")
+    oStruct:AddGroup("GRP_CLI","Dados do Cliente (Use a lupa ou pressione F3)","",1)
+    oStruct:AddGroup("GRP_PRD","Item do Pedido (Produto com F3 e filtro de ativos)","",2)
+
+    oStruct:AddField("C5_NUM","01","Numero","Numero do Pedido",{},"C","@!",NIL,"",.F.,"","GRP_CLI",{},0,"",.T.,3)
+    oStruct:AddField("C5_CLIENTE","02","Cliente (F3)","Codigo do Cliente",{},"C","@!",NIL,"SA1",.T.,"","GRP_CLI",{},0,"",.T.,3)
+    oStruct:AddField("C5_LOJA","03","Loja","Loja do Cliente",{},"C","@!",NIL,"",.T.,"","GRP_CLI",{},0,"",.T.,2)
+    oStruct:AddField("C5_NOMCLI","04","Razao Social","Nome do Cliente",{},"C","@!",NIL,"",.F.,"","GRP_CLI",{},0,"",.F.,4)
+    oStruct:AddField("C5_CIDADE","05","Cidade/UF","Municipio do Cliente",{},"C","@!",NIL,"",.F.,"","GRP_CLI",{},0,"",.F.,3)
+    oStruct:AddField("C5_TPFRETE","06","Tipo Frete (X3_CBOX)","Modalidade do Frete",{},"C","@!",NIL,"",.T.,"","GRP_CLI","C=CIF (Pago);F=FOB (A Pagar);T=Terceiros;S=Sem Frete",0,"",.T.,3)
+
+    oStruct:AddField("C6_PRODUTO","06","Produto (F3)","Codigo do Produto",{},"C","@!",NIL,"SB1",.T.,"","GRP_PRD",{},0,"",.T.,3)
+    oStruct:AddField("C6_DESCRI","07","Descricao","Descricao do Produto",{},"C","@!",NIL,"",.F.,"","GRP_PRD",{},0,"",.F.,5)
+    oStruct:AddField("C6_QTDVEN","08","Quantidade","Quantidade",{},"N","@E 999,999",NIL,"",.T.,"","GRP_PRD",{},0,"",.T.,2)
+    oStruct:AddField("C6_PRCVEN","09","Preco Unit.","Preco Unitario",{},"N","@E 999,999.99",NIL,"",.T.,"","GRP_PRD",{},0,"",.T.,2)
+
+    jValores["C5_NUM"]    := "PV0050"
+    jValores["C5_TPFRETE"] := "C"
+    jValores["C6_QTDVEN"]  := 1
+
+    oForm := WebExFormView():New("Lancamento Rapido de Pedido (Consulta Padrao F3)")
+    oForm:SetFixedID("fv_050_pedido")
+    oForm:SetOperation(FWWEBEX_OP_INSERT)
+    oForm:AddField("VIEW_SC5",oStruct,"SC5")
+    oForm:SetValues(jValores)
+    oForm:SetCommitAction({|oFV,jData,nOp| ConfirmarPedido050(jData) })
+
+    // Lookup F3 SA1 (Clientes) com 3 ordens (SXB Tipo 2) e fillMap (SXB Tipo 5)
+    jFillCli["C5_LOJA"]   := "LOJA"
+    jFillCli["C5_NOMCLI"] := "NOME"
+    jFillCli["C5_CIDADE"] := "CIDADE"
+
+    oLkpCli := WebExLookup():New("Consulta Padrao de Clientes (SA1)","SA1")
+    oLkpCli:SetFixedID("lkp_050_sa1")
+    oLkpCli:SetPageSize(5)
+    oLkpCli:AddOrder("Codigo","CODIGO")
+    oLkpCli:AddOrder("Razao Social","NOME")
+    oLkpCli:AddOrder("Cidade","CIDADE")
+    oLkpCli:AddColumn("Codigo","CODIGO","C","left")
+    oLkpCli:AddColumn("Loja","LOJA","C","center")
+    oLkpCli:AddColumn("Razao Social","NOME","C","left")
+    oLkpCli:AddColumn("Cidade/UF","CIDADE","C","left")
+    oLkpCli:SetReturnField("CODIGO")
+    oLkpCli:SetFillMap(jFillCli)
+    oLkpCli:SetData(aClientes)
+
+    // Lookup F3 SB1 (Produtos) com filtro fixo de produtos ativos (SXB Tipo 6)
+    jFillPrd["C6_DESCRI"] := "DESCRICAO"
+    jFillPrd["C6_PRCVEN"] := "PRECO"
+
+    oLkpPrd := WebExLookup():New("Consulta Padrao de Produtos Ativos (SB1)","SB1")
+    oLkpPrd:SetFixedID("lkp_050_sb1")
+    oLkpPrd:SetPageSize(5)
+    oLkpPrd:AddOrder("Codigo","CODIGO")
+    oLkpPrd:AddOrder("Descricao","DESCRICAO")
+    oLkpPrd:AddColumn("Codigo","CODIGO","C","left")
+    oLkpPrd:AddColumn("Descricao","DESCRICAO","C","left")
+    oLkpPrd:AddColumn("Grupo","GRUPO","C","center")
+    oLkpPrd:AddColumn("Preco (R$)","PRECO","N","right")
+    oLkpPrd:SetReturnField("CODIGO")
+    oLkpPrd:SetFillMap(jFillPrd)
+    oLkpPrd:SetFilter({|jRow| jRow["ATIVO"] })
+    oLkpPrd:SetData(aProdutos)
+
+    oForm:Activate()
+    oLkpCli:Activate()
+    oLkpPrd:Activate()
+
+    BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+        WITH WEBEXOBJECT CLASS WebExBody
+            WITH WEBEXOBJECT CLASS WebExMain
+                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                    .:AddChild(oForm)
+                    .:AddChild(oLkpCli)
+                    .:AddChild(oLkpPrd)
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END FWWEBEX
+
+    oChannel  := TWebChannel():New()
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    WebExBrowseDispatcher():Unregister(oForm:GetFixedID())
+    WebExBrowseDispatcher():Unregister(oLkpCli:GetFixedID())
+    WebExBrowseDispatcher():Unregister(oLkpPrd:GetFixedID())
+
+    if (ValType(oForm) == "O")
+        oForm:Clean()
+        FreeObj(@oForm)
+    endif
+    if (ValType(oLkpCli) == "O")
+        oLkpCli:Clean()
+        FreeObj(@oLkpCli)
+    endif
+    if (ValType(oLkpPrd) == "O")
+        oLkpPrd:Clean()
+        FreeObj(@oLkpPrd)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+
+    WEBEXOBJECT CLEAN
+
+    if (!Empty(cFile) .and. File(cFile))
+        fErase(cFile)
+    endif
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+
+    FreeObj(@oChannel)
+    FreeObj(@jValores)
+    FreeObj(@jFillCli)
+    FreeObj(@jFillPrd)
+    FWFreeArray(@aClientes)
+    FWFreeArray(@aProdutos)
+return
+
+static function ConfirmarPedido050(jData as json) as json
+    local cCli := AllTrim(if(jData:HasProperty("C5_CLIENTE"),cValToChar(jData["C5_CLIENTE"]),"")) as character
+    local cPrd := AllTrim(if(jData:HasProperty("C6_PRODUTO"),cValToChar(jData["C6_PRODUTO"]),"")) as character
+    local jRes := JSONObject():New() as json
+    local nPrc := if(jData:HasProperty("C6_PRCVEN") .and. ValType(jData["C6_PRCVEN"]) == "N",jData["C6_PRCVEN"],0) as numeric
+    local nQtd := if(jData:HasProperty("C6_QTDVEN") .and. ValType(jData["C6_QTDVEN"]) == "N",jData["C6_QTDVEN"],0) as numeric
+
+    if (Empty(cCli) .or. Empty(cPrd))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Selecione Cliente (F3) e Produto (F3) antes de confirmar."
+        return(jRes)
+    endif
+    if (nQtd <= 0 .or. nPrc <= 0)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Quantidade e Preco Unitario devem ser maiores que zero."
+        return(jRes)
+    endif
+
+    jRes["ok"]      := .T.
+    jRes["type"]    := "success"
+    jRes["message"] := "Pedido confirmado para Cliente " + cCli + " | Produto " + cPrd + " | Total: R$ " + AllTrim(Transform(nQtd * nPrc,"@E 999,999,999.99"))
+return(jRes)
+
+static function BuildClientes050() as array
+    local aList := Array(0) as array
+    local aRaw := { ;
+        {"000001","01","DNATech Engenharia Protheus Ltda","Serra/ES"}, ;
+        {"000002","01","Industria Metalurgica Capixaba SA","Vitoria/ES"}, ;
+        {"000003","02","Distribuidora Vitoria Express","Vila Velha/ES"}, ;
+        {"000004","01","Comercial Serra Logistica Ltda","Serra/ES"}, ;
+        {"000005","01","Tech Solutions ERP Brasil","Sao Paulo/SP"}, ;
+        {"000006","01","Alimentos do Sudeste SA","Belo Horizonte/MG"}, ;
+        {"000007","01","Construtora Atlantica Ltda","Rio de Janeiro/RJ"}, ;
+        {"000008","01","Agroindustrial Norte Capixaba","Linhares/ES"}, ;
+        {"000009","01","Transportadora Sul Brasil","Curitiba/PR"}, ;
+        {"000010","02","Automacao Industrial Paulista","Campinas/SP"} ;
+    } as array
+    local jRow as json
+    local nI as numeric
+
+    for nI := 1 to Len(aRaw)
+        jRow           := JSONObject():New()
+        jRow["CODIGO"] := aRaw[nI][1]
+        jRow["LOJA"]   := aRaw[nI][2]
+        jRow["NOME"]   := aRaw[nI][3]
+        jRow["CIDADE"] := aRaw[nI][4]
+        aAdd(aList,jRow)
+    next nI
+    FWFreeArray(@aRaw)
+return(aList)
+
+static function BuildProdutos050() as array
+    local aList := Array(0) as array
+    local aRaw := { ;
+        {"PRD-001","CLP Industrial 24VDC 16 E/S","AUTOMACAO",2450.00,.T.}, ;
+        {"PRD-002","Inversor de Frequencia 5CV","AUTOMACAO",1890.50,.T.}, ;
+        {"PRD-003","Servo Motor Brushless 1.5kW","MOTORES",3420.00,.T.}, ;
+        {"PRD-004","Fonte Chaveada Trilho DIN 24V","ELETRICA",385.00,.T.}, ;
+        {"PRD-005","Disjuntor Tripolar 32A Curva C","ELETRICA",142.80,.T.}, ;
+        {"PRD-006","Encoder Optico Absoluto 12-bit","SENSORES",920.00,.T.}, ;
+        {"PRD-007","Item Descontinuado (Inativo)","LEGADO",99.00,.F.} ;
+    } as array
+    local jRow as json
+    local nI as numeric
+
+    for nI := 1 to Len(aRaw)
+        jRow              := JSONObject():New()
+        jRow["CODIGO"]    := aRaw[nI][1]
+        jRow["DESCRICAO"] := aRaw[nI][2]
+        jRow["GRUPO"]     := aRaw[nI][3]
+        jRow["PRECO"]     := aRaw[nI][4]
+        jRow["ATIVO"]     := aRaw[nI][5]
+        aAdd(aList,jRow)
+    next nI
+    FWFreeArray(@aRaw)
+return(aList)

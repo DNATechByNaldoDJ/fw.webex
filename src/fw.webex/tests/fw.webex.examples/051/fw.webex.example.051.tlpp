@@ -1,0 +1,239 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Exemplo 051: WebExParamBox (ParamBox / Pergunte SX1 Web) + WebExLookup F3 + WebExBrowse
+Painel de parametros com faixa De/Ate (com F3), Combo, Radio, Check e filtro ao vivo no Browse.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+#include "fw.webex.browse.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+user function FWWebExExample_051()
+    local bExecute as codeblock
+    local cTitle := "FWWebEx :: Example 051 - WebExParamBox (Pergunte / SX1) + WebExBrowse" as character
+    bExecute := {|| FWWebExExample051Run() }
+    FWExampleTools():Execute(bExecute,cTitle,.F.,.F.)
+return
+
+static procedure FWWebExExample051Run()
+    local aClientes as array
+    local aTitulosAll as array
+    local aTitulosView := Array(0) as array
+    local bPrevious as codeblock
+    local cFile := "fwwebex-example-051" as character
+    local cHTML := "" as character
+    local cTitle := "FWWebEx :: Example 051 - Parametros de Titulos (WebExParamBox)" as character
+    local nI as numeric
+    local oBrowse as object
+    local oChannel as object
+    local oError as object
+    local oLkpCli as object
+    local oPage as object
+    local oParamBox as object
+
+    aClientes   := BuildClientes051()
+    aTitulosAll := BuildTitulos051()
+    for nI := 1 to Len(aTitulosAll)
+        aAdd(aTitulosView,aTitulosAll[nI])
+    next nI
+
+    // Consulta F3 SA1 disponivel para a faixa Cliente De/Ate do ParamBox
+    oLkpCli := WebExLookup():New("Consulta Padrao de Clientes (SA1)","SA1")
+    oLkpCli:SetFixedID("lkp_051_sa1")
+    oLkpCli:SetPageSize(5)
+    oLkpCli:AddOrder("Codigo","CODIGO")
+    oLkpCli:AddOrder("Razao Social","NOME")
+    oLkpCli:AddColumn("Codigo","CODIGO","C","left")
+    oLkpCli:AddColumn("Razao Social","NOME","C","left")
+    oLkpCli:AddColumn("Cidade/UF","CIDADE","C","left")
+    oLkpCli:SetReturnField("CODIGO")
+    oLkpCli:SetData(aClientes)
+
+    // Grade de Titulos a Receber (SE1) controlada pelos parametros
+    oBrowse := WebExBrowse():New("Carteira de Titulos a Receber (SE1)")
+    oBrowse:SetFixedID("brw_051_se1")
+    oBrowse:SetDataArray()
+    oBrowse:SetArray(aTitulosView)
+    oBrowse:SetPageLength(6)
+    oBrowse:SetServerSide(.T.)
+    oBrowse:AddLegend({|oB,aR| aR[6] == "BAIXADO" },"#198754","Baixado")
+    oBrowse:AddLegend({|oB,aR| aR[6] == "ABERTO"  },"#ffc107","Em Aberto")
+    oBrowse:AddLegend({|oB,aR| aR[6] == "VENCIDO" },"#dc3545","Vencido")
+    oBrowse:AddColumn({"Titulo",      {|oB,aR| aR[1] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
+    oBrowse:AddColumn({"Cod. Cliente",{|oB,aR| aR[2] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
+    oBrowse:AddColumn({"Razao Social",{|oB,aR| aR[3] },"C","@!",            FWWEBEX_BROWSE_ALIGN_LEFT,  30,0})
+    oBrowse:AddColumn({"Vencimento",  {|oB,aR| aR[4] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
+    oBrowse:AddColumn({"Valor (R$)",  {|oB,aR| aR[5] },"N","@E 999,999.99", FWWEBEX_BROWSE_ALIGN_RIGHT, 14,2})
+    oBrowse:AddColumn({"Status",      {|oB,aR| aR[6] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
+
+    // ParamBox Web (equivalente a ParamBox / Pergunte SX1)
+    oParamBox := WebExParamBox():New("Parametros da Consulta (Pergunte SE1)","INLINE")
+    oParamBox:SetFixedID("pb_051_se1")
+    oParamBox:AddRange("CLIENTE","Cliente (De / Ate - F3)","","","C","SA1",6)
+    oParamBox:AddCombo("STATUS","Status do Titulo","TODOS=Todos;ABERTO=Em Aberto;BAIXADO=Baixado;VENCIDO=Vencido","TODOS",3)
+    oParamBox:AddNumber("VALOR_MIN","Valor Minimo (R$)",0,.F.,3)
+    oParamBox:AddRadio("ORDEM","Ordenar Por","VENCTO=Vencimento;VALOR=Maior Valor;CLIENTE=Cliente","VENCTO",6)
+    oParamBox:AddCheck("SOMENTE_VENC","Exibir apenas titulos vencidos",.F.,6)
+    oParamBox:AddReloadTarget(oBrowse:GetFixedID())
+    oParamBox:SetOnConfirm({|jParams| FiltrarTitulos051(jParams,aTitulosAll,@aTitulosView,oBrowse) })
+    oParamBox:SetOnReset({|jParams| FiltrarTitulos051(jParams,aTitulosAll,@aTitulosView,oBrowse) })
+
+    oParamBox:Activate()
+    oBrowse:Activate()
+    oLkpCli:Activate()
+
+    BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+        WITH WEBEXOBJECT CLASS WebExBody
+            WITH WEBEXOBJECT CLASS WebExMain
+                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                    .:AddChild(oParamBox)
+                    .:AddChild(oBrowse)
+                    .:AddChild(oLkpCli)
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END FWWEBEX
+
+    oChannel  := TWebChannel():New()
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    WebExBrowseDispatcher():Unregister(oParamBox:GetFixedID())
+    WebExBrowseDispatcher():Unregister(oBrowse:GetFixedID())
+    WebExBrowseDispatcher():Unregister(oLkpCli:GetFixedID())
+
+    if (ValType(oParamBox) == "O")
+        oParamBox:Clean()
+        FreeObj(@oParamBox)
+    endif
+    if (ValType(oBrowse) == "O")
+        oBrowse:Clean()
+        FreeObj(@oBrowse)
+    endif
+    if (ValType(oLkpCli) == "O")
+        oLkpCli:Clean()
+        FreeObj(@oLkpCli)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+
+    WEBEXOBJECT CLEAN
+
+    if (!Empty(cFile) .and. File(cFile))
+        fErase(cFile)
+    endif
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+
+    FreeObj(@oChannel)
+    FWFreeArray(@aClientes)
+    FWFreeArray(@aTitulosAll)
+    FWFreeArray(@aTitulosView)
+return
+
+static function FiltrarTitulos051(jParams as json,aAll as array,aView as array,oBrowse as object) as json
+    local aRow as array
+    local cCliAte := Upper(AllTrim(if(jParams:HasProperty("CLIENTE_ATE"),cValToChar(jParams["CLIENTE_ATE"]),""))) as character
+    local cCliDe := Upper(AllTrim(if(jParams:HasProperty("CLIENTE_DE"),cValToChar(jParams["CLIENTE_DE"]),""))) as character
+    local cOrdem := Upper(AllTrim(if(jParams:HasProperty("ORDEM"),cValToChar(jParams["ORDEM"]),"VENCTO"))) as character
+    local cStatus := Upper(AllTrim(if(jParams:HasProperty("STATUS"),cValToChar(jParams["STATUS"]),"TODOS"))) as character
+    local jRes := JSONObject():New() as json
+    local lSomenteVenc := if(jParams:HasProperty("SOMENTE_VENC") .and. ValType(jParams["SOMENTE_VENC"]) == "L",jParams["SOMENTE_VENC"],.F.) as logical
+    local nI as numeric
+    local nTotal := 0 as numeric
+    local nValMin := if(jParams:HasProperty("VALOR_MIN") .and. ValType(jParams["VALOR_MIN"]) == "N",jParams["VALOR_MIN"],0) as numeric
+
+    aSize(aView,0)
+
+    for nI := 1 to Len(aAll)
+        aRow := aAll[nI]
+        if (!Empty(cCliDe) .and. Upper(aRow[2]) < cCliDe)
+            loop
+        endif
+        if (!Empty(cCliAte) .and. Upper(aRow[2]) > cCliAte)
+            loop
+        endif
+        if (cStatus != "TODOS" .and. Upper(aRow[6]) != cStatus)
+            loop
+        endif
+        if (lSomenteVenc .and. Upper(aRow[6]) != "VENCIDO")
+            loop
+        endif
+        if (nValMin > 0 .and. aRow[5] < nValMin)
+            loop
+        endif
+        aAdd(aView,aRow)
+        nTotal += aRow[5]
+    next nI
+
+    if (Len(aView) > 1)
+        do case
+            case (cOrdem == "VALOR")
+                aSort(aView,,,{|a,b| a[5] > b[5] })
+            case (cOrdem == "CLIENTE")
+                aSort(aView,,,{|a,b| a[2] < b[2] })
+            otherwise
+                aSort(aView,,,{|a,b| a[4] < b[4] })
+        end case
+    endif
+
+    oBrowse:SetArray(aView)
+
+    jRes["ok"]      := .T.
+    jRes["type"]    := "info"
+    jRes["message"] := AllTrim(Str(Len(aView))) + " titulo(s) encontrado(s) | Total: R$ " + AllTrim(Transform(nTotal,"@E 999,999,999.99"))
+return(jRes)
+
+static function BuildClientes051() as array
+    local aList := Array(0) as array
+    local aRaw := { ;
+        {"000001","DNATech Engenharia Protheus Ltda","Serra/ES"}, ;
+        {"000002","Industria Metalurgica Capixaba SA","Vitoria/ES"}, ;
+        {"000003","Distribuidora Vitoria Express","Vila Velha/ES"}, ;
+        {"000004","Comercial Serra Logistica Ltda","Serra/ES"}, ;
+        {"000005","Tech Solutions ERP Brasil","Sao Paulo/SP"} ;
+    } as array
+    local jRow as json
+    local nI as numeric
+
+    for nI := 1 to Len(aRaw)
+        jRow           := JSONObject():New()
+        jRow["CODIGO"] := aRaw[nI][1]
+        jRow["NOME"]   := aRaw[nI][2]
+        jRow["CIDADE"] := aRaw[nI][3]
+        aAdd(aList,jRow)
+    next nI
+    FWFreeArray(@aRaw)
+return(aList)
+
+static function BuildTitulos051() as array
+return({ ;
+    {"NF-00101","000001","DNATech Engenharia Protheus Ltda","2026-11-10",18450.75,"BAIXADO"}, ;
+    {"NF-00102","000002","Industria Metalurgica Capixaba SA","2026-11-15",42300.00,"VENCIDO"}, ;
+    {"NF-00103","000003","Distribuidora Vitoria Express","2026-12-05",6250.50,"ABERTO"}, ;
+    {"NF-00104","000004","Comercial Serra Logistica Ltda","2026-11-20",15900.00,"VENCIDO"}, ;
+    {"NF-00105","000005","Tech Solutions ERP Brasil","2026-12-12",9800.00,"ABERTO"}, ;
+    {"NF-00106","000001","DNATech Engenharia Protheus Ltda","2026-12-18",27400.00,"ABERTO"}, ;
+    {"NF-00107","000002","Industria Metalurgica Capixaba SA","2026-11-05",31200.00,"BAIXADO"}, ;
+    {"NF-00108","000004","Comercial Serra Logistica Ltda","2026-11-22",4150.00,"VENCIDO"} ;
+})
