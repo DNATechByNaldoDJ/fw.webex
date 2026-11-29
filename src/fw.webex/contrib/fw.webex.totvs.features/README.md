@@ -31,5 +31,5 @@ node scripts/check-fwwebex.mjs
 Ou apenas a suíte de runtime do `FWWebEx.Browse` e componentes:
 
 ```bash
-node --test src/fw.webex/contrib/fw.webex.browse/tests/browse-runtime.test.mjs
+node --test src/fw.webex/contrib/fw.webex.totvs.features/tests/browse-runtime.test.mjs
 ```

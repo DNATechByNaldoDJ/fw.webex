@@ -26,7 +26,7 @@ oLkpCli:SetData(aClientes)
 
 ## Execução no Protheus
 
-Compile `src/fw.webex/core/component/`, `src/fw.webex/contrib/fw.webex.browse/` e `src/fw.webex/tests/fw.webex.examples/050/` e execute:
+Compile `src/fw.webex/core/component/`, `src/fw.webex/contrib/fw.webex.totvs.features/` e `src/fw.webex/tests/fw.webex.examples/050/` e execute:
 
 ```advpl
 u_FWWebExExample_050()

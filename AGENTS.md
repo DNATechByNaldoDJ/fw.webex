@@ -115,7 +115,7 @@
 - Maintain automated contract tests for all embedded JavaScript runtimes:
   - Every JS runtime addition or fix in `.tlpp` must include contract tests
     runnable locally via `node --test` (for example
-    `node --test src/fw.webex/contrib/fw.webex.browse/tests/browse-runtime.test.mjs`).
+    `node --test src/fw.webex/contrib/fw.webex.totvs.features/tests/browse-runtime.test.mjs`).
   - Run the full Node.js test suite and verify zero `W0004` undeclared loop
     variables before every commit and pull request.
 

@@ -10,7 +10,7 @@ Demonstra o mesmo cenário **Master-Detail** (Pedidos x Itens) do Exemplo 041 di
 
 ## Execução no Protheus
 
-Compile `src/fw.webex/contrib/fw.webex.browse/` e `src/fw.webex/tests/fw.webex.examples/042/` e execute:
+Compile `src/fw.webex/contrib/fw.webex.totvs.features/` e `src/fw.webex/tests/fw.webex.examples/042/` e execute:
 
 ```advpl
 u_FWWebExExample_042()
