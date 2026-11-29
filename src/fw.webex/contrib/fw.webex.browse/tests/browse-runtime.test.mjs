@@ -1087,3 +1087,198 @@ test("FormView.sendEvent usa FWWebEx.TWebChannel.send sem forceReconnect (preser
     assert.equal(capturedOpts, undefined);
     assert.equal(res.ok, true);
 });
+
+// =========================================================================
+// Fase 6: Testes de contrato para WebExTree (DBTree) e WebExKanban
+// =========================================================================
+const treeRuntimeCode = await extractBeginContent("../../core/component/fw.webex.tree.tlpp", "method __RuntimeScript() class WebExTree");
+const kanbanRuntimeCode = await extractBeginContent("../../core/component/fw.webex.kanban.tlpp", "method __RuntimeScript() class WebExKanban");
+
+test("Tree.buildTreeMarkup gera estrutura hierarquica com toggle e no selecionado", () => {
+    const windowObj = { FWWebEx: {} };
+    vm.runInNewContext(treeRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const html = windowObj.FWWebEx.Tree.buildTreeMarkup("tr_1", [
+        { cargo: "PA-1000", prompt: "Maquina CNC", opened: true, badge: "2 itens", children: [
+            { cargo: "MP-201", prompt: "CLP Industrial", opened: false, children: [] }
+        ] }
+    ], "MP-201", { "PA-1000": true }, false);
+    assert.match(html, /data-fwwebex-tree-node="PA-1000"/);
+    assert.match(html, /data-fwwebex-tree-node="MP-201"/);
+    assert.match(html, /is-selected/);
+    assert.match(html, /CLP Industrial/);
+});
+
+test("Tree.filterNodes filtra itens preservando ancestrais expandidos", () => {
+    const windowObj = { FWWebEx: {} };
+    vm.runInNewContext(treeRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const filtered = windowObj.FWWebEx.Tree.filterNodes([
+        { cargo: "PA-1000", prompt: "Maquina CNC", opened: false, children: [
+            { cargo: "MP-201", prompt: "CLP Industrial", children: [] },
+            { cargo: "MP-301", prompt: "Chapa Aco", children: [] }
+        ] }
+    ], "clp");
+    assert.equal(filtered.length, 1);
+    assert.equal(filtered[0].opened, true);
+    assert.equal(filtered[0].children.length, 1);
+    assert.equal(filtered[0].children[0].cargo, "MP-201");
+});
+
+test("Tree.sendAction usa bridge FWWebEx.TWebChannel e limpa listener apos resposta", async () => {
+    const listeners = new Set();
+    let sentEvent = "";
+    const windowObj = {
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs(fn) {
+                    listeners.add(fn);
+                    return () => listeners.delete(fn);
+                },
+                send(evt, content) {
+                    sentEvent = evt;
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn("FWWEBEX_TREE_ACTION_RESULT", JSON.stringify({
+                            id: req.id, ok: true, cargo: "PI-2000", message: "Filtrado"
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        }
+    };
+    vm.runInNewContext(treeRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const res = await windowObj.FWWebEx.Tree.sendAction("tr_1", { action: "SELECT", cargo: "PI-2000" });
+    assert.equal(sentEvent, "FWWEBEX_TREE_ACTION");
+    assert.equal(res.ok, true);
+    assert.equal(listeners.size, 0);
+});
+
+test("Kanban.buildBoardMarkup gera colunas com indicador WIP e cards com prioridade", () => {
+    const windowObj = { FWWebEx: {} };
+    vm.runInNewContext(kanbanRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const html = windowObj.FWWebEx.Kanban.buildBoardMarkup("kb_1", [
+        { id: "ANALISE", title: "Em Analise", color: "#0d6efd", wipLimit: 1 }
+    ], [
+        { id: "PV0301", colId: "ANALISE", title: "Pedido 0301", subtitle: "Cliente X", badge: "R$ 10.000", priority: "URGENT" }
+    ]);
+    assert.match(html, /data-fwwebex-kb-col="ANALISE"/);
+    assert.match(html, /is-full/);
+    assert.match(html, /1\/1/);
+    assert.match(html, /data-fwwebex-kb-card="PV0301"/);
+});
+
+test("Kanban.moveCard persiste movimento quando Protheus aprova via FWWebEx.TWebChannel", async () => {
+    const listeners = new Set();
+    const boardHost = { innerHTML: "" };
+    const fbSlot = { innerHTML: "" };
+    const windowObj = {
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs(fn) {
+                    listeners.add(fn);
+                    return () => listeners.delete(fn);
+                },
+                send(evt, content) {
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn("FWWEBEX_KANBAN_ACTION_RESULT", JSON.stringify({
+                            id: req.id, ok: true, message: "Movido!"
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        },
+        document: {
+            getElementById(id) {
+                if (id === "kb_1_board") return boardHost;
+                if (id === "kb_1_feedback") return fbSlot;
+                return null;
+            }
+        }
+    };
+    vm.runInNewContext(kanbanRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.Kanban.mount("kb_1", {
+        columns: [{ id: "BACKLOG", title: "Backlog" }, { id: "ANALISE", title: "Analise" }],
+        cards: [{ id: "PV0301", colId: "BACKLOG", title: "Pedido 0301" }]
+    });
+    const res = await windowObj.FWWebEx.Kanban.moveCard("kb_1", "PV0301", "ANALISE");
+    assert.equal(res.ok, true);
+    assert.equal(windowObj.FWWebEx.Kanban.getState("kb_1").cards[0].colId, "ANALISE");
+    assert.equal(listeners.size, 0);
+});
+
+test("Kanban.moveCard reverte card para coluna de origem quando servidor bloqueia (ok: false)", async () => {
+    const listeners = new Set();
+    const boardHost = { innerHTML: "" };
+    const fbSlot = { innerHTML: "" };
+    const windowObj = {
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs(fn) {
+                    listeners.add(fn);
+                    return () => listeners.delete(fn);
+                },
+                send(evt, content) {
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn("FWWEBEX_KANBAN_ACTION_RESULT", JSON.stringify({
+                            id: req.id, ok: false, feedbackType: "warning", message: "Limite WIP atingido"
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        },
+        document: {
+            getElementById(id) {
+                if (id === "kb_1_board") return boardHost;
+                if (id === "kb_1_feedback") return fbSlot;
+                return null;
+            }
+        }
+    };
+    vm.runInNewContext(kanbanRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.Kanban.mount("kb_1", {
+        columns: [{ id: "BACKLOG", title: "Backlog" }, { id: "ANALISE", title: "Analise", wipLimit: 1 }],
+        cards: [{ id: "PV0301", colId: "BACKLOG", title: "Pedido 0301" }]
+    });
+    const res = await windowObj.FWWebEx.Kanban.moveCard("kb_1", "PV0301", "ANALISE");
+    assert.equal(res.ok, false);
+    assert.equal(windowObj.FWWebEx.Kanban.getState("kb_1").cards[0].colId, "BACKLOG");
+    assert.match(fbSlot.innerHTML, /Limite WIP atingido/);
+    assert.equal(listeners.size, 0);
+});
+
+test("Tree.renderNodeIcon suporta legenda Protheus (BR_*), cor hex, classe CSS, imagem e iconMap customizado", () => {
+    const windowObj = { FWWebEx: {} };
+    vm.runInNewContext(treeRuntimeCode, {
+        window: windowObj, globalThis: windowObj, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const render = windowObj.FWWebEx.Tree.renderNodeIcon;
+    assert.match(render("BR_VERDE", false, false, {}), /#198754/);
+    assert.match(render("#6f42c1", false, false, {}), /background-color:#6f42c1/);
+    assert.match(render("bi bi-cpu text-info", false, false, {}), /<i class="bi bi-cpu text-info"><\/i>/);
+    assert.match(render("https://cdn.example.com/item.png", false, false, {}), /<img class="fwwebex-tree-img"/);
+    assert.match(render("CUSTOM_KEY", false, false, { CUSTOM_KEY: "BR_VERMELHO" }), /#dc3545/);
+    assert.match(render("folder", true, true, {}), /<svg/);
+});

@@ -1,0 +1,183 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Exemplo 048: WebExTree (DBTree) + WebExBrowse (Estrutura de Produto / BOM SG1)
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+#include "fw.webex.browse.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+user function FWWebExExample_048()
+    local bExecute as codeblock
+    local cTitle := "FWWebEx :: Example 048 - WebExTree (Estrutura de Produto SG1)" as character
+    bExecute := {|| FWWebExExample048Run() }
+    FWExampleTools():Execute(bExecute,cTitle,.F.,.F.)
+return
+
+static procedure FWWebExExample048Run()
+
+    local aComponentes as array
+    local aItensAtuais as array
+    local bPrevious as codeblock
+    local cFile := "fwwebex-example-048" as character
+    local cHTML := "" as character
+    local cTitle := "FWWebEx :: Example 048 - WebExTree (Estrutura de Produto SG1)" as character
+    local oBrowse as object
+    local oChannel as object
+    local oError as object
+    local oLayer as object
+    local oPage as object
+    local oTree as object
+    local oWinGrid as object
+    local oWinTree as object
+
+    // {Pai, Codigo, Descricao, Tipo, Qtd, CustoUnit, Status}
+    aComponentes := {;
+        {"PI-2000","MP-201","CLP Industrial 24VDC",       "MP", 1, 2450.00,"Disponivel"};
+        ,{"PI-2000","MP-202","Fonte Chaveada 24V 10A",    "MP", 2,  320.00,"Disponivel"};
+        ,{"PI-2000","MP-203","Disjuntor Tripolar 32A",    "MP", 4,   95.00,"Baixo"};
+        ,{"PI-3000","MP-301","Chapa Aco Carbono 6mm",     "MP", 6,  410.00,"Disponivel"};
+        ,{"PI-3000","MP-302","Guia Linear 1200mm",        "MP", 4,  680.00,"Disponivel"};
+        ,{"PI-3000","MP-303","Fuso de Esferas 25mm",      "MP", 2,  920.00,"Critico"};
+        ,{"PI-4000","MP-401","Servo Motor 1.5kW",         "MP", 3, 1850.00,"Disponivel"};
+        ,{"PI-4000","MP-402","Encoder Optico Absoluto",   "MP", 3,  540.00,"Baixo"};
+        ,{"PI-4000","MP-403","Cabo Blindado 4x1.5mm (m)", "MP",25,   18.50,"Disponivel"};
+    }
+    aItensAtuais := aClone(aComponentes)
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (!oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        FWFreeArray(@aComponentes)
+        FWFreeArray(@aItensAtuais)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        // Grid sincronizado com o no selecionado na arvore
+        oBrowse := WebExBrowse():New("Componentes da Estrutura (SG1)")
+        oBrowse:SetDataArray()
+        oBrowse:SetArray(aItensAtuais)
+        oBrowse:SetPageLength(10)
+        oBrowse:SetServerSide(.T.)
+        oBrowse:AddLegend({|oB,aR| aR[7] == "Disponivel" },"#198754","Estoque Disponivel")
+        oBrowse:AddLegend({|oB,aR| aR[7] == "Baixo"      },"#ffc107","Estoque Baixo")
+        oBrowse:AddLegend({|oB,aR| aR[7] == "Critico"    },"#dc3545","Estoque Critico")
+        oBrowse:AddColumn({"Subconjunto",{|oB,aR| aR[1] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
+        oBrowse:AddColumn({"Codigo",     {|oB,aR| aR[2] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
+        oBrowse:AddColumn({"Descricao",  {|oB,aR| aR[3] },"C","@!",            FWWEBEX_BROWSE_ALIGN_LEFT,  32,0})
+        oBrowse:AddColumn({"Qtd",        {|oB,aR| aR[5] },"N","@E 999,999",    FWWEBEX_BROWSE_ALIGN_RIGHT,  8,0})
+        oBrowse:AddColumn({"Custo Unit", {|oB,aR| aR[6] },"N","@E 999,999.99", FWWEBEX_BROWSE_ALIGN_RIGHT, 12,2})
+        oBrowse:AddColumn({"Status",     {|oB,aR| aR[7] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
+        oBrowse:Activate()
+
+        // Arvore hierarquica compativel com DBTree
+        oTree := WebExTree():New("Estrutura de Produto (BOM)",.T.)
+        oTree:AddTree("PA-1000 Maquina CNC Industrial",.T.,"folder","folder-open","PA-1000",NIL,"9 itens")
+            oTree:AddTree("PI-2000 Painel Eletrico",.T.,"folder","folder-open","PI-2000",NIL,"3 itens")
+                oTree:AddTreeItem("MP-201 CLP Industrial 24VDC","BR_VERDE","MP-201",NIL,"1 un")
+                oTree:AddTreeItem("MP-202 Fonte Chaveada 24V 10A","BR_VERDE","MP-202",NIL,"2 un")
+                oTree:AddTreeItem("MP-203 Disjuntor Tripolar 32A","BR_AMARELO","MP-203",NIL,"4 un")
+            oTree:EndTree()
+            oTree:AddTree("PI-3000 Estrutura Mecanica",.T.,"folder","folder-open","PI-3000",NIL,"3 itens")
+                oTree:AddTreeItem("MP-301 Chapa Aco Carbono 6mm","BR_VERDE","MP-301",NIL,"6 un")
+                oTree:AddTreeItem("MP-302 Guia Linear 1200mm","BR_VERDE","MP-302",NIL,"4 un")
+                oTree:AddTreeItem("MP-303 Fuso de Esferas 25mm","BR_VERMELHO","MP-303",NIL,"2 un")
+            oTree:EndTree()
+            oTree:AddTree("PI-4000 Modulo Automacao",.T.,"folder","folder-open","PI-4000",NIL,"3 itens")
+                oTree:AddTreeItem("MP-401 Servo Motor 1.5kW","BR_VERDE","MP-401",NIL,"3 un")
+                oTree:AddTreeItem("MP-402 Encoder Optico Absoluto","BR_AMARELO","MP-402",NIL,"3 un")
+                oTree:AddTreeItem("MP-403 Cabo Blindado 4x1.5mm","BR_VERDE","MP-403",NIL,"25 m")
+            oTree:EndTree()
+        oTree:EndTree()
+        oTree:TreeSeek("PA-1000")
+        oTree:SetOnChange({|oT,cCargo,jNode| EX048FiltrarGrid(cCargo,jNode,aComponentes,oBrowse) })
+        oTree:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        WITH WEBEXOBJECT oLayer CLASS WebExLayer
+                            .:AddLine("LIN_MAIN",100,.F.)
+                            .:AddCollumn("COL_TREE",34,.F.,"LIN_MAIN")
+                            .:AddCollumn("COL_GRID",66,.F.,"LIN_MAIN")
+                            oWinTree := .:AddWindow("COL_TREE","WIN_TREE","",100,.F.,.F.,"LIN_MAIN")
+                            oWinGrid := .:AddWindow("COL_GRID","WIN_GRID","",100,.F.,.F.,"LIN_MAIN")
+                            oWinTree:AddChild(oTree)
+                            oWinGrid:AddChild(oBrowse)
+                        END WEBEXOBJECT
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Exemplo 048: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+
+    if (ValType(oTree) == "O")
+        oTree:Clean()
+        FreeObj(@oTree)
+    endif
+    if (ValType(oBrowse) == "O")
+        oBrowse:Clean()
+        FreeObj(@oBrowse)
+    endif
+
+    WEBEXOBJECT CLEAN
+
+    if (!Empty(cFile) .and. File(cFile))
+        fErase(cFile)
+    endif
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+    FWFreeArray(@aComponentes)
+    FWFreeArray(@aItensAtuais)
+return
+
+static function EX048FiltrarGrid(cCargo,jNode,aBase,oBrowse)
+    local aFiltrado := Array(0) as array
+    local cPrompt := cCargo as character
+    local jRet := JSONObject():New() as json
+    local nI as numeric
+    local nTotal := 0 as numeric
+
+    if (ValType(jNode) == "J" .and. jNode:HasProperty("prompt"))
+        cPrompt := jNode["prompt"]
+    endif
+
+    for nI := 1 to Len(aBase)
+        if (cCargo == "PA-1000" .or. aBase[nI][1] == cCargo .or. aBase[nI][2] == cCargo)
+            aAdd(aFiltrado,aBase[nI])
+            nTotal += (aBase[nI][5] * aBase[nI][6])
+        endif
+    next nI
+
+    oBrowse:SetArray(aFiltrado)
+
+    jRet["ok"]            := .T.
+    jRet["feedbackType"]  := "info"
+    jRet["message"]       := cPrompt + " | " + AllTrim(Str(Len(aFiltrado))) + " componente(s) | Custo: R$ " + AllTrim(Transform(nTotal,"@E 999,999.99"))
+    jRet["reloadTargets"] := {oBrowse:GetFixedID()}
+return(jRet)

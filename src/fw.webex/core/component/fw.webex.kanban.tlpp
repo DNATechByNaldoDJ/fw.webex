@@ -1,0 +1,780 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExKanban - Componente generico e reutilizavel de Quadro Kanban Interativo
+100% HTML/CSS/JS puro (zero CDN externo), Drag & Drop nativo, WIP limit, multi-tema e TWebChannel.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.browse.th"
+
+class WebExKanban from WebExDiv
+
+    public data aCards         as array
+    public data aColumns       as array
+    public data bOnCardClick   as codeblock
+    public data bOnMove        as codeblock
+    public data cFeedbackMode  as character
+    public data cSubtitle      as character
+    public data cTitle         as character
+
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method SetTitle(cTitle as character,cSubtitle as character) as object
+    public method SetFeedbackMode(cMode as character) as object
+
+    public method AddColumn(cColID as character,cTitle as character,cColor as character,nWipLimit as numeric) as object
+    public method AddCard(cCardID as character,cColID as character,cTitle as character,cSubtitle as character,cBadge as character,cPriority as character,jMeta as json) as object
+    public method MoveCard(cCardID as character,cTargetColID as character) as logical
+    public method GetCard(cCardID as character) as json
+    public method GetColumnCount(cColID as character) as numeric
+
+    public method SetOnMove(bOnMove as codeblock) as object
+    public method SetOnCardClick(bOnClick as codeblock) as object
+
+    public method Activate() as object
+    public method HandleKanbanRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExKanban
+    paramtype 1 var cTitle    as character optional default "Quadro Kanban"
+    paramtype 2 var cSubtitle as character optional default ""
+
+    ::aCards        := Array(0)
+    ::aColumns      := Array(0)
+    ::cFeedbackMode := "HEADER"
+    ::cSubtitle     := cSubtitle
+    ::cTitle        := cTitle
+
+    _Super:New()
+    ::AddClass("fwwebex-kanban card shadow-sm border-0")
+return(self)
+
+method SetTitle(cTitle,cSubtitle) class WebExKanban
+    paramtype 1 var cTitle    as character
+    paramtype 2 var cSubtitle as character optional default ::cSubtitle
+    ::cTitle    := cTitle
+    ::cSubtitle := cSubtitle
+return(self)
+
+method SetFeedbackMode(cMode) class WebExKanban
+    local cNorm as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm $ "HEADER|FOOTER|NONE")
+        ::cFeedbackMode := cNorm
+    endif
+return(self)
+
+method AddColumn(cColID,cTitle,cColor,nWipLimit) class WebExKanban
+    local jCol := JSONObject():New() as json
+    paramtype 1 var cColID    as character
+    paramtype 2 var cTitle    as character
+    paramtype 3 var cColor    as character optional default "#0d6efd"
+    paramtype 4 var nWipLimit as numeric   optional default 0
+
+    jCol["id"]       := AllTrim(cColID)
+    jCol["title"]    := cTitle
+    jCol["color"]    := cColor
+    jCol["wipLimit"] := Max(0,nWipLimit)
+
+    aAdd(::aColumns,jCol)
+return(self)
+
+method AddCard(cCardID,cColID,cTitle,cSubtitle,cBadge,cPriority,jMeta) class WebExKanban
+    local jCard := JSONObject():New() as json
+    paramtype 1 var cCardID   as character
+    paramtype 2 var cColID    as character
+    paramtype 3 var cTitle    as character
+    paramtype 4 var cSubtitle as character optional default ""
+    paramtype 5 var cBadge    as character optional default ""
+    paramtype 6 var cPriority as character optional default "MEDIUM"
+    paramtype 7 var jMeta     as json      optional
+
+    jCard["id"]       := AllTrim(cCardID)
+    jCard["colId"]    := AllTrim(cColID)
+    jCard["title"]    := cTitle
+    jCard["subtitle"] := cSubtitle
+    jCard["badge"]    := cBadge
+    jCard["priority"] := Upper(AllTrim(cPriority))
+    if (ValType(jMeta) == "J")
+        jCard["meta"] := jMeta
+    endif
+
+    aAdd(::aCards,jCard)
+return(self)
+
+method GetCard(cCardID) class WebExKanban
+    local cKey as character
+    local nI as numeric
+    paramtype 1 var cCardID as character
+    cKey := AllTrim(cCardID)
+    for nI := 1 to Len(::aCards)
+        if (::aCards[nI]["id"] == cKey)
+            return(::aCards[nI])
+        endif
+    next nI
+return(NIL)
+
+method GetColumnCount(cColID) class WebExKanban
+    local cKey as character
+    local nCount := 0 as numeric
+    local nI as numeric
+    paramtype 1 var cColID as character
+    cKey := AllTrim(cColID)
+    for nI := 1 to Len(::aCards)
+        if (::aCards[nI]["colId"] == cKey)
+            nCount += 1
+        endif
+    next nI
+return(nCount)
+
+method MoveCard(cCardID,cTargetColID) class WebExKanban
+    local jCard as json
+    paramtype 1 var cCardID      as character
+    paramtype 2 var cTargetColID as character
+    jCard := ::GetCard(cCardID)
+    if (ValType(jCard) != "J")
+        return(.F.)
+    endif
+    jCard["colId"] := AllTrim(cTargetColID)
+return(.T.)
+
+method SetOnMove(bOnMove) class WebExKanban
+    paramtype 1 var bOnMove as block
+    ::bOnMove := bOnMove
+return(self)
+
+method SetOnCardClick(bOnClick) class WebExKanban
+    paramtype 1 var bOnClick as block
+    ::bOnCardClick := bOnClick
+return(self)
+
+method Activate() class WebExKanban
+    WebExBrowseDispatcher():Register(self)
+return(self)
+
+method HandleKanbanRequest(jRequest) class WebExKanban
+    local cAction := "CLICK" as character
+    local cCardID := "" as character
+    local cFromCol := "" as character
+    local cToCol := "" as character
+    local jCard as json
+    local jResult := JSONObject():New() as json
+    local lAllow := .T. as logical
+    local nI as numeric
+    local nWipLimit := 0 as numeric
+    local oError as object
+    local xRet as variant
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("action") .and. ValType(jRequest["action"]) == "C")
+        cAction := Upper(AllTrim(jRequest["action"]))
+    endif
+    if (jRequest:HasProperty("cardId") .and. ValType(jRequest["cardId"]) == "C")
+        cCardID := AllTrim(jRequest["cardId"])
+    endif
+    if (jRequest:HasProperty("toCol") .and. ValType(jRequest["toCol"]) == "C")
+        cToCol := AllTrim(jRequest["toCol"])
+    endif
+
+    jCard := ::GetCard(cCardID)
+    if (ValType(jCard) != "J")
+        jResult["ok"]           := .F.
+        jResult["feedbackType"] := "warning"
+        jResult["message"]      := "Card nao encontrado: " + cCardID
+        return(jResult)
+    endif
+
+    cFromCol := jCard["colId"]
+
+    jResult["ok"]           := .T.
+    jResult["cardId"]       := cCardID
+    jResult["fromCol"]      := cFromCol
+    jResult["toCol"]        := cToCol
+    jResult["message"]      := ""
+    jResult["feedbackType"] := "info"
+
+    do case
+        case (cAction == "MOVE")
+            if (Empty(cToCol) .or. cToCol == cFromCol)
+                return(jResult)
+            endif
+
+            // Verifica WIP limit da coluna de destino
+            for nI := 1 to Len(::aColumns)
+                if (::aColumns[nI]["id"] == cToCol)
+                    nWipLimit := ::aColumns[nI]["wipLimit"]
+                    exit
+                endif
+            next nI
+            if (nWipLimit > 0 .and. ::GetColumnCount(cToCol) >= nWipLimit)
+                jResult["ok"]           := .F.
+                jResult["feedbackType"] := "warning"
+                jResult["message"]      := "Limite WIP (" + AllTrim(Str(nWipLimit)) + ") atingido na coluna " + cToCol + "."
+                return(jResult)
+            endif
+
+            if (ValType(::bOnMove) == "B")
+                try
+                    xRet := Eval(::bOnMove,self,cCardID,cFromCol,cToCol,jCard)
+                    do case
+                        case (ValType(xRet) == "J")
+                            FreeObj(@jResult)
+                            jResult := xRet
+                            if (!jResult:HasProperty("ok"))
+                                jResult["ok"] := .T.
+                            endif
+                            lAllow := jResult["ok"]
+                        case (ValType(xRet) == "C")
+                            lAllow := Empty(xRet)
+                            jResult["ok"]           := lAllow
+                            jResult["message"]      := xRet
+                            jResult["feedbackType"] := if(lAllow,"success","warning")
+                        case (ValType(xRet) == "L")
+                            lAllow := xRet
+                            jResult["ok"]           := lAllow
+                            jResult["feedbackType"] := if(lAllow,"success","warning")
+                    end case
+                catch oError
+                    WebExBrowseDispatcher():LogError(ProcName(0),oError)
+                    lAllow                  := .F.
+                    jResult["ok"]           := .F.
+                    jResult["feedbackType"] := "danger"
+                    jResult["message"]      := "Erro ao mover card: " + oError:Description
+                    FreeObj(@oError)
+                endtry
+            endif
+
+            if (lAllow)
+                ::MoveCard(cCardID,cToCol)
+            endif
+
+        case (cAction == "CLICK")
+            if (ValType(::bOnCardClick) == "B")
+                try
+                    xRet := Eval(::bOnCardClick,self,cCardID,jCard)
+                    do case
+                        case (ValType(xRet) == "J")
+                            FreeObj(@jResult)
+                            jResult := xRet
+                            if (!jResult:HasProperty("ok"))
+                                jResult["ok"] := .T.
+                            endif
+                        case (ValType(xRet) == "C")
+                            jResult["message"] := xRet
+                    end case
+                catch oError
+                    WebExBrowseDispatcher():LogError(ProcName(0),oError)
+                    jResult["ok"]           := .F.
+                    jResult["feedbackType"] := "danger"
+                    jResult["message"]      := "Erro ao abrir card: " + oError:Description
+                    FreeObj(@oError)
+                endtry
+            endif
+    end case
+return(jResult)
+
+method __StyleTag() class WebExKanban
+    local cCss as character
+    local oStyle as object
+
+    beginContent var cCss
+        :root {
+            --fwwebex-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
+            --fwwebex-text: var(--totvs-text, var(--bs-body-color, inherit));
+        }
+        .fwwebex-kanban,
+        .fwwebex-kanban .card-header,
+        .fwwebex-kanban h1, .fwwebex-kanban h2, .fwwebex-kanban h3,
+        .fwwebex-kanban h4, .fwwebex-kanban h5, .fwwebex-kanban h6 {
+            color: var(--fwwebex-text) !important;
+        }
+        .fwwebex-kb-board {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 0.75rem;
+            align-items: start;
+        }
+        .fwwebex-kb-col {
+            border: 1px solid var(--bs-border-color);
+            border-radius: 0.5rem;
+            background-color: var(--bs-tertiary-bg, rgba(128,128,128,0.06));
+            min-height: 280px;
+            display: flex;
+            flex-direction: column;
+            transition: border-color 0.15s ease, background-color 0.15s ease;
+        }
+        .fwwebex-kb-col.is-dragover {
+            border-color: var(--fwwebex-accent);
+            background-color: color-mix(in srgb, var(--fwwebex-accent) 10%, var(--bs-body-bg));
+        }
+        .fwwebex-kb-col-header {
+            padding: 0.5rem 0.7rem;
+            border-bottom: 1px solid var(--bs-border-color);
+            border-top: 3px solid var(--kb-col-color, var(--fwwebex-accent));
+            border-top-left-radius: 0.45rem;
+            border-top-right-radius: 0.45rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-weight: 600;
+            font-size: 0.85rem;
+        }
+        .fwwebex-kb-wip {
+            font-size: 0.72rem;
+            padding: 0.12rem 0.45rem;
+            border-radius: 999px;
+            border: 1px solid var(--bs-border-color);
+            background-color: var(--bs-body-bg);
+            color: var(--fwwebex-text);
+        }
+        .fwwebex-kb-wip.is-full {
+            border-color: #dc3545;
+            color: #dc3545;
+            font-weight: 700;
+        }
+        .fwwebex-kb-list {
+            padding: 0.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            flex: 1;
+        }
+        .fwwebex-kb-card {
+            background-color: var(--bs-body-bg);
+            border: 1px solid var(--bs-border-color);
+            border-left: 4px solid var(--kb-prio-color, var(--fwwebex-accent));
+            border-radius: 0.4rem;
+            padding: 0.55rem 0.65rem;
+            cursor: grab;
+            transition: transform 0.12s ease, border-color 0.12s ease;
+        }
+        .fwwebex-kb-card:hover {
+            border-color: var(--fwwebex-accent);
+            transform: translateY(-1px);
+        }
+        .fwwebex-kb-card.is-dragging {
+            opacity: 0.5;
+            cursor: grabbing;
+        }
+        .fwwebex-kb-card-title {
+            font-weight: 600;
+            font-size: 0.84rem;
+            color: var(--fwwebex-text);
+            margin-bottom: 0.18rem;
+        }
+        .fwwebex-kb-card-sub {
+            font-size: 0.76rem;
+            color: var(--bs-secondary-color);
+            margin-bottom: 0.35rem;
+        }
+        .fwwebex-kb-card-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.35rem;
+        }
+        .fwwebex-kb-badge {
+            font-size: 0.7rem;
+            padding: 0.1rem 0.4rem;
+            border-radius: 0.25rem;
+            background-color: color-mix(in srgb, var(--fwwebex-accent) 16%, transparent);
+            color: var(--fwwebex-accent);
+            font-weight: 600;
+        }
+        .fwwebex-kb-move-btn {
+            padding: 0.08rem 0.35rem !important;
+            font-size: 0.7rem !important;
+            background-color: var(--bs-body-bg) !important;
+            color: var(--fwwebex-text) !important;
+            border: 1px solid var(--bs-border-color) !important;
+        }
+        .fwwebex-kb-move-btn:hover {
+            border-color: var(--fwwebex-accent) !important;
+            color: var(--fwwebex-accent) !important;
+        }
+    endContent
+
+    oStyle := WebExStyle():New()
+    oStyle:SetFixedID("fwwebex_core_kanban_style")
+    oStyle:SetContent(cCss)
+return(oStyle)
+
+method __RuntimeScript() class WebExKanban
+    local cJS as character
+
+    beginContent var cJS
+(function (root) {
+    root.FWWebEx = root.FWWebEx || {};
+    if (root.FWWebEx.Kanban) return;
+
+    const stateMap = {};
+    const PRIO_COLORS = {
+        LOW: '#6c757d',
+        MEDIUM: '#0d6efd',
+        HIGH: '#fd7e14',
+        URGENT: '#dc3545'
+    };
+
+    function esc(v) {
+        return String(v == null ? '' : v)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function sendAction(kanbanId, payload) {
+        const timeout = 20000;
+        const reqId = 'kb_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+        const body = Object.assign({ targetId: kanbanId }, payload, { id: reqId });
+        const bridge = root.FWWebEx && root.FWWebEx.TWebChannel;
+
+        if (!bridge || typeof bridge.send !== 'function' || typeof bridge.onAdvplToJs !== 'function') {
+            return Promise.reject(new Error('FWWebEx.TWebChannel nao esta disponivel.'));
+        }
+
+        return new Promise(function (resolve, reject) {
+            let settled = false;
+            let unsubscribe = function () {};
+            const finish = function (err, data) {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                unsubscribe();
+                if (err) reject(err); else resolve(data);
+            };
+            unsubscribe = bridge.onAdvplToJs(function (codeType, codeContent) {
+                if (codeType !== 'FWWEBEX_KANBAN_ACTION_RESULT') return false;
+                let parsed;
+                try {
+                    parsed = typeof codeContent === 'string' ? JSON.parse(codeContent) : codeContent;
+                } catch (e) {
+                    return false;
+                }
+                if (!parsed || parsed.id !== reqId) return false;
+                finish(null, parsed);
+                return true;
+            });
+            const timer = setTimeout(function () {
+                finish(new Error('Timeout aguardando FWWEBEX_KANBAN_ACTION_RESULT'));
+            }, timeout);
+            Promise.resolve().then(function () {
+                if (!settled) return bridge.send('FWWEBEX_KANBAN_ACTION', JSON.stringify(body));
+            }).catch(function (err) {
+                finish(err);
+            });
+        });
+    }
+
+    function showFeedback(kanbanId, message, type) {
+        const doc = root.document;
+        if (!doc || !message) return false;
+        const slot = doc.getElementById ? doc.getElementById(kanbanId + '_feedback') : null;
+        if (!slot) return false;
+        const bsType = (type === 'danger' || type === 'warning' || type === 'success' || type === 'info') ? type : 'info';
+        slot.innerHTML = '<div class="alert alert-' + bsType + ' fade show d-flex align-items-center justify-content-between gap-2 py-2 px-3 mb-0 small" role="alert">'
+            + '<span>' + esc(message) + '</span>'
+            + '<button type="button" class="btn-close flex-shrink-0" style="width:0.65em;height:0.65em;padding:0.25rem;" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+        return true;
+    }
+
+    function buildBoardMarkup(kanbanId, columns, cards) {
+        const colIds = columns.map(function (c) { return c.id; });
+        let html = '<div class="fwwebex-kb-board">';
+        columns.forEach(function (col, colIdx) {
+            const colCards = cards.filter(function (c) { return c.colId === col.id; });
+            const wip = Number(col.wipLimit || 0);
+            const wipLabel = wip > 0 ? (colCards.length + '/' + wip) : String(colCards.length);
+            const wipCls = (wip > 0 && colCards.length >= wip) ? ' is-full' : '';
+            const prevCol = colIdx > 0 ? colIds[colIdx - 1] : '';
+            const nextCol = colIdx < colIds.length - 1 ? colIds[colIdx + 1] : '';
+
+            html += '<div class="fwwebex-kb-col" data-fwwebex-kb-col="' + esc(col.id) + '" style="--kb-col-color:' + esc(col.color || '#0d6efd') + ';">';
+            html += '<div class="fwwebex-kb-col-header"><span>' + esc(col.title) + '</span><span class="fwwebex-kb-wip' + wipCls + '">' + esc(wipLabel) + '</span></div>';
+            html += '<div class="fwwebex-kb-list" data-fwwebex-kb-drop="' + esc(col.id) + '">';
+            colCards.forEach(function (card) {
+                const prioColor = PRIO_COLORS[String(card.priority || 'MEDIUM').toUpperCase()] || PRIO_COLORS.MEDIUM;
+                html += '<div class="fwwebex-kb-card" draggable="true" data-fwwebex-kb-card="' + esc(card.id) + '" style="--kb-prio-color:' + prioColor + ';">';
+                html += '<div class="fwwebex-kb-card-title">' + esc(card.title) + '</div>';
+                if (card.subtitle) {
+                    html += '<div class="fwwebex-kb-card-sub">' + esc(card.subtitle) + '</div>';
+                }
+                html += '<div class="fwwebex-kb-card-footer">';
+                html += card.badge ? '<span class="fwwebex-kb-badge">' + esc(card.badge) + '</span>' : '<span></span>';
+                html += '<div class="d-flex gap-1">';
+                if (prevCol) {
+                    html += '<button type="button" class="btn btn-sm fwwebex-kb-move-btn" data-fwwebex-kb-move="' + esc(card.id) + '" data-fwwebex-kb-to="' + esc(prevCol) + '" title="Mover para coluna anterior">&lt;</button>';
+                }
+                if (nextCol) {
+                    html += '<button type="button" class="btn btn-sm fwwebex-kb-move-btn" data-fwwebex-kb-move="' + esc(card.id) + '" data-fwwebex-kb-to="' + esc(nextCol) + '" title="Mover para proxima coluna">&gt;</button>';
+                }
+                html += '</div></div></div>';
+            });
+            html += '</div></div>';
+        });
+        html += '</div>';
+        return html;
+    }
+
+    function render(kanbanId) {
+        const doc = root.document;
+        const st = stateMap[kanbanId];
+        if (!doc || !st) return false;
+        const host = doc.getElementById ? doc.getElementById(kanbanId + '_board') : null;
+        if (!host) return false;
+        host.innerHTML = buildBoardMarkup(kanbanId, st.columns, st.cards);
+        return true;
+    }
+
+    function applySideEffects(kanbanId, res) {
+        const msg = res && (res.message || res.error);
+        if (msg) {
+            showFeedback(kanbanId, msg, res.feedbackType || (res.ok === false ? 'warning' : 'info'));
+        }
+        if (res && Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
+            root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
+        }
+        if (res && res.formId && res.formValues && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.loadValues === 'function') {
+            root.FWWebEx.FormView.loadValues(res.formId, res.formValues);
+        }
+        if (res && res.openModal && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.openModal === 'function') {
+            root.FWWebEx.Browse.openModal(res.openModal, res.modalTitle);
+        }
+    }
+
+    function moveCard(kanbanId, cardId, targetColId) {
+        const st = stateMap[kanbanId];
+        if (!st) return Promise.resolve(null);
+        const card = st.cards.find(function (c) { return c.id === cardId; });
+        if (!card || card.colId === targetColId) return Promise.resolve(null);
+
+        const prevCol = card.colId;
+        card.colId = targetColId;
+        render(kanbanId);
+
+        return sendAction(kanbanId, { action: 'MOVE', cardId: cardId, fromCol: prevCol, toCol: targetColId })
+            .then(function (res) {
+                if (!res || res.ok === false) {
+                    card.colId = prevCol;
+                    render(kanbanId);
+                }
+                applySideEffects(kanbanId, res);
+                return res;
+            })
+            .catch(function (err) {
+                card.colId = prevCol;
+                render(kanbanId);
+                showFeedback(kanbanId, err && err.message ? err.message : 'Erro ao mover card.', 'danger');
+                return null;
+            });
+    }
+
+    function clickCard(kanbanId, cardId) {
+        return sendAction(kanbanId, { action: 'CLICK', cardId: cardId })
+            .then(function (res) {
+                applySideEffects(kanbanId, res);
+                return res;
+            })
+            .catch(function (err) {
+                showFeedback(kanbanId, err && err.message ? err.message : 'Erro ao abrir card.', 'danger');
+                return null;
+            });
+    }
+
+    function mount(kanbanId, cfg) {
+        const doc = root.document;
+        if (!doc || !cfg) return false;
+        stateMap[kanbanId] = {
+            columns: Array.isArray(cfg.columns) ? cfg.columns : [],
+            cards: Array.isArray(cfg.cards) ? cfg.cards : [],
+            dragCardId: null
+        };
+        render(kanbanId);
+
+        const boardHost = doc.getElementById ? doc.getElementById(kanbanId + '_board') : null;
+        if (boardHost && !boardHost.__fwwebexKbBound && boardHost.addEventListener) {
+            boardHost.__fwwebexKbBound = true;
+
+            boardHost.addEventListener('click', function (ev) {
+                const mvBtn = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-kb-move]') : null;
+                if (mvBtn) {
+                    ev.stopPropagation();
+                    moveCard(kanbanId, mvBtn.getAttribute('data-fwwebex-kb-move'), mvBtn.getAttribute('data-fwwebex-kb-to'));
+                    return;
+                }
+                const cardEl = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-kb-card]') : null;
+                if (cardEl) {
+                    clickCard(kanbanId, cardEl.getAttribute('data-fwwebex-kb-card'));
+                }
+            });
+
+            boardHost.addEventListener('dragstart', function (ev) {
+                const cardEl = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-kb-card]') : null;
+                if (!cardEl) return;
+                const cid = cardEl.getAttribute('data-fwwebex-kb-card');
+                stateMap[kanbanId].dragCardId = cid;
+                cardEl.classList.add('is-dragging');
+                if (ev.dataTransfer) {
+                    ev.dataTransfer.effectAllowed = 'move';
+                    ev.dataTransfer.setData('text/plain', cid);
+                }
+            });
+
+            boardHost.addEventListener('dragend', function (ev) {
+                const cardEl = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-kb-card]') : null;
+                if (cardEl) cardEl.classList.remove('is-dragging');
+                stateMap[kanbanId].dragCardId = null;
+                boardHost.querySelectorAll('.fwwebex-kb-col.is-dragover').forEach(function (el) {
+                    el.classList.remove('is-dragover');
+                });
+            });
+
+            boardHost.addEventListener('dragover', function (ev) {
+                const colEl = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-kb-col]') : null;
+                if (!colEl) return;
+                ev.preventDefault();
+                colEl.classList.add('is-dragover');
+            });
+
+            boardHost.addEventListener('dragleave', function (ev) {
+                const colEl = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-kb-col]') : null;
+                if (colEl) colEl.classList.remove('is-dragover');
+            });
+
+            boardHost.addEventListener('drop', function (ev) {
+                const colEl = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-kb-col]') : null;
+                if (!colEl) return;
+                ev.preventDefault();
+                colEl.classList.remove('is-dragover');
+                const targetCol = colEl.getAttribute('data-fwwebex-kb-col');
+                const cid = stateMap[kanbanId].dragCardId || (ev.dataTransfer ? ev.dataTransfer.getData('text/plain') : '');
+                if (cid && targetCol) {
+                    moveCard(kanbanId, cid, targetCol);
+                }
+            });
+        }
+        return true;
+    }
+
+    function mountFromScript(kanbanId) {
+        const doc = root.document;
+        if (!doc || !doc.getElementById) return false;
+        const el = doc.getElementById(kanbanId + '_cfg');
+        if (!el) return false;
+        try {
+            return mount(kanbanId, JSON.parse(el.textContent || '{}'));
+        } catch (e) {
+            return false;
+        }
+    }
+
+    root.FWWebEx.Kanban = {
+        buildBoardMarkup: buildBoardMarkup,
+        sendAction: sendAction,
+        moveCard: moveCard,
+        clickCard: clickCard,
+        mount: mount,
+        mountFromScript: mountFromScript,
+        getState: function (kanbanId) { return stateMap[kanbanId]; }
+    };
+})(typeof window !== 'undefined' ? window : globalThis);
+    endContent
+return(cJS)
+
+method RenderHTML() class WebExKanban
+    local cHTML as character
+    local cKbID := ::GetFixedID() as character
+    local jCfg := JSONObject():New() as json
+    local oBoardHost as object
+    local oBody as object
+    local oCfgScript as object
+    local oFeedback as object
+    local oHeader as object
+    local oInitScript as object
+    local oRuntime as object
+    local oSub as object
+    local oTitle as object
+
+    ::AddInHeader(::__StyleTag())
+
+    oHeader := WebExDiv():New()
+    oHeader:AddClass("card-header d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3")
+
+    oTitle := WebExControl():New("span")
+    oTitle:AddClass("fw-bold")
+    oTitle:SetContent(::cTitle)
+    oHeader:AddChild(oTitle)
+
+    if (!Empty(::cSubtitle))
+        oSub := WebExControl():New("span")
+        oSub:AddClass("small text-muted")
+        oSub:SetContent(::cSubtitle)
+        oHeader:AddChild(oSub)
+    endif
+    ::AddChild(oHeader)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body p-3")
+
+    if (::cFeedbackMode == "HEADER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cKbID + "_feedback")
+        oFeedback:AddClass("mb-3")
+        oBody:AddChild(oFeedback)
+    endif
+
+    oBoardHost := WebExDiv():New()
+    oBoardHost:SetFixedID(cKbID + "_board")
+    oBody:AddChild(oBoardHost)
+
+    if (::cFeedbackMode == "FOOTER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cKbID + "_feedback")
+        oFeedback:AddClass("mt-3")
+        oBody:AddChild(oFeedback)
+    endif
+
+    ::AddChild(oBody)
+
+    jCfg["columns"] := ::aColumns
+    jCfg["cards"]   := ::aCards
+
+    oCfgScript := WebExControl():New("script")
+    oCfgScript:SetFixedID(cKbID + "_cfg")
+    oCfgScript:SetAttr("type","application/json")
+    oCfgScript:SetContent(jCfg:ToJSON())
+    ::AddChild(oCfgScript)
+    FreeObj(@jCfg)
+
+    oRuntime := WebExScript():New()
+    oRuntime:SetContent(::__RuntimeScript())
+
+    oInitScript := WebExScript():New()
+    oInitScript:SetContent('document.addEventListener("DOMContentLoaded",function(){ if(window.FWWebEx && window.FWWebEx.Kanban){ window.FWWebEx.Kanban.mountFromScript("' + cKbID + '"); } });')
+
+    cHTML := _Super:RenderHTML()
+return(cHTML)
+
+method Clean() class WebExKanban
+    WebExBrowseDispatcher():Unregister(::GetFixedID())
+    FWFreeArray(@::aCards)
+    FWFreeArray(@::aColumns)
+    ::bOnCardClick := NIL
+    ::bOnMove      := NIL
+    _Super:Clean()
+return(self)

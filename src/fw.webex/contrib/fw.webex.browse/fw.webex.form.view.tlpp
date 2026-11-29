@@ -1237,9 +1237,9 @@ method __RuntimeScript() class WebExFormView
         }
         const slot = doc.getElementById ? doc.getElementById(formId + '_feedback') : null;
         if (slot) {
-            slot.innerHTML = '<div class="alert alert-' + bsType + ' alert-dismissible fade show py-2 px-3 mb-0 small" role="alert">'
-                + String(message).replace(/</g, '&lt;').replace(/>/g, '&gt;')
-                + '<button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+            slot.innerHTML = '<div class="alert alert-' + bsType + ' fade show d-flex align-items-center justify-content-between gap-2 py-2 px-3 mb-0 small" role="alert">'
+                + '<span>' + String(message).replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</span>'
+                + '<button type="button" class="btn-close flex-shrink-0" style="width:0.65em;height:0.65em;padding:0.25rem;" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
             return true;
         }
         return false;
