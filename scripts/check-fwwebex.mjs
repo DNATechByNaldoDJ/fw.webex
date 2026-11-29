@@ -137,7 +137,7 @@ for (const file of [...tlppFiles, ...thFiles]) {
     }
 
     // Check W0004 & W0003 (unused local variable in fw.webex.browse / core/component / examples 038+)
-    const checkW0003 = rel.includes("fw.webex.browse") || /fw\.webex\.(tabs|modal|wizard|calendar|tree|kanban)\.tlpp$/.test(rel) || /fw\.webex\.example\.0(3[89]|4[0-9])\.tlpp$/.test(rel);
+    const checkW0003 = rel.includes("fw.webex.totvs.features") || /fw\.webex\.(tabs|modal|wizard|calendar|tree|kanban|lookup|parambox)\.tlpp$/.test(rel) || /fw\.webex\.example\.0(3[89]|[45][0-9])\.tlpp$/.test(rel);
     const lines = content.split(/\r?\n/);
     let curFn = rel;
     let locals = new Set();
@@ -273,7 +273,7 @@ console.log(`Static checks PASSED (${tlppFiles.length} .tlpp, ${thFiles.length} 
 const { existsSync } = await import("node:fs");
 const testSuites = [
     resolve(rootDir, "src/fw.webex/core/tests/twebchannel-bridge.test.mjs"),
-    resolve(rootDir, "src/fw.webex/contrib/fw.webex.browse/tests/browse-runtime.test.mjs")
+    resolve(rootDir, "src/fw.webex/contrib/fw.webex.totvs.features/tests/browse-runtime.test.mjs")
 ].filter((p) => existsSync(p));
 
 for (const suite of testSuites) {

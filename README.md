@@ -445,7 +445,7 @@ integrada por PR, e as versões são publicadas por tags.
 
 🧪 Contribuindo com Novos Exemplos
 
-- Consulte o [Catálogo Completo de Exemplos (`000` a `049`)](src/fw.webex/tests/fw.webex.examples/README.md) e a documentação do [FWWebEx.Browse (Fases 1 a 6)](src/fw.webex/contrib/fw.webex.browse/README.md).
+- Consulte o [Catálogo Completo de Exemplos (`000` a `049`)](src/fw.webex/tests/fw.webex.examples/README.md) e a documentação do [FWWebEx.Browse (Fases 1 a 6)](src/fw.webex/contrib/fw.webex.totvs.features/README.md).
 - Crie uma nova função com nome `u_FWWebExExample_XXX()` onde `XXX` é o próximo número disponível.
 - Armazene o exemplo em `src/fw.webex/tests/fw.webex.examples/XXX/` acompanhado de um `README.md` explicando o uso (validado por `node scripts/check-fwwebex.mjs`).
 - Mantenha a mesma estrutura dos exemplos existentes:

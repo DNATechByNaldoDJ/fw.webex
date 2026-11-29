@@ -147,7 +147,7 @@
 
   * Toda adição ou correção de runtime JS em arquivos `.tlpp` deve contar com
     testes executáveis localmente via `node --test` (por exemplo
-    `node --test src/fw.webex/contrib/fw.webex.browse/tests/browse-runtime.test.mjs`).
+    `node --test src/fw.webex/contrib/fw.webex.totvs.features/tests/browse-runtime.test.mjs`).
 
   * Execute a suíte completa de testes Node.js e confirme ausência de warnings
     `W0004` antes de cada commit e pull request.

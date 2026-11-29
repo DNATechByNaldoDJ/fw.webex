@@ -25,7 +25,7 @@ oFormView:SetOnSubmit({|jData| GravarPedido(jData) })
 
 ## Execução no Protheus
 
-Compile `src/fw.webex/contrib/fw.webex.browse/` e `src/fw.webex/tests/fw.webex.examples/044/` e execute:
+Compile `src/fw.webex/contrib/fw.webex.totvs.features/` e `src/fw.webex/tests/fw.webex.examples/044/` e execute:
 
 ```advpl
 u_FWWebExExample_044()

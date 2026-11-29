@@ -10,7 +10,7 @@ Demonstra a grade principal de Pedidos em tela cheia com abertura sob demanda do
 
 ## Execução no Protheus
 
-Compile `src/fw.webex/contrib/fw.webex.browse/` e `src/fw.webex/tests/fw.webex.examples/043/` e execute:
+Compile `src/fw.webex/contrib/fw.webex.totvs.features/` e `src/fw.webex/tests/fw.webex.examples/043/` e execute:
 
 ```advpl
 u_FWWebExExample_043()

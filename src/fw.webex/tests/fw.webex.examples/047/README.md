@@ -11,7 +11,7 @@ Demonstra o componente reutilizável `WebExCalendar` (`src/fw.webex/core/compone
 
 ## Execução no Protheus
 
-Compile `src/fw.webex/core/component/`, `src/fw.webex/contrib/fw.webex.browse/` e `src/fw.webex/tests/fw.webex.examples/047/` e execute:
+Compile `src/fw.webex/core/component/`, `src/fw.webex/contrib/fw.webex.totvs.features/` e `src/fw.webex/tests/fw.webex.examples/047/` e execute:
 
 ```advpl
 u_FWWebExExample_047()
