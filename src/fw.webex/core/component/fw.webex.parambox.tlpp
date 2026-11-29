@@ -744,10 +744,14 @@ method __BuildFieldsContainer(cID) class WebExParamBox
             loop
         endif
 
-        oLabel := WebExControl():New("label")
-        oLabel:AddClass("form-label small fw-semibold mb-1")
-        oLabel:SetAttr("for",cInputID)
-        oLabel:SetContent(jP["label"])
+        if (cType == "RADIO")
+            oLabel := WebExControl():New("div")
+            oLabel:AddClass("form-label small fw-semibold mb-1")
+            oLabel:SetContent(jP["label"])
+        else
+            oLabel := WebExLabel():New(if(cType == "RANGE",cInputID + "_de",cInputID),jP["label"])
+            oLabel:AddClass("small fw-semibold mb-1")
+        endif
         oCol:AddChild(oLabel)
 
         do case

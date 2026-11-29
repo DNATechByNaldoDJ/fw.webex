@@ -39,11 +39,6 @@ method Load(oControl) class WebExFeatureChart
             .:SetContent("Chart")
             .:AddInHeader(.this)
         END WEBEXOBJECT NOADDCHILD
-            WITH WEBEXOBJECT CLASS WebExControl TYPE link
-                .:SetAttr("href","https://cdn.jsdelivr.net/npm/charts.css/dist/charts.min.css")
-                .:SetAttr("rel","stylesheet")
-                .:AddInHeader(.this)
-            END WEBEXOBJECT NOADDCHILD
         WITH WEBEXOBJECT CLASS WebExScript ARGS .F.
             .:SetContent("https://cdn.jsdelivr.net/npm/chart.js/dist/chart.umd.min.js")
             .:AddInHeader(.this)
