@@ -137,7 +137,7 @@ for (const file of [...tlppFiles, ...thFiles]) {
     }
 
     // Check W0004 & W0003 (unused local variable in fw.webex.browse / core/component / examples 038+)
-    const checkW0003 = rel.includes("fw.webex.browse") || /fw\.webex\.(tabs|modal|wizard|calendar)\.tlpp$/.test(rel) || /fw\.webex\.example\.0(3[89]|4[0-9])\.tlpp$/.test(rel);
+    const checkW0003 = rel.includes("fw.webex.browse") || /fw\.webex\.(tabs|modal|wizard|calendar|tree|kanban)\.tlpp$/.test(rel) || /fw\.webex\.example\.0(3[89]|4[0-9])\.tlpp$/.test(rel);
     const lines = content.split(/\r?\n/);
     let curFn = rel;
     let locals = new Set();
@@ -217,7 +217,7 @@ if (browseTh) {
     for (const file of tlppFiles) {
         const rel = relative(rootDir, file);
         const content = await readFile(file, "utf8");
-        for (const m of content.matchAll(/['"](FWWEBEX_(?:BROWSE|FORMVIEW|CHART|WIZARD|CALENDAR)_[A-Z0-9_]+)['"]/g)) {
+        for (const m of content.matchAll(/['"](FWWEBEX_(?:BROWSE|FORMVIEW|CHART|WIZARD|CALENDAR|TREE|KANBAN)_[A-Z0-9_]+)['"]/g)) {
             const evt = m[1];
             if (!definedEvents.has(evt)) {
                 errors.push(`[EVENT] ${rel}: JS event literal ${JSON.stringify(evt)} is not defined in include/fw.webex.browse.th`);

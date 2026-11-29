@@ -1,0 +1,163 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Exemplo 049: WebExKanban (Pipeline Comercial com Drag & Drop, WIP Limit e Modal FormView)
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+#include "fw.webex.browse.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+user function FWWebExExample_049()
+    local bExecute as codeblock
+    local cTitle := "FWWebEx :: Example 049 - WebExKanban (Pipeline Comercial)" as character
+    bExecute := {|| FWWebExExample049Run() }
+    FWExampleTools():Execute(bExecute,cTitle,.F.,.F.)
+return
+
+static procedure FWWebExExample049Run()
+
+    local bPrevious as codeblock
+    local cFile := "fwwebex-example-049" as character
+    local cHTML := "" as character
+    local cModalID := "kb049_modal_card" as character
+    local cTitle := "FWWebEx :: Example 049 - WebExKanban (Pipeline Comercial)" as character
+    local oChannel as object
+    local oError as object
+    local oFormCard as object
+    local oKanban as object
+    local oModal as object
+    local oPage as object
+    local oStruct as object
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (!oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        // Formulario de consulta dentro do WebExModal ao clicar em um card
+        oStruct := WebExFormViewStruct():New("SC5")
+        oStruct:AddField("KB_ID",      "01","Pedido",     "Numero do Pedido",  {},"C","@!",NIL,"",.F.,"","",{},0,"",.F.,4)
+        oStruct:AddField("KB_ETAPA",   "02","Etapa",      "Coluna Atual",      {},"C","@!",NIL,"",.F.,"","",{},0,"",.F.,4)
+        oStruct:AddField("KB_PRIO",    "03","Prioridade", "Prioridade",        {},"C","@!",NIL,"",.F.,"","",{},0,"",.F.,4)
+        oStruct:AddField("KB_CLIENTE", "04","Cliente",    "Razao Social",      {},"C","@!",NIL,"",.F.,"","",{},0,"",.F.,8)
+        oStruct:AddField("KB_VALOR",   "05","Valor",      "Valor Estimado",    {},"C","@!",NIL,"",.F.,"","",{},0,"",.F.,4)
+
+        oFormCard := WebExFormView():New("Detalhes do Card")
+        oFormCard:SetOperation(FWWEBEX_OP_VIEW)
+        oFormCard:SetModalDismiss(.T.)
+        oFormCard:SetFeedbackMode("NONE")
+        oFormCard:AddField("VIEW_KB",oStruct,"KBMASTER")
+        oFormCard:Activate()
+
+        oModal := WebExModal():New(cModalID,"Detalhes do Pedido","lg",.T.,.T.)
+        oModal:GetBody():AddClass("p-2")
+        oModal:AddBodyChild(oFormCard)
+
+        // Quadro Kanban com 4 colunas e limite WIP = 2 em Em Analise
+        oKanban := WebExKanban():New("Pipeline Comercial (WebExKanban)","Arraste cards ou use < / > | Limite WIP = 2 em Em Analise")
+        oKanban:AddColumn("BACKLOG",  "Backlog",    "#6c757d", 0)
+        oKanban:AddColumn("ANALISE",  "Em Analise", "#0d6efd", 2)
+        oKanban:AddColumn("APROVADO", "Aprovado",   "#198754", 0)
+        oKanban:AddColumn("FATURADO", "Faturado",   "#0dcaf0", 0)
+
+        oKanban:AddCard("PV0301","BACKLOG",  "PV0301 - DNATech Engenharia",   "Consultoria TL++ & WebEx", "R$ 42.000,00","URGENT")
+        oKanban:AddCard("PV0302","BACKLOG",  "PV0302 - Metalurgica Capixaba", "Integracao Fiscal NFe",    "R$ 28.500,00","HIGH")
+        oKanban:AddCard("PV0303","ANALISE",  "PV0303 - Serra Logistica",      "Portal Fornecedores Web",  "R$ 19.800,00","MEDIUM")
+        oKanban:AddCard("PV0304","ANALISE",  "PV0304 - Agroindustrial Sul",   "Dashboards BI Protheus",   "R$ 35.400,00","HIGH")
+        oKanban:AddCard("PV0305","APROVADO", "PV0305 - Distribuidora Vitoria","Migracao FWBrowse Web",    "R$ 51.200,00","URGENT")
+        oKanban:AddCard("PV0306","FATURADO", "PV0306 - Tech Solutions ERP",   "Treinamento Multi-Tema",   "R$ 12.600,00","LOW")
+
+        oKanban:SetOnMove({|oKb,cCardID,cFrom,cTo,jCard| EX049ValidarMovimento(cCardID,cFrom,cTo,jCard) })
+        oKanban:SetOnCardClick({|oKb,cCardID,jCard| EX049AbrirCard(cCardID,jCard,oFormCard,cModalID) })
+        oKanban:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oKanban)
+                        .:AddChild(oModal)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Exemplo 049: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+
+    if (ValType(oKanban) == "O")
+        oKanban:Clean()
+        FreeObj(@oKanban)
+    endif
+    if (ValType(oFormCard) == "O")
+        oFormCard:Clean()
+        FreeObj(@oFormCard)
+    endif
+    if (ValType(oStruct) == "O")
+        oStruct:Clean()
+        FreeObj(@oStruct)
+    endif
+
+    WEBEXOBJECT CLEAN
+
+    if (!Empty(cFile) .and. File(cFile))
+        fErase(cFile)
+    endif
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+return
+
+static function EX049ValidarMovimento(cCardID,cFrom,cTo,jCard)
+    local jRet := JSONObject():New() as json
+
+    if (cFrom == "BACKLOG" .and. cTo == "FATURADO")
+        jRet["ok"]           := .F.
+        jRet["feedbackType"] := "warning"
+        jRet["message"]      := "Regra de negocio: pedido " + cCardID + " nao pode ir direto de BACKLOG para FATURADO."
+        return(jRet)
+    endif
+
+    jRet["ok"]           := .T.
+    jRet["feedbackType"] := "success"
+    jRet["message"]      := jCard["title"] + " movido de " + cFrom + " para " + cTo + "."
+return(jRet)
+
+static function EX049AbrirCard(cCardID,jCard,oFormCard,cModalID)
+    local jRet := JSONObject():New() as json
+    local jVals := JSONObject():New() as json
+
+    jVals["KB_ID"]      := cCardID
+    jVals["KB_ETAPA"]   := jCard["colId"]
+    jVals["KB_PRIO"]    := jCard["priority"]
+    jVals["KB_CLIENTE"] := jCard["title"]
+    jVals["KB_VALOR"]   := jCard["badge"]
+
+    jRet["ok"]         := .T.
+    jRet["formId"]     := oFormCard:GetFixedID()
+    jRet["formValues"] := jVals
+    jRet["openModal"]  := cModalID
+    jRet["modalTitle"] := "Pedido " + cCardID + " (" + jCard["colId"] + ")"
+return(jRet)

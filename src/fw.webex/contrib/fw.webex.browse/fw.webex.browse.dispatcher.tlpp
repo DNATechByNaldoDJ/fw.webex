@@ -111,6 +111,10 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
             cReplyEvent := FWWEBEX_WIZARD_EVT_STEP_RESULT
         case (cEvent == FWWEBEX_CALENDAR_EVT_ACTION)
             cReplyEvent := FWWEBEX_CALENDAR_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_TREE_EVT_ACTION)
+            cReplyEvent := FWWEBEX_TREE_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_KANBAN_EVT_ACTION)
+            cReplyEvent := FWWEBEX_KANBAN_EVT_ACTION_RESULT
         otherwise
             FreeObj(@jRequest)
             return(.F.)
@@ -166,6 +170,10 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
                         jResponse := oBrowse:HandleStepRequest(jRequest)
                     case (cEvent == FWWEBEX_CALENDAR_EVT_ACTION)
                         jResponse := oBrowse:HandleCalendarRequest(jRequest)
+                    case (cEvent == FWWEBEX_TREE_EVT_ACTION)
+                        jResponse := oBrowse:HandleTreeRequest(jRequest)
+                    case (cEvent == FWWEBEX_KANBAN_EVT_ACTION)
+                        jResponse := oBrowse:HandleKanbanRequest(jRequest)
                 end case
             endif
         endif
