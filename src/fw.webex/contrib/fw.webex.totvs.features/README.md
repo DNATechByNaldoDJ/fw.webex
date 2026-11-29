@@ -1,4 +1,4 @@
-# FWWebEx.Browse (Fases 1 a 7)
+# FWWebEx.Browse (Fases 1 a 8)
 
 Portabilidade Web das classes de visualização e BI do TOTVS Protheus (`FWBrowse`, `FWFormBrowse`, `FWMBrowse`, `FWMarkBrowse`, `FWBrwRelation`, `FWLayer`, `FWFilter`, `FWSeek`, `FWLegend`, `FWFormView`, `FWChart`, `APWizard`/`FWStepWiz`, `FWCalend`, `DBTree` e `Kanban`) construída sobre [DNATechByNaldoDJ/fw.webex](https://github.com/DNATechByNaldoDJ/fw.webex) via `TWebEngine` + `TWebChannel` (`JSToAdvPL`), sem dependência de REST.
 
@@ -19,10 +19,13 @@ Portabilidade Web das classes de visualização e BI do TOTVS Protheus (`FWBrows
 - **Fase 7 — Consulta Padrão F3 & Parâmetros (`core/component/`):**
   - `WebExLookup` (`../../core/component/fw.webex.lookup.tlpp`): consulta padrão F3 inspirada no `ConPad1`/`SXB` com seletor de ordens, filtro fixo, paginação, preenchimento automático de campos irmãos (`SetFillMap`) e integração nativa em `WebExFormView` e `WebExParamBox` — [Exemplo 050](../../tests/fw.webex.examples/050/README.md).
   - `WebExParamBox` (`../../core/component/fw.webex.parambox.tlpp`): equivalente web ao `ParamBox`/`Pergunte` (`SX1`) nos modos `INLINE` e `MODAL` (atalho `F12`), com faixas De/Até, F3, Combo, Radio, Check e recarga automática de `WebExBrowse` — [Exemplo 051](../../tests/fw.webex.examples/051/README.md).
+- **Fase 8 — Timeline & Upload Offline (`core/component/`):**
+  - `WebExTimeline` (`../../core/component/fw.webex.timeline.tlpp`): linha do tempo interativa para auditoria e workflow com filtros instantâneos por status/texto e sincronização com `WebExBrowse` — [Exemplo 052](../../tests/fw.webex.examples/052/README.md).
+  - `WebExUpload` (`../../core/component/fw.webex.upload.tlpp`): dropzone 100% offline com envio em chunks Base64 via `TWebChannel`, barra de progresso e recarga automática de `WebExBrowse` — [Exemplo 053](../../tests/fw.webex.examples/053/README.md).
 
 ## Auditoria & Testes Automatizados (Node.js)
 
-Execute o validador completo do repositório (checagens estáticas + 63 testes de contrato):
+Execute o validador completo do repositório (checagens estáticas + 73 testes de contrato):
 
 ```bash
 node scripts/check-fwwebex.mjs

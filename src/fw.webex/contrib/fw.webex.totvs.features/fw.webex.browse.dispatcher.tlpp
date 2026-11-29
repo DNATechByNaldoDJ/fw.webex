@@ -119,6 +119,10 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
             cReplyEvent := FWWEBEX_LOOKUP_EVT_QUERY_RESULT
         case (cEvent == FWWEBEX_PARAMBOX_EVT_ACTION)
             cReplyEvent := FWWEBEX_PARAMBOX_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_TIMELINE_EVT_ACTION)
+            cReplyEvent := FWWEBEX_TIMELINE_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_UPLOAD_EVT_CHUNK)
+            cReplyEvent := FWWEBEX_UPLOAD_EVT_CHUNK_RESULT
         otherwise
             FreeObj(@jRequest)
             return(.F.)
@@ -182,6 +186,10 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
                         jResponse := oBrowse:HandleLookupRequest(jRequest)
                     case (cEvent == FWWEBEX_PARAMBOX_EVT_ACTION)
                         jResponse := oBrowse:HandleParamBoxRequest(jRequest)
+                    case (cEvent == FWWEBEX_TIMELINE_EVT_ACTION)
+                        jResponse := oBrowse:HandleTimelineRequest(jRequest)
+                    case (cEvent == FWWEBEX_UPLOAD_EVT_CHUNK)
+                        jResponse := oBrowse:HandleUploadRequest(jRequest)
                 end case
             endif
         endif

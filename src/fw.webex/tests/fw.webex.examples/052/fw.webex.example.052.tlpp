@@ -1,0 +1,261 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Exemplo 052: WebExTimeline (Fase 8 - Auditoria e Workflow) em 2 Abas (WebExTabs)
+Aba 1: Linha do Tempo (WebExTimeline) | Aba 2: Arvore (WebExTree) + Dados (WebExBrowse) lado a lado.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+#include "fw.webex.browse.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+user function FWWebExExample_052()
+    local bExecute as codeblock
+    local cTitle := "FWWebEx :: Example 052 - WebExTimeline (Linha do Tempo | Arvore + Dados)" as character
+    bExecute := {|| FWWebExExample052Run() }
+    FWExampleTools():Execute(bExecute,cTitle,.F.,.F.)
+return
+
+static procedure FWWebExExample052Run()
+    local aLogs      as array
+    local bPrevious  as codeblock
+    local cFile      := "fwwebex-example-052" as character
+    local cHTML      := "" as character
+    local cTitle     := "FWWebEx :: Example 052 - Rastreabilidade de Auditoria (WebExTimeline)" as character
+    local oBrowse    as object
+    local oChannel   as object
+    local oColBrowse as object
+    local oColTree   as object
+    local oError     as object
+    local oPage      as object
+    local oRowSplit  as object
+    local oScript    as object
+    local oTabs      as object
+    local oTimeline  as object
+    local oTree      as object
+
+    aLogs := BuildLogs052()
+
+    // Aba 1: WebExTimeline (com SetMaxHeight para rolagem interna limpa)
+    oTimeline := WebExTimeline():New("Rastreabilidade do Pedido PV0052","Fluxo completo: Inclusao, Analise de Credito, Faturamento e SEFAZ")
+    oTimeline:SetFixedID("tl_052_auditoria")
+    oTimeline:SetMaxHeight("440px")
+    oTimeline:AddReloadTarget("brw_052_log")
+    oTimeline:AddItem("EV01","29/11/2026 08:15","Pedido de Venda Incluido","SC5 PV0052 gravado para DNATech Engenharia Ltda (R$ 48.900,00).","naldodj","INFO","MATA410")
+    oTimeline:AddItem("EV02","29/11/2026 08:42","Analise de Credito Aprovada","Limite de credito verificado automaticamente no modulo Financeiro.","credito.auto","SUCCESS","MATA450")
+    oTimeline:AddItem("EV03","29/11/2026 09:10","Divergencia Temporaria de Estoque","Saldo reservado aguardando transferencia entre filiais 01 -> 02.","logistica","WARNING","MATA455")
+    oTimeline:AddItem("EV04","29/11/2026 10:05","NF-e 000184 Transmitida e Autorizada","Protocolo SEFAZ 332260004819201 vinculado a serie 1.","faturamento","SUCCESS","SPEDNFE")
+    oTimeline:AddItem("EV05","29/11/2026 11:30","Falha na Notificacao Webhook ERP","Timeout ao notificar portal externo; reenvio agendado.","integrador","DANGER","JOB_01")
+
+    // Aba 2: WebExTree + WebExBrowse lado a lado (Master-Detail / Filtro por no)
+    oBrowse := WebExBrowse():New("Historico Detalhado de Auditoria (TWebChannel)")
+    oBrowse:SetFixedID("brw_052_log")
+    oBrowse:SetDataArray()
+    oBrowse:SetServerSide(.T.)
+    oBrowse:SetPageLength(10)
+    oBrowse:AddLegend({|oB,aR| aR[6] == "INFO"    },"#0dcaf0","Informativo / Inclusao")
+    oBrowse:AddLegend({|oB,aR| aR[6] == "SUCCESS" },"#198754","Concluido / Autorizado")
+    oBrowse:AddLegend({|oB,aR| aR[6] == "WARNING" },"#ffc107","Alerta / Pendencia")
+    oBrowse:AddLegend({|oB,aR| aR[6] == "DANGER"  },"#dc3545","Critico / Falha")
+    oBrowse:AddColumn({"Evento",    {|oB,aR| aR[1] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 10, 0})
+    oBrowse:AddColumn({"Data/Hora", {|oB,aR| aR[2] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 18, 0})
+    oBrowse:AddColumn({"Rotina",    {|oB,aR| aR[3] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 12, 0})
+    oBrowse:AddColumn({"Usuario",   {|oB,aR| aR[4] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_LEFT,   14, 0})
+    oBrowse:AddColumn({"Detalhe",   {|oB,aR| aR[5] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_LEFT,   60, 0})
+    oBrowse:SetArray(aLogs)
+
+    oTree := BuildAuditTree052(@aLogs,oBrowse)
+
+    oTimeline:SetOnItemClick({|oTL,jItem,jReq| OnTimelineClick052(jItem,@aLogs,oBrowse) })
+    oTimeline:SetOnRefresh({|oTL,jReq| OnTimelineRefresh052(oTL,@aLogs,oBrowse) })
+
+    oTimeline:Activate()
+    oTree:Activate()
+    oBrowse:Activate()
+
+    oRowSplit := WebExDiv():New()
+    oRowSplit:AddClass("row g-3")
+
+    oColTree := WebExDiv():New()
+    oColTree:AddClass("col-12 col-lg-5")
+    oColTree:AddChild(oTree)
+
+    oColBrowse := WebExDiv():New()
+    oColBrowse:AddClass("col-12 col-lg-7")
+    oColBrowse:AddChild(oBrowse)
+
+    oRowSplit:AddChild(oColTree)
+    oRowSplit:AddChild(oColBrowse)
+
+    oTabs := WebExTabs():New("tabs_052","tabs")
+    oTabs:AddTab("tab_tl",        "Linha do Tempo", oTimeline, .T.)
+    oTabs:AddTab("tab_tree_dados","Arvore + Dados", oRowSplit, .F.)
+
+    oScript := WebExScript():New()
+    oScript:SetContent("document.addEventListener('shown.bs.tab', function(){ if (window.jQuery && window.jQuery.fn && window.jQuery.fn.dataTable) { window.jQuery.fn.dataTable.tables({ visible: true, api: true }).columns.adjust(); } });")
+
+    BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+        WITH WEBEXOBJECT CLASS WebExBody
+            WITH WEBEXOBJECT CLASS WebExMain
+                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                    .:AddChild(oTabs)
+                    .:AddChild(oScript)
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END FWWEBEX
+
+    oChannel  := TWebChannel():New()
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    WebExBrowseDispatcher():Unregister(oTimeline:GetFixedID())
+    WebExBrowseDispatcher():Unregister(oTree:GetFixedID())
+    WebExBrowseDispatcher():Unregister(oBrowse:GetFixedID())
+
+    if (ValType(oTabs) == "O")
+        oTabs:Clean()
+        FreeObj(@oTabs)
+    endif
+    if (ValType(oTimeline) == "O")
+        oTimeline:Clean()
+        FreeObj(@oTimeline)
+    endif
+    if (ValType(oTree) == "O")
+        oTree:Clean()
+        FreeObj(@oTree)
+    endif
+    if (ValType(oBrowse) == "O")
+        oBrowse:Clean()
+        FreeObj(@oBrowse)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+
+    WEBEXOBJECT CLEAN
+
+    if (!Empty(cFile) .and. File(cFile))
+        fErase(cFile)
+    endif
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+
+    FreeObj(@oChannel)
+    FWFreeArray(@aLogs)
+return
+
+static function BuildAuditTree052(aLogs as array,oBrowse as object) as object
+    local oTree as object
+
+    oTree := WebExTree():New("Trilha Hierarquica PV0052 (DBTree)",.T.)
+    oTree:SetFixedID("tree_052_auditoria")
+
+    oTree:AddTree("PV0052 - Todos os Eventos",.T.,"BR_BRANCO","BR_BRANCO","ALL",NIL,"5")
+        oTree:AddTree("Comercial e Credito",.T.,"BR_AZUL","BR_AZUL","GRP_COM",NIL,"2")
+            oTree:AddTreeItem("EV01 - Pedido de Venda Incluido","BR_AZUL","EV01",NIL,"MATA410")
+            oTree:AddTreeItem("EV02 - Analise de Credito Aprovada","BR_VERDE","EV02",NIL,"MATA450")
+        oTree:EndTree()
+
+        oTree:AddTree("Logistica e Estoque",.T.,"BR_AMARELO","BR_AMARELO","GRP_LOG",NIL,"1")
+            oTree:AddTreeItem("EV03 - Divergencia de Estoque","BR_AMARELO","EV03",NIL,"MATA455")
+        oTree:EndTree()
+
+        oTree:AddTree("Fiscal / SEFAZ",.T.,"BR_VERDE","BR_VERDE","GRP_FIS",NIL,"1")
+            oTree:AddTreeItem("EV04 - NF-e 000184 Autorizada","BR_VERDE","EV04",NIL,"SPEDNFE")
+        oTree:EndTree()
+
+        oTree:AddTree("Integracoes Externas",.T.,"BR_VERMELHO","BR_VERMELHO","GRP_INT",NIL,"1")
+            oTree:AddTreeItem("EV05 - Falha Webhook ERP","BR_VERMELHO","EV05",NIL,"JOB_01")
+        oTree:EndTree()
+    oTree:EndTree()
+
+    oTree:SetOnChange({|oTr,cCargo,jNode| OnTreeSelect052(cCargo,jNode,@aLogs,oBrowse) })
+return(oTree)
+
+static function OnTreeSelect052(cCargo as character,jNode as json,aLogs as array,oBrowse as object) as json
+    local aFiltered := {} as array
+    local cEvt      as character
+    local cPrompt   := AllTrim(if(jNode:HasProperty("prompt"),jNode["prompt"],"")) as character
+    local jRes      := JSONObject():New() as json
+    local lAdd      as logical
+    local nI        as numeric
+
+    for nI := 1 to Len(aLogs)
+        cEvt := AllTrim(aLogs[nI][1])
+        lAdd := .F.
+        do case
+            case (cCargo == "ALL")
+                lAdd := .T.
+            case (cCargo == "GRP_COM")
+                lAdd := (Left(cEvt,4) $ "EV01|EV02")
+            case (cCargo == "GRP_LOG")
+                lAdd := (Left(cEvt,4) == "EV03")
+            case (cCargo == "GRP_FIS")
+                lAdd := (Left(cEvt,4) == "EV04")
+            case (cCargo == "GRP_INT")
+                lAdd := (Left(cEvt,4) == "EV05")
+            otherwise
+                lAdd := (Left(cEvt,Len(cCargo)) == cCargo)
+        end case
+        if (lAdd)
+            aAdd(aFiltered,aLogs[nI])
+        endif
+    next nI
+
+    oBrowse:SetArray(aFiltered)
+    jRes["ok"]            := .T.
+    jRes["message"]       := "Filtro [" + cPrompt + "]: " + AllTrim(Str(Len(aFiltered))) + " registro(s)."
+    jRes["reloadTargets"] := { oBrowse:GetFixedID() }
+return(jRes)
+
+static function BuildLogs052() as array
+    local aLogs := {} as array
+    aAdd(aLogs,{"EV01","29/11/2026 08:15","MATA410","naldodj","Inclusao do pedido PV0052 (SC5/SC6)","INFO"})
+    aAdd(aLogs,{"EV02","29/11/2026 08:42","MATA450","credito.auto","Aprovacao automatica de credito (R$ 48.900,00)","SUCCESS"})
+    aAdd(aLogs,{"EV03","29/11/2026 09:10","MATA455","logistica","Bloqueio parcial aguardando transferencia filial 02","WARNING"})
+    aAdd(aLogs,{"EV04","29/11/2026 10:05","SPEDNFE","faturamento","NF-e 000184 autorizada SEFAZ ES","SUCCESS"})
+    aAdd(aLogs,{"EV05","29/11/2026 11:30","JOB_01","integrador","Timeout HTTP webhook; nova tentativa programada","DANGER"})
+return(aLogs)
+
+static function OnTimelineClick052(jItem as json,aLogs as array,oBrowse as object) as json
+    local cID  := AllTrim(if(jItem:HasProperty("id"),jItem["id"],"")) as character
+    local cTit := AllTrim(if(jItem:HasProperty("title"),jItem["title"],"")) as character
+    local jRes := JSONObject():New() as json
+
+    aAdd(aLogs,{cID + "*",DToC(Date()) + " " + Left(Time(),5),"AUDIT","browser","Inspecao da etapa: " + cTit,AllTrim(if(jItem:HasProperty("status"),jItem["status"],"INFO"))})
+    oBrowse:SetArray(aLogs)
+    jRes["ok"]      := .T.
+    jRes["message"] := "Etapa '" + cTit + "' inspecionada e registrada na aba Arvore + Dados."
+return(jRes)
+
+static function OnTimelineRefresh052(oTL as object,aLogs as array,oBrowse as object) as json
+    local cNextID := "EV" + StrZero(Len(oTL:aItems) + 1,2) as character
+    local cTime   := DToC(Date()) + " " + Left(Time(),5) as character
+    local jRes    := JSONObject():New() as json
+
+    oTL:AddItem(cNextID,cTime,"Reprocessamento Concluido","Webhook reenviado com sucesso para o portal externo.","integrador","SUCCESS","JOB_01")
+    aAdd(aLogs,{cNextID,cTime,"JOB_01","integrador","Reprocessamento concluido com sucesso","SUCCESS"})
+    oBrowse:SetArray(aLogs)
+
+    jRes["ok"]      := .T.
+    jRes["message"] := "Timeline atualizada (" + cNextID + " adicionado)."
+return(jRes)

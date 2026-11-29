@@ -1,0 +1,586 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExTimeline - Componente generico e reutilizavel de Linha do Tempo (Auditoria / Workflow)
+100% HTML/CSS/JS puro (zero CDN externo), filtros por status/busca, multi-tema e TWebChannel.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.browse.th"
+
+class WebExTimeline from WebExDiv
+
+    public data aItems         as array
+    public data aReloadTargets as array
+    public data bOnItemClick   as codeblock
+    public data bOnRefresh     as codeblock
+    public data cEmptyText     as character
+    public data cFeedbackMode  as character
+    public data cLayout        as character
+    public data cMaxHeight     as character
+    public data cSubtitle      as character
+    public data cTitle         as character
+    public data lShowFilter    as logical
+
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method SetTitle(cTitle as character,cSubtitle as character) as object
+    public method SetLayout(cLayout as character) as object
+    public method SetMaxHeight(cHeight as character) as object
+    public method SetShowFilter(lShow as logical) as object
+    public method SetEmptyText(cText as character) as object
+    public method SetFeedbackMode(cMode as character) as object
+
+    public method AddItem(cItemID as character,cDateTime as character,cTitle as character,cDescription as character,cUser as character,cStatus as character,cBadge as character,jMeta as json) as object
+    public method SetItems(aItems as array) as object
+    public method ClearItems() as object
+    public method GetItem(cItemID as character) as json
+
+    public method AddReloadTarget(cTargetID as character) as object
+    public method SetOnItemClick(bOnClick as codeblock) as object
+    public method SetOnRefresh(bOnRefresh as codeblock) as object
+
+    public method Activate() as object
+    public method HandleTimelineRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExTimeline
+    paramtype 1 var cTitle    as character optional default "Linha do Tempo"
+    paramtype 2 var cSubtitle as character optional default ""
+
+    ::aItems         := Array(0)
+    ::aReloadTargets := Array(0)
+    ::cEmptyText     := "Nenhum evento registrado na linha do tempo."
+    ::cFeedbackMode  := "HEADER"
+    ::cLayout        := "VERTICAL"
+    ::cMaxHeight     := ""
+    ::cSubtitle      := cSubtitle
+    ::cTitle         := cTitle
+    ::lShowFilter    := .T.
+
+    _Super:New()
+    ::AddClass("fwwebex-timeline card shadow-sm border-0")
+return(self)
+
+method SetTitle(cTitle,cSubtitle) class WebExTimeline
+    paramtype 1 var cTitle    as character
+    paramtype 2 var cSubtitle as character optional default ::cSubtitle
+    ::cTitle    := cTitle
+    ::cSubtitle := cSubtitle
+return(self)
+
+method SetLayout(cLayout) class WebExTimeline
+    local cNorm as character
+    paramtype 1 var cLayout as character
+    cNorm := Upper(AllTrim(cLayout))
+    if (cNorm $ "VERTICAL|COMPACT")
+        ::cLayout := cNorm
+    endif
+return(self)
+
+method SetMaxHeight(cHeight) class WebExTimeline
+    paramtype 1 var cHeight as character
+    ::cMaxHeight := AllTrim(cHeight)
+return(self)
+
+method SetShowFilter(lShow) class WebExTimeline
+    paramtype 1 var lShow as logical
+    ::lShowFilter := lShow
+return(self)
+
+method SetEmptyText(cText) class WebExTimeline
+    paramtype 1 var cText as character
+    ::cEmptyText := cText
+return(self)
+
+method SetFeedbackMode(cMode) class WebExTimeline
+    local cNorm as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm $ "HEADER|FOOTER|NONE")
+        ::cFeedbackMode := cNorm
+    endif
+return(self)
+
+method AddItem(cItemID,cDateTime,cTitle,cDescription,cUser,cStatus,cBadge,jMeta) class WebExTimeline
+    local cNormStatus as character
+    local jItem := JSONObject():New() as json
+
+    paramtype 1 var cItemID      as character
+    paramtype 2 var cDateTime    as character
+    paramtype 3 var cTitle       as character
+    paramtype 4 var cDescription as character optional default ""
+    paramtype 5 var cUser        as character optional default ""
+    paramtype 6 var cStatus      as character optional default "INFO"
+    paramtype 7 var cBadge       as character optional default ""
+    paramtype 8 var jMeta        as json      optional
+
+    cNormStatus := Upper(AllTrim(cStatus))
+    if (!(cNormStatus $ "SUCCESS|INFO|WARNING|DANGER|PRIMARY|SECONDARY"))
+        cNormStatus := "INFO"
+    endif
+
+    jItem["id"]          := AllTrim(cItemID)
+    jItem["dateTime"]    := cDateTime
+    jItem["title"]       := cTitle
+    jItem["description"] := cDescription
+    jItem["user"]        := cUser
+    jItem["status"]      := cNormStatus
+    jItem["badge"]       := cBadge
+    if (ValType(jMeta) == "J")
+        jItem["meta"] := jMeta
+    endif
+
+    aAdd(::aItems,jItem)
+return(self)
+
+method SetItems(aItems) class WebExTimeline
+    paramtype 1 var aItems as array
+    ::ClearItems()
+    ::aItems := aClone(aItems)
+return(self)
+
+method ClearItems() class WebExTimeline
+    local nI as numeric
+    for nI := 1 to Len(::aItems)
+        if (ValType(::aItems[nI]) == "J")
+            FreeObj(@::aItems[nI])
+        endif
+    next nI
+    FWFreeArray(@::aItems)
+    ::aItems := Array(0)
+return(self)
+
+method GetItem(cItemID) class WebExTimeline
+    local cKey as character
+    local nI   as numeric
+    paramtype 1 var cItemID as character
+    cKey := AllTrim(cItemID)
+    for nI := 1 to Len(::aItems)
+        if (::aItems[nI]["id"] == cKey)
+            return(::aItems[nI])
+        endif
+    next nI
+return(NIL)
+
+method AddReloadTarget(cTargetID) class WebExTimeline
+    paramtype 1 var cTargetID as character
+    if (!Empty(cTargetID))
+        aAdd(::aReloadTargets,AllTrim(cTargetID))
+    endif
+return(self)
+
+method SetOnItemClick(bOnClick) class WebExTimeline
+    paramtype 1 var bOnClick as block
+    ::bOnItemClick := bOnClick
+return(self)
+
+method SetOnRefresh(bOnRefresh) class WebExTimeline
+    paramtype 1 var bOnRefresh as block
+    ::bOnRefresh := bOnRefresh
+return(self)
+
+method Activate() class WebExTimeline
+    WebExBrowseDispatcher():Register(self)
+return(self)
+
+method HandleTimelineRequest(jRequest) class WebExTimeline
+    local cAction := "" as character
+    local cItemID := "" as character
+    local jItem   as json
+    local jRes    := JSONObject():New() as json
+    local xRet    as variant
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("action") .and. ValType(jRequest["action"]) == "C")
+        cAction := Upper(AllTrim(jRequest["action"]))
+    endif
+    if (jRequest:HasProperty("itemId") .and. ValType(jRequest["itemId"]) == "C")
+        cItemID := AllTrim(jRequest["itemId"])
+    endif
+
+    jRes["ok"] := .T.
+
+    do case
+        case (cAction == "CLICK")
+            jItem := ::GetItem(cItemID)
+            if (ValType(jItem) != "J")
+                jRes["ok"]    := .F.
+                jRes["error"] := "Item nao encontrado na timeline: " + cItemID
+                return(jRes)
+            endif
+            if (ValType(::bOnItemClick) == "B")
+                xRet := Eval(::bOnItemClick,self,jItem,jRequest)
+                if (ValType(xRet) == "L")
+                    jRes["ok"] := xRet
+                    if (!xRet)
+                        jRes["error"] := "Acao bloqueada para o item " + cItemID
+                    endif
+                elseif (ValType(xRet) == "J")
+                    FreeObj(@jRes)
+                    jRes := xRet
+                endif
+            endif
+            jRes["item"] := jItem
+            if (!jRes:HasProperty("reloadTargets") .and. Len(::aReloadTargets) > 0)
+                jRes["reloadTargets"] := ::aReloadTargets
+            endif
+
+        case (cAction == "REFRESH")
+            if (ValType(::bOnRefresh) == "B")
+                xRet := Eval(::bOnRefresh,self,jRequest)
+                if (ValType(xRet) == "L")
+                    jRes["ok"] := xRet
+                elseif (ValType(xRet) == "J")
+                    FreeObj(@jRes)
+                    jRes := xRet
+                endif
+            endif
+            jRes["items"] := ::aItems
+            if (!jRes:HasProperty("reloadTargets") .and. Len(::aReloadTargets) > 0)
+                jRes["reloadTargets"] := ::aReloadTargets
+            endif
+
+        otherwise
+            jRes["ok"]    := .F.
+            jRes["error"] := "Acao invalida na WebExTimeline: " + cAction
+    end case
+return(jRes)
+
+method RenderHTML() class WebExTimeline
+    local cID        as character
+    local cSearchID  as character
+    local cStatusID  as character
+    local jCfg       := JSONObject():New() as json
+    local oBody      as object
+    local oCount     as object
+    local oFeedback  as object
+    local oFilterRow as object
+    local oHeader    as object
+    local oList      as object
+    local oOpt       as object
+    local oRefresh   as object
+    local oScript    as object
+    local oSearch    as object
+    local oSelStatus as object
+    local oSub       as object
+    local oTitleEl   as object
+    local oTitleWrap as object
+
+    ::Activate()
+
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+    endif
+    cSearchID := cID + "_search"
+    cStatusID := cID + "_status"
+
+    ::CleanChildren()
+
+    // Header
+    oHeader := WebExDiv():New()
+    oHeader:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2")
+
+    oTitleWrap := WebExDiv():New()
+    oTitleEl := WebExControl():New("h6")
+    oTitleEl:AddClass("mb-0 fw-semibold d-inline-flex align-items-center gap-2")
+    oTitleEl:SetContent(::cTitle)
+    oCount := WebExControl():New("span")
+    oCount:SetFixedID(cID + "_count")
+    oCount:AddClass("badge rounded-pill text-bg-secondary ms-1")
+    oCount:SetContent(AllTrim(Str(Len(::aItems))))
+    oTitleWrap:AddChild(oTitleEl)
+    oTitleWrap:AddChild(oCount)
+    if (!Empty(::cSubtitle))
+        oSub := WebExControl():New("div")
+        oSub:AddClass("small text-body-secondary")
+        oSub:SetContent(::cSubtitle)
+        oTitleWrap:AddChild(oSub)
+    endif
+    oHeader:AddChild(oTitleWrap)
+
+    if (::lShowFilter)
+        oFilterRow := WebExDiv():New()
+        oFilterRow:AddClass("d-flex flex-wrap align-items-center gap-2")
+
+        oSearch := WebExControl():New("input")
+        oSearch:SetFixedID(cSearchID)
+        oSearch:SetAttr("type","search")
+        oSearch:SetAttr("placeholder","Filtrar eventos...")
+        oSearch:SetAttr("aria-label","Filtrar eventos na linha do tempo")
+        oSearch:AddClass("form-control form-control-sm")
+        oSearch:SetAttr("style","width: 190px;")
+
+        oSelStatus := WebExControl():New("select")
+        oSelStatus:SetFixedID(cStatusID)
+        oSelStatus:SetAttr("aria-label","Filtrar por status")
+        oSelStatus:AddClass("form-select form-select-sm")
+        oSelStatus:SetAttr("style","width: 145px;")
+
+        oOpt := WebExControl():New("option")
+        oOpt:SetAttr("value","ALL")
+        oOpt:SetContent("Todos Status")
+        oSelStatus:AddChild(oOpt)
+
+        oOpt := WebExControl():New("option")
+        oOpt:SetAttr("value","SUCCESS")
+        oOpt:SetContent("Concluido")
+        oSelStatus:AddChild(oOpt)
+
+        oOpt := WebExControl():New("option")
+        oOpt:SetAttr("value","INFO")
+        oOpt:SetContent("Informativo")
+        oSelStatus:AddChild(oOpt)
+
+        oOpt := WebExControl():New("option")
+        oOpt:SetAttr("value","WARNING")
+        oOpt:SetContent("Alerta")
+        oSelStatus:AddChild(oOpt)
+
+        oOpt := WebExControl():New("option")
+        oOpt:SetAttr("value","DANGER")
+        oOpt:SetContent("Critico / Erro")
+        oSelStatus:AddChild(oOpt)
+
+        oRefresh := WebExControl():New("button")
+        oRefresh:SetFixedID(cID + "_refresh")
+        oRefresh:SetAttr("type","button")
+        oRefresh:AddClass("btn btn-sm btn-outline-secondary")
+        oRefresh:SetContent("Atualizar")
+
+        oFilterRow:AddChild(oSearch)
+        oFilterRow:AddChild(oSelStatus)
+        oFilterRow:AddChild(oRefresh)
+        oHeader:AddChild(oFilterRow)
+    endif
+    ::AddChild(oHeader)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body py-3")
+
+    if (::cFeedbackMode == "HEADER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cID + "_feedback")
+        oBody:AddChild(oFeedback)
+    endif
+
+    oList := WebExDiv():New()
+    oList:SetFixedID(cID + "_list")
+    oList:AddClass("fwwebex-timeline-list" + if(::cLayout == "COMPACT"," is-compact",""))
+    if (!Empty(::cMaxHeight))
+        oList:SetAttr("style","max-height: " + ::cMaxHeight + "; overflow-y: auto; padding-right: 0.25rem;")
+    endif
+    oBody:AddChild(oList)
+
+    if (::cFeedbackMode == "FOOTER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cID + "_feedback")
+        oFeedback:AddClass("mt-2")
+        oBody:AddChild(oFeedback)
+    endif
+
+    ::AddChild(oBody)
+    ::AddChild(::__StyleTag())
+
+    jCfg["id"]            := cID
+    jCfg["layout"]        := ::cLayout
+    jCfg["emptyText"]     := ::cEmptyText
+    jCfg["showFilter"]    := ::lShowFilter
+    jCfg["reloadTargets"] := ::aReloadTargets
+    jCfg["items"]         := ::aItems
+
+    oScript := WebExScript():New()
+    oScript:SetContent(::__RuntimeScript() + CRLF + ;
+        "(function(){ var cfg = " + jCfg:ToJSON() + "; " + ;
+        "if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', function(){ window.FWWebEx.Timeline.mount(cfg); }); } " + ;
+        "else { window.FWWebEx.Timeline.mount(cfg); } })();")
+    ::AddChild(oScript)
+
+    FreeObj(@jCfg)
+return(_Super:RenderHTML())
+
+method __StyleTag() class WebExTimeline
+    local cCSS as character
+    local oStyle := WebExControl():New("style") as object
+
+    cCSS := ;
+        ".fwwebex-timeline-list { position: relative; padding-left: 1.75rem; }" + CRLF + ;
+        ".fwwebex-timeline-list::before { content: ''; position: absolute; left: 0.55rem; top: 0.35rem; bottom: 0.35rem; width: 2px; background: var(--bs-border-color, #dee2e6); }" + CRLF + ;
+        ".fwwebex-timeline-item { position: relative; padding: 0.65rem 0.85rem; margin-bottom: 0.75rem; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 0.5rem; background: var(--bs-body-bg, #ffffff); cursor: pointer; transition: border-color .15s ease, transform .15s ease, box-shadow .15s ease; }" + CRLF + ;
+        ".fwwebex-timeline-list.is-compact .fwwebex-timeline-item { padding: 0.45rem 0.7rem; margin-bottom: 0.45rem; }" + CRLF + ;
+        ".fwwebex-timeline-item:hover { border-color: var(--totvs-red, var(--bs-primary, #0d6efd)); box-shadow: 0 .125rem .35rem rgba(0,0,0,.08); }" + CRLF + ;
+        ".fwwebex-timeline-item.is-selected { border-color: var(--totvs-red, var(--bs-primary, #0d6efd)); box-shadow: 0 0 0 0.15rem rgba(13,110,253,.2); }" + CRLF + ;
+        ".fwwebex-timeline-dot { position: absolute; left: -1.55rem; top: 0.9rem; width: 0.75rem; height: 0.75rem; border-radius: 50%; border: 2px solid var(--bs-body-bg, #ffffff); background: var(--bs-info, #0dcaf0); }" + CRLF + ;
+        ".fwwebex-timeline-dot.status-success { background: var(--bs-success, #198754); }" + CRLF + ;
+        ".fwwebex-timeline-dot.status-info { background: var(--bs-info, #0dcaf0); }" + CRLF + ;
+        ".fwwebex-timeline-dot.status-warning { background: var(--bs-warning, #ffc107); }" + CRLF + ;
+        ".fwwebex-timeline-dot.status-danger { background: var(--bs-danger, #dc3545); }" + CRLF + ;
+        ".fwwebex-timeline-dot.status-primary { background: var(--totvs-red, var(--bs-primary, #0d6efd)); }" + CRLF + ;
+        ".fwwebex-timeline-dot.status-secondary { background: var(--bs-secondary, #6c757d); }"
+
+    oStyle:SetContent(cCSS)
+return(oStyle)
+
+method __RuntimeScript() class WebExTimeline
+    local cJS as character
+
+        beginContent var cJS
+window.FWWebEx = window.FWWebEx || {};
+window.FWWebEx.Timeline = window.FWWebEx.Timeline || (function(){
+    const instances = {};
+    let reqSeq = 0;
+    function esc(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function statusBadgeClass(s){
+        const u = String(s || 'INFO').toUpperCase();
+        if (u === 'SUCCESS') return 'text-bg-success';
+        if (u === 'WARNING') return 'text-bg-warning';
+        if (u === 'DANGER') return 'text-bg-danger';
+        if (u === 'PRIMARY') return 'text-bg-primary';
+        if (u === 'SECONDARY') return 'text-bg-secondary';
+        return 'text-bg-info';
+    }
+    function filterItems(items, query, statusFilter){
+        const q = String(query || '').trim().toLowerCase();
+        const st = String(statusFilter || 'ALL').toUpperCase();
+        return (Array.isArray(items) ? items : []).filter(function(it){
+            const itStatus = String(it && it.status || 'INFO').toUpperCase();
+            if (st !== 'ALL' && itStatus !== st) return false;
+            if (!q) return true;
+            const hay = [it.title, it.description, it.user, it.badge, it.dateTime].map(function(x){ return String(x || '').toLowerCase(); }).join(' ');
+            return hay.indexOf(q) !== -1;
+        });
+    }
+    function buildTimelineMarkup(cfg, items, selectedId){
+        if (!Array.isArray(items) || !items.length) {
+            return '<div class="text-body-secondary small py-2">' + esc(cfg && cfg.emptyText || 'Nenhum evento encontrado.') + '</div>';
+        }
+        return items.map(function(it){
+            const st = String(it.status || 'INFO').toLowerCase();
+            const selCls = (selectedId && selectedId === it.id) ? ' is-selected' : '';
+            const badgeHtml = it.badge ? '<span class="badge ' + statusBadgeClass(it.status) + '">' + esc(it.badge) + '</span>' : '';
+            const userHtml = it.user ? '<span class="text-body-secondary small">Por: ' + esc(it.user) + '</span>' : '';
+            const descHtml = it.description ? '<div class="small text-body-secondary mt-1">' + esc(it.description) + '</div>' : '';
+            return '<div class="fwwebex-timeline-item' + selCls + '" data-item-id="' + esc(it.id) + '" tabindex="0" role="button">' +
+                '<span class="fwwebex-timeline-dot status-' + esc(st) + '"></span>' +
+                '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2">' +
+                    '<div class="fw-semibold small">' + esc(it.title) + '</div>' +
+                    '<div class="d-flex align-items-center gap-2">' + badgeHtml + '<span class="small text-body-secondary">' + esc(it.dateTime) + '</span></div>' +
+                '</div>' +
+                descHtml +
+                (userHtml ? '<div class="mt-1">' + userHtml + '</div>' : '') +
+            '</div>';
+        }).join('');
+    }
+    function showFeedback(id, ok, msg){
+        const slot = document.getElementById(id + '_feedback');
+        if (!slot || !msg) return;
+        const cls = ok ? 'alert-success' : 'alert-danger';
+        slot.innerHTML = '<div class="alert ' + cls + ' alert-dismissible fade show py-2 px-3 small mb-2" role="alert">' + esc(msg) + '<button type="button" class="btn-close py-2" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+    }
+    function render(id){
+        const inst = instances[id];
+        if (!inst) return;
+        const listEl = document.getElementById(id + '_list');
+        const countEl = document.getElementById(id + '_count');
+        const searchEl = document.getElementById(id + '_search');
+        const statusEl = document.getElementById(id + '_status');
+        const filtered = filterItems(inst.cfg.items, searchEl ? searchEl.value : '', statusEl ? statusEl.value : 'ALL');
+        if (countEl) countEl.textContent = String(filtered.length);
+        if (listEl) {
+            listEl.innerHTML = buildTimelineMarkup(inst.cfg, filtered, inst.selectedId);
+            listEl.querySelectorAll('.fwwebex-timeline-item').forEach(function(el){
+                el.addEventListener('click', function(){ onSelectItem(id, el.getAttribute('data-item-id')); });
+                el.addEventListener('keydown', function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectItem(id, el.getAttribute('data-item-id')); } });
+            });
+        }
+    }
+    function sendAction(id, action, extra){
+        const bridge = window.FWWebEx && window.FWWebEx.TWebChannel;
+        if (!bridge) return Promise.resolve({ ok: false, error: 'TWebChannel indisponivel' });
+        const reqId = 'tl_' + (++reqSeq) + '_' + Date.now();
+        const payload = Object.assign({ id: reqId, targetId: id, browseId: id, action: action }, extra || {});
+        return new Promise(function(resolve){
+            let settled = false;
+            const unsub = bridge.onAdvplToJs(function(evt, raw){
+                if (evt !== 'FWWEBEX_TIMELINE_ACTION_RESULT') return;
+                let data = {};
+                try { data = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch(_) { return; }
+                if (data.id !== reqId) return;
+                settled = true;
+                if (typeof unsub === 'function') unsub();
+                resolve(data);
+            });
+            setTimeout(function(){ if (!settled) { settled = true; if (typeof unsub === 'function') unsub(); resolve({ ok: false, error: 'Timeout' }); } }, 15000);
+            bridge.send('FWWEBEX_TIMELINE_ACTION', JSON.stringify(payload));
+        });
+    }
+    function onSelectItem(id, itemId){
+        const inst = instances[id];
+        if (!inst) return;
+        inst.selectedId = itemId;
+        render(id);
+        return sendAction(id, 'CLICK', { itemId: itemId }).then(function(res){
+            if (res && res.message) showFeedback(id, !!res.ok, res.message);
+            if (res && !res.ok && res.error) showFeedback(id, false, res.error);
+            const targets = (res && Array.isArray(res.reloadTargets) ? res.reloadTargets : inst.cfg.reloadTargets) || [];
+            if (targets.length && window.FWWebEx && window.FWWebEx.Browse && typeof window.FWWebEx.Browse.reloadTargets === 'function') {
+                window.FWWebEx.Browse.reloadTargets(targets);
+            }
+            return res;
+        });
+    }
+    function refresh(id){
+        const inst = instances[id];
+        if (!inst) return Promise.resolve({ ok: false });
+        return sendAction(id, 'REFRESH', {}).then(function(res){
+            if (res && Array.isArray(res.items)) { inst.cfg.items = res.items; render(id); }
+            if (res && res.message) showFeedback(id, !!res.ok, res.message);
+            return res;
+        });
+    }
+    function setItems(id, items){
+        const inst = instances[id];
+        if (!inst) return;
+        inst.cfg.items = Array.isArray(items) ? items : [];
+        render(id);
+    }
+    function mount(cfg){
+        if (!cfg || !cfg.id) return;
+        instances[cfg.id] = { cfg: cfg, selectedId: '' };
+        const searchEl = document.getElementById(cfg.id + '_search');
+        const statusEl = document.getElementById(cfg.id + '_status');
+        const refreshEl = document.getElementById(cfg.id + '_refresh');
+        if (searchEl) searchEl.addEventListener('input', function(){ render(cfg.id); });
+        if (statusEl) statusEl.addEventListener('change', function(){ render(cfg.id); });
+        if (refreshEl) refreshEl.addEventListener('click', function(){ refresh(cfg.id); });
+        render(cfg.id);
+    }
+    return { mount, render, filterItems, buildTimelineMarkup, sendAction, onSelectItem, refresh, setItems };
+})();
+    endContent
+return(cJS)
+
+method Clean() class WebExTimeline
+    local cID as character
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+    endif
+    WebExBrowseDispatcher():Unregister(cID)
+    ::ClearItems()
+    FWFreeArray(@::aReloadTargets)
+return(_Super:Clean())
