@@ -538,7 +538,8 @@ method HandleDblClickRequest(jRequest) class WebExBrowse
                 if (xRet:HasProperty("formValues"))
                     jResult["formValues"] := xRet["formValues"]
                 endif
-                FreeObj(@xRet)
+                //Avoid freeing `xRet` after copying its `formValues` property, which could invalidate the returned data; release the local reference instead.
+                xRet:=nil
             endif
         catch oError
             WebExBrowseDispatcher():LogError(ProcName(0),oError)

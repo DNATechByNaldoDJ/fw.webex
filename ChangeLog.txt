@@ -2,8 +2,14 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Add HBBridge turnover dashboard example)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Preserve form values in double-click results)"
  */
+
+2026-11-30 22:12 UTC naldodj (Preserve form values in double-click results)
+  Preserve form values in double-click results
+    Avoid freeing `xRet` after copying its `formValues` property, which could invalidate the returned data; release the local reference instead.
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.tlpp
 
 2026-11-30 18:52 UTC naldodj (Add HBBridge turnover dashboard example)
   Add HBBridge turnover dashboard example
