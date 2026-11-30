@@ -17,3 +17,10 @@ u_FWWebExExample_043()
 ```
 
 Código-fonte: [`fw.webex.example.043.tlpp`](./fw.webex.example.043.tlpp)
+
+---
+
+<img width="1356" height="682" alt="image" src="https://github.com/user-attachments/assets/4234d958-5bcb-4195-ba3a-8ce6c7553968" />
+<img width="1359" height="677" alt="image" src="https://github.com/user-attachments/assets/64cac1d5-c15f-48f7-b61d-daa0c3cef4aa" />
+<img width="1359" height="672" alt="image" src="https://github.com/user-attachments/assets/82b1c24d-f6d4-4837-8db9-b6d9a2b8981d" />
+<img width="1359" height="677" alt="image" src="https://github.com/user-attachments/assets/2397e258-e6de-4e7d-8098-4c6345307076" />
