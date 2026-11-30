@@ -1,0 +1,577 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExRichEditor - Editor HTML / Rich Text Corporativo Offline (TSimpleEditor / TMultiGet Web)
+Suporte a formatacao, variaveis dinamicas {{campo}}, templates, sanitizacao HTML e envio via TWebChannel.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+class WebExRichEditor from WebExDiv
+
+    public data aReloadTargets as array
+    public data aTemplates     as array
+    public data aVariables     as array
+    public data bOnSave        as codeblock
+    public data cContent       as character
+    public data cFeedbackMode  as character
+    public data cPlaceholder   as character
+    public data cSubtitle      as character
+    public data cTitle         as character
+    public data lReadOnly      as logical
+    public data nMinHeight     as numeric
+
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method SetTitle(cTitle as character,cSubtitle as character) as object
+    public method SetContent(cHtml as character) as object
+    public method SetPlaceholder(cPlaceholder as character) as object
+    public method SetReadOnly(lReadOnly as logical) as object
+    public method SetMinHeight(nPixels as numeric) as object
+    public method SetFeedbackMode(cMode as character) as object
+
+    public method AddVariable(cKey as character,cLabel as character) as object
+    public method AddTemplate(cId as character,cTitle as character,cHtml as character) as object
+    public method AddReloadTarget(cTargetID as character) as object
+    public method SetOnSave(bOnSave as codeblock) as object
+
+    public method Activate() as object
+    public method HandleRichEditorRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExRichEditor
+    paramtype 1 var cTitle    as character optional default "Editor Corporativo"
+    paramtype 2 var cSubtitle as character optional default ""
+
+    ::aReloadTargets := Array(0)
+    ::aTemplates     := Array(0)
+    ::aVariables     := Array(0)
+    ::cContent       := ""
+    ::cFeedbackMode  := "HEADER"
+    ::cPlaceholder   := "Digite o texto formatado, insira variaveis dinamicas ou aplique um modelo..."
+    ::cSubtitle      := cSubtitle
+    ::cTitle         := cTitle
+    ::lReadOnly      := .F.
+    ::nMinHeight     := 210
+
+    _Super:New()
+    ::AddClass("fwwebex-richeditor card shadow-sm border-0")
+return(self)
+
+method SetTitle(cTitle,cSubtitle) class WebExRichEditor
+    paramtype 1 var cTitle    as character
+    paramtype 2 var cSubtitle as character optional default ::cSubtitle
+    ::cTitle    := cTitle
+    ::cSubtitle := cSubtitle
+return(self)
+
+method SetContent(cHtml) class WebExRichEditor
+    paramtype 1 var cHtml as character
+    ::cContent := cHtml
+return(self)
+
+method SetPlaceholder(cPlaceholder) class WebExRichEditor
+    paramtype 1 var cPlaceholder as character
+    ::cPlaceholder := cPlaceholder
+return(self)
+
+method SetReadOnly(lReadOnly) class WebExRichEditor
+    paramtype 1 var lReadOnly as logical
+    ::lReadOnly := lReadOnly
+return(self)
+
+method SetMinHeight(nPixels) class WebExRichEditor
+    paramtype 1 var nPixels as numeric
+    ::nMinHeight := Max(120,nPixels)
+return(self)
+
+method SetFeedbackMode(cMode) class WebExRichEditor
+    local cNorm as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm $ "HEADER|FOOTER|NONE")
+        ::cFeedbackMode := cNorm
+    endif
+return(self)
+
+method AddVariable(cKey,cLabel) class WebExRichEditor
+    local jVar := JSONObject():New() as json
+    paramtype 1 var cKey   as character
+    paramtype 2 var cLabel as character optional default cKey
+    jVar["key"]   := AllTrim(cKey)
+    jVar["label"] := cLabel
+    aAdd(::aVariables,jVar)
+return(self)
+
+method AddTemplate(cId,cTitle,cHtml) class WebExRichEditor
+    local jTpl := JSONObject():New() as json
+    paramtype 1 var cId    as character
+    paramtype 2 var cTitle as character
+    paramtype 3 var cHtml  as character
+    jTpl["id"]    := AllTrim(cId)
+    jTpl["title"] := cTitle
+    jTpl["html"]  := cHtml
+    aAdd(::aTemplates,jTpl)
+return(self)
+
+method AddReloadTarget(cTargetID) class WebExRichEditor
+    paramtype 1 var cTargetID as character
+    if (!Empty(cTargetID))
+        aAdd(::aReloadTargets,AllTrim(cTargetID))
+    endif
+return(self)
+
+method SetOnSave(bOnSave) class WebExRichEditor
+    paramtype 1 var bOnSave as block
+    ::bOnSave := bOnSave
+return(self)
+
+method Activate() class WebExRichEditor
+    local cID        := ::GetFixedID() as character
+    local cBodyID    := cID + "_editor" as character
+    local cCountID   := cID + "_counts" as character
+    local cFeedID    := cID + "_feedback" as character
+    local cHdrID     := cID + "_hdr" as character
+    local cSaveBtn   := cID + "_save" as character
+    local cTplLbl    := cID + "_tpl_lbl" as character
+    local cTplSel    := cID + "_tpl" as character
+    local cVarsID    := cID + "_vars" as character
+    local nI         as numeric
+    local oBody      as object
+    local oBtnSave   as object
+    local oCount     as object
+    local oEditor    as object
+    local oFeed      as object
+    local oHdr       as object
+    local oHdrLeft   as object
+    local oHdrRight  as object
+    local oOpt       as object
+    local oSub       as object
+    local oTitle     as object
+    local oToolbar   as object
+    local oTplLbl    as object
+    local oTplSel    as object
+    local oVars      as object
+
+    if (Empty(cID))
+        cID := "fwwebex_richeditor_" + Lower(UUIDRandomSeq())
+        ::SetFixedID(cID)
+        cBodyID  := cID + "_editor"
+        cCountID := cID + "_counts"
+        cFeedID  := cID + "_feedback"
+        cHdrID   := cID + "_hdr"
+        cSaveBtn := cID + "_save"
+        cTplLbl  := cID + "_tpl_lbl"
+        cTplSel  := cID + "_tpl"
+        cVarsID  := cID + "_vars"
+    endif
+
+    ::CleanChildren()
+    WebExBrowseDispatcher():Register(self)
+
+    oHdr := WebExDiv():New()
+    oHdr:SetFixedID(cHdrID)
+    oHdr:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2")
+
+    oHdrLeft := WebExDiv():New()
+    oTitle := WebExControl():New("h6")
+    oTitle:AddClass("mb-0 fw-semibold")
+    oTitle:SetContent(::cTitle)
+    oHdrLeft:AddChild(oTitle)
+    if (!Empty(::cSubtitle))
+        oSub := WebExControl():New("small")
+        oSub:AddClass("text-body-secondary d-block")
+        oSub:SetContent(::cSubtitle)
+        oHdrLeft:AddChild(oSub)
+    endif
+    oHdr:AddChild(oHdrLeft)
+
+    oHdrRight := WebExDiv():New()
+    oHdrRight:AddClass("d-flex flex-wrap align-items-center gap-2")
+
+    if (!Empty(::aTemplates))
+        oTplLbl := WebExLabel():New()
+        oTplLbl:SetFixedID(cTplLbl)
+        oTplLbl:SetAttr("for",cTplSel)
+        oTplLbl:AddClass("form-label mb-0 small text-body-secondary")
+        oTplLbl:SetContent("Modelo:")
+        oHdrRight:AddChild(oTplLbl)
+
+        oTplSel := WebExControl():New("select")
+        oTplSel:SetFixedID(cTplSel)
+        oTplSel:AddClass("form-select form-select-sm")
+        oTplSel:SetAttr("style","width: 190px;")
+        oOpt := WebExControl():New("option")
+        oOpt:SetAttr("value","")
+        oOpt:SetContent("Selecionar modelo...")
+        oTplSel:AddChild(oOpt)
+        for nI := 1 to Len(::aTemplates)
+            oOpt := WebExControl():New("option")
+            oOpt:SetAttr("value",::aTemplates[nI]["id"])
+            oOpt:SetContent(::aTemplates[nI]["title"])
+            oTplSel:AddChild(oOpt)
+        next nI
+        oHdrRight:AddChild(oTplSel)
+    endif
+
+    if (!::lReadOnly)
+        oBtnSave := WebExControl():New("button")
+        oBtnSave:SetFixedID(cSaveBtn)
+        oBtnSave:SetAttr("type","button")
+        oBtnSave:AddClass("btn btn-sm btn-primary")
+        oBtnSave:SetContent("Salvar Conteudo")
+        oHdrRight:AddChild(oBtnSave)
+    endif
+    oHdr:AddChild(oHdrRight)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body py-3")
+
+    oFeed := WebExDiv():New()
+    oFeed:SetFixedID(cFeedID)
+    if (::cFeedbackMode == "HEADER")
+        oBody:AddChild(oFeed)
+    endif
+
+    oToolbar := WebExDiv():New()
+    oToolbar:SetFixedID(cID + "_toolbar")
+    oToolbar:AddClass("fwwebex-richeditor-toolbar d-flex flex-wrap align-items-center gap-1 mb-2")
+    oBody:AddChild(oToolbar)
+
+    oVars := WebExDiv():New()
+    oVars:SetFixedID(cVarsID)
+    oVars:AddClass("d-flex flex-wrap align-items-center gap-1 mb-2")
+    oBody:AddChild(oVars)
+
+    oEditor := WebExDiv():New()
+    oEditor:SetFixedID(cBodyID)
+    oEditor:AddClass("fwwebex-richeditor-surface form-control")
+    oEditor:SetAttr("contenteditable",if(::lReadOnly,"false","true"))
+    oEditor:SetAttr("data-placeholder",::cPlaceholder)
+    oEditor:SetAttr("style","min-height: " + cValToChar(::nMinHeight) + "px; overflow-y: auto;")
+    oBody:AddChild(oEditor)
+
+    oCount := WebExDiv():New()
+    oCount:SetFixedID(cCountID)
+    oCount:AddClass("small text-body-secondary mt-2 text-end")
+    oCount:SetContent("0 palavras | 0 caracteres")
+    oBody:AddChild(oCount)
+
+    if (::cFeedbackMode == "FOOTER")
+        oBody:AddChild(oFeed)
+    endif
+
+    ::AddChild(oHdr)
+    ::AddChild(oBody)
+    ::AddChild(::__StyleTag())
+return(self)
+
+method HandleRichEditorRequest(jRequest) class WebExRichEditor
+    local cAction    := "" as character
+    local cHtml      := "" as character
+    local cPlainText := "" as character
+    local jResp      := JSONObject():New() as json
+    local xRet       as variant
+
+    if (ValType(jRequest) == "J")
+        if (jRequest:HasProperty("action"))
+            cAction := Upper(AllTrim(cValToChar(jRequest["action"])))
+        endif
+        if (jRequest:HasProperty("html"))
+            cHtml := cValToChar(jRequest["html"])
+        endif
+        if (jRequest:HasProperty("plainText"))
+            cPlainText := cValToChar(jRequest["plainText"])
+        endif
+    endif
+
+    if (Empty(AllTrim(cPlainText)) .and. Empty(AllTrim(cHtml)))
+        jResp["ok"]    := .F.
+        jResp["error"] := "O conteudo do editor esta vazio."
+        return(jResp)
+    endif
+
+    ::cContent := cHtml
+    jResp["ok"] := .T.
+
+    if (ValType(::bOnSave) == "B")
+        xRet := Eval(::bOnSave,self,cHtml,cPlainText,jRequest)
+        if (ValType(xRet) == "J")
+            FreeObj(@jResp)
+            return(xRet)
+        elseif (ValType(xRet) == "C")
+            jResp["message"] := xRet
+        elseif (ValType(xRet) == "L")
+            jResp["ok"] := xRet
+            jResp["message"] := if(xRet,"Conteudo salvo com sucesso.","Validacao bloqueou o salvamento.")
+        else
+            jResp["message"] := "Conteudo salvo no Protheus (" + cValToChar(Len(cHtml)) + " bytes)."
+        endif
+    else
+        jResp["message"] := "Conteudo registrado (" + cValToChar(Len(cHtml)) + " bytes)."
+    endif
+
+    jResp["refresh"] := .T.
+return(jResp)
+
+method RenderHTML() class WebExRichEditor
+    local cHTML      as character
+    local cInitJS    as character
+    local cID        := ::GetFixedID() as character
+    local cJsonTools := "" as character
+    local jCfg       := JSONObject():New() as json
+    local oScript    as object
+
+    if (Empty(cID) .or. Empty(::GetChildren()))
+        ::Activate()
+        cID := ::GetFixedID()
+    endif
+
+    jCfg["id"]            := cID
+    jCfg["content"]       := ::cContent
+    jCfg["readOnly"]      := ::lReadOnly
+    jCfg["variables"]     := ::aVariables
+    jCfg["templates"]     := ::aTemplates
+    jCfg["reloadTargets"] := ::aReloadTargets
+
+    cJsonTools := JSONObjectTools():ToJSObjectString(jCfg)
+
+    beginContent var cInitJS
+(function(){
+    const cfg = __CFG__;
+    function boot(){
+        if (window.FWWebEx && window.FWWebEx.RichEditor) {
+            window.FWWebEx.RichEditor.mount(cfg);
+        }
+    }
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", boot);
+    } else {
+        boot();
+    }
+})();
+    endContent
+    cInitJS := StrTran(cInitJS,"__CFG__",cJsonTools)
+
+    oScript := WebExScript():New()
+    oScript:SetContent(::__RuntimeScript() + CRLF + cInitJS)
+    ::AddChild(oScript)
+
+    cHTML := _Super:RenderHTML()
+
+    FreeObj(@jCfg)
+return(cHTML)
+
+method Clean() class WebExRichEditor
+    local nI as numeric
+    for nI := 1 to Len(::aVariables)
+        if (ValType(::aVariables[nI]) == "J")
+            FreeObj(@::aVariables[nI])
+        endif
+    next nI
+    for nI := 1 to Len(::aTemplates)
+        if (ValType(::aTemplates[nI]) == "J")
+            FreeObj(@::aTemplates[nI])
+        endif
+    next nI
+    aSize(::aVariables,0)
+    aSize(::aTemplates,0)
+    aSize(::aReloadTargets,0)
+    ::CleanChildren()
+    _Super:Clean()
+return(self)
+
+method __StyleTag() class WebExRichEditor
+    local cCSS   as character
+    local oStyle := WebExStyle():New() as object
+
+    beginContent var cCSS
+.fwwebex-richeditor-surface { line-height: 1.5; padding: 0.65rem 0.85rem; }
+.fwwebex-richeditor-surface:empty::before { content: attr(data-placeholder); color: var(--bs-secondary-color, #6c757d); pointer-events: none; }
+.fwwebex-richeditor-toolbar .btn { min-width: 32px; }
+.fwwebex-richeditor-var { font-family: monospace; font-size: 0.78rem; }
+    endContent
+
+    oStyle:SetContent(cCSS)
+return(oStyle)
+
+method __RuntimeScript() class WebExRichEditor
+    local cJS as character
+
+    beginContent var cJS
+window.FWWebEx = window.FWWebEx || {};
+window.FWWebEx.RichEditor = window.FWWebEx.RichEditor || (function(){
+    const instances = {};
+    let reqSeq = 0;
+    function esc(v){
+        return String(v == null ? '' : v)
+            .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+            .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+    function sanitizeHtml(html){
+        let s = String(html == null ? '' : html);
+        s = s.replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '');
+        s = s.replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, '');
+        s = s.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+        s = s.replace(/href\s*=\s*("|')\s*javascript:[^"']*("|')/gi, 'href="#"');
+        return s.trim();
+    }
+    function countStats(text){
+        const clean = String(text || '').trim();
+        const words = clean ? clean.split(/\s+/).length : 0;
+        return { words: words, chars: clean.length };
+    }
+    function showFeedback(id, ok, msg){
+        const slot = document.getElementById(id + '_feedback');
+        if (!slot || !msg) return;
+        const cls = ok ? 'alert-success' : 'alert-danger';
+        slot.innerHTML = '<div class="alert ' + cls + ' alert-dismissible fade show py-2 px-3 small mb-2" role="alert">' + esc(msg) + '<button type="button" class="btn-close py-2" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+    }
+    function sendAction(id, action, extra){
+        const bridge = window.FWWebEx && window.FWWebEx.TWebChannel;
+        if (!bridge) return Promise.resolve({ ok: false, error: 'TWebChannel indisponivel' });
+        const reqId = 'rich_' + (++reqSeq) + '_' + Date.now();
+        const payload = Object.assign({ id: reqId, targetId: id, browseId: id, action: action }, extra || {});
+        return new Promise(function(resolve){
+            let settled = false;
+            const unsub = bridge.onAdvplToJs(function(evt, raw){
+                if (evt !== 'FWWEBEX_RICHEDITOR_ACTION_RESULT') return;
+                let data = {};
+                try { data = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch(_) { return; }
+                if (data.id !== reqId) return;
+                settled = true;
+                if (typeof unsub === 'function') unsub();
+                resolve(data);
+            });
+            setTimeout(function(){ if (!settled) { settled = true; if (typeof unsub === 'function') unsub(); resolve({ ok: false, error: 'Timeout' }); } }, 15000);
+            bridge.send('FWWEBEX_RICHEDITOR_ACTION', JSON.stringify(payload));
+        });
+    }
+    function updateCounts(id){
+        const ed = document.getElementById(id + '_editor');
+        const cnt = document.getElementById(id + '_counts');
+        if (!ed || !cnt) return;
+        const st = countStats(ed.textContent || ed.innerText || '');
+        cnt.textContent = st.words + ' palavras | ' + st.chars + ' caracteres';
+    }
+    function insertVariable(id, key){
+        const ed = document.getElementById(id + '_editor');
+        if (!ed || !key) return;
+        const token = '{{' + key + '}}';
+        ed.focus();
+        if (typeof document.execCommand === 'function') {
+            try { document.execCommand('insertText', false, token); } catch(_) { ed.innerHTML += esc(token); }
+        } else {
+            ed.innerHTML += esc(token);
+        }
+        updateCounts(id);
+    }
+    function saveContent(id){
+        const inst = instances[id];
+        const ed = document.getElementById(id + '_editor');
+        if (!inst || !ed) return Promise.resolve({ ok: false });
+        const cleanHtml = sanitizeHtml(ed.innerHTML);
+        const plain = String(ed.textContent || ed.innerText || '').trim();
+        if (!plain && !cleanHtml) {
+            showFeedback(id, false, 'Informe algum conteudo antes de salvar.');
+            return Promise.resolve({ ok: false, error: 'Conteudo vazio' });
+        }
+        return sendAction(id, 'SAVE', { html: cleanHtml, plainText: plain }).then(function(res){
+            const ok = !(res && res.ok === false);
+            showFeedback(id, ok, (res && (res.message || res.error)) || 'Conteudo salvo.');
+            if (ok && window.FWWebEx && window.FWWebEx.Browse && Array.isArray(inst.cfg.reloadTargets)) {
+                window.FWWebEx.Browse.reloadTargets(inst.cfg.reloadTargets);
+            }
+            return res;
+        });
+    }
+    function buildToolbar(id, readOnly){
+        const bar = document.getElementById(id + '_toolbar');
+        if (!bar) return;
+        if (readOnly) { bar.classList.add('d-none'); return; }
+        const btns = [
+            { cmd: 'bold', label: 'B', title: 'Negrito' },
+            { cmd: 'italic', label: 'I', title: 'Italico' },
+            { cmd: 'underline', label: 'U', title: 'Sublinhado' },
+            { cmd: 'insertUnorderedList', label: 'Lista', title: 'Lista com marcadores' },
+            { cmd: 'insertOrderedList', label: '1.2.3', title: 'Lista numerada' },
+            { cmd: 'removeFormat', label: 'Limpar', title: 'Limpar formatacao' }
+        ];
+        bar.innerHTML = btns.map(function(b){
+            return '<button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="' + b.cmd + '" title="' + esc(b.title) + '">' + esc(b.label) + '</button>';
+        }).join('');
+        bar.querySelectorAll('[data-cmd]').forEach(function(btn){
+            btn.addEventListener('click', function(){
+                const ed = document.getElementById(id + '_editor');
+                if (ed) ed.focus();
+                if (typeof document.execCommand === 'function') {
+                    document.execCommand(btn.getAttribute('data-cmd'), false, null);
+                }
+                updateCounts(id);
+            });
+        });
+    }
+    function mount(cfg){
+        if (!cfg || !cfg.id) return;
+        instances[cfg.id] = { cfg: cfg };
+        buildToolbar(cfg.id, !!cfg.readOnly);
+        const ed = document.getElementById(cfg.id + '_editor');
+        const varsSlot = document.getElementById(cfg.id + '_vars');
+        const tplSel = document.getElementById(cfg.id + '_tpl');
+        const btnSave = document.getElementById(cfg.id + '_save');
+        if (ed) {
+            ed.innerHTML = sanitizeHtml(cfg.content || '');
+            ed.addEventListener('input', function(){ updateCounts(cfg.id); });
+            updateCounts(cfg.id);
+        }
+        if (varsSlot) {
+            const vars = Array.isArray(cfg.variables) ? cfg.variables : [];
+            if (!vars.length || cfg.readOnly) {
+                varsSlot.classList.add('d-none');
+            } else {
+                varsSlot.innerHTML = '<span class="small text-body-secondary me-1">Variaveis:</span>' + vars.map(function(v){
+                    return '<button type="button" class="btn btn-sm btn-outline-info fwwebex-richeditor-var" data-var-key="' + esc(v.key) + '">{{' + esc(v.key) + '}}</button>';
+                }).join('');
+                varsSlot.querySelectorAll('[data-var-key]').forEach(function(b){
+                    b.addEventListener('click', function(){ insertVariable(cfg.id, b.getAttribute('data-var-key')); });
+                });
+            }
+        }
+        if (tplSel) {
+            tplSel.addEventListener('change', function(){
+                const val = tplSel.value;
+                const found = (cfg.templates || []).find(function(t){ return t.id === val; });
+                if (found && ed) {
+                    ed.innerHTML = sanitizeHtml(found.html || '');
+                    updateCounts(cfg.id);
+                }
+            });
+        }
+        if (btnSave) {
+            btnSave.addEventListener('click', function(){ saveContent(cfg.id); });
+        }
+    }
+    return {
+        mount: mount,
+        sanitizeHtml: sanitizeHtml,
+        countStats: countStats,
+        insertVariable: insertVariable,
+        saveContent: saveContent
+    };
+})();
+    endContent
+return(cJS)

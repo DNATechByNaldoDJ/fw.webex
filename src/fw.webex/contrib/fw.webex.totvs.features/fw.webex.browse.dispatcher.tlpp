@@ -133,6 +133,12 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
             cReplyEvent := FWWEBEX_APPROVAL_EVT_ACTION_RESULT
         case (cEvent == FWWEBEX_SIGNATURE_EVT_SAVE)
             cReplyEvent := FWWEBEX_SIGNATURE_EVT_SAVE_RESULT
+        case (cEvent == FWWEBEX_CMDPALETTE_EVT_ACTION)
+            cReplyEvent := FWWEBEX_CMDPALETTE_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_RICHEDITOR_EVT_ACTION)
+            cReplyEvent := FWWEBEX_RICHEDITOR_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_NOTIFY_EVT_ACTION)
+            cReplyEvent := FWWEBEX_NOTIFY_EVT_ACTION_RESULT
         otherwise
             FreeObj(@jRequest)
             return(.F.)
@@ -210,6 +216,12 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
                         jResponse := oBrowse:HandleApprovalRequest(jRequest)
                     case (cEvent == FWWEBEX_SIGNATURE_EVT_SAVE)
                         jResponse := oBrowse:HandleSignatureRequest(jRequest)
+                    case (cEvent == FWWEBEX_CMDPALETTE_EVT_ACTION)
+                        jResponse := oBrowse:HandleCommandPaletteRequest(jRequest)
+                    case (cEvent == FWWEBEX_RICHEDITOR_EVT_ACTION)
+                        jResponse := oBrowse:HandleRichEditorRequest(jRequest)
+                    case (cEvent == FWWEBEX_NOTIFY_EVT_ACTION)
+                        jResponse := oBrowse:HandleNotificationRequest(jRequest)
                 end case
             endif
         endif

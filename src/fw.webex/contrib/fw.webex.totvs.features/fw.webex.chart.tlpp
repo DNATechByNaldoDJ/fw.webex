@@ -938,14 +938,14 @@ method RenderHTML() class WebExChart
 
     if (!Empty(::cTitle))
         oHeader := WebExDiv():New()
-        oHeader:AddClass("card-header py-2 px-3 d-flex justify-content-between align-items-center")
+        oHeader:AddClass("card-header py-2 px-3 d-flex justify-content-between align-items-center gap-2")
         oTitle := WebExControl():New("span")
-        oTitle:AddClass("fw-semibold small")
+        oTitle:AddClass("fw-semibold small text-truncate")
         oTitle:SetContent(::cTitle)
         oHeader:AddChild(oTitle)
         if (!Empty(::cSubtitle))
             oSub := WebExControl():New("span")
-            oSub:AddClass("small text-muted")
+            oSub:AddClass("small text-muted text-nowrap flex-shrink-0")
             oSub:SetContent(::cSubtitle)
             oHeader:AddChild(oSub)
         endif
@@ -953,11 +953,11 @@ method RenderHTML() class WebExChart
     endif
 
     oBody := WebExDiv():New()
-    oBody:AddClass("card-body p-2 d-flex flex-column")
+    oBody:AddClass("card-body p-2 d-flex flex-column justify-content-center")
 
     oCanvasWrap := WebExDiv():New()
     oCanvasWrap:SetFixedID(cChartID + "_wrap")
-    oCanvasWrap:AddClass("position-relative flex-grow-1")
+    oCanvasWrap:AddClass("position-relative flex-grow-1 d-flex align-items-center justify-content-center")
     oCanvasWrap:SetAttr("style","min-height:" + ::cHeight + ";width:100%;")
 
     if (::cEngine == FWWEBEX_CHART_ENGINE_CHARTJS)

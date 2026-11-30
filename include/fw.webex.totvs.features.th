@@ -5,7 +5,7 @@
 |  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
 |_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
 
-FWWebEx.TOTVS.Features - Fases 1 a 10 (Browse, FormView, Chart, Wizard, Calendar, Tree, Kanban, Lookup, ParamBox, Timeline, Upload, Gantt, Pivot, Report, Approval & Signature)
+FWWebEx.TOTVS.Features - Fases 1 a 11 (Browse, FormView, Chart, Wizard, Calendar, Tree, Kanban, Lookup, ParamBox, Timeline, Upload, Gantt, Pivot, Report, Approval, Signature, CommandPalette, RichEditor & NotificationCenter)
 Released to Public Domain.
 --------------------------------------------------------------------------------------
 */
@@ -103,6 +103,16 @@ Released to Public Domain.
         #define FWWEBEX_APPROVAL_EVT_ACTION_RESULT "FWWEBEX_APPROVAL_ACTION_RESULT"
         #define FWWEBEX_SIGNATURE_EVT_SAVE         "FWWEBEX_SIGNATURE_SAVE"
         #define FWWEBEX_SIGNATURE_EVT_SAVE_RESULT  "FWWEBEX_SIGNATURE_SAVE_RESULT"
+    #ENDIF
+
+    // Eventos Fase 11: WebExCommandPalette, WebExRichEditor e WebExNotificationCenter
+    #IFNDEF FWWEBEX_CMDPALETTE_EVT_ACTION
+        #define FWWEBEX_CMDPALETTE_EVT_ACTION        "FWWEBEX_CMDPALETTE_ACTION"
+        #define FWWEBEX_CMDPALETTE_EVT_ACTION_RESULT "FWWEBEX_CMDPALETTE_ACTION_RESULT"
+        #define FWWEBEX_RICHEDITOR_EVT_ACTION        "FWWEBEX_RICHEDITOR_ACTION"
+        #define FWWEBEX_RICHEDITOR_EVT_ACTION_RESULT "FWWEBEX_RICHEDITOR_ACTION_RESULT"
+        #define FWWEBEX_NOTIFY_EVT_ACTION            "FWWEBEX_NOTIFY_ACTION"
+        #define FWWEBEX_NOTIFY_EVT_ACTION_RESULT     "FWWEBEX_NOTIFY_ACTION_RESULT"
     #ENDIF
 
     // Operacoes MVC compativeis com MODEL_OPERATION_*

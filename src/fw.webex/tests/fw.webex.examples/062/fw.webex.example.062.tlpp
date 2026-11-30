@@ -1,0 +1,135 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Exemplo 062: WebExRichEditor (Fase 11 - Editor Rich Text Corporativo) + WebExBrowse
+Demonstracao de editor HTML offline com variaveis dinamicas {{campo}}, modelos e sanitizacao via TWebChannel.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+#include "fw.webex.totvs.features.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+user function FWWebExExample_062()
+    local bExecute as codeblock
+    local cTitle := "FWWebEx :: Example 062 - WebExRichEditor (Editor Rich Text)" as character
+    bExecute := {|| FWWebExExample062Run() }
+    FWExampleTools():Execute(bExecute,cTitle,.F.,.F.)
+return
+
+static procedure FWWebExExample062Run()
+    local aTextos   as array
+    local bPrevious as codeblock
+    local cFile     := "fwwebex-example-062" as character
+    local cHTML     := "" as character
+    local cTitle    := "FWWebEx :: Example 062 - Editor Rich Text Offline (WebExRichEditor + WebExBrowse)" as character
+    local oBrowse   as object
+    local oChannel  as object
+    local oEditor   as object
+    local oError    as object
+    local oPage     as object
+
+    aTextos := { ;
+        {"DOC-001", "Parecer de Aprovacao", DToC(Date()), "09:50:00", "SALVO", "Pedido {{pedido}} aprovado para {{fornecedor}}."} ;
+    }
+
+    oEditor := WebExRichEditor():New("Editor de Pareceres e Comunicados (TSimpleEditor Web)","Formate o texto, insira variaveis dinamicas ou selecione um modelo pronto")
+    oEditor:SetFixedID("rich_062_parecer")
+    oEditor:SetMinHeight(200)
+    oEditor:AddVariable("pedido","Numero do Pedido")
+    oEditor:AddVariable("fornecedor","Razao Social")
+    oEditor:AddVariable("valor","Valor Total")
+    oEditor:AddVariable("comprador","Comprador")
+    oEditor:AddTemplate("TPL_APROV","Parecer de Liberacao","<p><strong>Parecer Tecnico:</strong> Pedido <strong>{{pedido}}</strong> do fornecedor {{fornecedor}} no valor de {{valor}} analisado e <u>liberado</u> pelo comprador {{comprador}}.</p>")
+    oEditor:AddTemplate("TPL_DEVOL","Solicitacao de Ajuste","<p><strong>Pendencia:</strong> Favor revisar os itens do pedido <strong>{{pedido}}</strong> antes de reenviar para alcada.</p><ul><li>Conferir condicao de pagamento</li><li>Validar prazo de entrega</li></ul>")
+    oEditor:SetContent("<p>Prezado(a) <strong>{{comprador}}</strong>, segue analise do pedido <strong>{{pedido}}</strong>.</p>")
+    oEditor:AddReloadTarget("brw_062_textos")
+
+    oBrowse := WebExBrowse():New("Historico de Textos Gravados (TWebChannel)")
+    oBrowse:SetFixedID("brw_062_textos")
+    oBrowse:SetDataArray()
+    oBrowse:SetServerSide(.T.)
+    oBrowse:SetPageLength(5)
+    oBrowse:AddLegend({|oB,aR| aR[5] == "SALVO" },"#198754","Gravado no Protheus")
+    oBrowse:AddColumn({"Codigo",   {|oB,aR| aR[1] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 10, 0})
+    oBrowse:AddColumn({"Origem",   {|oB,aR| aR[2] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_LEFT,   24, 0})
+    oBrowse:AddColumn({"Data",     {|oB,aR| aR[3] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 12, 0})
+    oBrowse:AddColumn({"Hora",     {|oB,aR| aR[4] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 10, 0})
+    oBrowse:AddColumn({"Status",   {|oB,aR| aR[5] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 10, 0})
+    oBrowse:AddColumn({"Resumo",   {|oB,aR| aR[6] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_LEFT,   36, 0})
+    oBrowse:SetArray(aTextos)
+
+    oEditor:SetOnSave({|oE,cHtml,cPlain,jReq| OnSaveRich062(cPlain,@aTextos) })
+
+    oEditor:Activate()
+    oBrowse:Activate()
+
+    BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+        WITH WEBEXOBJECT CLASS WebExBody
+            WITH WEBEXOBJECT CLASS WebExMain
+                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                    .:AddChild(oEditor)
+                    WITH WEBEXOBJECT CLASS WebExDiv
+                        .:AddClass("mt-3")
+                        .:AddChild(oBrowse)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END FWWEBEX
+
+    oChannel  := TWebChannel():New()
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    WebExBrowseDispatcher():Unregister(oEditor:GetFixedID())
+    WebExBrowseDispatcher():Unregister(oBrowse:GetFixedID())
+
+    if (ValType(oEditor) == "O")
+        oEditor:Clean()
+        FreeObj(@oEditor)
+    endif
+    if (ValType(oBrowse) == "O")
+        oBrowse:Clean()
+        FreeObj(@oBrowse)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+    WEBEXOBJECT CLEAN
+
+    if (!Empty(cFile) .and. File(cFile))
+        fErase(cFile)
+    endif
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+return
+
+static function OnSaveRich062(cPlain as character,aTextos as array) as json
+    local cCode as character
+    local cSum  as character
+    local jRet  := JSONObject():New() as json
+    cCode := "DOC-" + StrZero(Len(aTextos) + 1,3)
+    cSum  := Left(AllTrim(cPlain),60)
+    aAdd(aTextos,{cCode, "WebExRichEditor", DToC(Date()), Time(), "SALVO", cSum})
+    jRet["ok"]      := .T.
+    jRet["refresh"] := .T.
+    jRet["message"] := "Texto " + cCode + " gravado com seguranca via TWebChannel."
+return(jRet)

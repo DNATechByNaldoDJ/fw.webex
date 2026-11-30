@@ -46,10 +46,12 @@ static procedure FWWebExBrowseExample045()
     local oModal as object
     local oPage as object
     local oStruct as object
-    local oWinBar as object
+    local oChartsRow    as object
+    local oColBar       as object
+    local oColLine      as object
+    local oColPie       as object
+    local oWinCharts    as object
     local oWinGrid as object
-    local oWinLine as object
-    local oWinPie as object
 
     // {Pedido, Cliente, Regiao, Valor, Status, Emissao, CondPag, Desconto, Prioridade, Frete, Entrega, Aprov, Obs}
     aPedidosBase := {;
@@ -222,18 +224,33 @@ static procedure FWWebExBrowseExample045()
                 WITH WEBEXOBJECT CLASS WebExMain
                     WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
                         .:AddClass("px-2 py-2")
+                        oChartsRow := WebExDiv():New()
+                        oChartsRow:AddClass("row g-3 align-items-stretch")
+
+                        oColBar := WebExDiv():New()
+                        oColBar:AddClass("col-12 col-lg-4 d-flex")
+                        oChartBar:AddClass("w-100")
+                        oColBar:AddChild(oChartBar)
+
+                        oColPie := WebExDiv():New()
+                        oColPie:AddClass("col-12 col-lg-4 d-flex")
+                        oChartPie:AddClass("w-100")
+                        oColPie:AddChild(oChartPie)
+
+                        oColLine := WebExDiv():New()
+                        oColLine:AddClass("col-12 col-lg-4 d-flex")
+                        oChartLine:AddClass("w-100")
+                        oColLine:AddChild(oChartLine)
+
+                        oChartsRow:AddChild(oColBar)
+                        oChartsRow:AddChild(oColPie)
+                        oChartsRow:AddChild(oColLine)
+
                         WITH WEBEXOBJECT oLayer CLASS WebExLayer
                             .:AddLine("LIN_CHARTS",45,.F.)
-                            .:AddCollumn("COL_BAR", 34,.F.,"LIN_CHARTS")
-                            .:AddCollumn("COL_PIE", 30,.F.,"LIN_CHARTS")
-                            .:AddCollumn("COL_LINE",36,.F.,"LIN_CHARTS")
-
-                            oWinBar  := .:AddWindow("COL_BAR", "WIN_BAR", "",100,.F.,.F.,"LIN_CHARTS")
-                            oWinPie  := .:AddWindow("COL_PIE", "WIN_PIE", "",100,.F.,.F.,"LIN_CHARTS")
-                            oWinLine := .:AddWindow("COL_LINE","WIN_LINE","",100,.F.,.F.,"LIN_CHARTS")
-                            oWinBar:AddChild(oChartBar)
-                            oWinPie:AddChild(oChartPie)
-                            oWinLine:AddChild(oChartLine)
+                            .:AddCollumn("COL_CHARTS",100,.F.,"LIN_CHARTS")
+                            oWinCharts := .:AddWindow("COL_CHARTS","WIN_CHARTS","Indicadores Comerciais",100,.T.,.T.,"LIN_CHARTS")
+                            oWinCharts:AddChild(oChartsRow)
 
                             .:AddLine("LIN_GRID",55,.F.)
                             .:AddCollumn("COL_GRID",100,.F.,"LIN_GRID")
