@@ -24,3 +24,9 @@ falha de consulta, timeout e fechar/reabrir o TWebEngine. Os identificadores
 de solicitação impedem que uma resposta antiga substitua uma nova tentativa.
 Timeout de 30 segundos no navegador não cancela SQL já iniciado no servidor.
 Enquanto uma atualização está pendente, o resultado anterior permanece visível.
+
+---
+
+<img width="1359" height="684" alt="image" src="https://github.com/user-attachments/assets/154e3e8f-a0f3-4ae4-8d3f-fbeb2757a57a" />
+<img width="1359" height="679" alt="image" src="https://github.com/user-attachments/assets/7d65bf12-4204-48d1-b3ea-797966faf251" />
+<img width="1356" height="680" alt="image" src="https://github.com/user-attachments/assets/aa888e0c-0be4-40d7-8908-a63a77c3837f" />
