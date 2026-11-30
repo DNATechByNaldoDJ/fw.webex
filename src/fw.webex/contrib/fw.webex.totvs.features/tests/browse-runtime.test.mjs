@@ -6,7 +6,7 @@ import test from "node:test";
 import vm from "node:vm";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const browseTlppPath = resolve(__dirname, "../fw.webex.browse.tlpp");
+const browseTlppPath = resolve(__dirname, "../fw.webex.totvs.feature.browse.tlpp");
 const browseSource = await readFile(browseTlppPath, "utf8");
 
 function extractRuntime(source) {
@@ -323,7 +323,7 @@ test("reloadTargets recarrega instancias filhas registradas (Master-Detail)", ()
 });
 
 test("WebExMarkBrowse nao injeta HTML com aspas duplas em jMarkCol[title]", async () => {
-    const markSrc = await readFile(resolve(__dirname, "../fw.webex.mark.browse.tlpp"), "utf8");
+    const markSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.mark.browse.tlpp"), "utf8");
     assert.equal(markSrc.includes('type="checkbox"'), false);
     assert.match(markSrc, /data-fwwebex-browse-mark-enabled/);
 });
@@ -503,8 +503,8 @@ async function extractBeginContent(relPath, methodMarker) {
     return src.slice(start + "beginContent var cJS".length, end);
 }
 
-const formViewRuntimeCode = await extractBeginContent("fw.webex.form.view.tlpp", "method __RuntimeScript() class WebExFormView");
-const chartRuntimeCode = await extractBeginContent("fw.webex.chart.tlpp", "method __RuntimeScript() class WebExChart");
+const formViewRuntimeCode = await extractBeginContent("fw.webex.totvs.feature.form.view.tlpp", "method __RuntimeScript() class WebExFormView");
+const chartRuntimeCode = await extractBeginContent("fw.webex.totvs.feature.chart.tlpp", "method __RuntimeScript() class WebExChart");
 
 test("FormView.collectValues extrai campos C, N e L com tipagem correta", () => {
     const windowObj = { FWWebEx: {} };

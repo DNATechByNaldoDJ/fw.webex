@@ -41,8 +41,8 @@
     executáveis em `src/fw.webex/tests/fw.webex.examples/<NNN>/`.
 
   * Nomes de arquivos usam palavras em minúsculas separadas por pontos
-    (`WebExBrowse` em `fw.webex.browse.tlpp`, `WebExFormView` em
-    `fw.webex.form.view.tlpp`, `WebExChart` em `fw.webex.chart.tlpp`).
+    (`WebExBrowse` em `fw.webex.totvs.feature.browse.tlpp`, `WebExFormView` em
+    `fw.webex.totvs.feature.form.view.tlpp`, `WebExChart` em `fw.webex.totvs.feature.chart.tlpp`).
 
   * Namespaces (`FWWebEx`, `FWWebEx.Tools`), classes, métodos, funções e
     procedures usam PascalCase. Pontos de entrada de exemplos publicados seguem

@@ -204,11 +204,9 @@ method Activate() class WebExRichEditor
     oHdrRight:AddClass("d-flex flex-wrap align-items-center gap-2")
 
     if (!Empty(::aTemplates))
-        oTplLbl := WebExLabel():New()
+        oTplLbl := WebExLabel():New(cTplSel,"Modelo:")
         oTplLbl:SetFixedID(cTplLbl)
-        oTplLbl:SetAttr("for",cTplSel)
         oTplLbl:AddClass("form-label mb-0 small text-body-secondary")
-        oTplLbl:SetContent("Modelo:")
         oHdrRight:AddChild(oTplLbl)
 
         oTplSel := WebExControl():New("select")
@@ -336,7 +334,7 @@ method RenderHTML() class WebExRichEditor
     local jCfg       := JSONObject():New() as json
     local oScript    as object
 
-    if (Empty(cID) .or. Empty(::GetChildren()))
+    if (Empty(cID) .or. Empty(::GetJSONChildren():GetNames()))
         ::Activate()
         cID := ::GetFixedID()
     endif
