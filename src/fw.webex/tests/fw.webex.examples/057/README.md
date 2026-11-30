@@ -10,3 +10,9 @@ Variação do Exemplo 055 organizando o cubo Pivot e o grid de detalhamento anal
 ```advpl
 u_FWWebExExample_057()
 ```
+---
+
+<img width="1359" height="679" alt="image" src="https://github.com/user-attachments/assets/cfefc585-4d1a-4517-98be-4c0fe0c86e8e" />
+<img width="1358" height="678" alt="image" src="https://github.com/user-attachments/assets/a0409c8c-e8fb-460f-9e20-63c02a527a5e" />
+<img width="1359" height="679" alt="image" src="https://github.com/user-attachments/assets/d4621a09-613e-490b-a302-c095d89f7364" />
+<img width="1359" height="673" alt="image" src="https://github.com/user-attachments/assets/f68da8fa-8e23-4b79-b0ba-1a30ffd571ef" />
