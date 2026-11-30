@@ -1,0 +1,207 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Exemplo 058: WebExReport (Fase 10 - Relatorio Corporativo / Print Preview TReport)
+Demonstracao de relatorio offline com Logo SVG, Codigo de Barras, Marca d'agua, Agrupamento (TRGroup),
+Colunas ricas (TRColumn: PROGBAR, badgeMap, auto-total), Zoom, CSV/Excel, PDF Blob e UUID.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+#include "fw.webex.totvs.features.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+user function FWWebExExample_058()
+    local bExecute as codeblock
+    local cTitle := "FWWebEx :: Example 058 - WebExReport (Relatorio Corporativo Offline)" as character
+    bExecute := {|| FWWebExExample058Run() }
+    FWExampleTools():Execute(bExecute,cTitle,.F.,.F.)
+return
+
+static procedure FWWebExExample058Run()
+    local aColsPed  as array
+    local aColsRes  as array
+    local aLogs     as array
+    local aRowsPed  as array
+    local aRowsRes  as array
+    local bPrevious as codeblock
+    local cFile     := "" as character
+    local cHTML     := "" as character
+    local cLogoSVG  as character
+    local cTitle    := "FWWebEx :: Example 058 - WebExReport + Auditoria de Impressao" as character
+    local jBadges   := JSONObject():New() as json
+    local jOptPed   := JSONObject():New() as json
+    local jTotRes   := JSONObject():New() as json
+    local oBrowse   as object
+    local oChannel  as object
+    local oCol      as object
+    local oError    as object
+    local oPage     as object
+    local oReport   as object
+
+    aLogs := { ;
+        {"LOG-001", DToC(Date()), "08:30:00", "naldo", "PREVIA", "Geracao inicial do relatorio MATR110"} ;
+    }
+
+    beginContent var cLogoSVG
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="42" viewBox="0 0 140 42"><rect width="140" height="42" rx="6" fill="#0d6efd"/><text x="70" y="26" fill="#ffffff" font-family="Arial,sans-serif" font-size="16" font-weight="bold" text-anchor="middle">DNATech ERP</text></svg>
+    endContent
+
+    oReport := WebExReport():New("Relacao de Pedidos de Compra em Aberto","Equivalente Web de TReport / TRGroup / TRColumn / TPreview com logo, barcode e PDF")
+    oReport:SetFixedID("rpt_058_matr110")
+    oReport:SetCompanyInfo("DNATech Solucoes Corporativas Ltda","01 - Matriz SP","MATR110","naldo")
+    oReport:SetOrientation("LANDSCAPE")
+    oReport:SetLogoFromRPO("fwwebex_report_logo.png","image/png")
+    if (Empty(oReport:cLogoSrc))
+        oReport:SetLogo("data:image/svg+xml;base64," + Encode64(AllTrim(cLogoSVG)))
+    endif
+    oReport:SetBarcode("MATR110-20261130","CODE128")
+    oReport:SetWatermark("COPIA CONTROLADA")
+    oReport:SetEnablePDFExport(.T.)
+    oReport:SetFooterText("Documento gerado offline pelo FWWebEx (Fase 10) - Padrao @media print A4 Paisagem")
+    oReport:AddReloadTarget("brw_058_logs")
+
+    cFile := oReport:GetReportFileName()
+
+    oReport:AddSummaryItem("Pedidos em Aberto","5","#0d6efd")
+    oReport:AddSummaryItem("Valor Total Bruto","R$ 148.900,00","#198754")
+    oReport:AddSummaryItem("Pendentes de Alcada","2","#ffc107")
+    oReport:AddSummaryItem("Vencidos / Criticos","1","#dc3545")
+
+    jBadges["LIBERADO"] := "success"
+    jBadges["ALCADA"]   := "warning"
+    jBadges["ATRASADO"] := "danger"
+
+    aColsPed := {}
+    oCol := JSONObject():New() ; oCol["title"] := "Pedido"     ; oCol["field"] := "C7_NUM"    ; oCol["align"] := "center" ; AAdd(aColsPed,oCol)
+    oCol := JSONObject():New() ; oCol["title"] := "Fornecedor" ; oCol["field"] := "A2_NOME"   ; oCol["align"] := "left"   ; AAdd(aColsPed,oCol)
+    oCol := JSONObject():New() ; oCol["title"] := "Emissao"    ; oCol["field"] := "C7_EMISSAO"; oCol["align"] := "center" ; AAdd(aColsPed,oCol)
+    oCol := JSONObject():New() ; oCol["title"] := "Comprador"  ; oCol["field"] := "C7_USER"   ; oCol["align"] := "left"   ; AAdd(aColsPed,oCol)
+    oCol := JSONObject():New() ; oCol["title"] := "Entrega (%)" ; oCol["field"] := "PERC_ENT" ; oCol["align"] := "center" ; oCol["type"] := "PROGBAR" ; AAdd(aColsPed,oCol)
+    oCol := JSONObject():New() ; oCol["title"] := "Status"     ; oCol["field"] := "STATUS"    ; oCol["align"] := "center" ; oCol["badgeMap"] := jBadges ; AAdd(aColsPed,oCol)
+    oCol := JSONObject():New() ; oCol["title"] := "Valor (R$)" ; oCol["field"] := "C7_TOTAL"  ; oCol["align"] := "right"  ; oCol["total"] := .T. ; AAdd(aColsPed,oCol)
+
+    aRowsPed := { ;
+        {"PC0101", "TOTVS Cloud Infraestrutura SA", "2026-11-10", "Ana Paula",    100, "LIBERADO",  "R$ 42.500,00"}, ;
+        {"PC0103", "Cisco Networking Distributors", "2026-11-18", "Ana Paula",     25, "ATRASADO",  "R$ 29.000,00"}, ;
+        {"PC0102", "Dell Computadores Brasil Ltda", "2026-11-14", "Carlos Silva",  60, "ALCADA",    "R$ 38.400,00"}, ;
+        {"PC0105", "Logitech Corporativo Ltda",     "2026-11-26", "Carlos Silva", 100, "LIBERADO",  "R$ 15.000,00"}, ;
+        {"PC0104", "Schneider Electric Energia SA", "2026-11-22", "Marina Costa",  40, "ALCADA",    "R$ 24.000,00"} ;
+    }
+    jOptPed["groupBy"]    := "C7_USER"
+    jOptPed["groupLabel"] := "Comprador: "
+    oReport:AddSection("SEC_PEDIDOS","Secao 1 - Carteira Analitica de Pedidos Agrupada por Comprador (SC7)",aColsPed,aRowsPed,NIL,jOptPed)
+
+    aColsRes := {}
+    oCol := JSONObject():New() ; oCol["title"] := "Comprador"  ; oCol["field"] := "COMPRADOR" ; oCol["align"] := "left"   ; AAdd(aColsRes,oCol)
+    oCol := JSONObject():New() ; oCol["title"] := "Qtde PCs"   ; oCol["field"] := "QTDE"      ; oCol["align"] := "right"  ; AAdd(aColsRes,oCol)
+    oCol := JSONObject():New() ; oCol["title"] := "Total (R$)" ; oCol["field"] := "TOTAL"     ; oCol["align"] := "right"  ; AAdd(aColsRes,oCol)
+
+    aRowsRes := { ;
+        {"Ana Paula",    "2", "R$ 71.500,00"}, ;
+        {"Carlos Silva", "2", "R$ 53.400,00"}, ;
+        {"Marina Costa", "1", "R$ 24.000,00"} ;
+    }
+    jTotRes["COMPRADOR"] := "Consolidado"
+    jTotRes["QTDE"]      := "5"
+    jTotRes["TOTAL"]     := "R$ 148.900,00"
+    oReport:AddSection("SEC_RESUMO","Secao 2 - Consolidado por Comprador",aColsRes,aRowsRes,jTotRes)
+
+    oBrowse := WebExBrowse():New("Auditoria de Impressoes / Sincronizacoes (TWebChannel)")
+    oBrowse:SetFixedID("brw_058_logs")
+    oBrowse:SetDataArray()
+    oBrowse:SetServerSide(.T.)
+    oBrowse:SetPageLength(5)
+    oBrowse:AddLegend({|oB,aR| aR[5] == "REGISTRADO" },"#198754","Impressao Auditada")
+    oBrowse:AddLegend({|oB,aR| aR[5] == "PREVIA"     },"#0dcaf0","Previa em Tela")
+    oBrowse:AddColumn({"Evento",    {|oB,aR| aR[1] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 10, 0})
+    oBrowse:AddColumn({"Data",      {|oB,aR| aR[2] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 12, 0})
+    oBrowse:AddColumn({"Hora",      {|oB,aR| aR[3] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 10, 0})
+    oBrowse:AddColumn({"Usuario",   {|oB,aR| aR[4] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_LEFT,   14, 0})
+    oBrowse:AddColumn({"Situacao",  {|oB,aR| aR[5] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 12, 0})
+    oBrowse:AddColumn({"Descricao", {|oB,aR| aR[6] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_LEFT,   40, 0})
+    oBrowse:SetArray(aLogs)
+
+    oReport:SetOnAction({|oR,jReq| OnReportAction058(@aLogs,oBrowse,jReq) })
+
+    oReport:Activate()
+    oBrowse:Activate()
+
+    BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+        WITH WEBEXOBJECT CLASS WebExBody
+            WITH WEBEXOBJECT CLASS WebExMain
+                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                    .:AddChild(oReport)
+                    WITH WEBEXOBJECT CLASS WebExDiv
+                        .:AddClass("mt-3 fwwebex-report-noprint")
+                        .:AddChild(oBrowse)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END FWWEBEX
+
+    oChannel  := TWebChannel():New()
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    WebExBrowseDispatcher():Unregister(oReport:GetFixedID())
+    WebExBrowseDispatcher():Unregister(oBrowse:GetFixedID())
+
+    if (ValType(oReport) == "O")
+        oReport:Clean()
+        FreeObj(@oReport)
+    endif
+    if (ValType(oBrowse) == "O")
+        oBrowse:Clean()
+        FreeObj(@oBrowse)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+    WEBEXOBJECT CLEAN
+
+    if (!Empty(cFile) .and. File(cFile))
+        fErase(cFile)
+    endif
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+return
+
+static function OnReportAction058(aLogs as array,oBrowse as object,jReq as json) as json
+    local cCode := "MATR110" as character
+    local cFile := "" as character
+    local cSeq  as character
+    local jRes  := JSONObject():New() as json
+
+    if (jReq:HasProperty("reportCode") .and. ValType(jReq["reportCode"]) == "C")
+        cCode := jReq["reportCode"]
+    endif
+    if (jReq:HasProperty("reportFileName") .and. ValType(jReq["reportFileName"]) == "C")
+        cFile := jReq["reportFileName"]
+    endif
+    cSeq := "LOG-" + StrZero(Len(aLogs) + 1,3)
+    AAdd(aLogs,{cSeq, DToC(Date()), Time(), "naldo", "REGISTRADO", "Impressao confirmada: " + if(Empty(cFile),cCode,cFile)})
+    oBrowse:SetArray(aLogs)
+
+    jRes["ok"] := .T.
+    jRes["message"] := "Auditoria " + cSeq + " registrada no Protheus (" + if(Empty(cFile),cCode,cFile) + ")."
+    jRes["reloadTargets"] := {"brw_058_logs"}
+return(jRes)

@@ -1747,3 +1747,384 @@ test("Pivot.sendDrillDown envia FWWEBEX_PIVOT_ACTION via TWebChannel e limpa lis
     assert.deepEqual(res.reloadTargets, ["brw_055"]);
     assert.equal(listeners.size, 0);
 });
+
+// =========================================================================
+// Fase 10: Testes de contrato para WebExReport, WebExApproval e WebExSignature
+// =========================================================================
+const reportRuntimeCode = await extractBeginContent("../../core/component/fw.webex.report.tlpp", "method __RuntimeScript() class WebExReport");
+const approvalRuntimeCode = await extractBeginContent("../../core/component/fw.webex.approval.tlpp", "method __RuntimeScript() class WebExApproval");
+const signatureRuntimeCode = await extractBeginContent("../../core/component/fw.webex.signature.tlpp", "method __RuntimeScript() class WebExSignature");
+
+test("Report.filterSectionRows e buildReportMarkup filtram secoes, escapam HTML e renderizam totais", () => {
+    const windowObj = { FWWebEx: {}, document: {} };
+    vm.runInNewContext(reportRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const cfg = {
+        company: "DNATech <SA>",
+        branch: "01",
+        reportCode: "MATR110",
+        title: "Relacao de Pedidos",
+        user: "naldo",
+        orientation: "LANDSCAPE",
+        footerText: "Rodape oficial",
+        summary: [{ label: "Total", value: "R$ 15.000,00", color: "#198754" }],
+        sections: [{
+            title: "Pedidos",
+            columns: [
+                { title: "Pedido", field: "NUM", align: "left" },
+                { title: "Valor", field: "VAL", align: "right" }
+            ],
+            rows: [
+                ["PC0001", "R$ 10.000,00"],
+                ["PC0002", "R$ 5.000,00"]
+            ],
+            totals: { NUM: "Total (2)", VAL: "R$ 15.000,00" }
+        }]
+    };
+    const filtered = windowObj.FWWebEx.Report.filterSectionRows(cfg.sections[0].rows, "pc0002");
+    assert.equal(filtered.length, 1);
+    assert.equal(filtered[0][0], "PC0002");
+
+    const html = windowObj.FWWebEx.Report.buildReportMarkup(cfg, "pc0001");
+    assert.match(html, /DNATech &lt;SA&gt;/);
+    assert.match(html, /PC0001/);
+    assert.doesNotMatch(html, /PC0002/);
+    assert.match(html, /fwwebex-report-totals/);
+});
+
+test("Report.sendAction envia FWWEBEX_REPORT_ACTION via TWebChannel e limpa listener", async () => {
+    const listeners = new Set();
+    let sentEvent = "";
+    const windowObj = {
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+                send(evt, content) {
+                    sentEvent = evt;
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn("FWWEBEX_REPORT_ACTION_RESULT", JSON.stringify({
+                            id: req.id, ok: true, message: "Impressao registrada"
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        },
+        document: {}
+    };
+    vm.runInNewContext(reportRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const res = await windowObj.FWWebEx.Report.sendAction("rpt_1", "LOG_PRINT", { reportCode: "MATR110" });
+    assert.equal(sentEvent, "FWWEBEX_REPORT_ACTION");
+    assert.equal(res.ok, true);
+    assert.equal(res.message, "Impressao registrada");
+    assert.equal(listeners.size, 0);
+});
+
+test("Approval.buildFlowMarkup gera niveis com status e Approval.decide exige justificativa ao rejeitar", async () => {
+    const fbSlot = { innerHTML: "" };
+    const reasonEl = { value: "" };
+    const hostEl = { innerHTML: "" };
+    const windowObj = {
+        FWWebEx: {},
+        document: {
+            getElementById(id) {
+                if (id === "apv_1_feedback") return fbSlot;
+                if (id === "apv_1_reason") return reasonEl;
+                if (id === "apv_1_host") return hostEl;
+                return null;
+            }
+        }
+    };
+    vm.runInNewContext(approvalRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const cfg = {
+        id: "apv_1",
+        currentLevel: "02",
+        requireRejectReason: true,
+        levels: [
+            { id: "01", order: 1, role: "Comprador", approver: "Ana", status: "APPROVED", dateTime: "29/11 10:00", comment: "OK" },
+            { id: "02", order: 2, role: "Gerencia <TI>", approver: "Naldo", status: "PENDING" }
+        ]
+    };
+    const markup = windowObj.FWWebEx.Approval.buildFlowMarkup(cfg);
+    assert.match(markup, /Gerencia &lt;TI&gt;/);
+    assert.match(markup, /is-current/);
+    assert.match(markup, /text-bg-warning/);
+
+    windowObj.FWWebEx.Approval.mount(cfg);
+    const res = await windowObj.FWWebEx.Approval.decide("apv_1", "REJECT");
+    assert.equal(res.ok, false);
+    assert.match(fbSlot.innerHTML, /Informe a justificativa/);
+});
+
+test("Approval.decide envia FWWEBEX_APPROVAL_ACTION via TWebChannel e recarrega reloadTargets", async () => {
+    const listeners = new Set();
+    const reloaded = [];
+    const hostEl = { innerHTML: "" };
+    const fbSlot = { innerHTML: "" };
+    const reasonEl = { value: "Orcamento aprovado" };
+    const windowObj = {
+        FWWebEx: {
+            Browse: { reloadTargets(t) { reloaded.push(...t); } },
+            TWebChannel: {
+                onAdvplToJs(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+                send(evt, content) {
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn("FWWEBEX_APPROVAL_ACTION_RESULT", JSON.stringify({
+                            id: req.id,
+                            ok: true,
+                            message: "Nivel aprovado",
+                            currentLevel: "02",
+                            reloadTargets: ["brw_059"],
+                            levels: [{ id: "01", order: 1, role: "Gerencia", approver: "Naldo", status: "APPROVED" }]
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        },
+        document: {
+            getElementById(id) {
+                if (id === "apv_1_host") return hostEl;
+                if (id === "apv_1_feedback") return fbSlot;
+                if (id === "apv_1_reason") return reasonEl;
+                return null;
+            }
+        }
+    };
+    vm.runInNewContext(approvalRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.Approval.mount({
+        id: "apv_1",
+        currentLevel: "01",
+        reloadTargets: ["brw_059"],
+        levels: [{ id: "01", order: 1, role: "Gerencia", approver: "Naldo", status: "PENDING" }]
+    });
+    const res = await windowObj.FWWebEx.Approval.decide("apv_1", "APPROVE");
+    assert.equal(res.ok, true);
+    assert.deepEqual(reloaded, ["brw_059"]);
+    assert.equal(reasonEl.value, "");
+    assert.equal(listeners.size, 0);
+});
+
+test("Signature.saveSignature bloqueia assinatura vazia sem traco no canvas", async () => {
+    const fbSlot = { innerHTML: "" };
+    const canvasEl = {
+        width: 520,
+        height: 180,
+        getContext: () => ({ clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} }),
+        addEventListener() {},
+        toDataURL: () => "data:image/png;base64,AAA"
+    };
+    const windowObj = {
+        FWWebEx: {},
+        document: {
+            getElementById(id) {
+                if (id === "sig_1_canvas") return canvasEl;
+                if (id === "sig_1_feedback") return fbSlot;
+                return null;
+            }
+        }
+    };
+    vm.runInNewContext(signatureRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.Signature.mount({ id: "sig_1" });
+    const res = await windowObj.FWWebEx.Signature.saveSignature("sig_1");
+    assert.equal(res.ok, false);
+    assert.match(fbSlot.innerHTML, /Desenhe a assinatura/);
+});
+
+test("Signature.saveSignature envia FWWEBEX_SIGNATURE_SAVE com PNG Base64 e recarrega reloadTargets", async () => {
+    const listeners = new Set();
+    const reloaded = [];
+    const handlers = {};
+    const fbSlot = { innerHTML: "" };
+    const signerEl = { value: "Marinaldo de Jesus" };
+    const canvasEl = {
+        width: 520,
+        height: 180,
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: 520, height: 180 }),
+        getContext: () => ({ clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} }),
+        addEventListener(ev, fn) { handlers[ev] = fn; },
+        toDataURL: () => "data:image/png;base64,iVBORw0KGgo="
+    };
+    const windowObj = {
+        FWWebEx: {
+            Browse: { reloadTargets(t) { reloaded.push(...t); } },
+            TWebChannel: {
+                onAdvplToJs(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+                send(evt, content) {
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn("FWWEBEX_SIGNATURE_SAVE_RESULT", JSON.stringify({
+                            id: req.id, ok: true, message: "Assinatura gravada", reloadTargets: ["brw_060"]
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        },
+        document: {
+            getElementById(id) {
+                if (id === "sig_1_canvas") return canvasEl;
+                if (id === "sig_1_feedback") return fbSlot;
+                if (id === "sig_1_signer") return signerEl;
+                return null;
+            }
+        }
+    };
+    vm.runInNewContext(signatureRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.Signature.mount({ id: "sig_1", documentRef: "NF-000123", reloadTargets: ["brw_060"] });
+    handlers.pointerdown({ clientX: 10, clientY: 10 });
+    handlers.pointermove({ clientX: 50, clientY: 30, cancelable: false });
+    handlers.pointerup();
+
+    const res = await windowObj.FWWebEx.Signature.saveSignature("sig_1");
+    assert.equal(res.ok, true);
+    assert.deepEqual(reloaded, ["brw_060"]);
+    assert.match(fbSlot.innerHTML, /Assinatura gravada/);
+    assert.equal(listeners.size, 0);
+});
+
+test("Report.buildReportMarkup inclui reportFileName UUID e coloca totais no tbody sem tfoot repetido", () => {
+    const windowObj = { FWWebEx: {}, document: {} };
+    vm.runInNewContext(reportRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const html = windowObj.FWWebEx.Report.buildReportMarkup({
+        company: "DNATech",
+        branch: "01",
+        reportCode: "MATR110",
+        reportFileName: "FWWebExReport_1234abcd",
+        title: "Relatorio",
+        user: "naldo",
+        orientation: "LANDSCAPE",
+        footerText: "Rodape",
+        sections: [{
+            title: "Secao",
+            columns: [{ title: "Col", field: "COL", align: "left" }],
+            rows: [["L1"]],
+            totals: { COL: "Total" }
+        }]
+    }, "");
+    assert.match(html, /FWWebExReport_1234abcd/);
+    assert.doesNotMatch(html, /<tfoot>/);
+    assert.match(html, /<tbody>.*fwwebex-report-totals.*<\/tbody>/);
+});
+
+test("Report.printReport define document.title com FWWebExReport_<UUID> antes de window.print()", async () => {
+    let printedTitle = "";
+    const doc = { title: "Titulo Original", getElementById: () => null };
+    const windowObj = {
+        FWWebEx: {},
+        document: doc,
+        print() { printedTitle = doc.title; }
+    };
+    vm.runInNewContext(reportRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: doc, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.Report.mount({ id: "rpt_uuid", reportFileName: "FWWebExReport_deadbeef", sections: [] });
+    await windowObj.FWWebEx.Report.printReport("rpt_uuid");
+    assert.equal(printedTitle, "FWWebExReport_deadbeef");
+});
+
+test("Report suporta agrupamento TRGroup com subtotais, PROGBAR, badgeMap, IMAGE, watermark e logo", () => {
+    const windowObj = { FWWebEx: {}, document: {} };
+    vm.runInNewContext(reportRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const html = windowObj.FWWebEx.Report.buildReportMarkup({
+        id: "rpt_fwh",
+        company: "DNATech",
+        branch: "01",
+        reportCode: "MATR110",
+        reportFileName: "FWWebExReport_test",
+        logoSrc: "data:image/png;base64,AAA",
+        barcodeValue: "MATR110-001",
+        watermark: "CONFIDENCIAL",
+        title: "Relatorio",
+        user: "naldo",
+        orientation: "LANDSCAPE",
+        footerText: "Rodape",
+        sections: [{
+            title: "Pedidos",
+            groupBy: "GRP",
+            groupLabel: "Comprador: ",
+            ejectOnGroup: true,
+            columns: [
+                { title: "Pedido", field: "NUM", align: "left" },
+                { title: "Comprador", field: "GRP", align: "left" },
+                { title: "Avanco", field: "PCT", align: "center", type: "PROGBAR" },
+                { title: "Status", field: "ST", align: "center", badgeMap: { OK: "success" } },
+                { title: "Logo", field: "IMG", align: "center", type: "IMAGE" },
+                { title: "Valor", field: "VAL", align: "right", total: true }
+            ],
+            rows: [
+                ["PC1", "Ana", 80, "OK", "https://ex/a.png", "R$ 100,00"],
+                ["PC2", "Bob", 50, "OK", "https://ex/b.png", "R$ 200,00"]
+            ]
+        }]
+    }, "");
+    assert.match(html, /fwwebex-report-watermark/);
+    assert.match(html, /CONFIDENCIAL/);
+    assert.match(html, /fwwebex-report-logo/);
+    assert.match(html, /rpt_fwh_barcode/);
+    assert.match(html, /Comprador: Ana/);
+    assert.match(html, /fwwebex-report-group-break/);
+    assert.match(html, /Subtotal \(1\)/);
+    assert.match(html, /Total \(2\)/);
+    assert.match(html, /fwwebex-report-prog-bar/);
+    assert.match(html, /text-bg-success/);
+    assert.match(html, /fwwebex-report-cell-img/);
+});
+
+test("Report.exportCsv gera CSV com BOM e ; e applyZoom escala o host", () => {
+    const hostEl = { innerHTML: "", style: {} };
+    const windowObj = {
+        FWWebEx: {},
+        document: {
+            getElementById(id) {
+                if (id === "rpt_csv_host") return hostEl;
+                return null;
+            }
+        }
+    };
+    vm.runInNewContext(reportRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.Report.mount({
+        id: "rpt_csv",
+        sections: [{
+            title: "Secao",
+            columns: [{ title: "Col1" }, { title: "Col2" }],
+            rows: [["A", "100"], ["B", "200"]]
+        }]
+    });
+    const csv = windowObj.FWWebEx.Report.exportCsv("rpt_csv");
+    assert.equal(csv.startsWith("\uFEFF"), true);
+    assert.match(csv, /"Col1";"Col2"/);
+    assert.match(csv, /"A";"100"/);
+
+    windowObj.FWWebEx.Report.applyZoom("rpt_csv", "1.25");
+    assert.equal(hostEl.style.zoom, "1.25");
+});

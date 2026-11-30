@@ -1,0 +1,514 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExApproval - Fluxo Visual de Alcadas e Aprovacoes Protheus (SCR / MATA094)
+100% HTML/CSS/JS puro (zero CDN externo), aprovacao/rejeicao com justificativa via TWebChannel.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+class WebExApproval from WebExDiv
+
+    public data aLevels              as array
+    public data aReloadTargets       as array
+    public data bOnApprove           as codeblock
+    public data bOnReject            as codeblock
+    public data cCurrentLevel        as character
+    public data cDocNum              as character
+    public data cDocType             as character
+    public data cFeedbackMode        as character
+    public data cRequester           as character
+    public data cSubtitle            as character
+    public data cTitle               as character
+    public data cTotalFormatted      as character
+    public data lRequireRejectReason as logical
+
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method SetTitle(cTitle as character,cSubtitle as character) as object
+    public method SetDocumentInfo(cDocNum as character,cDocType as character,cRequester as character,cTotalFormatted as character) as object
+    public method SetCurrentLevel(cLevelID as character) as object
+    public method SetRequireRejectReason(lRequire as logical) as object
+    public method SetFeedbackMode(cMode as character) as object
+
+    public method AddLevel(cLevelID as character,nOrder as numeric,cRole as character,cApprover as character,cStatus as character,cDateTime as character,cComment as character) as object
+    public method GetLevel(cLevelID as character) as json
+    public method AddReloadTarget(cTargetID as character) as object
+    public method SetOnApprove(bOnApprove as codeblock) as object
+    public method SetOnReject(bOnReject as codeblock) as object
+
+    public method Activate() as object
+    public method HandleApprovalRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExApproval
+    paramtype 1 var cTitle    as character optional default "Fluxo de Aprovacao (Alcadas)"
+    paramtype 2 var cSubtitle as character optional default ""
+
+    ::aLevels              := Array(0)
+    ::aReloadTargets       := Array(0)
+    ::cCurrentLevel        := ""
+    ::cDocNum              := ""
+    ::cDocType             := "PC"
+    ::cFeedbackMode        := "HEADER"
+    ::cRequester           := ""
+    ::cSubtitle            := cSubtitle
+    ::cTitle               := cTitle
+    ::cTotalFormatted      := ""
+    ::lRequireRejectReason := .T.
+
+    _Super:New()
+    ::AddClass("fwwebex-approval card shadow-sm border-0")
+return(self)
+
+method SetTitle(cTitle,cSubtitle) class WebExApproval
+    paramtype 1 var cTitle    as character
+    paramtype 2 var cSubtitle as character optional default ::cSubtitle
+    ::cTitle    := cTitle
+    ::cSubtitle := cSubtitle
+return(self)
+
+method SetDocumentInfo(cDocNum,cDocType,cRequester,cTotalFormatted) class WebExApproval
+    paramtype 1 var cDocNum         as character
+    paramtype 2 var cDocType        as character optional default ::cDocType
+    paramtype 3 var cRequester      as character optional default ::cRequester
+    paramtype 4 var cTotalFormatted as character optional default ::cTotalFormatted
+    ::cDocNum         := cDocNum
+    ::cDocType        := cDocType
+    ::cRequester      := cRequester
+    ::cTotalFormatted := cTotalFormatted
+return(self)
+
+method SetCurrentLevel(cLevelID) class WebExApproval
+    paramtype 1 var cLevelID as character
+    ::cCurrentLevel := AllTrim(cLevelID)
+return(self)
+
+method SetRequireRejectReason(lRequire) class WebExApproval
+    paramtype 1 var lRequire as logical
+    ::lRequireRejectReason := lRequire
+return(self)
+
+method SetFeedbackMode(cMode) class WebExApproval
+    local cNorm as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm $ "HEADER|FOOTER|NONE")
+        ::cFeedbackMode := cNorm
+    endif
+return(self)
+
+method AddLevel(cLevelID,nOrder,cRole,cApprover,cStatus,cDateTime,cComment) class WebExApproval
+    local cNormStatus as character
+    local jLv := JSONObject():New() as json
+
+    paramtype 1 var cLevelID  as character
+    paramtype 2 var nOrder    as numeric
+    paramtype 3 var cRole     as character
+    paramtype 4 var cApprover as character
+    paramtype 5 var cStatus   as character optional default "WAITING"
+    paramtype 6 var cDateTime as character optional default ""
+    paramtype 7 var cComment  as character optional default ""
+
+    cNormStatus := Upper(AllTrim(cStatus))
+    if (!(cNormStatus $ "APPROVED|REJECTED|PENDING|WAITING"))
+        cNormStatus := "WAITING"
+    endif
+
+    jLv["id"]       := AllTrim(cLevelID)
+    jLv["order"]    := nOrder
+    jLv["role"]     := cRole
+    jLv["approver"] := cApprover
+    jLv["status"]   := cNormStatus
+    jLv["dateTime"] := cDateTime
+    jLv["comment"]  := cComment
+    aAdd(::aLevels,jLv)
+return(self)
+
+method GetLevel(cLevelID) class WebExApproval
+    local cKey as character
+    local nI   as numeric
+    paramtype 1 var cLevelID as character
+    cKey := AllTrim(cLevelID)
+    for nI := 1 to Len(::aLevels)
+        if (::aLevels[nI]["id"] == cKey)
+            return(::aLevels[nI])
+        endif
+    next nI
+return(NIL)
+
+method AddReloadTarget(cTargetID) class WebExApproval
+    paramtype 1 var cTargetID as character
+    if (!Empty(cTargetID))
+        aAdd(::aReloadTargets,AllTrim(cTargetID))
+    endif
+return(self)
+
+method SetOnApprove(bOnApprove) class WebExApproval
+    paramtype 1 var bOnApprove as block
+    ::bOnApprove := bOnApprove
+return(self)
+
+method SetOnReject(bOnReject) class WebExApproval
+    paramtype 1 var bOnReject as block
+    ::bOnReject := bOnReject
+return(self)
+
+method Activate() class WebExApproval
+    WebExBrowseDispatcher():Register(self)
+return(self)
+
+method HandleApprovalRequest(jRequest) class WebExApproval
+    local cAction  := "" as character
+    local cComment := "" as character
+    local cLevelID := "" as character
+    local jLv      as json
+    local jRes     := JSONObject():New() as json
+    local lOk      := .T. as logical
+    local xRet     as variant
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("action") .and. ValType(jRequest["action"]) == "C")
+        cAction := Upper(AllTrim(jRequest["action"]))
+    endif
+    if (jRequest:HasProperty("levelId") .and. ValType(jRequest["levelId"]) == "C")
+        cLevelID := AllTrim(jRequest["levelId"])
+    endif
+    if (jRequest:HasProperty("comment") .and. ValType(jRequest["comment"]) == "C")
+        cComment := AllTrim(jRequest["comment"])
+    endif
+
+    jLv := ::GetLevel(cLevelID)
+    if (ValType(jLv) != "J")
+        jRes["ok"]    := .F.
+        jRes["error"] := "Nivel de alcada nao encontrado: " + cLevelID
+        return(jRes)
+    endif
+
+    if (cAction == "REJECT" .and. ::lRequireRejectReason .and. Empty(cComment))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Informe a justificativa para rejeitar o nivel."
+        return(jRes)
+    endif
+
+    jRes["ok"] := .T.
+
+    do case
+        case (cAction == "APPROVE")
+            if (ValType(::bOnApprove) == "B")
+                xRet := Eval(::bOnApprove,self,jLv,cComment,jRequest)
+                if (ValType(xRet) == "L")
+                    lOk := xRet
+                    jRes["ok"] := xRet
+                elseif (ValType(xRet) == "J")
+                    FreeObj(@jRes)
+                    jRes := xRet
+                    lOk := if(jRes:HasProperty("ok") .and. ValType(jRes["ok"]) == "L",jRes["ok"],.T.)
+                endif
+            endif
+            if (lOk)
+                jLv["status"]   := "APPROVED"
+                jLv["dateTime"] := DToC(Date()) + " " + Left(Time(),5)
+                jLv["comment"]  := if(Empty(cComment),"Aprovado via Web",cComment)
+            endif
+
+        case (cAction == "REJECT")
+            if (ValType(::bOnReject) == "B")
+                xRet := Eval(::bOnReject,self,jLv,cComment,jRequest)
+                if (ValType(xRet) == "L")
+                    lOk := xRet
+                    jRes["ok"] := xRet
+                elseif (ValType(xRet) == "J")
+                    FreeObj(@jRes)
+                    jRes := xRet
+                    lOk := if(jRes:HasProperty("ok") .and. ValType(jRes["ok"]) == "L",jRes["ok"],.T.)
+                endif
+            endif
+            if (lOk)
+                jLv["status"]   := "REJECTED"
+                jLv["dateTime"] := DToC(Date()) + " " + Left(Time(),5)
+                jLv["comment"]  := cComment
+            endif
+
+        otherwise
+            jRes["ok"]    := .F.
+            jRes["error"] := "Acao invalida em WebExApproval: " + cAction
+    end case
+
+    jRes["levels"]       := ::aLevels
+    jRes["currentLevel"] := ::cCurrentLevel
+    if (!jRes:HasProperty("reloadTargets") .and. Len(::aReloadTargets) > 0)
+        jRes["reloadTargets"] := ::aReloadTargets
+    endif
+return(jRes)
+
+method RenderHTML() class WebExApproval
+    local cID        as character
+    local cReasonID  as character
+    local jCfg       := JSONObject():New() as json
+    local oActRow    as object
+    local oBody      as object
+    local oBtnApp    as object
+    local oBtnRej    as object
+    local oDocBadge  as object
+    local oFeedback  as object
+    local oHeader    as object
+    local oHost      as object
+    local oLblReason as object
+    local oReason    as object
+    local oScript    as object
+    local oSub       as object
+    local oTitleEl   as object
+    local oTitleWrap as object
+
+    ::Activate()
+
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+    endif
+    cReasonID := cID + "_reason"
+
+    ::CleanChildren()
+
+    oHeader := WebExDiv():New()
+    oHeader:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2")
+
+    oTitleWrap := WebExDiv():New()
+    oTitleEl := WebExControl():New("h6")
+    oTitleEl:AddClass("mb-0 fw-semibold")
+    oTitleEl:SetContent(::cTitle)
+    oTitleWrap:AddChild(oTitleEl)
+    if (!Empty(::cSubtitle))
+        oSub := WebExControl():New("div")
+        oSub:AddClass("small text-body-secondary")
+        oSub:SetContent(::cSubtitle)
+        oTitleWrap:AddChild(oSub)
+    endif
+    oHeader:AddChild(oTitleWrap)
+
+    oDocBadge := WebExDiv():New()
+    oDocBadge:AddClass("d-flex flex-wrap align-items-center gap-2 small")
+    oDocBadge:SetContent( ;
+        '<span class="badge text-bg-secondary">' + ::cDocType + ' ' + ::cDocNum + '</span>' + ;
+        if(!Empty(::cTotalFormatted),'<span class="badge text-bg-primary">' + ::cTotalFormatted + '</span>','') )
+    oHeader:AddChild(oDocBadge)
+    ::AddChild(oHeader)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body py-3")
+
+    if (::cFeedbackMode == "HEADER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cID + "_feedback")
+        oBody:AddChild(oFeedback)
+    endif
+
+    oHost := WebExDiv():New()
+    oHost:SetFixedID(cID + "_host")
+    oHost:AddClass("fwwebex-approval-flow mb-3")
+    oBody:AddChild(oHost)
+
+    oActRow := WebExDiv():New()
+    oActRow:AddClass("border-top pt-3 d-flex flex-wrap align-items-end gap-2")
+
+    oLblReason := WebExLabel():New(cReasonID,"Observacao / Justificativa da Decisao")
+    oLblReason:AddClass("small fw-semibold mb-1")
+    oReason := WebExControl():New("input")
+    oReason:SetFixedID(cReasonID)
+    oReason:SetAttr("type","text")
+    oReason:SetAttr("placeholder","Informe parecer ou motivo da rejeicao...")
+    oReason:AddClass("form-control form-control-sm")
+
+    oBtnApp := WebExControl():New("button")
+    oBtnApp:SetFixedID(cID + "_approve")
+    oBtnApp:SetAttr("type","button")
+    oBtnApp:AddClass("btn btn-sm btn-success")
+    oBtnApp:SetContent("Aprovar Nivel")
+
+    oBtnRej := WebExControl():New("button")
+    oBtnRej:SetFixedID(cID + "_reject")
+    oBtnRej:SetAttr("type","button")
+    oBtnRej:AddClass("btn btn-sm btn-danger")
+    oBtnRej:SetContent("Rejeitar Nivel")
+
+    WITH OBJECT WebExDiv():New()
+        .:self:AddClass("flex-grow-1")
+        .:self:AddChild(oLblReason)
+        .:self:AddChild(oReason)
+        oActRow:AddChild(.:self)
+    END OBJECT
+    oActRow:AddChild(oBtnApp)
+    oActRow:AddChild(oBtnRej)
+    oBody:AddChild(oActRow)
+
+    if (::cFeedbackMode == "FOOTER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cID + "_feedback")
+        oFeedback:AddClass("mt-2")
+        oBody:AddChild(oFeedback)
+    endif
+
+    ::AddChild(oBody)
+    ::AddChild(::__StyleTag())
+
+    jCfg["id"]                  := cID
+    jCfg["currentLevel"]        := ::cCurrentLevel
+    jCfg["requireRejectReason"] := ::lRequireRejectReason
+    jCfg["levels"]              := ::aLevels
+    jCfg["reloadTargets"]       := ::aReloadTargets
+
+    oScript := WebExScript():New()
+    oScript:SetContent(::__RuntimeScript() + CRLF + ;
+        "(function(){ var cfg = " + jCfg:ToJSON() + "; " + ;
+        "if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', function(){ window.FWWebEx.Approval.mount(cfg); }); } " + ;
+        "else { window.FWWebEx.Approval.mount(cfg); } })();")
+    ::AddChild(oScript)
+
+    FreeObj(@jCfg)
+return(_Super:RenderHTML())
+
+method __StyleTag() class WebExApproval
+    local cCSS as character
+    local oStyle := WebExControl():New("style") as object
+
+    cCSS := ;
+        ".fwwebex-approval, .fwwebex-approval .card-header, .fwwebex-approval h6 { color: var(--totvs-text, var(--bs-body-color, inherit)) !important; }" + CRLF + ;
+        ".fwwebex-approval-flow { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: stretch; }" + CRLF + ;
+        ".fwwebex-approval-node { flex: 1 1 200px; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 0.5rem; padding: 0.75rem; background: var(--bs-body-bg, #ffffff); }" + CRLF + ;
+        ".fwwebex-approval-node.is-current { border-color: var(--totvs-red, var(--bs-primary, #0d6efd)); box-shadow: 0 0 0 0.15rem rgba(13,110,253,.2); }" + CRLF + ;
+        ".fwwebex-approval-node.status-approved { border-left: 4px solid var(--bs-success, #198754); }" + CRLF + ;
+        ".fwwebex-approval-node.status-rejected { border-left: 4px solid var(--bs-danger, #dc3545); }" + CRLF + ;
+        ".fwwebex-approval-node.status-pending { border-left: 4px solid var(--bs-warning, #ffc107); }" + CRLF + ;
+        ".fwwebex-approval-node.status-waiting { border-left: 4px solid var(--bs-secondary, #6c757d); opacity: 0.85; }"
+
+    oStyle:SetContent(cCSS)
+return(oStyle)
+
+method __RuntimeScript() class WebExApproval
+    local cJS as character
+
+    beginContent var cJS
+window.FWWebEx = window.FWWebEx || {};
+window.FWWebEx.Approval = window.FWWebEx.Approval || (function(){
+    const instances = {};
+    let reqSeq = 0;
+    function esc(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function statusBadge(st){
+        const u = String(st || 'WAITING').toUpperCase();
+        if (u === 'APPROVED') return '<span class="badge text-bg-success">Aprovado</span>';
+        if (u === 'REJECTED') return '<span class="badge text-bg-danger">Rejeitado</span>';
+        if (u === 'PENDING') return '<span class="badge text-bg-warning">Pendente</span>';
+        return '<span class="badge text-bg-secondary">Aguardando</span>';
+    }
+    function buildFlowMarkup(cfg){
+        const levels = Array.isArray(cfg && cfg.levels) ? cfg.levels : [];
+        if (!levels.length) return '<div class="text-body-secondary small">Nenhum nivel configurado.</div>';
+        return levels.map(function(lv){
+            const st = String(lv.status || 'WAITING').toLowerCase();
+            const cur = (cfg.currentLevel && cfg.currentLevel === lv.id) ? ' is-current' : '';
+            return '<div class="fwwebex-approval-node status-' + esc(st) + cur + '" data-level-id="' + esc(lv.id) + '">' +
+                '<div class="d-flex justify-content-between align-items-center mb-1">' +
+                    '<span class="small fw-bold">Nivel ' + esc(lv.order) + ' - ' + esc(lv.role) + '</span>' +
+                    statusBadge(lv.status) +
+                '</div>' +
+                '<div class="small">Aprovador: <strong>' + esc(lv.approver) + '</strong></div>' +
+                (lv.dateTime ? '<div class="small text-body-secondary">' + esc(lv.dateTime) + '</div>' : '') +
+                (lv.comment ? '<div class="small text-body-secondary mt-1 fst-italic">"' + esc(lv.comment) + '"</div>' : '') +
+            '</div>';
+        }).join('');
+    }
+    function showFeedback(id, ok, msg){
+        const slot = document.getElementById(id + '_feedback');
+        if (!slot || !msg) return;
+        const cls = ok ? 'alert-success' : 'alert-danger';
+        slot.innerHTML = '<div class="alert ' + cls + ' alert-dismissible fade show py-2 px-3 small mb-2" role="alert">' + esc(msg) + '<button type="button" class="btn-close py-2" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+    }
+    function sendDecision(id, action, levelId, comment){
+        const bridge = window.FWWebEx && window.FWWebEx.TWebChannel;
+        if (!bridge) return Promise.resolve({ ok: false, error: 'TWebChannel indisponivel' });
+        const reqId = 'apv_' + (++reqSeq) + '_' + Date.now();
+        const payload = { id: reqId, targetId: id, browseId: id, action: action, levelId: levelId, comment: comment || '' };
+        return new Promise(function(resolve){
+            let settled = false;
+            const unsub = bridge.onAdvplToJs(function(evt, raw){
+                if (evt !== 'FWWEBEX_APPROVAL_ACTION_RESULT') return;
+                let data = {};
+                try { data = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch(_) { return; }
+                if (data.id !== reqId) return;
+                settled = true;
+                if (typeof unsub === 'function') unsub();
+                resolve(data);
+            });
+            setTimeout(function(){ if (!settled) { settled = true; if (typeof unsub === 'function') unsub(); resolve({ ok: false, error: 'Timeout' }); } }, 15000);
+            bridge.send('FWWEBEX_APPROVAL_ACTION', JSON.stringify(payload));
+        });
+    }
+    function render(id){
+        const inst = instances[id];
+        const host = document.getElementById(id + '_host');
+        if (!inst || !host) return;
+        host.innerHTML = buildFlowMarkup(inst.cfg);
+    }
+    function decide(id, action){
+        const inst = instances[id];
+        if (!inst) return Promise.resolve({ ok: false });
+        const reasonEl = document.getElementById(id + '_reason');
+        const comment = reasonEl ? String(reasonEl.value || '').trim() : '';
+        if (action === 'REJECT' && inst.cfg.requireRejectReason && !comment) {
+            showFeedback(id, false, 'Informe a justificativa para rejeitar o nivel.');
+            return Promise.resolve({ ok: false, error: 'Justificativa obrigatoria' });
+        }
+        return sendDecision(id, action, inst.cfg.currentLevel, comment).then(function(r){
+            if (r && Array.isArray(r.levels)) inst.cfg.levels = r.levels;
+            if (r && typeof r.currentLevel === 'string') inst.cfg.currentLevel = r.currentLevel;
+            render(id);
+            if (r && r.message) showFeedback(id, !!r.ok, r.message);
+            if (r && !r.ok && r.error) showFeedback(id, false, r.error);
+            if (r && r.ok && reasonEl) reasonEl.value = '';
+            const targets = (r && Array.isArray(r.reloadTargets) ? r.reloadTargets : inst.cfg.reloadTargets) || [];
+            if (targets.length && window.FWWebEx && window.FWWebEx.Browse && typeof window.FWWebEx.Browse.reloadTargets === 'function') {
+                window.FWWebEx.Browse.reloadTargets(targets);
+            }
+            return r;
+        });
+    }
+    function mount(cfg){
+        if (!cfg || !cfg.id) return;
+        instances[cfg.id] = { cfg: cfg };
+        const appBtn = document.getElementById(cfg.id + '_approve');
+        const rejBtn = document.getElementById(cfg.id + '_reject');
+        if (appBtn) appBtn.addEventListener('click', function(){ decide(cfg.id, 'APPROVE'); });
+        if (rejBtn) rejBtn.addEventListener('click', function(){ decide(cfg.id, 'REJECT'); });
+        render(cfg.id);
+    }
+    return { mount, render, buildFlowMarkup, sendDecision, decide };
+})();
+    endContent
+return(cJS)
+
+method Clean() class WebExApproval
+    local cID as character
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+    endif
+    WebExBrowseDispatcher():Unregister(cID)
+    FWFreeArray(@::aLevels)
+    FWFreeArray(@::aReloadTargets)
+return(_Super:Clean())

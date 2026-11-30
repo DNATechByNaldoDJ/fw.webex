@@ -1,0 +1,444 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExSignature - Coleta de Assinatura Manuscrita Offline (Canvas PNG Base64 via TWebChannel)
+100% HTML/CSS/JS puro (zero CDN externo), suporte mouse/touch, multi-tema e acessivel.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+class WebExSignature from WebExDiv
+
+    public data aReloadTargets as array
+    public data bOnClear       as codeblock
+    public data bOnSave        as codeblock
+    public data cDocumentRef   as character
+    public data cFeedbackMode  as character
+    public data cPenColor      as character
+    public data cSignerName    as character
+    public data cSubtitle      as character
+    public data cTitle         as character
+    public data nHeight        as numeric
+    public data nPenWidth      as numeric
+    public data nWidth         as numeric
+
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method SetTitle(cTitle as character,cSubtitle as character) as object
+    public method SetCanvasSize(nWidth as numeric,nHeight as numeric) as object
+    public method SetPenStyle(cColor as character,nWidth as numeric) as object
+    public method SetSignerInfo(cSignerName as character,cDocumentRef as character) as object
+    public method SetFeedbackMode(cMode as character) as object
+
+    public method AddReloadTarget(cTargetID as character) as object
+    public method SetOnSave(bOnSave as codeblock) as object
+    public method SetOnClear(bOnClear as codeblock) as object
+
+    public method Activate() as object
+    public method HandleSignatureRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExSignature
+    paramtype 1 var cTitle    as character optional default "Assinatura Digital"
+    paramtype 2 var cSubtitle as character optional default ""
+
+    ::aReloadTargets := Array(0)
+    ::cDocumentRef   := ""
+    ::cFeedbackMode  := "HEADER"
+    ::cPenColor      := "#0d6efd"
+    ::cSignerName    := ""
+    ::cSubtitle      := cSubtitle
+    ::cTitle         := cTitle
+    ::nHeight        := 180
+    ::nPenWidth      := 2.5
+    ::nWidth         := 560
+
+    _Super:New()
+    ::AddClass("fwwebex-signature card shadow-sm border-0")
+return(self)
+
+method SetTitle(cTitle,cSubtitle) class WebExSignature
+    paramtype 1 var cTitle    as character
+    paramtype 2 var cSubtitle as character optional default ::cSubtitle
+    ::cTitle    := cTitle
+    ::cSubtitle := cSubtitle
+return(self)
+
+method SetCanvasSize(nWidth,nHeight) class WebExSignature
+    paramtype 1 var nWidth  as numeric
+    paramtype 2 var nHeight as numeric
+    ::nWidth  := Max(200,nWidth)
+    ::nHeight := Max(100,nHeight)
+return(self)
+
+method SetPenStyle(cColor,nWidth) class WebExSignature
+    paramtype 1 var cColor as character optional default ::cPenColor
+    paramtype 2 var nWidth as numeric   optional default ::nPenWidth
+    ::cPenColor := cColor
+    ::nPenWidth := Max(1,nWidth)
+return(self)
+
+method SetSignerInfo(cSignerName,cDocumentRef) class WebExSignature
+    paramtype 1 var cSignerName  as character
+    paramtype 2 var cDocumentRef as character optional default ::cDocumentRef
+    ::cSignerName  := cSignerName
+    ::cDocumentRef := cDocumentRef
+return(self)
+
+method SetFeedbackMode(cMode) class WebExSignature
+    local cNorm as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm $ "HEADER|FOOTER|NONE")
+        ::cFeedbackMode := cNorm
+    endif
+return(self)
+
+method AddReloadTarget(cTargetID) class WebExSignature
+    paramtype 1 var cTargetID as character
+    if (!Empty(cTargetID))
+        aAdd(::aReloadTargets,AllTrim(cTargetID))
+    endif
+return(self)
+
+method SetOnSave(bOnSave) class WebExSignature
+    paramtype 1 var bOnSave as block
+    ::bOnSave := bOnSave
+return(self)
+
+method SetOnClear(bOnClear) class WebExSignature
+    paramtype 1 var bOnClear as block
+    ::bOnClear := bOnClear
+return(self)
+
+method Activate() class WebExSignature
+    WebExBrowseDispatcher():Register(self)
+return(self)
+
+method HandleSignatureRequest(jRequest) class WebExSignature
+    local cAction  := "" as character
+    local cDataUrl := "" as character
+    local cSigner  := "" as character
+    local jRes     := JSONObject():New() as json
+    local xRet     as variant
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("action") .and. ValType(jRequest["action"]) == "C")
+        cAction := Upper(AllTrim(jRequest["action"]))
+    endif
+    if (jRequest:HasProperty("dataUrl") .and. ValType(jRequest["dataUrl"]) == "C")
+        cDataUrl := jRequest["dataUrl"]
+    endif
+    if (jRequest:HasProperty("signerName") .and. ValType(jRequest["signerName"]) == "C")
+        cSigner := AllTrim(jRequest["signerName"])
+    endif
+
+    jRes["ok"] := .T.
+
+    do case
+        case (cAction == "SAVE")
+            if (Empty(cDataUrl))
+                jRes["ok"]    := .F.
+                jRes["error"] := "Assinatura vazia. Desenhe antes de confirmar."
+                return(jRes)
+            endif
+            if (ValType(::bOnSave) == "B")
+                xRet := Eval(::bOnSave,self,cDataUrl,cSigner,jRequest)
+                if (ValType(xRet) == "L")
+                    jRes["ok"] := xRet
+                elseif (ValType(xRet) == "J")
+                    FreeObj(@jRes)
+                    jRes := xRet
+                endif
+            endif
+            if (jRes["ok"] .and. !jRes:HasProperty("message"))
+                jRes["message"] := "Assinatura registrada com sucesso (" + AllTrim(Str(Len(cDataUrl))) + " bytes)."
+            endif
+            if (!jRes:HasProperty("reloadTargets") .and. Len(::aReloadTargets) > 0)
+                jRes["reloadTargets"] := ::aReloadTargets
+            endif
+
+        case (cAction == "CLEAR")
+            if (ValType(::bOnClear) == "B")
+                Eval(::bOnClear,self,jRequest)
+            endif
+            jRes["message"] := "Quadro de assinatura limpo."
+
+        otherwise
+            jRes["ok"]    := .F.
+            jRes["error"] := "Acao invalida em WebExSignature: " + cAction
+    end case
+return(jRes)
+
+method RenderHTML() class WebExSignature
+    local cCanvasID  as character
+    local cID        as character
+    local cSignerID  as character
+    local jCfg       := JSONObject():New() as json
+    local oActions   as object
+    local oBody      as object
+    local oBtnClear  as object
+    local oBtnSave   as object
+    local oCanvas    as object
+    local oFeedback  as object
+    local oHeader    as object
+    local oLblSigner as object
+    local oScript    as object
+    local oSigner    as object
+    local oSub       as object
+    local oTitleEl   as object
+    local oTitleWrap as object
+
+    ::Activate()
+
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+    endif
+    cCanvasID := cID + "_canvas"
+    cSignerID := cID + "_signer"
+
+    ::CleanChildren()
+
+    oHeader := WebExDiv():New()
+    oHeader:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2")
+
+    oTitleWrap := WebExDiv():New()
+    oTitleEl := WebExControl():New("h6")
+    oTitleEl:AddClass("mb-0 fw-semibold")
+    oTitleEl:SetContent(::cTitle)
+    oTitleWrap:AddChild(oTitleEl)
+    if (!Empty(::cSubtitle))
+        oSub := WebExControl():New("div")
+        oSub:AddClass("small text-body-secondary")
+        oSub:SetContent(::cSubtitle)
+        oTitleWrap:AddChild(oSub)
+    endif
+    oHeader:AddChild(oTitleWrap)
+
+    oActions := WebExDiv():New()
+    oActions:AddClass("d-flex align-items-center gap-2")
+
+    oBtnClear := WebExControl():New("button")
+    oBtnClear:SetFixedID(cID + "_clear")
+    oBtnClear:SetAttr("type","button")
+    oBtnClear:AddClass("btn btn-sm btn-outline-secondary")
+    oBtnClear:SetContent("Limpar")
+
+    oBtnSave := WebExControl():New("button")
+    oBtnSave:SetFixedID(cID + "_save")
+    oBtnSave:SetAttr("type","button")
+    oBtnSave:AddClass("btn btn-sm btn-primary")
+    oBtnSave:SetContent("Confirmar Assinatura")
+
+    oActions:AddChild(oBtnClear)
+    oActions:AddChild(oBtnSave)
+    oHeader:AddChild(oActions)
+    ::AddChild(oHeader)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body py-3")
+
+    if (::cFeedbackMode == "HEADER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cID + "_feedback")
+        oBody:AddChild(oFeedback)
+    endif
+
+    oLblSigner := WebExLabel():New(cSignerID,"Nome do Signatario / Recebedor")
+    oLblSigner:AddClass("small fw-semibold mb-1")
+    oSigner := WebExControl():New("input")
+    oSigner:SetFixedID(cSignerID)
+    oSigner:SetAttr("type","text")
+    oSigner:SetAttr("value",::cSignerName)
+    oSigner:SetAttr("placeholder","Informe o nome completo...")
+    oSigner:AddClass("form-control form-control-sm mb-3")
+
+    oBody:AddChild(oLblSigner)
+    oBody:AddChild(oSigner)
+
+    oCanvas := WebExControl():New("canvas")
+    oCanvas:SetFixedID(cCanvasID)
+    oCanvas:SetAttr("width",AllTrim(Str(::nWidth)))
+    oCanvas:SetAttr("height",AllTrim(Str(::nHeight)))
+    oCanvas:AddClass("fwwebex-signature-canvas w-100 rounded-3")
+
+    WITH OBJECT WebExDiv():New()
+        .:self:AddClass("fwwebex-signature-wrap")
+        .:self:AddChild(oCanvas)
+        oBody:AddChild(.:self)
+    END OBJECT
+
+    if (::cFeedbackMode == "FOOTER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cID + "_feedback")
+        oFeedback:AddClass("mt-2")
+        oBody:AddChild(oFeedback)
+    endif
+
+    ::AddChild(oBody)
+    ::AddChild(::__StyleTag())
+
+    jCfg["id"]            := cID
+    jCfg["canvasId"]      := cCanvasID
+    jCfg["signerId"]      := cSignerID
+    jCfg["penColor"]      := ::cPenColor
+    jCfg["penWidth"]      := ::nPenWidth
+    jCfg["documentRef"]   := ::cDocumentRef
+    jCfg["reloadTargets"] := ::aReloadTargets
+
+    oScript := WebExScript():New()
+    oScript:SetContent(::__RuntimeScript() + CRLF + ;
+        "(function(){ var cfg = " + jCfg:ToJSON() + "; " + ;
+        "if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', function(){ window.FWWebEx.Signature.mount(cfg); }); } " + ;
+        "else { window.FWWebEx.Signature.mount(cfg); } })();")
+    ::AddChild(oScript)
+
+    FreeObj(@jCfg)
+return(_Super:RenderHTML())
+
+method __StyleTag() class WebExSignature
+    local cCSS as character
+    local oStyle := WebExControl():New("style") as object
+
+    cCSS := ;
+        ".fwwebex-signature, .fwwebex-signature .card-header, .fwwebex-signature h6 { color: var(--totvs-text, var(--bs-body-color, inherit)) !important; }" + CRLF + ;
+        ".fwwebex-signature-canvas { display: block; border: 2px dashed var(--bs-border-color, #adb5bd); background: var(--bs-tertiary-bg, rgba(128,128,128,0.05)); touch-action: none; cursor: crosshair; max-height: 240px; }"
+
+    oStyle:SetContent(cCSS)
+return(oStyle)
+
+method __RuntimeScript() class WebExSignature
+    local cJS as character
+
+    beginContent var cJS
+window.FWWebEx = window.FWWebEx || {};
+window.FWWebEx.Signature = window.FWWebEx.Signature || (function(){
+    const instances = {};
+    let reqSeq = 0;
+    function esc(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function showFeedback(id, ok, msg){
+        const slot = document.getElementById(id + '_feedback');
+        if (!slot || !msg) return;
+        const cls = ok ? 'alert-success' : 'alert-danger';
+        slot.innerHTML = '<div class="alert ' + cls + ' alert-dismissible fade show py-2 px-3 small mb-2" role="alert">' + esc(msg) + '<button type="button" class="btn-close py-2" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+    }
+    function sendSignature(id, action, payload){
+        const bridge = window.FWWebEx && window.FWWebEx.TWebChannel;
+        if (!bridge) return Promise.resolve({ ok: false, error: 'TWebChannel indisponivel' });
+        const reqId = 'sig_' + (++reqSeq) + '_' + Date.now();
+        const msg = Object.assign({ id: reqId, targetId: id, browseId: id, action: action }, payload || {});
+        return new Promise(function(resolve){
+            let settled = false;
+            const unsub = bridge.onAdvplToJs(function(evt, raw){
+                if (evt !== 'FWWEBEX_SIGNATURE_SAVE_RESULT') return;
+                let data = {};
+                try { data = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch(_) { return; }
+                if (data.id !== reqId) return;
+                settled = true;
+                if (typeof unsub === 'function') unsub();
+                resolve(data);
+            });
+            setTimeout(function(){ if (!settled) { settled = true; if (typeof unsub === 'function') unsub(); resolve({ ok: false, error: 'Timeout' }); } }, 15000);
+            bridge.send('FWWEBEX_SIGNATURE_SAVE', JSON.stringify(msg));
+        });
+    }
+    function clearCanvas(id){
+        const inst = instances[id];
+        if (!inst || !inst.canvas) return;
+        const ctx = inst.ctx;
+        if (ctx) ctx.clearRect(0, 0, inst.canvas.width, inst.canvas.height);
+        inst.hasStroke = false;
+    }
+    function saveSignature(id){
+        const inst = instances[id];
+        if (!inst) return Promise.resolve({ ok: false });
+        if (!inst.hasStroke) {
+            showFeedback(id, false, 'Desenhe a assinatura antes de confirmar.');
+            return Promise.resolve({ ok: false, error: 'Assinatura vazia' });
+        }
+        const signerEl = document.getElementById(inst.cfg.signerId || (id + '_signer'));
+        const signerName = signerEl ? String(signerEl.value || '').trim() : '';
+        const dataUrl = inst.canvas && typeof inst.canvas.toDataURL === 'function' ? inst.canvas.toDataURL('image/png') : '';
+        return sendSignature(id, 'SAVE', { signerName: signerName, documentRef: inst.cfg.documentRef || '', dataUrl: dataUrl }).then(function(r){
+            if (r && r.message) showFeedback(id, !!r.ok, r.message);
+            if (r && !r.ok && r.error) showFeedback(id, false, r.error);
+            const targets = (r && Array.isArray(r.reloadTargets) ? r.reloadTargets : inst.cfg.reloadTargets) || [];
+            if (targets.length && window.FWWebEx && window.FWWebEx.Browse && typeof window.FWWebEx.Browse.reloadTargets === 'function') {
+                window.FWWebEx.Browse.reloadTargets(targets);
+            }
+            return r;
+        });
+    }
+    function mount(cfg){
+        if (!cfg || !cfg.id) return;
+        const canvas = document.getElementById(cfg.canvasId || (cfg.id + '_canvas'));
+        const ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+        const inst = { cfg: cfg, canvas: canvas, ctx: ctx, drawing: false, hasStroke: false };
+        instances[cfg.id] = inst;
+        if (canvas && ctx) {
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = cfg.penColor || '#0d6efd';
+            ctx.lineWidth = Number(cfg.penWidth || 2.5);
+            const getPos = function(ev){
+                const rect = canvas.getBoundingClientRect();
+                const pt = ev.touches && ev.touches[0] ? ev.touches[0] : ev;
+                const sx = rect.width ? (canvas.width / rect.width) : 1;
+                const sy = rect.height ? (canvas.height / rect.height) : 1;
+                return { x: (pt.clientX - rect.left) * sx, y: (pt.clientY - rect.top) * sy };
+            };
+            const start = function(ev){
+                inst.drawing = true;
+                inst.hasStroke = true;
+                const p = getPos(ev);
+                ctx.beginPath();
+                ctx.moveTo(p.x, p.y);
+            };
+            const move = function(ev){
+                if (!inst.drawing) return;
+                if (ev.cancelable) ev.preventDefault();
+                const p = getPos(ev);
+                ctx.lineTo(p.x, p.y);
+                ctx.stroke();
+            };
+            const end = function(){ inst.drawing = false; };
+            canvas.addEventListener('pointerdown', start);
+            canvas.addEventListener('pointermove', move);
+            canvas.addEventListener('pointerup', end);
+            canvas.addEventListener('pointerleave', end);
+        }
+        const clrBtn = document.getElementById(cfg.id + '_clear');
+        const savBtn = document.getElementById(cfg.id + '_save');
+        if (clrBtn) clrBtn.addEventListener('click', function(){ clearCanvas(cfg.id); });
+        if (savBtn) savBtn.addEventListener('click', function(){ saveSignature(cfg.id); });
+    }
+    return { mount, clearCanvas, saveSignature, sendSignature };
+})();
+    endContent
+return(cJS)
+
+method Clean() class WebExSignature
+    local cID as character
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+    endif
+    WebExBrowseDispatcher():Unregister(cID)
+    FWFreeArray(@::aReloadTargets)
+return(_Super:Clean())

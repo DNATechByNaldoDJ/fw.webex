@@ -1,4 +1,4 @@
-# FWWebEx.Browse (Fases 1 a 9)
+# FWWebEx.Browse (Fases 1 a 10)
 
 Portabilidade Web das classes de visualização e BI do TOTVS Protheus (`FWBrowse`, `FWFormBrowse`, `FWMBrowse`, `FWMarkBrowse`, `FWBrwRelation`, `FWLayer`, `FWFilter`, `FWSeek`, `FWLegend`, `FWFormView`, `FWChart`, `APWizard`/`FWStepWiz`, `FWCalend`, `DBTree` e `Kanban`) construída sobre [DNATechByNaldoDJ/fw.webex](https://github.com/DNATechByNaldoDJ/fw.webex) via `TWebEngine` + `TWebChannel` (`JSToAdvPL`), sem dependência de REST.
 
@@ -26,9 +26,14 @@ Portabilidade Web das classes de visualização e BI do TOTVS Protheus (`FWBrows
   - `WebExGantt` (`../../core/component/fw.webex.gantt.tlpp`): cronograma PCP/projetos 100% offline com barras proporcionais, dependências, reagendamento via `TWebChannel` e recarga de `WebExBrowse` — [Exemplo 054](../../tests/fw.webex.examples/054/README.md) e [Exemplo 056 (Abas)](../../tests/fw.webex.examples/056/README.md).
   - `WebExPivot` (`../../core/component/fw.webex.pivot.tlpp`): tabela dinâmica offline com troca de dimensões/medidas, agregadores (`SUM`/`COUNT`/`AVG`/`MIN`/`MAX`), CSV e drill-down para `WebExBrowse` — [Exemplo 055](../../tests/fw.webex.examples/055/README.md) e [Exemplo 057 (Abas)](../../tests/fw.webex.examples/057/README.md).
 
+- **Fase 10 — Relatórios, Alçadas & Assinatura Digital (`core/component/`):**
+  - `WebExReport` (`../../core/component/fw.webex.report.tlpp`): relatório corporativo offline (`TReport`/`FWMsPrinter`) com faixa de KPIs, múltiplas seções com totalizadores, filtro instantâneo, `@media print` e auditoria via `TWebChannel` — [Exemplo 058](../../tests/fw.webex.examples/058/README.md).
+  - `WebExApproval` (`../../core/component/fw.webex.approval.tlpp`): fluxo visual de alçadas (`SCR`/`MATA094`) por níveis hierárquicos com aprovação/rejeição, justificativa obrigatória (`WebExLabel` + input) e recarga de `WebExBrowse` — [Exemplo 059](../../tests/fw.webex.examples/059/README.md).
+  - `WebExSignature` (`../../core/component/fw.webex.signature.tlpp`): quadro `<canvas>` HTML5 100% offline (mouse/caneta/toque), validação contra envio vazio e envio de PNG Base64 via `TWebChannel` — [Exemplo 060](../../tests/fw.webex.examples/060/README.md).
+
 ## Auditoria & Testes Automatizados (Node.js)
 
-Execute o validador completo do repositório (checagens estáticas + 77 testes de contrato):
+Execute o validador completo do repositório (checagens estáticas + 83 testes de contrato):
 
 ```bash
 node scripts/check-fwwebex.mjs

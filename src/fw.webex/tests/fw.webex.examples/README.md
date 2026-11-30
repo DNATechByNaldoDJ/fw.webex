@@ -32,6 +32,9 @@ Todos os exemplos oficiais do **fw.webex** estão organizados por pasta numéric
 | `055` | Fase 9 | `WebExPivot` (Tabela Dinamica / Cubo BI Offline) + `WebExBrowse` | [README](./055/README.md) | [`fw.webex.example.055.tlpp`](./055/fw.webex.example.055.tlpp) |
 | `056` | Fase 9 | `WebExGantt` + Carteira SC2 em Abas (`WebExTabs`) | [README](./056/README.md) | [`fw.webex.example.056.tlpp`](./056/fw.webex.example.056.tlpp) |
 | `057` | Fase 9 | `WebExPivot` + Detalhamento em Abas (`WebExTabs`) | [README](./057/README.md) | [`fw.webex.example.057.tlpp`](./057/fw.webex.example.057.tlpp) |
+| `058` | Fase 10 | `WebExReport` (Relatorio Corporativo / Print Preview `TReport`) + Auditoria | [README](./058/README.md) | [`fw.webex.example.058.tlpp`](./058/fw.webex.example.058.tlpp) |
+| `059` | Fase 10 | `WebExApproval` (Alcada de Aprovacao `SCR` / `MATA094`) + `WebExBrowse` | [README](./059/README.md) | [`fw.webex.example.059.tlpp`](./059/fw.webex.example.059.tlpp) |
+| `060` | Fase 10 | `WebExSignature` (Assinatura Digital Canvas PNG Base64) + `WebExBrowse` | [README](./060/README.md) | [`fw.webex.example.060.tlpp`](./060/fw.webex.example.060.tlpp) |
 
 ## Demais Categorias (`001` a `037`)
 

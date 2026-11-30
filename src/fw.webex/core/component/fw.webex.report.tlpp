@@ -1,0 +1,949 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExReport - Relatorio Corporativo e Espelho de Impressao Offline (TReport / FWMsPrinter Web)
+100% HTML/CSS/JS puro (zero CDN externo), agrupamento (TRGroup), colunas ricas (TRColumn),
+logo/imagens, codigo de barras, marca d'agua, zoom (TPreview), CSV/Excel, PDF Blob e @page/@media print.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+
+class WebExReport from WebExDiv
+
+    public data aReloadTargets   as array
+    public data aSections        as array
+    public data aSummary         as array
+    public data bOnAction        as codeblock
+    public data cBarcodeFormat   as character
+    public data cBarcodeValue    as character
+    public data cBranch          as character
+    public data cCompany         as character
+    public data cFeedbackMode    as character
+    public data cFooterText      as character
+    public data cLogoSrc         as character
+    public data cOrientation     as character
+    public data cReportCode      as character
+    public data cReportFileName  as character
+    public data cSubtitle        as character
+    public data cTitle           as character
+    public data cUser            as character
+    public data cWatermark       as character
+    public data lEnablePDFExport as logical
+
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method SetTitle(cTitle as character,cSubtitle as character) as object
+    public method SetCompanyInfo(cCompany as character,cBranch as character,cReportCode as character,cUser as character) as object
+    public method SetFooterText(cFooter as character) as object
+    public method SetOrientation(cOrient as character) as object
+    public method SetFeedbackMode(cMode as character) as object
+    public method SetReportFileName(cFileName as character) as object
+    public method GetReportFileName() as character
+    public method SetLogo(cLogoSrc as character) as object
+    public method SetLogoFromRPO(cResName as character,cMimeType as character) as object
+    public method SetBarcode(cValue as character,cFormat as character) as object
+    public method SetWatermark(cWatermark as character) as object
+    public method SetEnablePDFExport(lEnable as logical) as object
+
+    public method AddSummaryItem(cLabel as character,cValue as character,cColor as character) as object
+    public method AddSection(cSectionID as character,cTitle as character,aColumns as array,aRows as array,jTotals as json,jOptions as json) as object
+    public method AddReloadTarget(cTargetID as character) as object
+    public method SetOnAction(bOnAction as codeblock) as object
+
+    public method Activate() as object
+    public method HandleReportRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExReport
+    paramtype 1 var cTitle    as character optional default "Relatorio Gerencial"
+    paramtype 2 var cSubtitle as character optional default ""
+
+    ::aReloadTargets   := Array(0)
+    ::aSections        := Array(0)
+    ::aSummary         := Array(0)
+    ::cBarcodeFormat   := "CODE128"
+    ::cBarcodeValue    := ""
+    ::cBranch          := "01"
+    ::cCompany         := "Empresa Padrao"
+    ::cFeedbackMode    := "HEADER"
+    ::cFooterText      := "Documento gerado offline via FWWebEx.Report"
+    ::cLogoSrc         := ""
+    ::cOrientation     := "PORTRAIT"
+    ::cReportCode      := "RPT001"
+    ::cReportFileName  := "FWWebExReport_" + Lower(UUIDRandomSeq())
+    ::cSubtitle        := cSubtitle
+    ::cTitle           := cTitle
+    ::cUser            := "Protheus"
+    ::cWatermark       := ""
+    ::lEnablePDFExport := .F.
+
+    _Super:New()
+    ::AddClass("fwwebex-report card shadow-sm border-0")
+return(self)
+
+method SetTitle(cTitle,cSubtitle) class WebExReport
+    paramtype 1 var cTitle    as character
+    paramtype 2 var cSubtitle as character optional default ::cSubtitle
+    ::cTitle    := cTitle
+    ::cSubtitle := cSubtitle
+return(self)
+
+method SetCompanyInfo(cCompany,cBranch,cReportCode,cUser) class WebExReport
+    paramtype 1 var cCompany    as character optional default ::cCompany
+    paramtype 2 var cBranch     as character optional default ::cBranch
+    paramtype 3 var cReportCode as character optional default ::cReportCode
+    paramtype 4 var cUser       as character optional default ::cUser
+    ::cCompany    := cCompany
+    ::cBranch     := cBranch
+    ::cReportCode := cReportCode
+    ::cUser       := cUser
+return(self)
+
+method SetFooterText(cFooter) class WebExReport
+    paramtype 1 var cFooter as character
+    ::cFooterText := cFooter
+return(self)
+
+method SetOrientation(cOrient) class WebExReport
+    local cNorm as character
+    paramtype 1 var cOrient as character
+    cNorm := Upper(AllTrim(cOrient))
+    if (cNorm $ "PORTRAIT|LANDSCAPE")
+        ::cOrientation := cNorm
+    endif
+return(self)
+
+method SetFeedbackMode(cMode) class WebExReport
+    local cNorm as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm $ "HEADER|FOOTER|NONE")
+        ::cFeedbackMode := cNorm
+    endif
+return(self)
+
+method SetReportFileName(cFileName) class WebExReport
+    paramtype 1 var cFileName as character
+    if (!Empty(cFileName))
+        ::cReportFileName := AllTrim(cFileName)
+    endif
+return(self)
+
+method GetReportFileName() class WebExReport
+return(::cReportFileName)
+
+method SetLogo(cLogoSrc) class WebExReport
+    paramtype 1 var cLogoSrc as character
+    ::cLogoSrc := AllTrim(cLogoSrc)
+return(self)
+
+method SetLogoFromRPO(cResName,cMimeType) class WebExReport
+    local cRaw as character
+    paramtype 1 var cResName  as character
+    paramtype 2 var cMimeType as character optional default "image/png"
+    cRaw := GetApoRes(AllTrim(cResName))
+    if (!Empty(cRaw))
+        ::cLogoSrc := "data:" + AllTrim(cMimeType) + ";base64," + Encode64(cRaw)
+    endif
+return(self)
+
+method SetBarcode(cValue,cFormat) class WebExReport
+    paramtype 1 var cValue  as character
+    paramtype 2 var cFormat as character optional default "CODE128"
+    ::cBarcodeValue  := AllTrim(cValue)
+    ::cBarcodeFormat := Upper(AllTrim(cFormat))
+return(self)
+
+method SetWatermark(cWatermark) class WebExReport
+    paramtype 1 var cWatermark as character
+    ::cWatermark := AllTrim(cWatermark)
+return(self)
+
+method SetEnablePDFExport(lEnable) class WebExReport
+    paramtype 1 var lEnable as logical
+    ::lEnablePDFExport := lEnable
+return(self)
+
+method AddSummaryItem(cLabel,cValue,cColor) class WebExReport
+    local jSum := JSONObject():New() as json
+    paramtype 1 var cLabel as character
+    paramtype 2 var cValue as character
+    paramtype 3 var cColor as character optional default "#0d6efd"
+    jSum["label"] := cLabel
+    jSum["value"] := cValue
+    jSum["color"] := cColor
+    aAdd(::aSummary,jSum)
+return(self)
+
+method AddSection(cSectionID,cTitle,aColumns,aRows,jTotals,jOptions) class WebExReport
+    local jSec := JSONObject():New() as json
+    paramtype 1 var cSectionID as character
+    paramtype 2 var cTitle     as character
+    paramtype 3 var aColumns   as array
+    paramtype 4 var aRows      as array
+    paramtype 5 var jTotals    as json optional
+    paramtype 6 var jOptions   as json optional
+
+    jSec["id"]      := AllTrim(cSectionID)
+    jSec["title"]   := cTitle
+    jSec["columns"] := aClone(aColumns)
+    jSec["rows"]    := aClone(aRows)
+    if (ValType(jTotals) == "J")
+        jSec["totals"] := jTotals
+    endif
+    if (ValType(jOptions) == "J")
+        if (jOptions:HasProperty("groupBy"))
+            jSec["groupBy"] := jOptions["groupBy"]
+        endif
+        if (jOptions:HasProperty("groupLabel"))
+            jSec["groupLabel"] := jOptions["groupLabel"]
+        endif
+        if (jOptions:HasProperty("ejectOnGroup"))
+            jSec["ejectOnGroup"] := jOptions["ejectOnGroup"]
+        endif
+    endif
+    aAdd(::aSections,jSec)
+return(self)
+
+method AddReloadTarget(cTargetID) class WebExReport
+    paramtype 1 var cTargetID as character
+    if (!Empty(cTargetID))
+        aAdd(::aReloadTargets,AllTrim(cTargetID))
+    endif
+return(self)
+
+method SetOnAction(bOnAction) class WebExReport
+    paramtype 1 var bOnAction as block
+    ::bOnAction := bOnAction
+return(self)
+
+method Activate() class WebExReport
+    WebExBrowseDispatcher():Register(self)
+return(self)
+
+method HandleReportRequest(jRequest) class WebExReport
+    local jRes := JSONObject():New() as json
+    local xRet as variant
+
+    paramtype 1 var jRequest as json
+    jRes["ok"] := .T.
+
+    if (ValType(::bOnAction) == "B")
+        xRet := Eval(::bOnAction,self,jRequest)
+        if (ValType(xRet) == "L")
+            jRes["ok"] := xRet
+        elseif (ValType(xRet) == "J")
+            FreeObj(@jRes)
+            jRes := xRet
+        endif
+    endif
+    if (!jRes:HasProperty("reloadTargets") .and. Len(::aReloadTargets) > 0)
+        jRes["reloadTargets"] := ::aReloadTargets
+    endif
+return(jRes)
+
+method RenderHTML() class WebExReport
+    local cBarcodeJS := "" as character
+    local cCanvasJS  := "" as character
+    local cID        as character
+    local cInitJS    as character
+    local cPDFJS     := "" as character
+    local jCfg       := JSONObject():New() as json
+    local lHasBarLib := .F. as logical
+    local lHasPdfLib := .F. as logical
+    local oBarScr    as object
+    local oBody      as object
+    local oBtnCsv    as object
+    local oBtnPdf    as object
+    local oBtnPrint  as object
+    local oBtnSync   as object
+    local oCanvasScr as object
+    local oControls  as object
+    local oFeedback  as object
+    local oHeader    as object
+    local oHost      as object
+    local oOpt       as object
+    local oPdfScr    as object
+    local oScript    as object
+    local oSearch    as object
+    local oSub       as object
+    local oTitleEl   as object
+    local oTitleWrap as object
+    local oZoom      as object
+
+    ::Activate()
+
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+    endif
+
+    ::CleanChildren()
+
+    if (::lEnablePDFExport)
+        cCanvasJS := GetApoRes("html2canvas.min.js")
+        cPDFJS    := GetApoRes("jspdf.umd.min.js")
+        lHasPdfLib := (!Empty(cCanvasJS) .and. !Empty(cPDFJS))
+    endif
+    if (!Empty(::cBarcodeValue))
+        cBarcodeJS := GetApoRes("jsbarcode.all.min.js")
+        lHasBarLib := !Empty(cBarcodeJS)
+    endif
+
+    oHeader := WebExDiv():New()
+    oHeader:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 fwwebex-report-noprint")
+
+    oTitleWrap := WebExDiv():New()
+    oTitleEl := WebExControl():New("h6")
+    oTitleEl:AddClass("mb-0 fw-semibold")
+    oTitleEl:SetContent(::cTitle)
+    oTitleWrap:AddChild(oTitleEl)
+    if (!Empty(::cSubtitle))
+        oSub := WebExControl():New("small")
+        oSub:AddClass("text-body-secondary d-block")
+        oSub:SetContent(::cSubtitle)
+        oTitleWrap:AddChild(oSub)
+    endif
+    oHeader:AddChild(oTitleWrap)
+
+    oControls := WebExDiv():New()
+    oControls:AddClass("d-flex flex-wrap align-items-center gap-2")
+
+    oSearch := WebExControl():New("input")
+    oSearch:SetFixedID(cID + "_search")
+    oSearch:SetAttr("type","search")
+    oSearch:SetAttr("placeholder","Filtrar secao ou linha...")
+    oSearch:SetAttr("aria-label","Filtrar linhas do relatorio")
+    oSearch:AddClass("form-control form-control-sm")
+    oSearch:SetAttr("style","width: 175px;")
+
+    oZoom := WebExControl():New("select")
+    oZoom:SetFixedID(cID + "_zoom")
+    oZoom:SetAttr("aria-label","Zoom do relatorio")
+    oZoom:AddClass("form-select form-select-sm")
+    oZoom:SetAttr("style","width: 88px;")
+    oOpt := WebExControl():New("option") ; oOpt:SetAttr("value","0.75") ; oOpt:SetContent("75%")  ; oZoom:AddChild(oOpt)
+    oOpt := WebExControl():New("option") ; oOpt:SetAttr("value","1")    ; oOpt:SetAttr("selected","selected") ; oOpt:SetContent("100%") ; oZoom:AddChild(oOpt)
+    oOpt := WebExControl():New("option") ; oOpt:SetAttr("value","1.25") ; oOpt:SetContent("125%") ; oZoom:AddChild(oOpt)
+
+    oBtnCsv := WebExControl():New("button")
+    oBtnCsv:SetFixedID(cID + "_csv")
+    oBtnCsv:SetAttr("type","button")
+    oBtnCsv:AddClass("btn btn-sm btn-outline-info")
+    oBtnCsv:SetContent("Excel / CSV")
+
+    oBtnSync := WebExControl():New("button")
+    oBtnSync:SetFixedID(cID + "_sync")
+    oBtnSync:SetAttr("type","button")
+    oBtnSync:AddClass("btn btn-sm btn-outline-secondary")
+    oBtnSync:SetContent("Registrar Impressao")
+
+    oBtnPrint := WebExControl():New("button")
+    oBtnPrint:SetFixedID(cID + "_print")
+    oBtnPrint:SetAttr("type","button")
+    oBtnPrint:AddClass("btn btn-sm btn-primary")
+    oBtnPrint:SetContent("Imprimir / PDF")
+
+    oControls:AddChild(oSearch)
+    oControls:AddChild(oZoom)
+    oControls:AddChild(oBtnCsv)
+    oControls:AddChild(oBtnSync)
+    oControls:AddChild(oBtnPrint)
+
+    if (lHasPdfLib)
+        oBtnPdf := WebExControl():New("button")
+        oBtnPdf:SetFixedID(cID + "_pdf")
+        oBtnPdf:SetAttr("type","button")
+        oBtnPdf:AddClass("btn btn-sm btn-outline-success")
+        oBtnPdf:SetContent("Exportar PDF (Blob)")
+        oControls:AddChild(oBtnPdf)
+    endif
+
+    oHeader:AddChild(oControls)
+    ::AddChild(oHeader)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body py-3")
+
+    if (::cFeedbackMode == "HEADER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cID + "_feedback")
+        oFeedback:AddClass("fwwebex-report-noprint")
+        oBody:AddChild(oFeedback)
+    endif
+
+    oHost := WebExDiv():New()
+    oHost:SetFixedID(cID + "_host")
+    oHost:AddClass("fwwebex-report-sheet")
+    oBody:AddChild(oHost)
+
+    if (::cFeedbackMode == "FOOTER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cID + "_feedback")
+        oFeedback:AddClass("mt-2 fwwebex-report-noprint")
+        oBody:AddChild(oFeedback)
+    endif
+
+    ::AddChild(oBody)
+    ::AddChild(::__StyleTag())
+
+    if (lHasBarLib)
+        oBarScr := WebExScript():New()
+        oBarScr:SetExternalAssets(.T.)
+        oBarScr:SetContent(cBarcodeJS)
+        ::AddChild(oBarScr)
+    endif
+
+    if (lHasPdfLib)
+        oCanvasScr := WebExScript():New()
+        oCanvasScr:SetExternalAssets(.T.)
+        oCanvasScr:SetContent(cCanvasJS)
+        ::AddChild(oCanvasScr)
+
+        oPdfScr := WebExScript():New()
+        oPdfScr:SetExternalAssets(.T.)
+        oPdfScr:SetContent(cPDFJS)
+        ::AddChild(oPdfScr)
+    endif
+
+    jCfg["id"]              := cID
+    jCfg["title"]           := ::cTitle
+    jCfg["subtitle"]        := ::cSubtitle
+    jCfg["company"]         := ::cCompany
+    jCfg["branch"]          := ::cBranch
+    jCfg["reportCode"]      := ::cReportCode
+    jCfg["reportFileName"]  := ::cReportFileName
+    jCfg["logoSrc"]         := ::cLogoSrc
+    jCfg["barcodeValue"]    := ::cBarcodeValue
+    jCfg["barcodeFormat"]   := ::cBarcodeFormat
+    jCfg["watermark"]       := ::cWatermark
+    jCfg["user"]            := ::cUser
+    jCfg["footerText"]      := ::cFooterText
+    jCfg["orientation"]     := ::cOrientation
+    jCfg["enablePdfExport"] := lHasPdfLib
+    jCfg["summary"]         := ::aSummary
+    jCfg["sections"]        := ::aSections
+    jCfg["reloadTargets"]   := ::aReloadTargets
+
+    beginContent var cInitJS
+(function(){
+    var cfg = __CFG_OBJ__;
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function(){ window.FWWebEx.Report.mount(cfg); });
+    } else {
+        window.FWWebEx.Report.mount(cfg);
+    }
+})();
+    endContent
+    cInitJS := StrTran(cInitJS,"__CFG_OBJ__",StrTran(JSONObjectTools():ToJSObjectString(jCfg),"</","<\/"))
+
+    oScript := WebExScript():New()
+    oScript:SetContent(::__RuntimeScript() + CRLF + cInitJS)
+    ::AddChild(oScript)
+
+    FreeObj(@jCfg)
+return(_Super:RenderHTML())
+
+method __StyleTag() class WebExReport
+    local cCSS      as character
+    local cPageSize as character
+    local oStyle    := WebExControl():New("style") as object
+
+    cPageSize := if(Upper(AllTrim(::cOrientation)) == "PORTRAIT","A4 portrait","A4 landscape")
+
+    beginContent var cCSS
+@page {
+  size: __PAGE_SIZE__;
+  margin: 18mm 12mm 15mm 12mm;
+  @bottom-right { content: "Pag. " counter(page) " / " counter(pages); font-size: 9pt; color: #495057; }
+}
+.fwwebex-report, .fwwebex-report .card-header, .fwwebex-report h1, .fwwebex-report h2, .fwwebex-report h3, .fwwebex-report h4, .fwwebex-report h5, .fwwebex-report h6 { color: var(--totvs-text, var(--bs-body-color, inherit)) !important; font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important; }
+.fwwebex-report-sheet { position: relative; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 0.5rem; padding: 1rem 1.25rem; background: var(--bs-body-bg, #ffffff); transform-origin: top left; }
+.fwwebex-report-watermark { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0; overflow: hidden; }
+.fwwebex-report-watermark span { font-size: 3.5rem; font-weight: 800; letter-spacing: 0.25rem; opacity: 0.06; transform: rotate(-28deg); text-transform: uppercase; white-space: nowrap; }
+.fwwebex-report-content { position: relative; z-index: 1; }
+.fwwebex-report-meta { border-bottom: 2px solid var(--bs-border-color, #dee2e6); padding-bottom: 0.75rem; margin-bottom: 1rem; }
+.fwwebex-report-logo { max-height: 46px; max-width: 170px; object-fit: contain; }
+[data-bs-theme="dark"] .fwwebex-report-logo { background: rgba(255,255,255,0.92); padding: 4px 10px; border-radius: 6px; }
+.fwwebex-report-barcode { max-height: 40px; max-width: 180px; }
+.fwwebex-report-kpi { border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 0.4rem; padding: 0.5rem 0.75rem; }
+.fwwebex-report-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; color: var(--totvs-text, var(--bs-body-color, inherit)); margin-bottom: 1rem; }
+.fwwebex-report-table th, .fwwebex-report-table td { border: 1px solid var(--bs-border-color, #dee2e6); padding: 0.4rem 0.6rem; }
+.fwwebex-report-table tbody tr:nth-child(even):not(.fwwebex-report-totals):not(.fwwebex-report-group-hdr):not(.fwwebex-report-group-tot) { background: rgba(128,128,128,0.04); }
+.fwwebex-report-group-hdr td { font-weight: 700; background: rgba(13,110,253,0.10); }
+.fwwebex-report-group-tot td { font-weight: 700; background: rgba(128,128,128,0.10); }
+.fwwebex-report-totals td { font-weight: 700; background: var(--bs-tertiary-bg, rgba(128,128,128,0.14)); }
+.fwwebex-report-prog { width: 100%; min-width: 72px; height: 14px; background: rgba(128,128,128,0.2); border-radius: 4px; overflow: hidden; position: relative; }
+.fwwebex-report-prog-bar { height: 100%; background: #0d6efd; color: #fff; font-size: 10px; line-height: 14px; text-align: center; font-weight: 700; }
+.fwwebex-report-cell-img { max-height: 28px; max-width: 80px; object-fit: contain; }
+@media print {
+  :root, html, body { color-scheme: light !important; background: #ffffff !important; background-color: #ffffff !important; }
+  html, body, main, .container, .container-fluid, .card, .card-body, .fwwebex-report, .fwwebex-report-sheet { background: #ffffff !important; background-color: #ffffff !important; color: #111111 !important; border: none !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; zoom: 1 !important; transform: none !important; width: 100% !important; font-size: 11.5px !important; line-height: 1.35 !important; }
+  .fwwebex-report-noprint, header, footer, nav, .btn, .alert { display: none !important; }
+  .fwwebex-report, .fwwebex-report * { color: #111111 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  .fwwebex-report .text-body-secondary { color: #495057 !important; }
+  .fwwebex-report-watermark { position: fixed !important; inset: 0 !important; }
+  .fwwebex-report-logo { background: transparent !important; padding: 0 !important; border-radius: 0 !important; }
+  .fwwebex-report-meta { display: flex !important; flex-wrap: nowrap !important; justify-content: space-between !important; align-items: center !important; gap: 0.75rem !important; font-size: 11.5px !important; border-bottom: 2px solid #495057 !important; padding-bottom: 0.5rem !important; margin-bottom: 0.65rem !important; break-inside: avoid; page-break-inside: avoid; }
+  .fwwebex-report-meta > div:first-child { flex: 1 1 auto !important; min-width: 0 !important; }
+  .fwwebex-report-meta > div:last-child { flex: 0 0 auto !important; }
+  .fwwebex-report-meta .fw-bold { font-size: 12px !important; }
+  .fwwebex-report-meta .small { font-size: 10.5px !important; line-height: 1.3 !important; }
+  .fwwebex-report-logo { max-height: 44px !important; max-width: 165px !important; }
+  .fwwebex-report-barcode { max-height: 36px !important; max-width: 170px !important; }
+  .fwwebex-report-kpis { display: flex !important; flex-wrap: nowrap !important; gap: 0.5rem !important; margin-bottom: 0.65rem !important; }
+  .fwwebex-report-kpis > div { flex: 1 1 0 !important; max-width: none !important; width: auto !important; padding: 0 !important; }
+  .fwwebex-report-kpi { background: #ffffff !important; border: 1px solid #ced4da !important; padding: 0.35rem 0.6rem !important; break-inside: avoid; page-break-inside: avoid; }
+  .fwwebex-report-section-title { break-after: avoid; page-break-after: avoid; }
+  .fwwebex-report-group-break { break-before: page; page-break-before: always; }
+  .fwwebex-report-group-hdr { break-after: avoid; page-break-after: avoid; }
+  .fwwebex-report-group-tot, .fwwebex-report-totals { break-before: avoid; page-break-before: avoid; }
+  .fwwebex-report-table { color: #111111 !important; font-size: 0.78rem !important; margin-bottom: 0.65rem !important; }
+  .fwwebex-report-table thead { display: table-header-group; }
+  .fwwebex-report-table tr { break-inside: avoid; page-break-inside: avoid; }
+  .fwwebex-report-table th, .fwwebex-report-table td { border: 1px solid #adb5bd !important; padding: 0.28rem 0.45rem !important; color: #111111 !important; background: #ffffff !important; }
+  .fwwebex-report-table thead th { background: #f1f3f5 !important; color: #111111 !important; font-weight: 700 !important; }
+  .fwwebex-report-group-hdr td { background: #e7f1ff !important; color: #111111 !important; }
+  .fwwebex-report-group-tot td { background: #f1f3f5 !important; color: #111111 !important; }
+  .fwwebex-report-totals td { background: #e9ecef !important; color: #111111 !important; font-weight: 700 !important; border-top: 2px solid #495057 !important; }
+  .fwwebex-report .badge { background: #495057 !important; color: #ffffff !important; }
+  .fwwebex-report .badge.text-bg-success { background: #198754 !important; color: #ffffff !important; }
+  .fwwebex-report .badge.text-bg-warning { background: #ffc107 !important; color: #111111 !important; }
+  .fwwebex-report .badge.text-bg-danger { background: #dc3545 !important; color: #ffffff !important; }
+  .fwwebex-report-prog { background: #e9ecef !important; border: 1px solid #ced4da !important; }
+  .fwwebex-report-prog-bar { background: #0d6efd !important; color: #ffffff !important; }
+}
+    endContent
+    cCSS := StrTran(cCSS,"__PAGE_SIZE__",cPageSize)
+
+    oStyle:SetContent(cCSS)
+return(oStyle)
+
+method __RuntimeScript() class WebExReport
+    local cJS as character
+
+    beginContent var cJS
+window.FWWebEx = window.FWWebEx || {};
+window.FWWebEx.Report = window.FWWebEx.Report || (function(){
+    const instances = {};
+    const objectURLs = [];
+    let reqSeq = 0;
+    function esc(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function paint(){
+        return new Promise(function(resolve){
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(function(){ requestAnimationFrame(resolve); });
+            } else {
+                setTimeout(resolve, 16);
+            }
+        });
+    }
+    function parseNum(v){
+        if (typeof v === 'number') return isFinite(v) ? v : 0;
+        const s = String(v == null ? '' : v).replace(/R\$/gi,'').replace(/\s+/g,'').trim();
+        if (!s) return 0;
+        const norm = (s.indexOf(',') !== -1 && s.indexOf('.') !== -1) ? s.replace(/\./g,'').replace(',','.') : (s.indexOf(',') !== -1 ? s.replace(',','.') : s);
+        const n = Number(norm);
+        return isFinite(n) ? n : 0;
+    }
+    function formatNumLike(sample, val){
+        const raw = String(sample == null ? '' : sample);
+        const isBRL = /R\$/i.test(raw);
+        const hasDec = /[.,]\d{2}$/.test(raw.trim()) || Math.abs(val % 1) > 0.001;
+        const formatted = Number(val || 0).toLocaleString('pt-BR', { minimumFractionDigits: hasDec ? 2 : 0, maximumFractionDigits: hasDec ? 2 : 0 });
+        return isBRL ? ('R$ ' + formatted) : formatted;
+    }
+    function filterSectionRows(rows, query){
+        const q = String(query || '').trim().toLowerCase();
+        if (!q) return Array.isArray(rows) ? rows : [];
+        return (Array.isArray(rows) ? rows : []).filter(function(r){
+            return (Array.isArray(r) ? r : []).some(function(cell){
+                return String(cell == null ? '' : cell).toLowerCase().indexOf(q) !== -1;
+            });
+        });
+    }
+    function renderCellContent(col, rawVal, cumVal){
+        const t = String((col && col.type) || '').toUpperCase();
+        if (t === 'IMAGE' && rawVal) {
+            return '<img class="fwwebex-report-cell-img" src="' + esc(rawVal) + '" alt="Img">';
+        }
+        if (t === 'PROGBAR') {
+            const pct = Math.max(0, Math.min(100, parseNum(rawVal)));
+            return '<div class="fwwebex-report-prog"><div class="fwwebex-report-prog-bar" style="width:' + pct + '%;">' + Math.round(pct) + '%</div></div>';
+        }
+        if (col && col.badgeMap && typeof col.badgeMap === 'object') {
+            const tone = col.badgeMap[String(rawVal || '').trim()] || col.badgeMap[String(rawVal || '').trim().toUpperCase()] || '';
+            if (tone) {
+                return '<span class="badge text-bg-' + esc(tone) + '">' + esc(rawVal) + '</span>';
+            }
+        }
+        const base = esc(rawVal);
+        if (col && col.cumTotal) {
+            return base + ' <small class="text-body-secondary">(' + esc(formatNumLike(rawVal, cumVal)) + ')</small>';
+        }
+        return base;
+    }
+    function buildRowsAndTotals(sec, rows){
+        const cols = Array.isArray(sec.columns) ? sec.columns : [];
+        const hasAutoTotal = cols.some(function(c){ return !!(c && c.total); });
+        const groupIdx = sec.groupBy != null ? cols.findIndex(function(c, i){ return (c && c.field === sec.groupBy) || String(i) === String(sec.groupBy); }) : -1;
+        const grandAcc = cols.map(function(){ return 0; });
+        const renderDataRow = function(r){
+            return '<tr>' + cols.map(function(c, idx){
+                const cls = (c && c.align === 'right') ? 'text-end' : ((c && c.align === 'center') ? 'text-center' : 'text-start');
+                if (c && (c.total || c.cumTotal)) grandAcc[idx] += parseNum(r[idx]);
+                return '<td class="' + cls + '">' + renderCellContent(c, r[idx], grandAcc[idx]) + '</td>';
+            }).join('') + '</tr>';
+        };
+        let bodyHtml = '';
+        if (!rows.length) {
+            bodyHtml = '<tr><td colspan="' + Math.max(1, cols.length) + '" class="text-center text-body-secondary small">Nenhum registro para o filtro.</td></tr>';
+        } else if (groupIdx >= 0) {
+            const groups = [];
+            const map = {};
+            rows.forEach(function(r){
+                const k = String(r[groupIdx] == null ? '' : r[groupIdx]);
+                if (!map[k]) { map[k] = []; groups.push({ key: k, rows: map[k] }); }
+                map[k].push(r);
+            });
+            groups.forEach(function(g, gi){
+                const brkCls = (gi > 0 && sec.ejectOnGroup) ? ' fwwebex-report-group-break' : '';
+                const gLabel = (sec.groupLabel || (cols[groupIdx] && cols[groupIdx].title + ': ') || '') + g.key;
+                const grpAcc = cols.map(function(){ return 0; });
+                bodyHtml += '<tr class="fwwebex-report-group-hdr' + brkCls + '"><td colspan="' + Math.max(1, cols.length) + '">' + esc(gLabel) + ' <span class="badge text-bg-secondary ms-1">' + g.rows.length + '</span></td></tr>';
+                g.rows.forEach(function(r){
+                    cols.forEach(function(c, idx){ if (c && c.total) grpAcc[idx] += parseNum(r[idx]); });
+                    bodyHtml += renderDataRow(r);
+                });
+                if (hasAutoTotal) {
+                    bodyHtml += '<tr class="fwwebex-report-group-tot">' + cols.map(function(c, idx){
+                        const cls = (c && c.align === 'right') ? 'text-end' : ((c && c.align === 'center') ? 'text-center' : 'text-start');
+                        if (idx === 0) return '<td class="' + cls + '">Subtotal (' + g.rows.length + ')</td>';
+                        if (c && c.total) return '<td class="' + cls + '">' + esc(formatNumLike(g.rows[0][idx], grpAcc[idx])) + '</td>';
+                        return '<td class="' + cls + '"></td>';
+                    }).join('') + '</tr>';
+                }
+            });
+        } else {
+            bodyHtml = rows.map(renderDataRow).join('');
+        }
+        let totRow = '';
+        if (sec.totals && typeof sec.totals === 'object') {
+            totRow = '<tr class="fwwebex-report-totals">' + cols.map(function(c, idx){
+                const cls = (c && c.align === 'right') ? 'text-end' : ((c && c.align === 'center') ? 'text-center' : 'text-start');
+                const key = (c && c.field) || String(idx);
+                const val = sec.totals[key] != null ? sec.totals[key] : (idx === 0 ? 'Total' : '');
+                return '<td class="' + cls + '">' + esc(val) + '</td>';
+            }).join('') + '</tr>';
+        } else if (hasAutoTotal && rows.length) {
+            totRow = '<tr class="fwwebex-report-totals">' + cols.map(function(c, idx){
+                const cls = (c && c.align === 'right') ? 'text-end' : ((c && c.align === 'center') ? 'text-center' : 'text-start');
+                if (idx === 0) return '<td class="' + cls + '">Total (' + rows.length + ')</td>';
+                if (c && c.total) return '<td class="' + cls + '">' + esc(formatNumLike(rows[0][idx], grandAcc[idx])) + '</td>';
+                return '<td class="' + cls + '"></td>';
+            }).join('') + '</tr>';
+        }
+        return bodyHtml + totRow;
+    }
+    function buildReportMarkup(cfg, query){
+        if (!cfg) return '';
+        const fileLabel = cfg.reportFileName ? '<div>Arquivo: <strong>' + esc(cfg.reportFileName) + '</strong></div>' : '';
+        const logoHtml = cfg.logoSrc ? '<img class="fwwebex-report-logo me-3" src="' + esc(cfg.logoSrc) + '" alt="Logo">' : '';
+        const wmHtml = cfg.watermark ? '<div class="fwwebex-report-watermark"><span>' + esc(cfg.watermark) + '</span></div>' : '';
+        const barHtml = cfg.barcodeValue
+            ? '<div class="mt-1"><svg id="' + esc(cfg.id) + '_barcode" class="fwwebex-report-barcode"></svg><div class="small text-body-secondary font-monospace">' + esc(cfg.barcodeValue) + '</div></div>'
+            : '';
+        const sumHtml = (Array.isArray(cfg.summary) && cfg.summary.length)
+            ? '<div class="row g-2 mb-3 fwwebex-report-kpis">' + cfg.summary.map(function(s){
+                return '<div class="col-6 col-md-3"><div class="fwwebex-report-kpi" style="border-left: 4px solid ' + esc(s.color || '#0d6efd') + ';">' +
+                    '<div class="small text-body-secondary">' + esc(s.label) + '</div>' +
+                    '<div class="fw-bold">' + esc(s.value) + '</div>' +
+                '</div></div>';
+            }).join('') + '</div>'
+            : '';
+        const secsHtml = (Array.isArray(cfg.sections) ? cfg.sections : []).map(function(sec){
+            const cols = Array.isArray(sec.columns) ? sec.columns : [];
+            const rows = filterSectionRows(sec.rows, query);
+            const ths = cols.map(function(c){
+                const cls = (c && c.align === 'right') ? 'text-end' : ((c && c.align === 'center') ? 'text-center' : 'text-start');
+                return '<th class="' + cls + '">' + esc(c && c.title || c) + '</th>';
+            }).join('');
+            return '<div class="mb-3 fwwebex-report-section">' +
+                '<div class="fw-semibold small mb-2 fwwebex-report-section-title">' + esc(sec.title) + ' <span class="badge text-bg-secondary ms-1">' + rows.length + '</span></div>' +
+                '<div class="table-responsive"><table class="fwwebex-report-table"><thead><tr>' + ths + '</tr></thead><tbody>' + buildRowsAndTotals(sec, rows) + '</tbody></table></div>' +
+            '</div>';
+        }).join('');
+        return wmHtml + '<div class="fwwebex-report-content">' +
+            '<div class="fwwebex-report-meta d-flex justify-content-between align-items-center gap-2">' +
+                '<div class="d-flex align-items-center">' + logoHtml + '<div><div class="fw-bold">' + esc(cfg.company) + ' (Filial ' + esc(cfg.branch) + ')</div><div class="small text-body-secondary">' + esc(cfg.title) + '</div></div></div>' +
+                '<div class="text-end small text-body-secondary"><div>Codigo: <strong>' + esc(cfg.reportCode) + '</strong></div>' + fileLabel + '<div>Usuario: ' + esc(cfg.user) + ' | Orientacao: ' + esc(cfg.orientation) + '</div>' + barHtml + '</div>' +
+            '</div>' + sumHtml + secsHtml + '<div class="small text-body-secondary border-top pt-2 mt-2">' + esc(cfg.footerText) + '</div>' +
+        '</div>';
+    }
+    function renderBarcode(cfg){
+        if (!cfg || !cfg.barcodeValue || typeof window.JsBarcode !== 'function') return;
+        const svg = document.getElementById(cfg.id + '_barcode');
+        if (!svg) return;
+        try {
+            window.JsBarcode(svg, cfg.barcodeValue, { format: cfg.barcodeFormat || 'CODE128', displayValue: false, height: 34, margin: 2, background: 'transparent', lineColor: '#111111' });
+            if (typeof svg.getBBox === 'function') {
+                const b = svg.getBBox();
+                if (b && b.width > 0 && b.height > 0) {
+                    svg.setAttribute('viewBox', b.x + ' ' + b.y + ' ' + b.width + ' ' + b.height);
+                    svg.removeAttribute('width');
+                    svg.removeAttribute('height');
+                }
+            }
+        } catch(_) {}
+    }
+    function showFeedback(id, ok, msg){
+        const slot = document.getElementById(id + '_feedback');
+        if (!slot || !msg) return;
+        const cls = ok ? 'alert-success' : 'alert-danger';
+        slot.innerHTML = '<div class="alert ' + cls + ' alert-dismissible fade show py-2 px-3 small mb-2" role="alert">' + esc(msg) + '<button type="button" class="btn-close py-2" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+    }
+    function sendAction(id, action, extra){
+        const bridge = window.FWWebEx && window.FWWebEx.TWebChannel;
+        if (!bridge) return Promise.resolve({ ok: false, error: 'TWebChannel indisponivel' });
+        const reqId = 'rpt_' + (++reqSeq) + '_' + Date.now();
+        const payload = Object.assign({ id: reqId, targetId: id, browseId: id, action: action }, extra || {});
+        return new Promise(function(resolve){
+            let settled = false;
+            const unsub = bridge.onAdvplToJs(function(evt, raw){
+                if (evt !== 'FWWEBEX_REPORT_ACTION_RESULT') return;
+                let data = {};
+                try { data = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch(_) { return; }
+                if (data.id !== reqId) return;
+                settled = true;
+                if (typeof unsub === 'function') unsub();
+                resolve(data);
+            });
+            setTimeout(function(){ if (!settled) { settled = true; if (typeof unsub === 'function') unsub(); resolve({ ok: false, error: 'Timeout' }); } }, 15000);
+            bridge.send('FWWEBEX_REPORT_ACTION', JSON.stringify(payload));
+        });
+    }
+    function exportCsv(id){
+        const inst = instances[id];
+        if (!inst) return '';
+        const searchEl = document.getElementById(id + '_search');
+        const q = searchEl ? searchEl.value : '';
+        const lines = [];
+        const qCell = function(v){ return '"' + String(v == null ? '' : v).replace(/"/g,'""') + '"'; };
+        (inst.cfg.sections || []).forEach(function(sec){
+            lines.push(qCell(sec.title));
+            const cols = Array.isArray(sec.columns) ? sec.columns : [];
+            lines.push(cols.map(function(c){ return qCell(c && c.title || c); }).join(';'));
+            filterSectionRows(sec.rows, q).forEach(function(r){
+                lines.push(cols.map(function(_, idx){ return qCell(r[idx]); }).join(';'));
+            });
+            lines.push('');
+        });
+        const csvText = '\uFEFF' + lines.join('\r\n');
+        if (typeof Blob === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && document.createElement) {
+            const fileName = (inst.cfg.reportFileName || ('FWWebExReport_' + Date.now())) + '.csv';
+            const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            objectURLs.push(url);
+            setTimeout(function(){ try { URL.revokeObjectURL(url); } catch(_) {} }, 60000);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            showFeedback(id, true, 'CSV exportado: ' + fileName);
+        }
+        return csvText;
+    }
+    async function printReport(id){
+        const inst = instances[id];
+        const cfg = inst && inst.cfg;
+        if (document.fonts && document.fonts.ready) {
+            try { await document.fonts.ready; } catch(_) {}
+        }
+        await paint();
+        const prevTitle = document.title;
+        if (cfg && cfg.reportFileName) {
+            document.title = cfg.reportFileName;
+        }
+        const restore = function(){
+            if (document.title !== prevTitle) document.title = prevTitle;
+            if (typeof window.removeEventListener === 'function') {
+                window.removeEventListener('afterprint', restore);
+            }
+        };
+        if (typeof window.addEventListener === 'function') {
+            window.addEventListener('afterprint', restore);
+        }
+        if (typeof window.print === 'function') {
+            window.print();
+        }
+        setTimeout(restore, 1500);
+    }
+    async function exportPdf(id){
+        const inst = instances[id];
+        const host = document.getElementById(id + '_host');
+        if (!inst || !host) return;
+        if (typeof window.html2canvas !== 'function' || !window.jspdf || typeof window.jspdf.jsPDF !== 'function') {
+            return printReport(id);
+        }
+        const cfg = inst.cfg;
+        const isPortrait = String(cfg.orientation || '').toUpperCase() === 'PORTRAIT';
+        const pageW = isPortrait ? 210 : 297;
+        const pageH = isPortrait ? 297 : 210;
+        const margin = 10;
+        const fileName = (cfg.reportFileName || ('FWWebExReport_' + Date.now())) + '.pdf';
+        const popup = (typeof window.open === 'function') ? window.open('about:blank', '_blank') : null;
+        const iframe = document.createElement('iframe');
+        iframe.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + (isPortrait ? '794px' : '1122px') + ';height:10px;border:0;background:#fff;';
+        iframe.srcdoc = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' +
+            'body{margin:0;padding:12px;background:#fff;color:#111;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:11.5px;position:relative;}' +
+            '.fwwebex-report-watermark{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:0;}' +
+            '.fwwebex-report-watermark span{font-size:48px;font-weight:800;opacity:0.06;transform:rotate(-28deg);text-transform:uppercase;}' +
+            '.fwwebex-report-content{position:relative;z-index:1;}' +
+            '.d-flex{display:flex;}.flex-wrap{flex-wrap:wrap;}.align-items-center{align-items:center;}.align-items-start{align-items:flex-start;}.justify-content-between{justify-content:space-between;}.gap-2{gap:8px;}.me-3{margin-right:12px;}.ms-1{margin-left:4px;}.mt-1{margin-top:4px;}.mt-2{margin-top:8px;}.mb-2{margin-bottom:8px;}.mb-3{margin-bottom:12px;}.pt-2{padding-top:8px;}.border-top{border-top:1px solid #dee2e6;}' +
+            '.fwwebex-report-meta{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #495057;padding-bottom:8px;margin-bottom:12px;}' +
+            '.fwwebex-report-logo{max-height:46px;max-width:170px;object-fit:contain;margin-right:12px;}' +
+            '.fwwebex-report-barcode{max-height:40px;max-width:180px;}' +
+            '.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;}.col-6{flex:1 1 22%;min-width:140px;}' +
+            '.fwwebex-report-kpi{border:1px solid #ced4da;border-radius:4px;padding:6px 10px;background:#fff;}' +
+            '.fwwebex-report-table{width:100%;border-collapse:collapse;font-size:11px;margin-bottom:12px;}' +
+            '.fwwebex-report-table th,.fwwebex-report-table td{border:1px solid #adb5bd;padding:4px 6px;color:#111;background:#fff;}' +
+            '.fwwebex-report-table thead th{background:#f1f3f5;font-weight:700;}' +
+            '.fwwebex-report-group-hdr td{background:#e7f1ff;font-weight:700;}' +
+            '.fwwebex-report-group-tot td{background:#f1f3f5;font-weight:700;}' +
+            '.fwwebex-report-totals td{background:#e9ecef;font-weight:700;border-top:2px solid #495057;}' +
+            '.fwwebex-report-prog{width:100%;min-width:72px;height:14px;background:#e9ecef;border-radius:4px;overflow:hidden;}' +
+            '.fwwebex-report-prog-bar{height:100%;background:#0d6efd;color:#fff;font-size:10px;line-height:14px;text-align:center;font-weight:700;}' +
+            '.fwwebex-report-cell-img{max-height:28px;max-width:80px;object-fit:contain;}' +
+            '.text-end{text-align:right;}.text-center{text-align:center;}.text-start{text-align:left;}' +
+            '.small{font-size:11px;}.fw-bold,.fw-semibold{font-weight:700;}.text-body-secondary{color:#495057;}' +
+            '.badge{display:inline-block;padding:2px 6px;border-radius:4px;background:#495057;color:#fff;font-size:10px;}' +
+            '.badge.text-bg-success{background:#198754;color:#fff;}.badge.text-bg-warning{background:#ffc107;color:#111;}.badge.text-bg-danger{background:#dc3545;color:#fff;}' +
+            '</style></head><body>' + host.innerHTML + '</body></html>';
+        document.body.appendChild(iframe);
+        await new Promise(function(resolve){ iframe.onload = resolve; setTimeout(resolve, 300); });
+        try {
+            const docH = Math.max(iframe.contentDocument.body.scrollHeight || 0, iframe.contentDocument.documentElement.scrollHeight || 0, 100);
+            iframe.style.height = docH + 'px';
+            const canvas = await window.html2canvas(iframe.contentDocument.body, { backgroundColor: '#ffffff', scale: 2, useCORS: false, height: docH, windowHeight: docH });
+            const pdf = new window.jspdf.jsPDF({ orientation: isPortrait ? 'portrait' : 'landscape', unit: 'mm', format: 'a4', compress: true });
+            const imgW = pageW - margin * 2;
+            const imgH = (canvas.height * imgW) / canvas.width;
+            const usableH = pageH - margin * 2 - 4;
+            const imgData = canvas.toDataURL('image/png');
+            if (imgH <= usableH * 1.08) {
+                const fitScale = imgH > usableH ? (usableH / imgH) : 1;
+                const drawW = imgW * fitScale;
+                const drawH = imgH * fitScale;
+                const drawX = margin + (imgW - drawW) / 2;
+                pdf.addImage(imgData, 'PNG', drawX, margin, drawW, drawH);
+            } else {
+                let heightLeft = imgH;
+                let pos = margin;
+                pdf.addImage(imgData, 'PNG', margin, pos, imgW, imgH);
+                heightLeft -= usableH;
+                while (heightLeft > 4) {
+                    pos = margin - (imgH - heightLeft);
+                    pdf.addPage();
+                    pdf.addImage(imgData, 'PNG', margin, pos, imgW, imgH);
+                    heightLeft -= usableH;
+                }
+            }
+            const totalPages = typeof pdf.getNumberOfPages === 'function' ? pdf.getNumberOfPages() : 1;
+            for (let p = 1; p <= totalPages; p++) {
+                pdf.setPage(p);
+                pdf.setFillColor(255, 255, 255);
+                pdf.rect(0, 0, pageW, margin, 'F');
+                pdf.rect(0, pageH - margin - 4, pageW, margin + 4, 'F');
+                pdf.setFontSize(8);
+                pdf.setTextColor(90);
+                pdf.text('Pag. ' + p + ' / ' + totalPages, pageW - margin, pageH - 4, { align: 'right' });
+            }
+            const blob = pdf.output('blob');
+            const url = URL.createObjectURL(blob);
+            objectURLs.push(url);
+            setTimeout(function(){ try { URL.revokeObjectURL(url); } catch(_) {} }, 60000);
+            if (popup && !popup.closed) {
+                popup.location.href = url;
+            } else {
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = fileName;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            }
+            showFeedback(id, true, 'PDF gerado: ' + fileName);
+        } finally {
+            document.body.removeChild(iframe);
+        }
+    }
+    function applyZoom(id, factor){
+        const host = document.getElementById(id + '_host');
+        if (!host) return;
+        const z = Number(factor || 1);
+        host.style.zoom = z === 1 ? '' : String(z);
+    }
+    function render(id){
+        const inst = instances[id];
+        const host = document.getElementById(id + '_host');
+        const searchEl = document.getElementById(id + '_search');
+        if (!inst || !host) return;
+        host.innerHTML = buildReportMarkup(inst.cfg, searchEl ? searchEl.value : '');
+        renderBarcode(inst.cfg);
+    }
+    function mount(cfg){
+        if (!cfg || !cfg.id) return;
+        instances[cfg.id] = { cfg: cfg };
+        const searchEl = document.getElementById(cfg.id + '_search');
+        const zoomEl = document.getElementById(cfg.id + '_zoom');
+        const csvEl = document.getElementById(cfg.id + '_csv');
+        const printEl = document.getElementById(cfg.id + '_print');
+        const pdfEl = document.getElementById(cfg.id + '_pdf');
+        const syncEl = document.getElementById(cfg.id + '_sync');
+        if (searchEl) searchEl.addEventListener('input', function(){ render(cfg.id); });
+        if (zoomEl) zoomEl.addEventListener('change', function(){ applyZoom(cfg.id, zoomEl.value); });
+        if (csvEl) csvEl.addEventListener('click', function(){ exportCsv(cfg.id); });
+        if (printEl) printEl.addEventListener('click', function(){ printReport(cfg.id); });
+        if (pdfEl) pdfEl.addEventListener('click', function(){ exportPdf(cfg.id); });
+        if (syncEl) syncEl.addEventListener('click', function(){
+            sendAction(cfg.id, 'LOG_PRINT', { reportCode: cfg.reportCode, reportFileName: cfg.reportFileName }).then(function(r){
+                if (r && r.message) showFeedback(cfg.id, !!r.ok, r.message);
+                const targets = (r && Array.isArray(r.reloadTargets) ? r.reloadTargets : cfg.reloadTargets) || [];
+                if (targets.length && window.FWWebEx && window.FWWebEx.Browse && typeof window.FWWebEx.Browse.reloadTargets === 'function') {
+                    window.FWWebEx.Browse.reloadTargets(targets);
+                }
+            });
+        });
+        render(cfg.id);
+    }
+    return { mount, render, filterSectionRows, buildReportMarkup, sendAction, printReport, exportPdf, exportCsv, applyZoom };
+})();
+    endContent
+return(cJS)
+
+method Clean() class WebExReport
+    local cID as character
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+    endif
+    WebExBrowseDispatcher():Unregister(cID)
+    FWFreeArray(@::aSections)
+    FWFreeArray(@::aSummary)
+    FWFreeArray(@::aReloadTargets)
+return(_Super:Clean())

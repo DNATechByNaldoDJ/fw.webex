@@ -1,0 +1,147 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+FWWebEx.TOTVS.Features - Fases 1 a 10 (Browse, FormView, Chart, Wizard, Calendar, Tree, Kanban, Lookup, ParamBox, Timeline, Upload, Gantt, Pivot, Report, Approval & Signature)
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+#IFNDEF _FW_WEB_EX_TOTVS_FEATURES_TH
+
+    #DEFINE _FW_WEB_EX_TOTVS_FEATURES_TH
+
+    #IFNDEF _FW_WEB_EX_TH
+        #include "fw.webex.th"
+    #ENDIF
+
+    // Alinhamento compativel com FWBrwColumn (0=Auto, 1=Esquerda, 2=Direita, 3=Centro)
+    #IFNDEF FWWEBEX_BROWSE_ALIGN_AUTO
+        #define FWWEBEX_BROWSE_ALIGN_AUTO   0
+        #define FWWEBEX_BROWSE_ALIGN_LEFT   1
+        #define FWWEBEX_BROWSE_ALIGN_RIGHT  2
+        #define FWWEBEX_BROWSE_ALIGN_CENTER 3
+    #ENDIF
+
+    // Tipos de eventos trafegados via TWebChannel (JS <-> AdvPL/TL++)
+    #IFNDEF FWWEBEX_BROWSE_EVT_PAGE
+        #define FWWEBEX_BROWSE_EVT_PAGE            "FWWEBEX_BROWSE_PAGE"
+        #define FWWEBEX_BROWSE_EVT_PAGE_RESULT     "FWWEBEX_BROWSE_PAGE_RESULT"
+        #define FWWEBEX_BROWSE_EVT_SELECT          "FWWEBEX_BROWSE_SELECT"
+        #define FWWEBEX_BROWSE_EVT_SELECT_RESULT   "FWWEBEX_BROWSE_SELECT_RESULT"
+        #define FWWEBEX_BROWSE_EVT_DBLCLICK        "FWWEBEX_BROWSE_DBLCLICK"
+        #define FWWEBEX_BROWSE_EVT_DBLCLICK_RESULT "FWWEBEX_BROWSE_DBLCLICK_RESULT"
+        #define FWWEBEX_BROWSE_EVT_ACTION          "FWWEBEX_BROWSE_ACTION"
+        #define FWWEBEX_BROWSE_EVT_ACTION_RESULT   "FWWEBEX_BROWSE_ACTION_RESULT"
+        #define FWWEBEX_BROWSE_EVT_FILTER          "FWWEBEX_BROWSE_FILTER"
+        #define FWWEBEX_BROWSE_EVT_FILTER_RESULT   "FWWEBEX_BROWSE_FILTER_RESULT"
+        #define FWWEBEX_BROWSE_EVT_SEEK            "FWWEBEX_BROWSE_SEEK"
+        #define FWWEBEX_BROWSE_EVT_SEEK_RESULT     "FWWEBEX_BROWSE_SEEK_RESULT"
+        #define FWWEBEX_BROWSE_EVT_MARK            "FWWEBEX_BROWSE_MARK"
+        #define FWWEBEX_BROWSE_EVT_MARK_RESULT     "FWWEBEX_BROWSE_MARK_RESULT"
+    #ENDIF
+
+    // Eventos Fase 4: WebExFormView e WebExChart
+    #IFNDEF FWWEBEX_FORMVIEW_EVT_SUBMIT
+        #define FWWEBEX_FORMVIEW_EVT_SUBMIT        "FWWEBEX_FORMVIEW_SUBMIT"
+        #define FWWEBEX_FORMVIEW_EVT_SUBMIT_RESULT "FWWEBEX_FORMVIEW_SUBMIT_RESULT"
+        #define FWWEBEX_FORMVIEW_EVT_CANCEL        "FWWEBEX_FORMVIEW_CANCEL"
+        #define FWWEBEX_FORMVIEW_EVT_CANCEL_RESULT "FWWEBEX_FORMVIEW_CANCEL_RESULT"
+        #define FWWEBEX_FORMVIEW_EVT_VALID         "FWWEBEX_FORMVIEW_VALID"
+        #define FWWEBEX_FORMVIEW_EVT_VALID_RESULT  "FWWEBEX_FORMVIEW_VALID_RESULT"
+        #define FWWEBEX_CHART_EVT_CLICK            "FWWEBEX_CHART_CLICK"
+        #define FWWEBEX_CHART_EVT_CLICK_RESULT     "FWWEBEX_CHART_CLICK_RESULT"
+    #ENDIF
+
+    // Eventos Fase 5: WebExWizard e WebExCalendar
+    #IFNDEF FWWEBEX_WIZARD_EVT_STEP
+        #define FWWEBEX_WIZARD_EVT_STEP            "FWWEBEX_WIZARD_STEP"
+        #define FWWEBEX_WIZARD_EVT_STEP_RESULT     "FWWEBEX_WIZARD_STEP_RESULT"
+        #define FWWEBEX_CALENDAR_EVT_ACTION        "FWWEBEX_CALENDAR_ACTION"
+        #define FWWEBEX_CALENDAR_EVT_ACTION_RESULT "FWWEBEX_CALENDAR_ACTION_RESULT"
+    #ENDIF
+
+    // Eventos Fase 6: WebExTree e WebExKanban
+    #IFNDEF FWWEBEX_TREE_EVT_ACTION
+        #define FWWEBEX_TREE_EVT_ACTION            "FWWEBEX_TREE_ACTION"
+        #define FWWEBEX_TREE_EVT_ACTION_RESULT     "FWWEBEX_TREE_ACTION_RESULT"
+        #define FWWEBEX_KANBAN_EVT_ACTION          "FWWEBEX_KANBAN_ACTION"
+        #define FWWEBEX_KANBAN_EVT_ACTION_RESULT   "FWWEBEX_KANBAN_ACTION_RESULT"
+    #ENDIF
+
+    // Eventos Fase 7: WebExLookup (F3 / SXB) e WebExParamBox (ParamBox / SX1)
+    #IFNDEF FWWEBEX_LOOKUP_EVT_QUERY
+        #define FWWEBEX_LOOKUP_EVT_QUERY           "FWWEBEX_LOOKUP_QUERY"
+        #define FWWEBEX_LOOKUP_EVT_QUERY_RESULT    "FWWEBEX_LOOKUP_QUERY_RESULT"
+        #define FWWEBEX_PARAMBOX_EVT_ACTION        "FWWEBEX_PARAMBOX_ACTION"
+        #define FWWEBEX_PARAMBOX_EVT_ACTION_RESULT "FWWEBEX_PARAMBOX_ACTION_RESULT"
+    #ENDIF
+
+    // Eventos Fase 8: WebExTimeline e WebExUpload
+    #IFNDEF FWWEBEX_TIMELINE_EVT_ACTION
+        #define FWWEBEX_TIMELINE_EVT_ACTION        "FWWEBEX_TIMELINE_ACTION"
+        #define FWWEBEX_TIMELINE_EVT_ACTION_RESULT "FWWEBEX_TIMELINE_ACTION_RESULT"
+        #define FWWEBEX_UPLOAD_EVT_CHUNK           "FWWEBEX_UPLOAD_CHUNK"
+        #define FWWEBEX_UPLOAD_EVT_CHUNK_RESULT    "FWWEBEX_UPLOAD_CHUNK_RESULT"
+    #ENDIF
+
+    // Eventos Fase 9: WebExGantt e WebExPivot
+    #IFNDEF FWWEBEX_GANTT_EVT_ACTION
+        #define FWWEBEX_GANTT_EVT_ACTION           "FWWEBEX_GANTT_ACTION"
+        #define FWWEBEX_GANTT_EVT_ACTION_RESULT    "FWWEBEX_GANTT_ACTION_RESULT"
+        #define FWWEBEX_PIVOT_EVT_ACTION           "FWWEBEX_PIVOT_ACTION"
+        #define FWWEBEX_PIVOT_EVT_ACTION_RESULT    "FWWEBEX_PIVOT_ACTION_RESULT"
+    #ENDIF
+
+    // Eventos Fase 10: WebExReport, WebExApproval e WebExSignature
+    #IFNDEF FWWEBEX_REPORT_EVT_ACTION
+        #define FWWEBEX_REPORT_EVT_ACTION          "FWWEBEX_REPORT_ACTION"
+        #define FWWEBEX_REPORT_EVT_ACTION_RESULT   "FWWEBEX_REPORT_ACTION_RESULT"
+        #define FWWEBEX_APPROVAL_EVT_ACTION        "FWWEBEX_APPROVAL_ACTION"
+        #define FWWEBEX_APPROVAL_EVT_ACTION_RESULT "FWWEBEX_APPROVAL_ACTION_RESULT"
+        #define FWWEBEX_SIGNATURE_EVT_SAVE         "FWWEBEX_SIGNATURE_SAVE"
+        #define FWWEBEX_SIGNATURE_EVT_SAVE_RESULT  "FWWEBEX_SIGNATURE_SAVE_RESULT"
+    #ENDIF
+
+    // Operacoes MVC compativeis com MODEL_OPERATION_*
+    #IFNDEF FWWEBEX_OP_VIEW
+        #define FWWEBEX_OP_VIEW   1
+        #define FWWEBEX_OP_INSERT 3
+        #define FWWEBEX_OP_UPDATE 4
+        #define FWWEBEX_OP_DELETE 5
+    #ENDIF
+
+    // Tipos de graficos compativeis com FWChartFactory
+    #IFNDEF FWWEBEX_CHART_BAR
+        #define FWWEBEX_CHART_BAR      1
+        #define FWWEBEX_CHART_LINE     2
+        #define FWWEBEX_CHART_PIE      3
+        #define FWWEBEX_CHART_DOUGHNUT 4
+        #define FWWEBEX_CHART_AREA     5
+    #ENDIF
+
+    // Motores de renderizacao suportados pelo WebExChart
+    #IFNDEF FWWEBEX_CHART_ENGINE_CHARTJS
+        #define FWWEBEX_CHART_ENGINE_CHARTJS    "CHARTJS"
+        #define FWWEBEX_CHART_ENGINE_APEXCHARTS "APEXCHARTS"
+        #define FWWEBEX_CHART_ENGINE_SVG        "SVG"
+    #ENDIF
+
+    // Alinhamentos de legenda/titulo para WebExChart
+    #IFNDEF FWWEBEX_ALIGN_TOP
+        #define FWWEBEX_ALIGN_TOP    1
+        #define FWWEBEX_ALIGN_BOTTOM 2
+        #define FWWEBEX_ALIGN_LEFT   3
+        #define FWWEBEX_ALIGN_RIGHT  4
+    #ENDIF
+
+    // Tipos de provedores suportados
+    #IFNDEF FWWEBEX_BROWSE_DATA_ARRAY
+        #define FWWEBEX_BROWSE_DATA_ARRAY "ARRAY"
+        #define FWWEBEX_BROWSE_DATA_QUERY "QUERY"
+        #define FWWEBEX_BROWSE_DATA_TABLE "TABLE"
+    #ENDIF
+
+#ENDIF

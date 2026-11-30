@@ -142,3 +142,13 @@
   `W0004`, 7-bit ASCII, zero `:RemoveClass(`, `FWWebEx.TWebChannel` bridge usage,
   `.th` <-> Dispatcher <-> JS event alignment, and runs both
   `twebchannel-bridge.test.mjs` and `browse-runtime.test.mjs`.
+- Always prefer `beginContent var cText ... endContent` (with `StrTran()` or
+  `WebExHelper():StrReplace()` for placeholders) for multi-line JS, CSS, HTML,
+  or SQL string blocks instead of `+ ;` string concatenation; never use `\"`
+  to escape double quotes inside AdvPL/TL++ `"..."` string literals (AdvPL/TL++
+  does not support backslash escapes inside quoted strings and will fail with
+  `C2002`).
+- Before implementing custom serialization, escaping, array, file, URL, or
+  header helpers, check `src/fw.webex/core/tools/` (such as
+  `JSONObjectTools():ToJSObjectString()`, `WebExHelper()`, and
+  `WebFileTools()`) to reuse existing framework utilities.

@@ -127,6 +127,12 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
             cReplyEvent := FWWEBEX_GANTT_EVT_ACTION_RESULT
         case (cEvent == FWWEBEX_PIVOT_EVT_ACTION)
             cReplyEvent := FWWEBEX_PIVOT_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_REPORT_EVT_ACTION)
+            cReplyEvent := FWWEBEX_REPORT_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_APPROVAL_EVT_ACTION)
+            cReplyEvent := FWWEBEX_APPROVAL_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_SIGNATURE_EVT_SAVE)
+            cReplyEvent := FWWEBEX_SIGNATURE_EVT_SAVE_RESULT
         otherwise
             FreeObj(@jRequest)
             return(.F.)
@@ -198,6 +204,12 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
                         jResponse := oBrowse:HandleGanttRequest(jRequest)
                     case (cEvent == FWWEBEX_PIVOT_EVT_ACTION)
                         jResponse := oBrowse:HandlePivotRequest(jRequest)
+                    case (cEvent == FWWEBEX_REPORT_EVT_ACTION)
+                        jResponse := oBrowse:HandleReportRequest(jRequest)
+                    case (cEvent == FWWEBEX_APPROVAL_EVT_ACTION)
+                        jResponse := oBrowse:HandleApprovalRequest(jRequest)
+                    case (cEvent == FWWEBEX_SIGNATURE_EVT_SAVE)
+                        jResponse := oBrowse:HandleSignatureRequest(jRequest)
                 end case
             endif
         endif

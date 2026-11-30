@@ -176,3 +176,13 @@
   zero `W0004`, ASCII 7-bit, zero `:RemoveClass(`, uso correto de
   `FWWebEx.TWebChannel`, sincronismo `.th` <-> Dispatcher <-> JS e as suítes
   `twebchannel-bridge.test.mjs` + `browse-runtime.test.mjs`.
+* Prefira sempre `beginContent var cText ... endContent` (com `StrTran()` ou
+  `WebExHelper():StrReplace()` para placeholders) em blocos de string
+  multi-linha de JS, CSS, HTML ou SQL em vez de concatenação com `+ ;`; nunca
+  utilize `\"` para escapar aspas duplas dentro de strings `"..."` em
+  AdvPL/TL++ (o compilador não suporta escape por barra invertida em literais
+  e gera erro `C2002`).
+* Antes de implementar helpers manuais de serialização, escape, arrays,
+  arquivos, URLs ou headers, verifique `src/fw.webex/core/tools/` (como
+  `JSONObjectTools():ToJSObjectString()`, `WebExHelper()` e `WebFileTools()`)
+  para reutilizar os utilitários já existentes no framework.

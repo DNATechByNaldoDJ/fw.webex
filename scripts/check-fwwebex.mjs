@@ -202,8 +202,8 @@ for (const file of [...tlppFiles, ...thFiles]) {
     flushW0003();
 }
 
-// 4b: Cross-check JS event literals against include/fw.webex.browse.th #defines
-const browseTh = thFiles.find((f) => f.endsWith("fw.webex.browse.th"));
+// 4b: Cross-check JS event literals against include/fw.webex.totvs.features.th #defines
+const browseTh = thFiles.find((f) => f.endsWith("fw.webex.totvs.features.th")) || thFiles.find((f) => f.endsWith("fw.webex.browse.th"));
 if (browseTh) {
     const thText = await readFile(browseTh, "utf8");
     const definedEvents = new Set();
@@ -211,16 +211,16 @@ if (browseTh) {
         const [, macro, val] = m;
         definedEvents.add(val);
         if (val.includes("_EVT_")) {
-            errors.push(`[EVENT] include/fw.webex.browse.th: ${macro} value ${JSON.stringify(val)} should not contain '_EVT_'`);
+            errors.push(`[EVENT] include/fw.webex.totvs.features.th: ${macro} value ${JSON.stringify(val)} should not contain '_EVT_'`);
         }
     }
     for (const file of tlppFiles) {
         const rel = relative(rootDir, file);
         const content = await readFile(file, "utf8");
-        for (const m of content.matchAll(/['"](FWWEBEX_(?:BROWSE|FORMVIEW|CHART|WIZARD|CALENDAR|TREE|KANBAN)_[A-Z0-9_]+)['"]/g)) {
+        for (const m of content.matchAll(/['"](FWWEBEX_(?:BROWSE|FORMVIEW|CHART|WIZARD|CALENDAR|TREE|KANBAN|LOOKUP|PARAMBOX|TIMELINE|UPLOAD|GANTT|PIVOT|REPORT|APPROVAL|SIGNATURE)_[A-Z0-9_]+)['"]/g)) {
             const evt = m[1];
             if (!definedEvents.has(evt)) {
-                errors.push(`[EVENT] ${rel}: JS event literal ${JSON.stringify(evt)} is not defined in include/fw.webex.browse.th`);
+                errors.push(`[EVENT] ${rel}: JS event literal ${JSON.stringify(evt)} is not defined in include/fw.webex.totvs.features.th`);
             }
         }
         // Guard against forceReconnect: true outside core fw.webex.page.tlpp
