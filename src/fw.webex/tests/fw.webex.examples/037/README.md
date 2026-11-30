@@ -40,3 +40,10 @@ node --test src/fw.webex/tests/fw.webex.examples/037/tests/cep-return.test.mjs
 
 Os testes Node não substituem a compilação TLPP nem a execução e verificação
 das janelas no Protheus.
+
+---
+
+<img width="1359" height="683" alt="image" src="https://github.com/user-attachments/assets/8a834224-a1e9-4b8d-b921-b812f1a6f870" />
+<img width="1359" height="684" alt="image" src="https://github.com/user-attachments/assets/3636c5bd-3028-4f5a-8e42-7f68de51cb5e" />
+<img width="1354" height="678" alt="image" src="https://github.com/user-attachments/assets/905a2369-42e9-420a-8e25-6062efdb871a" />
+<img width="1359" height="670" alt="image" src="https://github.com/user-attachments/assets/67d7e90c-37c2-4462-b109-44d406af7315" />
