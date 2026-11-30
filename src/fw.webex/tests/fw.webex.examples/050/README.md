@@ -33,3 +33,12 @@ u_FWWebExExample_050()
 ```
 
 Código-fonte: [`fw.webex.example.050.tlpp`](./fw.webex.example.050.tlpp)
+
+---
+
+<img width="1359" height="682" alt="image" src="https://github.com/user-attachments/assets/072554ca-fd3d-4753-acf1-7fddcff8faf6" />
+<img width="1359" height="679" alt="image" src="https://github.com/user-attachments/assets/d4ba8da9-b2e7-4a19-99d3-4d679ec731a7" />
+<img width="1359" height="677" alt="image" src="https://github.com/user-attachments/assets/837ab78c-dcbe-467d-94b8-d101fb28431a" />
+<img width="1357" height="677" alt="image" src="https://github.com/user-attachments/assets/1e95e6e8-9856-40bf-9093-6664fe50364f" />
+<img width="1354" height="675" alt="image" src="https://github.com/user-attachments/assets/fbf4134f-43f4-4ab8-9bc8-0b260d5ed999" />
+<img width="1354" height="675" alt="image" src="https://github.com/user-attachments/assets/c5d18de9-1aef-4fb0-b3b2-97af83500fa6" />
