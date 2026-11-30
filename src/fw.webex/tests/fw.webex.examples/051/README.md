@@ -29,3 +29,11 @@ u_FWWebExExample_051()
 ```
 
 Código-fonte: [`fw.webex.example.051.tlpp`](./fw.webex.example.051.tlpp)
+
+--- 
+
+<img width="1355" height="673" alt="image" src="https://github.com/user-attachments/assets/516b6d11-ddc0-49f1-aa71-bca9f76f689a" />
+<img width="1355" height="672" alt="image" src="https://github.com/user-attachments/assets/549acb74-56f6-4bd1-8d21-7c1fe7a23ff3" />
+<img width="1359" height="679" alt="image" src="https://github.com/user-attachments/assets/febfd492-5289-4f6a-8d66-611c1f37d394" />
+<img width="1359" height="677" alt="image" src="https://github.com/user-attachments/assets/141763a9-b4d9-4bd1-a9a0-a2f5479b2cf4" />
+<img width="1356" height="682" alt="image" src="https://github.com/user-attachments/assets/dda121b9-4905-470f-a55e-9ba39dfeaff5" />
