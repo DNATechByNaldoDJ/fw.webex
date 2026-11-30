@@ -2128,3 +2128,187 @@ test("Report.exportCsv gera CSV com BOM e ; e applyZoom escala o host", () => {
     windowObj.FWWebEx.Report.applyZoom("rpt_csv", "1.25");
     assert.equal(hostEl.style.zoom, "1.25");
 });
+
+const cmdPaletteRuntimeCode = await extractBeginContent("../../core/component/fw.webex.commandpalette.tlpp", "method __RuntimeScript() class WebExCommandPalette");
+const richEditorRuntimeCode = await extractBeginContent("../../core/component/fw.webex.richeditor.tlpp", "method __RuntimeScript() class WebExRichEditor");
+const notifyRuntimeCode = await extractBeginContent("../../core/component/fw.webex.notifications.tlpp", "method __RuntimeScript() class WebExNotificationCenter");
+
+test("CommandPalette.filterCommands aplica busca fuzzy e buildListMarkup escapa HTML", () => {
+    const windowObj = { FWWebEx: {} };
+    vm.runInNewContext(cmdPaletteRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: {}, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const cmds = [
+        { id: "MATA120", title: "Pedidos de Compra", category: "Compras", shortcut: "Alt+C" },
+        { id: "FINA740", title: "Contas a Receber", category: "Financeiro", shortcut: "Alt+R" }
+    ];
+    const matched = windowObj.FWWebEx.CommandPalette.filterCommands(cmds, "mt120");
+    assert.equal(matched.length, 1);
+    assert.equal(matched[0].id, "MATA120");
+    const html = windowObj.FWWebEx.CommandPalette.buildListMarkup([{ id: "X", title: "<script>bad</script>", category: "Cat" }], 0);
+    assert.doesNotMatch(html, /<script>/);
+    assert.match(html, /&lt;script&gt;/);
+});
+
+test("CommandPalette.executeCommand envia FWWEBEX_CMDPALETTE_ACTION via TWebChannel e recarrega alvos", async () => {
+    const sent = [];
+    const reloaded = [];
+    let listener = null;
+    const recentEl = { textContent: "" };
+    const feedbackEl = { innerHTML: "" };
+    const modalEl = { classList: { add() {}, remove() {} }, addEventListener() {} };
+    const windowObj = {
+        FWWebEx: {
+            Browse: { reloadTargets(ids) { reloaded.push(...ids); } },
+            TWebChannel: {
+                onAdvplToJs(fn) { listener = fn; return () => { listener = null; }; },
+                send(evt, raw) {
+                    sent.push({ evt, data: JSON.parse(raw) });
+                    const req = JSON.parse(raw);
+                    listener("FWWEBEX_CMDPALETTE_ACTION_RESULT", JSON.stringify({ id: req.id, ok: true, refresh: true, message: "OK" }));
+                }
+            }
+        },
+        document: {
+            getElementById(id) {
+                if (id === "cmd_1_recent") return recentEl;
+                if (id === "cmd_1_feedback") return feedbackEl;
+                if (id === "cmd_1_modal") return modalEl;
+                return null;
+            }
+        }
+    };
+    vm.runInNewContext(cmdPaletteRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.CommandPalette.mount({
+        id: "cmd_1",
+        globalHotkey: false,
+        commands: [{ id: "MATA120", title: "Pedido" }],
+        reloadTargets: ["brw_cmd"]
+    });
+    const res = await windowObj.FWWebEx.CommandPalette.executeCommand("cmd_1", "MATA120");
+    assert.equal(res.ok, true);
+    assert.equal(sent[0].evt, "FWWEBEX_CMDPALETTE_ACTION");
+    assert.equal(sent[0].data.commandId, "MATA120");
+    assert.deepEqual(reloaded, ["brw_cmd"]);
+    assert.match(recentEl.textContent, /MATA120/);
+});
+
+test("RichEditor.sanitizeHtml remove scripts/handlers e countStats contabiliza palavras", () => {
+    const windowObj = { FWWebEx: {} };
+    vm.runInNewContext(richEditorRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: {}, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const clean = windowObj.FWWebEx.RichEditor.sanitizeHtml('<p onclick="evil()">Ola <strong>Protheus</strong><script>alert(1)</script></p>');
+    assert.doesNotMatch(clean, /<script>/i);
+    assert.doesNotMatch(clean, /onclick/i);
+    assert.match(clean, /<strong>Protheus<\/strong>/);
+    const stats = windowObj.FWWebEx.RichEditor.countStats("Pedido aprovado com sucesso");
+    assert.equal(stats.words, 4);
+});
+
+test("RichEditor.saveContent envia FWWEBEX_RICHEDITOR_ACTION via TWebChannel e recarrega alvos", async () => {
+    const sent = [];
+    const reloaded = [];
+    let listener = null;
+    const editorEl = { innerHTML: "<p>Parecer <strong>OK</strong></p>", textContent: "Parecer OK", addEventListener() {} };
+    const countsEl = { textContent: "" };
+    const feedbackEl = { innerHTML: "" };
+    const windowObj = {
+        FWWebEx: {
+            Browse: { reloadTargets(ids) { reloaded.push(...ids); } },
+            TWebChannel: {
+                onAdvplToJs(fn) { listener = fn; return () => { listener = null; }; },
+                send(evt, raw) {
+                    sent.push({ evt, data: JSON.parse(raw) });
+                    const req = JSON.parse(raw);
+                    listener("FWWEBEX_RICHEDITOR_ACTION_RESULT", JSON.stringify({ id: req.id, ok: true, message: "Salvo" }));
+                }
+            }
+        },
+        document: {
+            getElementById(id) {
+                if (id === "rich_1_editor") return editorEl;
+                if (id === "rich_1_counts") return countsEl;
+                if (id === "rich_1_feedback") return feedbackEl;
+                return null;
+            }
+        }
+    };
+    vm.runInNewContext(richEditorRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.RichEditor.mount({ id: "rich_1", content: "<p>Parecer <strong>OK</strong></p>", reloadTargets: ["brw_rich"] });
+    const res = await windowObj.FWWebEx.RichEditor.saveContent("rich_1");
+    assert.equal(res.ok, true);
+    assert.equal(sent[0].evt, "FWWEBEX_RICHEDITOR_ACTION");
+    assert.equal(sent[0].data.action, "SAVE");
+    assert.deepEqual(reloaded, ["brw_rich"]);
+});
+
+test("Notifications.countUnread, filterItems e buildMarkup filtram severidade e escapam HTML", () => {
+    const windowObj = { FWWebEx: {} };
+    vm.runInNewContext(notifyRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: {}, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const items = [
+        { id: "1", title: "Erro <img src=x onerror=1>", message: "Falha", severity: "ERROR", read: false },
+        { id: "2", title: "Info", message: "OK", severity: "INFO", read: true }
+    ];
+    assert.equal(windowObj.FWWebEx.Notifications.countUnread(items), 1);
+    assert.equal(windowObj.FWWebEx.Notifications.filterItems(items, "ERROR").length, 1);
+    const html = windowObj.FWWebEx.Notifications.buildMarkup(items, "ERROR");
+    assert.doesNotMatch(html, /<img/);
+    assert.match(html, /&lt;img/);
+});
+
+test("Notifications.triggerAction envia FWWEBEX_NOTIFY_ACTION e atualiza nao lidas", async () => {
+    const sent = [];
+    const reloaded = [];
+    let listener = null;
+    const badgeEl = { textContent: "" };
+    const feedbackEl = { innerHTML: "" };
+    const listEl = { innerHTML: "", querySelectorAll() { return []; } };
+    const windowObj = {
+        FWWebEx: {
+            Browse: { reloadTargets(ids) { reloaded.push(...ids); } },
+            TWebChannel: {
+                onAdvplToJs(fn) { listener = fn; return () => { listener = null; }; },
+                send(evt, raw) {
+                    sent.push({ evt, data: JSON.parse(raw) });
+                    const req = JSON.parse(raw);
+                    listener("FWWEBEX_NOTIFY_ACTION_RESULT", JSON.stringify({ id: req.id, ok: true, refresh: true, message: "Lida" }));
+                }
+            }
+        },
+        document: {
+            getElementById(id) {
+                if (id === "ntf_1_badge") return badgeEl;
+                if (id === "ntf_1_feedback") return feedbackEl;
+                if (id === "ntf_1_list") return listEl;
+                return null;
+            }
+        }
+    };
+    vm.runInNewContext(notifyRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    windowObj.FWWebEx.Notifications.mount({
+        id: "ntf_1",
+        items: [{ id: "N1", title: "Alerta", message: "Teste", severity: "WARN", read: false }],
+        reloadTargets: ["brw_ntf"]
+    });
+    assert.equal(badgeEl.textContent, "1");
+    const res = await windowObj.FWWebEx.Notifications.triggerAction("ntf_1", "MARK_READ", "N1");
+    assert.equal(res.ok, true);
+    assert.equal(sent[0].evt, "FWWEBEX_NOTIFY_ACTION");
+    assert.equal(badgeEl.textContent, "0");
+    assert.deepEqual(reloaded, ["brw_ntf"]);
+});

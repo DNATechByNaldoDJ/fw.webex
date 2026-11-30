@@ -1,0 +1,525 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExNotificationCenter - Central de Notificacoes e Toasts Corporativos Offline
+Suporte a contador de nao lidas, filtro por severidade, leitura individual/em lote e TWebChannel.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+class WebExNotificationCenter from WebExDiv
+
+    public data aItems         as array
+    public data aReloadTargets as array
+    public data bOnAction      as codeblock
+    public data cFeedbackMode  as character
+    public data cSubtitle      as character
+    public data cTitle         as character
+
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method SetTitle(cTitle as character,cSubtitle as character) as object
+    public method SetFeedbackMode(cMode as character) as object
+
+    public method AddNotification(cId as character,cTitle as character,cMessage as character,cSeverity as character,cTimestamp as character,lRead as logical,cActionLabel as character) as object
+    public method ClearNotifications() as object
+    public method AddReloadTarget(cTargetID as character) as object
+    public method SetOnAction(bOnAction as codeblock) as object
+
+    public method Activate() as object
+    public method HandleNotificationRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExNotificationCenter
+    paramtype 1 var cTitle    as character optional default "Central de Notificacoes"
+    paramtype 2 var cSubtitle as character optional default ""
+
+    ::aItems         := Array(0)
+    ::aReloadTargets := Array(0)
+    ::cFeedbackMode  := "HEADER"
+    ::cSubtitle      := cSubtitle
+    ::cTitle         := cTitle
+
+    _Super:New()
+    ::AddClass("fwwebex-notify card shadow-sm border-0")
+return(self)
+
+method SetTitle(cTitle,cSubtitle) class WebExNotificationCenter
+    paramtype 1 var cTitle    as character
+    paramtype 2 var cSubtitle as character optional default ::cSubtitle
+    ::cTitle    := cTitle
+    ::cSubtitle := cSubtitle
+return(self)
+
+method SetFeedbackMode(cMode) class WebExNotificationCenter
+    local cNorm as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm $ "HEADER|FOOTER|NONE")
+        ::cFeedbackMode := cNorm
+    endif
+return(self)
+
+method AddNotification(cId,cTitle,cMessage,cSeverity,cTimestamp,lRead,cActionLabel) class WebExNotificationCenter
+    local jItem := JSONObject():New() as json
+    paramtype 1 var cId          as character
+    paramtype 2 var cTitle       as character
+    paramtype 3 var cMessage     as character
+    paramtype 4 var cSeverity    as character optional default "INFO"
+    paramtype 5 var cTimestamp   as character optional default ""
+    paramtype 6 var lRead        as logical   optional default .F.
+    paramtype 7 var cActionLabel as character optional default ""
+
+    jItem["id"]          := AllTrim(cId)
+    jItem["title"]       := cTitle
+    jItem["message"]     := cMessage
+    jItem["severity"]    := Upper(AllTrim(cSeverity))
+    jItem["timestamp"]   := cTimestamp
+    jItem["read"]        := lRead
+    jItem["actionLabel"] := cActionLabel
+    aAdd(::aItems,jItem)
+return(self)
+
+method ClearNotifications() class WebExNotificationCenter
+    local nI as numeric
+    for nI := 1 to Len(::aItems)
+        if (ValType(::aItems[nI]) == "J")
+            FreeObj(@::aItems[nI])
+        endif
+    next nI
+    aSize(::aItems,0)
+return(self)
+
+method AddReloadTarget(cTargetID) class WebExNotificationCenter
+    paramtype 1 var cTargetID as character
+    if (!Empty(cTargetID))
+        aAdd(::aReloadTargets,AllTrim(cTargetID))
+    endif
+return(self)
+
+method SetOnAction(bOnAction) class WebExNotificationCenter
+    paramtype 1 var bOnAction as block
+    ::bOnAction := bOnAction
+return(self)
+
+method Activate() class WebExNotificationCenter
+    local cID        := ::GetFixedID() as character
+    local cBadgeID   := cID + "_badge" as character
+    local cBtnAll    := cID + "_readall" as character
+    local cBtnSync   := cID + "_sync" as character
+    local cFeedID    := cID + "_feedback" as character
+    local cFilterSel := cID + "_severity" as character
+    local cHdrID     := cID + "_hdr" as character
+    local cListID    := cID + "_list" as character
+    local cToastID   := cID + "_toasts" as character
+    local oBadge     as object
+    local oBody      as object
+    local oBtnAll    as object
+    local oBtnSync   as object
+    local oFeed      as object
+    local oFilter    as object
+    local oHdr       as object
+    local oHdrLeft   as object
+    local oHdrRight  as object
+    local oList      as object
+    local oOpt       as object
+    local oSub       as object
+    local oTitle     as object
+    local oToasts    as object
+
+    if (Empty(cID))
+        cID := "fwwebex_notify_" + Lower(UUIDRandomSeq())
+        ::SetFixedID(cID)
+        cBadgeID   := cID + "_badge"
+        cBtnAll    := cID + "_readall"
+        cBtnSync   := cID + "_sync"
+        cFeedID    := cID + "_feedback"
+        cFilterSel := cID + "_severity"
+        cHdrID     := cID + "_hdr"
+        cListID    := cID + "_list"
+        cToastID   := cID + "_toasts"
+    endif
+
+    ::CleanChildren()
+    WebExBrowseDispatcher():Register(self)
+
+    oHdr := WebExDiv():New()
+    oHdr:SetFixedID(cHdrID)
+    oHdr:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2")
+
+    oHdrLeft := WebExDiv():New()
+    oTitle := WebExControl():New("h6")
+    oTitle:AddClass("mb-0 fw-semibold d-flex align-items-center gap-2")
+    oTitle:SetContent(::cTitle)
+
+    oBadge := WebExControl():New("span")
+    oBadge:SetFixedID(cBadgeID)
+    oBadge:AddClass("badge rounded-pill text-bg-danger")
+    oBadge:SetContent("0")
+    oTitle:AddChild(oBadge)
+
+    oHdrLeft:AddChild(oTitle)
+    if (!Empty(::cSubtitle))
+        oSub := WebExControl():New("small")
+        oSub:AddClass("text-body-secondary d-block")
+        oSub:SetContent(::cSubtitle)
+        oHdrLeft:AddChild(oSub)
+    endif
+    oHdr:AddChild(oHdrLeft)
+
+    oHdrRight := WebExDiv():New()
+    oHdrRight:AddClass("d-flex flex-wrap align-items-center gap-2")
+
+    oFilter := WebExControl():New("select")
+    oFilter:SetFixedID(cFilterSel)
+    oFilter:SetAttr("aria-label","Filtrar por severidade")
+    oFilter:AddClass("form-select form-select-sm")
+    oFilter:SetAttr("style","width: 145px;")
+    oOpt := WebExControl():New("option")
+    oOpt:SetAttr("value","ALL")
+    oOpt:SetContent("Todas")
+    oFilter:AddChild(oOpt)
+    oOpt := WebExControl():New("option")
+    oOpt:SetAttr("value","INFO")
+    oOpt:SetContent("Info")
+    oFilter:AddChild(oOpt)
+    oOpt := WebExControl():New("option")
+    oOpt:SetAttr("value","SUCCESS")
+    oOpt:SetContent("Sucesso")
+    oFilter:AddChild(oOpt)
+    oOpt := WebExControl():New("option")
+    oOpt:SetAttr("value","WARN")
+    oOpt:SetContent("Alerta")
+    oFilter:AddChild(oOpt)
+    oOpt := WebExControl():New("option")
+    oOpt:SetAttr("value","ERROR")
+    oOpt:SetContent("Critico")
+    oFilter:AddChild(oOpt)
+    oHdrRight:AddChild(oFilter)
+
+    oBtnAll := WebExControl():New("button")
+    oBtnAll:SetFixedID(cBtnAll)
+    oBtnAll:SetAttr("type","button")
+    oBtnAll:AddClass("btn btn-sm btn-outline-secondary")
+    oBtnAll:SetContent("Marcar Lidas")
+    oHdrRight:AddChild(oBtnAll)
+
+    oBtnSync := WebExControl():New("button")
+    oBtnSync:SetFixedID(cBtnSync)
+    oBtnSync:SetAttr("type","button")
+    oBtnSync:AddClass("btn btn-sm btn-primary")
+    oBtnSync:SetContent("Sincronizar")
+    oHdrRight:AddChild(oBtnSync)
+
+    oHdr:AddChild(oHdrRight)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body py-3")
+
+    oFeed := WebExDiv():New()
+    oFeed:SetFixedID(cFeedID)
+    if (::cFeedbackMode == "HEADER")
+        oBody:AddChild(oFeed)
+    endif
+
+    oList := WebExDiv():New()
+    oList:SetFixedID(cListID)
+    oList:AddClass("fwwebex-notify-list d-flex flex-column gap-2")
+    oBody:AddChild(oList)
+
+    if (::cFeedbackMode == "FOOTER")
+        oBody:AddChild(oFeed)
+    endif
+
+    oToasts := WebExDiv():New()
+    oToasts:SetFixedID(cToastID)
+    oToasts:AddClass("fwwebex-notify-toasts")
+
+    ::AddChild(oHdr)
+    ::AddChild(oBody)
+    ::AddChild(oToasts)
+    ::AddChild(::__StyleTag())
+return(self)
+
+method HandleNotificationRequest(jRequest) class WebExNotificationCenter
+    local cAction := "" as character
+    local cItemId := "" as character
+    local jResp   := JSONObject():New() as json
+    local nI      as numeric
+    local xRet    as variant
+
+    if (ValType(jRequest) == "J")
+        if (jRequest:HasProperty("action"))
+            cAction := Upper(AllTrim(cValToChar(jRequest["action"])))
+        endif
+        if (jRequest:HasProperty("itemId"))
+            cItemId := AllTrim(cValToChar(jRequest["itemId"]))
+        endif
+    endif
+
+    if (cAction == "MARK_READ" .and. !Empty(cItemId))
+        for nI := 1 to Len(::aItems)
+            if (::aItems[nI]["id"] == cItemId)
+                ::aItems[nI]["read"] := .T.
+            endif
+        next nI
+    elseif (cAction == "MARK_ALL_READ")
+        for nI := 1 to Len(::aItems)
+            ::aItems[nI]["read"] := .T.
+        next nI
+    endif
+
+    jResp["ok"] := .T.
+
+    if (ValType(::bOnAction) == "B")
+        xRet := Eval(::bOnAction,self,cAction,cItemId,jRequest)
+        if (ValType(xRet) == "J")
+            FreeObj(@jResp)
+            return(xRet)
+        elseif (ValType(xRet) == "C")
+            jResp["message"] := xRet
+        endif
+    endif
+
+    if (!jResp:HasProperty("message"))
+        jResp["message"] := "Notificacoes sincronizadas."
+    endif
+    jResp["items"]   := ::aItems
+    jResp["refresh"] := .T.
+return(jResp)
+
+method RenderHTML() class WebExNotificationCenter
+    local cHTML      as character
+    local cInitJS    as character
+    local cID        := ::GetFixedID() as character
+    local cJsonTools := "" as character
+    local jCfg       := JSONObject():New() as json
+    local oScript    as object
+
+    if (Empty(cID) .or. Empty(::GetChildren()))
+        ::Activate()
+        cID := ::GetFixedID()
+    endif
+
+    jCfg["id"]            := cID
+    jCfg["items"]         := ::aItems
+    jCfg["reloadTargets"] := ::aReloadTargets
+
+    cJsonTools := JSONObjectTools():ToJSObjectString(jCfg)
+
+    beginContent var cInitJS
+(function(){
+    const cfg = __CFG__;
+    function boot(){
+        if (window.FWWebEx && window.FWWebEx.Notifications) {
+            window.FWWebEx.Notifications.mount(cfg);
+        }
+    }
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", boot);
+    } else {
+        boot();
+    }
+})();
+    endContent
+    cInitJS := StrTran(cInitJS,"__CFG__",cJsonTools)
+
+    oScript := WebExScript():New()
+    oScript:SetContent(::__RuntimeScript() + CRLF + cInitJS)
+    ::AddChild(oScript)
+
+    cHTML := _Super:RenderHTML()
+
+    FreeObj(@jCfg)
+return(cHTML)
+
+method Clean() class WebExNotificationCenter
+    ::ClearNotifications()
+    aSize(::aReloadTargets,0)
+    ::CleanChildren()
+    _Super:Clean()
+return(self)
+
+method __StyleTag() class WebExNotificationCenter
+    local cCSS   as character
+    local oStyle := WebExStyle():New() as object
+
+    beginContent var cCSS
+.fwwebex-notify-card { border: 1px solid var(--bs-border-color, #dee2e6); border-left-width: 4px; border-radius: 0.45rem; padding: 0.65rem 0.85rem; }
+.fwwebex-notify-card.unread { background: rgba(13,110,253,0.06); }
+.fwwebex-notify-card.sev-info { border-left-color: #0dcaf0; }
+.fwwebex-notify-card.sev-success { border-left-color: #198754; }
+.fwwebex-notify-card.sev-warn { border-left-color: #ffc107; }
+.fwwebex-notify-card.sev-error { border-left-color: #dc3545; }
+.fwwebex-notify-toasts { position: fixed; right: 1rem; bottom: 1rem; z-index: 1090; display: flex; flex-direction: column; gap: 0.5rem; max-width: 340px; }
+    endContent
+
+    oStyle:SetContent(cCSS)
+return(oStyle)
+
+method __RuntimeScript() class WebExNotificationCenter
+    local cJS as character
+
+    beginContent var cJS
+window.FWWebEx = window.FWWebEx || {};
+window.FWWebEx.Notifications = window.FWWebEx.Notifications || (function(){
+    const instances = {};
+    let reqSeq = 0;
+    function esc(v){
+        return String(v == null ? '' : v)
+            .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+            .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+    function countUnread(items){
+        return (Array.isArray(items) ? items : []).filter(function(it){ return !it.read; }).length;
+    }
+    function filterItems(items, severity){
+        const list = Array.isArray(items) ? items : [];
+        const sev = String(severity || 'ALL').toUpperCase();
+        if (sev === 'ALL') return list;
+        return list.filter(function(it){ return String(it.severity || 'INFO').toUpperCase() === sev; });
+    }
+    function badgeClass(sev){
+        const s = String(sev || 'INFO').toUpperCase();
+        if (s === 'SUCCESS') return 'text-bg-success';
+        if (s === 'WARN') return 'text-bg-warning';
+        if (s === 'ERROR') return 'text-bg-danger';
+        return 'text-bg-info';
+    }
+    function buildMarkup(items, severity){
+        const list = filterItems(items, severity);
+        if (!list.length) {
+            return '<div class="text-body-secondary small py-3 text-center">Nenhuma notificacao para o filtro selecionado.</div>';
+        }
+        return list.map(function(it){
+            const sev = String(it.severity || 'INFO').toUpperCase();
+            const cls = 'fwwebex-notify-card sev-' + sev.toLowerCase() + (it.read ? '' : ' unread');
+            const btnRead = !it.read
+                ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-notify-read="' + esc(it.id) + '">Marcar lida</button>'
+                : '<span class="badge text-bg-secondary">Lida</span>';
+            const btnAct = it.actionLabel
+                ? '<button type="button" class="btn btn-sm btn-outline-primary" data-notify-act="' + esc(it.id) + '">' + esc(it.actionLabel) + '</button>'
+                : '';
+            return '<div class="' + cls + '" data-notify-id="' + esc(it.id) + '">' +
+                '<div class="d-flex justify-content-between align-items-start gap-2">' +
+                    '<div><div class="fw-semibold">' + esc(it.title) + ' <span class="badge ' + badgeClass(sev) + ' ms-1">' + esc(sev) + '</span></div>' +
+                    '<div class="small text-body-secondary mt-1">' + esc(it.message) + '</div>' +
+                    (it.timestamp ? '<div class="small text-body-secondary mt-1">' + esc(it.timestamp) + '</div>' : '') +
+                    '</div>' +
+                    '<div class="d-flex flex-wrap gap-1 align-items-center">' + btnAct + btnRead + '</div>' +
+                '</div>' +
+            '</div>';
+        }).join('');
+    }
+    function showFeedback(id, ok, msg){
+        const slot = document.getElementById(id + '_feedback');
+        if (!slot || !msg) return;
+        const cls = ok ? 'alert-success' : 'alert-danger';
+        slot.innerHTML = '<div class="alert ' + cls + ' alert-dismissible fade show py-2 px-3 small mb-2" role="alert">' + esc(msg) + '<button type="button" class="btn-close py-2" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+    }
+    function pushToast(id, item){
+        const host = document.getElementById(id + '_toasts');
+        if (!host || !item) return;
+        const el = document.createElement('div');
+        el.className = 'toast show border shadow-sm';
+        el.innerHTML = '<div class="toast-header py-1"><strong class="me-auto small">' + esc(item.title) + '</strong><button type="button" class="btn-close" aria-label="Fechar"></button></div><div class="toast-body small py-2">' + esc(item.message) + '</div>';
+        const btn = el.querySelector('.btn-close');
+        if (btn) btn.addEventListener('click', function(){ el.remove(); });
+        host.appendChild(el);
+        setTimeout(function(){ if (el.parentNode) el.remove(); }, 5000);
+    }
+    function sendAction(id, action, extra){
+        const bridge = window.FWWebEx && window.FWWebEx.TWebChannel;
+        if (!bridge) return Promise.resolve({ ok: false, error: 'TWebChannel indisponivel' });
+        const reqId = 'ntf_' + (++reqSeq) + '_' + Date.now();
+        const payload = Object.assign({ id: reqId, targetId: id, browseId: id, action: action }, extra || {});
+        return new Promise(function(resolve){
+            let settled = false;
+            const unsub = bridge.onAdvplToJs(function(evt, raw){
+                if (evt !== 'FWWEBEX_NOTIFY_ACTION_RESULT') return;
+                let data = {};
+                try { data = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch(_) { return; }
+                if (data.id !== reqId) return;
+                settled = true;
+                if (typeof unsub === 'function') unsub();
+                resolve(data);
+            });
+            setTimeout(function(){ if (!settled) { settled = true; if (typeof unsub === 'function') unsub(); resolve({ ok: false, error: 'Timeout' }); } }, 15000);
+            bridge.send('FWWEBEX_NOTIFY_ACTION', JSON.stringify(payload));
+        });
+    }
+    function render(id){
+        const inst = instances[id];
+        if (!inst) return;
+        const listEl = document.getElementById(id + '_list');
+        const badgeEl = document.getElementById(id + '_badge');
+        const sevEl = document.getElementById(id + '_severity');
+        const sev = sevEl ? sevEl.value : 'ALL';
+        if (badgeEl) badgeEl.textContent = String(countUnread(inst.cfg.items));
+        if (listEl) {
+            listEl.innerHTML = buildMarkup(inst.cfg.items, sev);
+            listEl.querySelectorAll('[data-notify-read]').forEach(function(btn){
+                btn.addEventListener('click', function(){ triggerAction(id, 'MARK_READ', btn.getAttribute('data-notify-read')); });
+            });
+            listEl.querySelectorAll('[data-notify-act]').forEach(function(btn){
+                btn.addEventListener('click', function(){ triggerAction(id, 'OPEN_ACTION', btn.getAttribute('data-notify-act')); });
+            });
+        }
+    }
+    function triggerAction(id, action, itemId){
+        const inst = instances[id];
+        if (!inst) return Promise.resolve({ ok: false });
+        return sendAction(id, action, { itemId: itemId || '' }).then(function(res){
+            const ok = !(res && res.ok === false);
+            if (ok && Array.isArray(res.items)) {
+                inst.cfg.items = res.items;
+            } else if (ok && action === 'MARK_READ' && itemId) {
+                (inst.cfg.items || []).forEach(function(it){ if (it.id === itemId) it.read = true; });
+            } else if (ok && action === 'MARK_ALL_READ') {
+                (inst.cfg.items || []).forEach(function(it){ it.read = true; });
+            }
+            render(id);
+            if (res && res.toast) pushToast(id, res.toast);
+            showFeedback(id, ok, (res && (res.message || res.error)) || 'Acao processada.');
+            if (ok && (!res || res.refresh !== false) && window.FWWebEx && window.FWWebEx.Browse && Array.isArray(inst.cfg.reloadTargets)) {
+                window.FWWebEx.Browse.reloadTargets(inst.cfg.reloadTargets);
+            }
+            return res;
+        });
+    }
+    function mount(cfg){
+        if (!cfg || !cfg.id) return;
+        instances[cfg.id] = { cfg: cfg };
+        render(cfg.id);
+        const sevEl = document.getElementById(cfg.id + '_severity');
+        const btnAll = document.getElementById(cfg.id + '_readall');
+        const btnSync = document.getElementById(cfg.id + '_sync');
+        if (sevEl) sevEl.addEventListener('change', function(){ render(cfg.id); });
+        if (btnAll) btnAll.addEventListener('click', function(){ triggerAction(cfg.id, 'MARK_ALL_READ', ''); });
+        if (btnSync) btnSync.addEventListener('click', function(){ triggerAction(cfg.id, 'SYNC', ''); });
+    }
+    return {
+        mount: mount,
+        countUnread: countUnread,
+        filterItems: filterItems,
+        buildMarkup: buildMarkup,
+        triggerAction: triggerAction,
+        pushToast: pushToast
+    };
+})();
+    endContent
+return(cJS)

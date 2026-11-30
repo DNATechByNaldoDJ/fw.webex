@@ -1,0 +1,631 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExCommandPalette - Paleta Global de Comandos e Busca Rapida (Ctrl+K) 100% Offline
+Compativel com TWebChannel (JSToAdvPL), filtro fuzzy, navegacao por teclado e recarga de alvos.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+class WebExCommandPalette from WebExDiv
+
+    public data aCommands      as array
+    public data aReloadTargets as array
+    public data bOnExecute     as codeblock
+    public data bOnSearch      as codeblock
+    public data cFeedbackMode  as character
+    public data cPlaceholder   as character
+    public data cShortcut      as character
+    public data cSubtitle      as character
+    public data cTitle         as character
+    public data cTriggerLabel  as character
+    public data lGlobalHotkey  as logical
+
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method SetTitle(cTitle as character,cSubtitle as character) as object
+    public method SetPlaceholder(cPlaceholder as character) as object
+    public method SetShortcut(cShortcut as character,lGlobal as logical) as object
+    public method SetTriggerLabel(cLabel as character) as object
+    public method SetFeedbackMode(cMode as character) as object
+
+    public method AddCommand(cId as character,cTitle as character,cCategory as character,cShortcut as character,cDescription as character,bAction as codeblock) as object
+    public method ClearCommands() as object
+    public method AddReloadTarget(cTargetID as character) as object
+    public method SetOnExecute(bOnExecute as codeblock) as object
+    public method SetOnSearch(bOnSearch as codeblock) as object
+
+    public method Activate() as object
+    public method HandleCommandPaletteRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExCommandPalette
+    paramtype 1 var cTitle    as character optional default "Paleta de Comandos"
+    paramtype 2 var cSubtitle as character optional default "Pressione Ctrl+K para buscar rotinas, filtros ou acoes"
+
+    ::aCommands      := Array(0)
+    ::aReloadTargets := Array(0)
+    ::cFeedbackMode  := "HEADER"
+    ::cPlaceholder   := "Digite um comando, rotina ou codigo (ex: MATA120, pedido, relatorio)..."
+    ::cShortcut      := "Ctrl+K"
+    ::cSubtitle      := cSubtitle
+    ::cTitle         := cTitle
+    ::cTriggerLabel  := "Abrir Paleta (Ctrl+K)"
+    ::lGlobalHotkey  := .T.
+
+    _Super:New()
+    ::AddClass("fwwebex-cmdpalette card shadow-sm border-0")
+return(self)
+
+method SetTitle(cTitle,cSubtitle) class WebExCommandPalette
+    paramtype 1 var cTitle    as character
+    paramtype 2 var cSubtitle as character optional default ::cSubtitle
+    ::cTitle    := cTitle
+    ::cSubtitle := cSubtitle
+return(self)
+
+method SetPlaceholder(cPlaceholder) class WebExCommandPalette
+    paramtype 1 var cPlaceholder as character
+    ::cPlaceholder := cPlaceholder
+return(self)
+
+method SetShortcut(cShortcut,lGlobal) class WebExCommandPalette
+    paramtype 1 var cShortcut as character
+    paramtype 2 var lGlobal   as logical optional default .T.
+    ::cShortcut     := cShortcut
+    ::lGlobalHotkey := lGlobal
+return(self)
+
+method SetTriggerLabel(cLabel) class WebExCommandPalette
+    paramtype 1 var cLabel as character
+    ::cTriggerLabel := cLabel
+return(self)
+
+method SetFeedbackMode(cMode) class WebExCommandPalette
+    local cNorm as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm $ "HEADER|FOOTER|NONE")
+        ::cFeedbackMode := cNorm
+    endif
+return(self)
+
+method AddCommand(cId,cTitle,cCategory,cShortcut,cDescription,bAction) class WebExCommandPalette
+    local jCmd := JSONObject():New() as json
+    paramtype 1 var cId          as character
+    paramtype 2 var cTitle       as character
+    paramtype 3 var cCategory    as character optional default "Geral"
+    paramtype 4 var cShortcut    as character optional default ""
+    paramtype 5 var cDescription as character optional default ""
+    paramtype 6 var bAction      as block     optional
+
+    jCmd["id"]          := AllTrim(cId)
+    jCmd["title"]       := cTitle
+    jCmd["category"]    := cCategory
+    jCmd["shortcut"]    := cShortcut
+    jCmd["description"] := cDescription
+    aAdd(::aCommands,{jCmd,bAction})
+return(self)
+
+method ClearCommands() class WebExCommandPalette
+    local nI as numeric
+    for nI := 1 to Len(::aCommands)
+        if (ValType(::aCommands[nI][1]) == "J")
+            FreeObj(@::aCommands[nI][1])
+        endif
+    next nI
+    aSize(::aCommands,0)
+return(self)
+
+method AddReloadTarget(cTargetID) class WebExCommandPalette
+    paramtype 1 var cTargetID as character
+    if (!Empty(cTargetID))
+        aAdd(::aReloadTargets,AllTrim(cTargetID))
+    endif
+return(self)
+
+method SetOnExecute(bOnExecute) class WebExCommandPalette
+    paramtype 1 var bOnExecute as block
+    ::bOnExecute := bOnExecute
+return(self)
+
+method SetOnSearch(bOnSearch) class WebExCommandPalette
+    paramtype 1 var bOnSearch as block
+    ::bOnSearch := bOnSearch
+return(self)
+
+method Activate() class WebExCommandPalette
+    local cID        := ::GetFixedID() as character
+    local cHeaderID  := cID + "_hdr" as character
+    local cTriggerID := cID + "_open" as character
+    local cQueryID   := cID + "_inline_search" as character
+    local cFeedID    := cID + "_feedback" as character
+    local cListID    := cID + "_inline_list" as character
+    local cModalID   := cID + "_modal" as character
+    local cModalInp  := cID + "_modal_input" as character
+    local cModalList := cID + "_modal_list" as character
+    local cRecentID  := cID + "_recent" as character
+    local oBody      as object
+    local oBtnOpen   as object
+    local oDialog    as object
+    local oFeed      as object
+    local oHdr       as object
+    local oHdrLeft   as object
+    local oHdrRight  as object
+    local oInp       as object
+    local oList      as object
+    local oModal     as object
+    local oModalBody as object
+    local oModalCont as object
+    local oModalInp  as object
+    local oModalList as object
+    local oRecent    as object
+    local oSub       as object
+    local oTitle     as object
+
+    if (Empty(cID))
+        cID := "fwwebex_cmdpalette_" + Lower(UUIDRandomSeq())
+        ::SetFixedID(cID)
+        cHeaderID  := cID + "_hdr"
+        cTriggerID := cID + "_open"
+        cQueryID   := cID + "_inline_search"
+        cFeedID    := cID + "_feedback"
+        cListID    := cID + "_inline_list"
+        cModalID   := cID + "_modal"
+        cModalInp  := cID + "_modal_input"
+        cModalList := cID + "_modal_list"
+        cRecentID  := cID + "_recent"
+    endif
+
+    ::CleanChildren()
+    WebExBrowseDispatcher():Register(self)
+
+    oHdr := WebExDiv():New()
+    oHdr:SetFixedID(cHeaderID)
+    oHdr:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2")
+
+    oHdrLeft := WebExDiv():New()
+    oTitle := WebExControl():New("h6")
+    oTitle:AddClass("mb-0 fw-semibold")
+    oTitle:SetContent(::cTitle)
+    oHdrLeft:AddChild(oTitle)
+    if (!Empty(::cSubtitle))
+        oSub := WebExControl():New("small")
+        oSub:AddClass("text-body-secondary d-block")
+        oSub:SetContent(::cSubtitle)
+        oHdrLeft:AddChild(oSub)
+    endif
+    oHdr:AddChild(oHdrLeft)
+
+    oHdrRight := WebExDiv():New()
+    oHdrRight:AddClass("d-flex flex-wrap align-items-center gap-2")
+    oBtnOpen := WebExControl():New("button")
+    oBtnOpen:SetFixedID(cTriggerID)
+    oBtnOpen:SetAttr("type","button")
+    oBtnOpen:AddClass("btn btn-sm btn-primary")
+    oBtnOpen:SetContent(::cTriggerLabel)
+    oHdrRight:AddChild(oBtnOpen)
+    oHdr:AddChild(oHdrRight)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body py-3")
+
+    oFeed := WebExDiv():New()
+    oFeed:SetFixedID(cFeedID)
+    if (::cFeedbackMode == "HEADER")
+        oBody:AddChild(oFeed)
+    endif
+
+    oInp := WebExControl():New("input")
+    oInp:SetFixedID(cQueryID)
+    oInp:SetAttr("type","search")
+    oInp:SetAttr("placeholder",::cPlaceholder)
+    oInp:SetAttr("aria-label","Buscar comando")
+    oInp:AddClass("form-control form-control-sm mb-2")
+    oBody:AddChild(oInp)
+
+    oRecent := WebExDiv():New()
+    oRecent:SetFixedID(cRecentID)
+    oRecent:AddClass("small text-body-secondary mb-2")
+    oBody:AddChild(oRecent)
+
+    oList := WebExDiv():New()
+    oList:SetFixedID(cListID)
+    oList:AddClass("fwwebex-cmdpalette-list list-group")
+    oBody:AddChild(oList)
+
+    if (::cFeedbackMode == "FOOTER")
+        oBody:AddChild(oFeed)
+    endif
+
+    oModal := WebExDiv():New()
+    oModal:SetFixedID(cModalID)
+    oModal:AddClass("fwwebex-cmdpalette-overlay d-none")
+    oModal:SetAttr("role","dialog")
+    oModal:SetAttr("aria-modal","true")
+    oModal:SetAttr("aria-label",::cTitle)
+
+    oDialog := WebExDiv():New()
+    oDialog:AddClass("fwwebex-cmdpalette-dialog card shadow-lg border")
+
+    oModalCont := WebExDiv():New()
+    oModalCont:AddClass("card-header d-flex align-items-center gap-2 py-2")
+
+    oModalInp := WebExControl():New("input")
+    oModalInp:SetFixedID(cModalInp)
+    oModalInp:SetAttr("type","search")
+    oModalInp:SetAttr("placeholder",::cPlaceholder)
+    oModalInp:SetAttr("aria-label","Comando rapido")
+    oModalInp:AddClass("form-control form-control-sm")
+    oModalCont:AddChild(oModalInp)
+
+    oModalBody := WebExDiv():New()
+    oModalBody:AddClass("card-body p-2 fwwebex-cmdpalette-modal-body")
+    oModalList := WebExDiv():New()
+    oModalList:SetFixedID(cModalList)
+    oModalList:AddClass("list-group list-group-flush")
+    oModalBody:AddChild(oModalList)
+
+    oDialog:AddChild(oModalCont)
+    oDialog:AddChild(oModalBody)
+    oModal:AddChild(oDialog)
+
+    ::AddChild(oHdr)
+    ::AddChild(oBody)
+    ::AddChild(oModal)
+    ::AddChild(::__StyleTag())
+return(self)
+
+method HandleCommandPaletteRequest(jRequest) class WebExCommandPalette
+    local aResults   := Array(0) as array
+    local bCmdAct    as codeblock
+    local cAction    := "" as character
+    local cCmdId     := "" as character
+    local cQuery     := "" as character
+    local jResp      := JSONObject():New() as json
+    local nI         as numeric
+    local xRet       as variant
+
+    if (ValType(jRequest) == "J")
+        if (jRequest:HasProperty("action"))
+            cAction := Upper(AllTrim(cValToChar(jRequest["action"])))
+        endif
+        if (jRequest:HasProperty("commandId"))
+            cCmdId := AllTrim(cValToChar(jRequest["commandId"]))
+        endif
+        if (jRequest:HasProperty("query"))
+            cQuery := AllTrim(cValToChar(jRequest["query"]))
+        endif
+    endif
+
+    jResp["ok"] := .T.
+
+    if (cAction == "SEARCH")
+        if (ValType(::bOnSearch) == "B")
+            xRet := Eval(::bOnSearch,self,cQuery,jRequest)
+            if (ValType(xRet) == "J")
+                FreeObj(@jResp)
+                return(xRet)
+            elseif (ValType(xRet) == "A")
+                jResp["items"] := xRet
+                return(jResp)
+            endif
+        endif
+        for nI := 1 to Len(::aCommands)
+            if (Empty(cQuery) .or. Upper(cQuery) $ Upper(::aCommands[nI][1]["title"]) .or. Upper(cQuery) $ Upper(::aCommands[nI][1]["category"]) .or. Upper(cQuery) $ Upper(::aCommands[nI][1]["id"]))
+                aAdd(aResults,::aCommands[nI][1])
+            endif
+        next nI
+        jResp["items"] := aResults
+        return(jResp)
+    endif
+
+    for nI := 1 to Len(::aCommands)
+        if (::aCommands[nI][1]["id"] == cCmdId)
+            bCmdAct := ::aCommands[nI][2]
+            exit
+        endif
+    next nI
+
+    if (ValType(bCmdAct) == "B")
+        xRet := Eval(bCmdAct,self,cCmdId,jRequest)
+        if (ValType(xRet) == "J")
+            FreeObj(@jResp)
+            return(xRet)
+        elseif (ValType(xRet) == "C")
+            jResp["message"] := xRet
+        elseif (ValType(xRet) == "L")
+            jResp["ok"] := xRet
+            jResp["message"] := if(xRet,"Comando executado: " + cCmdId,"Execucao bloqueada pelo servidor.")
+        else
+            jResp["message"] := "Comando executado: " + cCmdId
+        endif
+    elseif (ValType(::bOnExecute) == "B")
+        xRet := Eval(::bOnExecute,self,cCmdId,jRequest)
+        if (ValType(xRet) == "J")
+            FreeObj(@jResp)
+            return(xRet)
+        elseif (ValType(xRet) == "C")
+            jResp["message"] := xRet
+        else
+            jResp["message"] := "Comando executado: " + cCmdId
+        endif
+    else
+        jResp["message"] := "Comando executado: " + cCmdId
+    endif
+
+    jResp["refresh"] := .T.
+return(jResp)
+
+method RenderHTML() class WebExCommandPalette
+    local aCmds      := Array(0) as array
+    local cHTML      as character
+    local cInitJS    as character
+    local cID        := ::GetFixedID() as character
+    local cJsonTools := "" as character
+    local jCfg       := JSONObject():New() as json
+    local nI         as numeric
+    local oScript    as object
+
+    if (Empty(cID) .or. Empty(::GetChildren()))
+        ::Activate()
+        cID := ::GetFixedID()
+    endif
+
+    for nI := 1 to Len(::aCommands)
+        aAdd(aCmds,::aCommands[nI][1])
+    next nI
+
+    jCfg["id"]            := cID
+    jCfg["shortcut"]      := ::cShortcut
+    jCfg["globalHotkey"]  := ::lGlobalHotkey
+    jCfg["commands"]      := aCmds
+    jCfg["reloadTargets"] := ::aReloadTargets
+
+    cJsonTools := JSONObjectTools():ToJSObjectString(jCfg)
+
+    beginContent var cInitJS
+(function(){
+    const cfg = __CFG__;
+    function boot(){
+        if (window.FWWebEx && window.FWWebEx.CommandPalette) {
+            window.FWWebEx.CommandPalette.mount(cfg);
+        }
+    }
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", boot);
+    } else {
+        boot();
+    }
+})();
+    endContent
+    cInitJS := StrTran(cInitJS,"__CFG__",cJsonTools)
+
+    oScript := WebExScript():New()
+    oScript:SetContent(::__RuntimeScript() + CRLF + cInitJS)
+    ::AddChild(oScript)
+
+    cHTML := _Super:RenderHTML()
+
+    FreeObj(@jCfg)
+    aSize(aCmds,0)
+return(cHTML)
+
+method Clean() class WebExCommandPalette
+    ::ClearCommands()
+    aSize(::aReloadTargets,0)
+    ::CleanChildren()
+    _Super:Clean()
+return(self)
+
+method __StyleTag() class WebExCommandPalette
+    local cCSS   as character
+    local oStyle := WebExStyle():New() as object
+
+    beginContent var cCSS
+.fwwebex-cmdpalette-item { cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.fwwebex-cmdpalette-item.active { background-color: var(--totvs-red, var(--bs-primary, #0d6efd)) !important; border-color: var(--totvs-red, var(--bs-primary, #0d6efd)) !important; color: #ffffff !important; }
+.fwwebex-cmdpalette-item.active .text-body-secondary { color: rgba(255,255,255,0.85) !important; }
+.fwwebex-cmdpalette-kbd { font-size: 0.75rem; padding: 0.15rem 0.45rem; border-radius: 0.25rem; border: 1px solid var(--bs-border-color, #dee2e6); background: var(--bs-tertiary-bg, rgba(128,128,128,0.12)); font-family: monospace; white-space: nowrap; }
+.fwwebex-cmdpalette-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.58); z-index: 1080; display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh; }
+.fwwebex-cmdpalette-dialog { width: min(640px, 92vw); max-height: 72vh; overflow: hidden; }
+.fwwebex-cmdpalette-modal-body { max-height: 55vh; overflow-y: auto; }
+    endContent
+
+    oStyle:SetContent(cCSS)
+return(oStyle)
+
+method __RuntimeScript() class WebExCommandPalette
+    local cJS as character
+
+    beginContent var cJS
+window.FWWebEx = window.FWWebEx || {};
+window.FWWebEx.CommandPalette = window.FWWebEx.CommandPalette || (function(){
+    const instances = {};
+    let reqSeq = 0;
+    function esc(v){
+        return String(v == null ? '' : v)
+            .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+            .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+    function fuzzyMatch(item, query){
+        const q = String(query || '').trim().toLowerCase();
+        if (!q) return true;
+        const hay = [item.id, item.title, item.category, item.description, item.shortcut]
+            .filter(Boolean).join(' ').toLowerCase();
+        if (hay.indexOf(q) >= 0) return true;
+        let qi = 0;
+        for (let i = 0; i < hay.length && qi < q.length; i++) {
+            if (hay[i] === q[qi]) qi++;
+        }
+        return qi === q.length;
+    }
+    function filterCommands(commands, query){
+        const list = Array.isArray(commands) ? commands : [];
+        return list.filter(function(item){ return fuzzyMatch(item, query); });
+    }
+    function buildListMarkup(commands, activeIndex){
+        const list = Array.isArray(commands) ? commands : [];
+        if (!list.length) {
+            return '<div class="list-group-item text-body-secondary small py-3 text-center">Nenhum comando encontrado.</div>';
+        }
+        return list.map(function(cmd, idx){
+            const cls = 'list-group-item list-group-item-action fwwebex-cmdpalette-item' + (idx === activeIndex ? ' active' : '');
+            const kbd = cmd.shortcut ? '<span class="fwwebex-cmdpalette-kbd">' + esc(cmd.shortcut) + '</span>' : '';
+            const desc = cmd.description ? '<div class="small text-body-secondary">' + esc(cmd.description) + '</div>' : '';
+            return '<button type="button" class="' + cls + '" data-cmd-id="' + esc(cmd.id) + '" data-cmd-idx="' + idx + '">' +
+                '<div class="text-start"><div class="fw-semibold">' + esc(cmd.title) + ' <span class="badge text-bg-secondary ms-1">' + esc(cmd.category || 'Geral') + '</span></div>' + desc + '</div>' +
+                kbd +
+            '</button>';
+        }).join('');
+    }
+    function showFeedback(id, ok, msg){
+        const slot = document.getElementById(id + '_feedback');
+        if (!slot || !msg) return;
+        const cls = ok ? 'alert-success' : 'alert-danger';
+        slot.innerHTML = '<div class="alert ' + cls + ' alert-dismissible fade show py-2 px-3 small mb-2" role="alert">' + esc(msg) + '<button type="button" class="btn-close py-2" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+    }
+    function sendAction(id, action, extra){
+        const bridge = window.FWWebEx && window.FWWebEx.TWebChannel;
+        if (!bridge) return Promise.resolve({ ok: false, error: 'TWebChannel indisponivel' });
+        const reqId = 'cmd_' + (++reqSeq) + '_' + Date.now();
+        const payload = Object.assign({ id: reqId, targetId: id, browseId: id, action: action }, extra || {});
+        return new Promise(function(resolve){
+            let settled = false;
+            const unsub = bridge.onAdvplToJs(function(evt, raw){
+                if (evt !== 'FWWEBEX_CMDPALETTE_ACTION_RESULT') return;
+                let data = {};
+                try { data = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch(_) { return; }
+                if (data.id !== reqId) return;
+                settled = true;
+                if (typeof unsub === 'function') unsub();
+                resolve(data);
+            });
+            setTimeout(function(){ if (!settled) { settled = true; if (typeof unsub === 'function') unsub(); resolve({ ok: false, error: 'Timeout' }); } }, 15000);
+            bridge.send('FWWEBEX_CMDPALETTE_ACTION', JSON.stringify(payload));
+        });
+    }
+    function reloadTargets(cfg){
+        if (window.FWWebEx && window.FWWebEx.Browse && Array.isArray(cfg.reloadTargets)) {
+            window.FWWebEx.Browse.reloadTargets(cfg.reloadTargets);
+        }
+    }
+    function executeCommand(id, cmdId){
+        const inst = instances[id];
+        if (!inst || !cmdId) return Promise.resolve({ ok: false });
+        if (inst.recent.indexOf(cmdId) < 0) {
+            inst.recent.unshift(cmdId);
+            if (inst.recent.length > 5) inst.recent.pop();
+        }
+        const recentEl = document.getElementById(id + '_recent');
+        if (recentEl) {
+            recentEl.textContent = inst.recent.length ? ('Recentes: ' + inst.recent.join(' | ')) : '';
+        }
+        closeModal(id);
+        return sendAction(id, 'EXECUTE', { commandId: cmdId }).then(function(res){
+            const ok = !(res && res.ok === false);
+            showFeedback(id, ok, (res && (res.message || res.error)) || ('Comando executado: ' + cmdId));
+            if (ok && (!res || res.refresh !== false)) reloadTargets(inst.cfg);
+            return res;
+        });
+    }
+    function renderAll(id){
+        const inst = instances[id];
+        if (!inst) return;
+        const inlineSearch = document.getElementById(id + '_inline_search');
+        const inlineList = document.getElementById(id + '_inline_list');
+        const modalInp = document.getElementById(id + '_modal_input');
+        const modalList = document.getElementById(id + '_modal_list');
+        if (inlineList) {
+            const items = filterCommands(inst.cfg.commands, inlineSearch ? inlineSearch.value : '');
+            inlineList.innerHTML = buildListMarkup(items, inst.inlineActive);
+            bindItems(id, inlineList);
+        }
+        if (modalList) {
+            const items = filterCommands(inst.cfg.commands, modalInp ? modalInp.value : '');
+            if (inst.modalActive >= items.length) inst.modalActive = Math.max(0, items.length - 1);
+            modalList.innerHTML = buildListMarkup(items, inst.modalActive);
+            bindItems(id, modalList);
+        }
+    }
+    function bindItems(id, container){
+        container.querySelectorAll('[data-cmd-id]').forEach(function(btn){
+            btn.addEventListener('click', function(){
+                executeCommand(id, btn.getAttribute('data-cmd-id'));
+            });
+        });
+    }
+    function openModal(id){
+        const modal = document.getElementById(id + '_modal');
+        const inp = document.getElementById(id + '_modal_input');
+        const inst = instances[id];
+        if (!modal || !inst) return;
+        inst.modalActive = 0;
+        modal.classList.remove('d-none');
+        renderAll(id);
+        if (inp) { inp.value = ''; inp.focus(); }
+    }
+    function closeModal(id){
+        const modal = document.getElementById(id + '_modal');
+        if (modal) modal.classList.add('d-none');
+    }
+    function mount(cfg){
+        if (!cfg || !cfg.id) return;
+        instances[cfg.id] = { cfg: cfg, inlineActive: 0, modalActive: 0, recent: [] };
+        renderAll(cfg.id);
+        const btnOpen = document.getElementById(cfg.id + '_open');
+        const inlineSearch = document.getElementById(cfg.id + '_inline_search');
+        const modal = document.getElementById(cfg.id + '_modal');
+        const modalInp = document.getElementById(cfg.id + '_modal_input');
+        if (btnOpen) btnOpen.addEventListener('click', function(){ openModal(cfg.id); });
+        if (inlineSearch) inlineSearch.addEventListener('input', function(){ instances[cfg.id].inlineActive = 0; renderAll(cfg.id); });
+        if (modal) {
+            modal.addEventListener('click', function(ev){ if (ev.target === modal) closeModal(cfg.id); });
+        }
+        if (modalInp) {
+            modalInp.addEventListener('input', function(){ instances[cfg.id].modalActive = 0; renderAll(cfg.id); });
+            modalInp.addEventListener('keydown', function(ev){
+                const inst = instances[cfg.id];
+                const items = filterCommands(inst.cfg.commands, modalInp.value);
+                if (ev.key === 'ArrowDown') { ev.preventDefault(); inst.modalActive = Math.min(items.length - 1, inst.modalActive + 1); renderAll(cfg.id); }
+                else if (ev.key === 'ArrowUp') { ev.preventDefault(); inst.modalActive = Math.max(0, inst.modalActive - 1); renderAll(cfg.id); }
+                else if (ev.key === 'Enter' && items[inst.modalActive]) { ev.preventDefault(); executeCommand(cfg.id, items[inst.modalActive].id); }
+                else if (ev.key === 'Escape') { ev.preventDefault(); closeModal(cfg.id); }
+            });
+        }
+        if (cfg.globalHotkey && !window.__fwwebexCmdPaletteKeyBound) {
+            window.__fwwebexCmdPaletteKeyBound = cfg.id;
+            document.addEventListener('keydown', function(ev){
+                if ((ev.ctrlKey || ev.metaKey) && String(ev.key || '').toLowerCase() === 'k') {
+                    ev.preventDefault();
+                    openModal(window.__fwwebexCmdPaletteKeyBound);
+                }
+            });
+        }
+    }
+    return {
+        mount: mount,
+        fuzzyMatch: fuzzyMatch,
+        filterCommands: filterCommands,
+        buildListMarkup: buildListMarkup,
+        executeCommand: executeCommand,
+        openModal: openModal,
+        closeModal: closeModal
+    };
+})();
+    endContent
+return(cJS)

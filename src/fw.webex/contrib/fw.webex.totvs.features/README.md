@@ -1,4 +1,4 @@
-# FWWebEx.Browse (Fases 1 a 10)
+# FWWebEx.Browse (Fases 1 a 11)
 
 Portabilidade Web das classes de visualização e BI do TOTVS Protheus (`FWBrowse`, `FWFormBrowse`, `FWMBrowse`, `FWMarkBrowse`, `FWBrwRelation`, `FWLayer`, `FWFilter`, `FWSeek`, `FWLegend`, `FWFormView`, `FWChart`, `APWizard`/`FWStepWiz`, `FWCalend`, `DBTree` e `Kanban`) construída sobre [DNATechByNaldoDJ/fw.webex](https://github.com/DNATechByNaldoDJ/fw.webex) via `TWebEngine` + `TWebChannel` (`JSToAdvPL`), sem dependência de REST.
 
@@ -30,6 +30,11 @@ Portabilidade Web das classes de visualização e BI do TOTVS Protheus (`FWBrows
   - `WebExReport` (`../../core/component/fw.webex.report.tlpp`): relatório corporativo offline (`TReport`/`FWMsPrinter`) com faixa de KPIs, múltiplas seções com totalizadores, filtro instantâneo, `@media print` e auditoria via `TWebChannel` — [Exemplo 058](../../tests/fw.webex.examples/058/README.md).
   - `WebExApproval` (`../../core/component/fw.webex.approval.tlpp`): fluxo visual de alçadas (`SCR`/`MATA094`) por níveis hierárquicos com aprovação/rejeição, justificativa obrigatória (`WebExLabel` + input) e recarga de `WebExBrowse` — [Exemplo 059](../../tests/fw.webex.examples/059/README.md).
   - `WebExSignature` (`../../core/component/fw.webex.signature.tlpp`): quadro `<canvas>` HTML5 100% offline (mouse/caneta/toque), validação contra envio vazio e envio de PNG Base64 via `TWebChannel` — [Exemplo 060](../../tests/fw.webex.examples/060/README.md).
+
+- **Fase 11 — Produtividade & Comunicação Corporativa (`core/component/`):**
+  - `WebExCommandPalette` (`../../core/component/fw.webex.commandpalette.tlpp`): paleta de comandos global (`Ctrl+K`) com filtro *fuzzy*, navegação por teclado, histórico recente e execução via `TWebChannel` — [Exemplo 061](../../tests/fw.webex.examples/061/README.md).
+  - `WebExRichEditor` (`../../core/component/fw.webex.richeditor.tlpp`): editor HTML/Rich Text offline (`TSimpleEditor`/`TMultiGet` Web) com variáveis dinâmicas `{{campo}}`, modelos prontos e sanitização HTML — [Exemplo 062](../../tests/fw.webex.examples/062/README.md).
+  - `WebExNotificationCenter` (`../../core/component/fw.webex.notifications.tlpp`): central de notificações com contador de não lidas, filtro por severidade (`INFO`/`WARN`/`ERROR`), toasts em tempo real e recarga de `WebExBrowse` — [Exemplo 063](../../tests/fw.webex.examples/063/README.md).
 
 ## Auditoria & Testes Automatizados (Node.js)
 
