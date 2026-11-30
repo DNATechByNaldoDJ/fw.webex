@@ -1,0 +1,213 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Exemplo 057: WebExPivot + WebExBrowse em Abas (WebExTabs)
+Aba 1: Cubo Pivot (BI Offline) | Aba 2: Detalhamento Analitico (Drill-Down no WebExBrowse).
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+#include "fw.webex.browse.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+user function FWWebExExample_057()
+    local bExecute as codeblock
+    local cTitle := "FWWebEx :: Example 057 - WebExPivot + Drill-Down em Abas" as character
+    bExecute := {|| FWWebExExample057Run() }
+    FWExampleTools():Execute(bExecute,cTitle,.F.,.F.)
+return
+
+static procedure FWWebExExample057Run()
+    local aCubo     as array
+    local aGrid     as array
+    local bPrevious as codeblock
+    local cFile     := "fwwebex-example-057" as character
+    local cHTML     := "" as character
+    local cTitle    := "FWWebEx :: Example 057 - Analise Gerencial em Abas (WebExPivot)" as character
+    local oBrowse   as object
+    local oChannel  as object
+    local oError    as object
+    local oPage     as object
+    local oPivot    as object
+    local oScript   as object
+    local oTabs     as object
+
+    aCubo := BuildSalesCube057()
+    aGrid := CubeToBrowseRows057(aCubo,"","","","")
+
+    oPivot := WebExPivot():New("Cubo de Faturamento Comercial (BI Offline)","Alterne Linhas, Colunas, Medida ou Agregador e clique em qualquer celula para Drill-Down")
+    oPivot:SetFixedID("pvt_057_vendas")
+    oPivot:AddDimension("REGIAO","Regiao")
+    oPivot:AddDimension("CATEGORIA","Categoria")
+    oPivot:AddDimension("VENDEDOR","Vendedor")
+    oPivot:AddDimension("MES","Mes")
+    oPivot:AddMeasure("VALOR","Faturamento (R$)","BRL")
+    oPivot:AddMeasure("QTDE","Quantidade","INT")
+    oPivot:SetRowField("REGIAO")
+    oPivot:SetColField("CATEGORIA")
+    oPivot:SetValueField("VALOR","SUM","BRL")
+    oPivot:SetData(aCubo)
+    oPivot:AddReloadTarget("brw_057_drill")
+
+    oBrowse := WebExBrowse():New("Detalhamento Analitico (Drill-Down do Pivot)")
+    oBrowse:SetFixedID("brw_057_drill")
+    oBrowse:SetDataArray()
+    oBrowse:SetServerSide(.T.)
+    oBrowse:SetPageLength(10)
+    oBrowse:AddColumn({"Regiao",    {|oB,aR| aR[1] }, "C", "@!",           FWWEBEX_BROWSE_ALIGN_LEFT,   14, 0})
+    oBrowse:AddColumn({"Categoria", {|oB,aR| aR[2] }, "C", "@!",           FWWEBEX_BROWSE_ALIGN_LEFT,   16, 0})
+    oBrowse:AddColumn({"Vendedor",  {|oB,aR| aR[3] }, "C", "@!",           FWWEBEX_BROWSE_ALIGN_LEFT,   18, 0})
+    oBrowse:AddColumn({"Mes",       {|oB,aR| aR[4] }, "C", "@!",           FWWEBEX_BROWSE_ALIGN_CENTER, 10, 0})
+    oBrowse:AddColumn({"Qtde",      {|oB,aR| aR[5] }, "N", "@E 999,999",   FWWEBEX_BROWSE_ALIGN_RIGHT,  10, 0})
+    oBrowse:AddColumn({"Valor (R$)",{|oB,aR| aR[6] }, "N", "@E 999,999.99",FWWEBEX_BROWSE_ALIGN_RIGHT,  14, 2})
+    oBrowse:AddButton("Limpar Filtro",{|| OnClearDrill057(aCubo,@aGrid,oBrowse) },"","btn btn-sm btn-outline-warning")
+    oBrowse:SetArray(aGrid)
+
+    oPivot:SetOnDrillDown({|oP,jReq| OnPivotDrillDown057(jReq,aCubo,@aGrid,oBrowse) })
+
+    oPivot:Activate()
+    oBrowse:Activate()
+
+    oTabs := WebExTabs():New("tabs_057","tabs")
+    oTabs:AddTab("tab_pivot","Cubo Pivot (BI)",         oPivot,  .T.)
+    oTabs:AddTab("tab_drill","Detalhamento (Browse)",   oBrowse, .F.)
+
+    oScript := WebExScript():New()
+    oScript:SetContent("document.addEventListener('shown.bs.tab', function(){ if (window.jQuery && window.jQuery.fn && window.jQuery.fn.dataTable) { window.jQuery.fn.dataTable.tables({ visible: true, api: true }).columns.adjust(); } });")
+
+    BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+        WITH WEBEXOBJECT CLASS WebExBody
+            WITH WEBEXOBJECT CLASS WebExMain
+                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                    .:AddChild(oTabs)
+                    .:AddChild(oScript)
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END FWWEBEX
+
+    oChannel  := TWebChannel():New()
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    WebExBrowseDispatcher():Unregister(oPivot:GetFixedID())
+    WebExBrowseDispatcher():Unregister(oBrowse:GetFixedID())
+
+    if (ValType(oTabs) == "O")
+        oTabs:Clean()
+        FreeObj(@oTabs)
+    endif
+    if (ValType(oPivot) == "O")
+        oPivot:Clean()
+        FreeObj(@oPivot)
+    endif
+    if (ValType(oBrowse) == "O")
+        oBrowse:Clean()
+        FreeObj(@oBrowse)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+
+    WEBEXOBJECT CLEAN
+
+    if (!Empty(cFile) .and. File(cFile))
+        fErase(cFile)
+    endif
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+
+    FreeObj(@oChannel)
+    FWFreeArray(@aCubo)
+    FWFreeArray(@aGrid)
+return
+
+static function BuildSalesCube057() as array
+    local aRows := {} as array
+    aAdd(aRows,NewSale057("Sudeste","ERP Protheus","Naldo DJ","2026-10",12,48500.00))
+    aAdd(aRows,NewSale057("Sudeste","Cloud & BI","Naldo DJ","2026-10",6,24000.00))
+    aAdd(aRows,NewSale057("Sudeste","Integracoes","Ana Paula","2026-11",8,31200.00))
+    aAdd(aRows,NewSale057("Sul","ERP Protheus","Carlos Silva","2026-10",9,35400.00))
+    aAdd(aRows,NewSale057("Sul","Cloud & BI","Carlos Silva","2026-11",5,19800.00))
+    aAdd(aRows,NewSale057("Nordeste","ERP Protheus","Marina Costa","2026-11",7,27900.00))
+    aAdd(aRows,NewSale057("Nordeste","Integracoes","Marina Costa","2026-11",4,14600.00))
+    aAdd(aRows,NewSale057("Centro-Oeste","Cloud & BI","Ana Paula","2026-10",3,12500.00))
+return(aRows)
+
+static function NewSale057(cReg as character,cCat as character,cVen as character,cMes as character,nQtde as numeric,nVal as numeric) as json
+    local jRow := JSONObject():New() as json
+    jRow["REGIAO"]    := cReg
+    jRow["CATEGORIA"] := cCat
+    jRow["VENDEDOR"]  := cVen
+    jRow["MES"]       := cMes
+    jRow["QTDE"]      := nQtde
+    jRow["VALOR"]     := nVal
+return(jRow)
+
+static function CubeToBrowseRows057(aCubo as array,cRowF as character,cRowK as character,cColF as character,cColK as character) as array
+    local aOut := {} as array
+    local jR   as json
+    local lOk  as logical
+    local nI   as numeric
+
+    for nI := 1 to Len(aCubo)
+        jR  := aCubo[nI]
+        lOk := .T.
+        if (!Empty(cRowF) .and. !Empty(cRowK) .and. cValToChar(jR[cRowF]) != cRowK)
+            lOk := .F.
+        endif
+        if (lOk .and. !Empty(cColF) .and. !Empty(cColK) .and. cValToChar(jR[cColF]) != cColK)
+            lOk := .F.
+        endif
+        if (lOk)
+            aAdd(aOut,{jR["REGIAO"],jR["CATEGORIA"],jR["VENDEDOR"],jR["MES"],jR["QTDE"],jR["VALOR"]})
+        endif
+    next nI
+return(aOut)
+
+static function OnClearDrill057(aCubo as array,aGrid as array,oBrowse as object) as json
+    local jRes := JSONObject():New() as json
+    FWFreeArray(@aGrid)
+    aGrid := CubeToBrowseRows057(aCubo,"","","","")
+    oBrowse:SetArray(aGrid)
+    jRes["ok"]      := .T.
+    jRes["refresh"] := .T.
+    jRes["message"] := "Filtro limpo: todos os " + AllTrim(Str(Len(aGrid))) + " lancamentos restaurados."
+return(jRes)
+
+static function OnPivotDrillDown057(jReq as json,aCubo as array,aGrid as array,oBrowse as object) as json
+    local cAct  := Upper(AllTrim(if(jReq:HasProperty("action"),jReq["action"],"DRILLDOWN"))) as character
+    local cColF := AllTrim(if(jReq:HasProperty("colField"),jReq["colField"],"")) as character
+    local cColK := AllTrim(if(jReq:HasProperty("colKey"),  jReq["colKey"],  "")) as character
+    local cRowF := AllTrim(if(jReq:HasProperty("rowField"),jReq["rowField"],"")) as character
+    local cRowK := AllTrim(if(jReq:HasProperty("rowKey"),  jReq["rowKey"],  "")) as character
+    local jRes  := JSONObject():New() as json
+
+    if (cAct == "CLEAR")
+        return(OnClearDrill057(aCubo,@aGrid,oBrowse))
+    endif
+
+    FWFreeArray(@aGrid)
+    aGrid := CubeToBrowseRows057(aCubo,cRowF,cRowK,cColF,cColK)
+    oBrowse:SetArray(aGrid)
+
+    jRes["ok"]      := .T.
+    jRes["message"] := "Drill-down [" + cRowK + " x " + cColK + "]: " + AllTrim(Str(Len(aGrid))) + " lancamento(s) na aba Detalhamento."
+return(jRes)

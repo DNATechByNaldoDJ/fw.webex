@@ -23,8 +23,8 @@ Portabilidade Web das classes de visualização e BI do TOTVS Protheus (`FWBrows
   - `WebExTimeline` (`../../core/component/fw.webex.timeline.tlpp`): linha do tempo interativa para auditoria e workflow com filtros instantâneos por status/texto e sincronização com `WebExBrowse` — [Exemplo 052](../../tests/fw.webex.examples/052/README.md).
   - `WebExUpload` (`../../core/component/fw.webex.upload.tlpp`): dropzone 100% offline com envio em chunks Base64 via `TWebChannel`, barra de progresso e recarga automática de `WebExBrowse` — [Exemplo 053](../../tests/fw.webex.examples/053/README.md).
 - **Fase 9 — Cronograma Gantt & Cubo BI (`core/component/`):**
-  - `WebExGantt` (`../../core/component/fw.webex.gantt.tlpp`): cronograma PCP/projetos 100% offline com barras proporcionais, dependências, reagendamento via `TWebChannel` e recarga de `WebExBrowse` — [Exemplo 054](../../tests/fw.webex.examples/054/README.md).
-  - `WebExPivot` (`../../core/component/fw.webex.pivot.tlpp`): tabela dinâmica offline com troca de dimensões/medidas, agregadores (`SUM`/`COUNT`/`AVG`/`MIN`/`MAX`), CSV e drill-down para `WebExBrowse` — [Exemplo 055](../../tests/fw.webex.examples/055/README.md).
+  - `WebExGantt` (`../../core/component/fw.webex.gantt.tlpp`): cronograma PCP/projetos 100% offline com barras proporcionais, dependências, reagendamento via `TWebChannel` e recarga de `WebExBrowse` — [Exemplo 054](../../tests/fw.webex.examples/054/README.md) e [Exemplo 056 (Abas)](../../tests/fw.webex.examples/056/README.md).
+  - `WebExPivot` (`../../core/component/fw.webex.pivot.tlpp`): tabela dinâmica offline com troca de dimensões/medidas, agregadores (`SUM`/`COUNT`/`AVG`/`MIN`/`MAX`), CSV e drill-down para `WebExBrowse` — [Exemplo 055](../../tests/fw.webex.examples/055/README.md) e [Exemplo 057 (Abas)](../../tests/fw.webex.examples/057/README.md).
 
 ## Auditoria & Testes Automatizados (Node.js)
 

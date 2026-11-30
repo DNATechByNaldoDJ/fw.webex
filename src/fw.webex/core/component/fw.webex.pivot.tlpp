@@ -185,6 +185,7 @@ method RenderHTML() class WebExPivot
     local jCfg       := JSONObject():New() as json
     local nI         as numeric
     local oBody      as object
+    local oBtnClear  as object
     local oBtnCsv    as object
     local oControls  as object
     local oFeedback  as object
@@ -329,6 +330,12 @@ method RenderHTML() class WebExPivot
         oSelAgg:AddChild(.:self)
     END OBJECT
 
+    oBtnClear := WebExControl():New("button")
+    oBtnClear:SetFixedID(cID + "_clear")
+    oBtnClear:SetAttr("type","button")
+    oBtnClear:AddClass("btn btn-sm btn-outline-warning")
+    oBtnClear:SetContent("Limpar Filtro")
+
     oBtnCsv := WebExControl():New("button")
     oBtnCsv:SetFixedID(cID + "_csv")
     oBtnCsv:SetAttr("type","button")
@@ -339,6 +346,7 @@ method RenderHTML() class WebExPivot
     oControls:AddChild(oSelCol)
     oControls:AddChild(oSelMea)
     oControls:AddChild(oSelAgg)
+    oControls:AddChild(oBtnClear)
     oControls:AddChild(oBtnCsv)
     oHeader:AddChild(oControls)
     ::AddChild(oHeader)
@@ -393,10 +401,12 @@ method __StyleTag() class WebExPivot
     local oStyle := WebExControl():New("style") as object
 
     cCSS := ;
-        ".fwwebex-pivot-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }" + CRLF + ;
+        ".fwwebex-pivot, .fwwebex-pivot .card-header, .fwwebex-pivot h6 { color: var(--totvs-text, var(--bs-body-color, inherit)) !important; }" + CRLF + ;
+        ".fwwebex-pivot-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; color: var(--totvs-text, var(--bs-body-color, inherit)); }" + CRLF + ;
         ".fwwebex-pivot-table th, .fwwebex-pivot-table td { border: 1px solid var(--bs-border-color, #dee2e6); padding: 0.45rem 0.65rem; }" + CRLF + ;
         ".fwwebex-pivot-cell { cursor: pointer; transition: background-color .15s ease; }" + CRLF + ;
         ".fwwebex-pivot-cell:hover { background: rgba(13,110,253,0.12); }" + CRLF + ;
+        ".fwwebex-pivot-cell.is-selected { background: rgba(13,110,253,0.24); font-weight: 700; outline: 1px solid var(--totvs-red, var(--bs-primary, #0d6efd)); }" + CRLF + ;
         ".fwwebex-pivot-total { font-weight: 700; background: var(--bs-tertiary-bg, rgba(128,128,128,0.08)); }"
 
     oStyle:SetContent(cCSS)
@@ -476,7 +486,8 @@ window.FWWebEx.Pivot = window.FWWebEx.Pivot || (function(){
         const bodyRows = res.rowKeys.map(function(rk){
             const cells = res.colKeys.map(function(ck){
                 const val = res.matrix[rk][ck];
-                return '<td class="text-end fwwebex-pivot-cell" data-row-key="' + esc(rk) + '" data-col-key="' + esc(ck) + '">' + esc(formatMeasure(val, mask, agg)) + '</td>';
+                const selCls = (cfg && cfg.selectedRowKey === rk && cfg.selectedColKey === ck) ? ' is-selected' : '';
+                return '<td class="text-end fwwebex-pivot-cell' + selCls + '" data-row-key="' + esc(rk) + '" data-col-key="' + esc(ck) + '">' + esc(formatMeasure(val, mask, agg)) + '</td>';
             }).join('');
             return '<tr><th scope="row">' + esc(rk) + '</th>' + cells + '<td class="text-end fwwebex-pivot-total">' + esc(formatMeasure(res.rowTotals[rk], mask, agg)) + '</td></tr>';
         }).join('');
@@ -499,7 +510,7 @@ window.FWWebEx.Pivot = window.FWWebEx.Pivot || (function(){
         const bridge = window.FWWebEx && window.FWWebEx.TWebChannel;
         if (!bridge) return Promise.resolve({ ok: false, error: 'TWebChannel indisponivel' });
         const reqId = 'pvt_' + (++reqSeq) + '_' + Date.now();
-        const payload = Object.assign({ id: reqId, targetId: id, browseId: id, action: 'DRILLDOWN' }, cellInfo || {});
+        const payload = Object.assign({ id: reqId, targetId: id, browseId: id, action: (cellInfo && cellInfo.action) || 'DRILLDOWN' }, cellInfo || {});
         return new Promise(function(resolve){
             let settled = false;
             const unsub = bridge.onAdvplToJs(function(evt, raw){
@@ -545,7 +556,13 @@ window.FWWebEx.Pivot = window.FWWebEx.Pivot || (function(){
             td.addEventListener('click', function(){
                 const rowKey = td.getAttribute('data-row-key');
                 const colKey = td.getAttribute('data-col-key');
+                const isSame = (inst.cfg.selectedRowKey === rowKey && inst.cfg.selectedColKey === colKey);
+                if (isSame) { clearFilter(id); return; }
+                inst.cfg.selectedRowKey = rowKey;
+                inst.cfg.selectedColKey = colKey;
+                render(id);
                 sendDrillDown(id, {
+                    action: 'DRILLDOWN',
                     rowField: inst.cfg.rowField,
                     colField: inst.cfg.colField,
                     rowKey: rowKey,
@@ -562,6 +579,21 @@ window.FWWebEx.Pivot = window.FWWebEx.Pivot || (function(){
             });
         });
     }
+    function clearFilter(id){
+        const inst = instances[id];
+        if (!inst) return Promise.resolve({ ok: false });
+        inst.cfg.selectedRowKey = '';
+        inst.cfg.selectedColKey = '';
+        render(id);
+        return sendDrillDown(id, { action: 'CLEAR' }).then(function(r){
+            if (r && r.message) showFeedback(id, !!r.ok, r.message);
+            const targets = (r && Array.isArray(r.reloadTargets) ? r.reloadTargets : inst.cfg.reloadTargets) || [];
+            if (targets.length && window.FWWebEx && window.FWWebEx.Browse && typeof window.FWWebEx.Browse.reloadTargets === 'function') {
+                window.FWWebEx.Browse.reloadTargets(targets);
+            }
+            return r;
+        });
+    }
     function mount(cfg){
         if (!cfg || !cfg.id) return;
         instances[cfg.id] = { cfg: cfg, lastResult: null };
@@ -569,6 +601,7 @@ window.FWWebEx.Pivot = window.FWWebEx.Pivot || (function(){
         const colEl = document.getElementById(cfg.id + '_col');
         const meaEl = document.getElementById(cfg.id + '_mea');
         const aggEl = document.getElementById(cfg.id + '_agg');
+        const clrEl = document.getElementById(cfg.id + '_clear');
         const csvEl = document.getElementById(cfg.id + '_csv');
         if (rowEl) rowEl.addEventListener('change', function(){ cfg.rowField = rowEl.value; render(cfg.id); });
         if (colEl) colEl.addEventListener('change', function(){ cfg.colField = colEl.value; render(cfg.id); });
@@ -579,10 +612,11 @@ window.FWWebEx.Pivot = window.FWWebEx.Pivot || (function(){
             render(cfg.id);
         });
         if (aggEl) aggEl.addEventListener('change', function(){ cfg.agg = aggEl.value; render(cfg.id); });
+        if (clrEl) clrEl.addEventListener('click', function(){ clearFilter(cfg.id); });
         if (csvEl) csvEl.addEventListener('click', function(){ exportCsv(cfg.id); });
         render(cfg.id);
     }
-    return { mount, render, computePivot, formatMeasure, buildPivotMarkup, sendDrillDown, exportCsv };
+    return { mount, render, computePivot, formatMeasure, buildPivotMarkup, sendDrillDown, clearFilter, exportCsv };
 })();
     endContent
 return(cJS)

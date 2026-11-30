@@ -1,6 +1,6 @@
-# Catálogo de Exemplos — FWWebEx (`000` a `055`)
+# Catálogo de Exemplos — FWWebEx (`000` a `057`)
 
-Todos os exemplos oficiais do **fw.webex** estão organizados por pasta numérica (`000` a `055`) e podem ser executados individualmente (`u_FWWebExExample_NNN()`) ou pelo menu centralizador [`u_FWWebExExample_000()`](./000/README.md) (wrapper `u_FWWeb000()` para menu do Protheus).
+Todos os exemplos oficiais do **fw.webex** estão organizados por pasta numérica (`000` a `057`) e podem ser executados individualmente (`u_FWWebExExample_NNN()`) ou pelo menu centralizador [`u_FWWebExExample_000()`](./000/README.md) (wrapper `u_FWWeb000()` para menu do Protheus).
 
 ## Menu Principal & Ferramentas
 
@@ -30,6 +30,8 @@ Todos os exemplos oficiais do **fw.webex** estão organizados por pasta numéric
 | `053` | Fase 8 | `WebExUpload` (Dropzone Chunked Base64 via `TWebChannel`) + `WebExBrowse` | [README](./053/README.md) | [`fw.webex.example.053.tlpp`](./053/fw.webex.example.053.tlpp) |
 | `054` | Fase 9 | `WebExGantt` (Cronograma PCP / Projetos) + `WebExBrowse` | [README](./054/README.md) | [`fw.webex.example.054.tlpp`](./054/fw.webex.example.054.tlpp) |
 | `055` | Fase 9 | `WebExPivot` (Tabela Dinamica / Cubo BI Offline) + `WebExBrowse` | [README](./055/README.md) | [`fw.webex.example.055.tlpp`](./055/fw.webex.example.055.tlpp) |
+| `056` | Fase 9 | `WebExGantt` + Carteira SC2 em Abas (`WebExTabs`) | [README](./056/README.md) | [`fw.webex.example.056.tlpp`](./056/fw.webex.example.056.tlpp) |
+| `057` | Fase 9 | `WebExPivot` + Detalhamento em Abas (`WebExTabs`) | [README](./057/README.md) | [`fw.webex.example.057.tlpp`](./057/fw.webex.example.057.tlpp) |
 
 ## Demais Categorias (`001` a `037`)
 

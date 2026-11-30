@@ -1,0 +1,188 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Exemplo 056: WebExGantt + WebExBrowse em Abas (WebExTabs)
+Aba 1: Cronograma Gantt (com Legenda e cores por linha) | Aba 2: Carteira de Ordens de Producao (SC2).
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+#include "fw.webex.browse.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+user function FWWebExExample_056()
+    local bExecute as codeblock
+    local cTitle := "FWWebEx :: Example 056 - WebExGantt + Carteira SC2 em Abas" as character
+    bExecute := {|| FWWebExExample056Run() }
+    FWExampleTools():Execute(bExecute,cTitle,.F.,.F.)
+return
+
+static procedure FWWebExExample056Run()
+    local aOps      as array
+    local bPrevious as codeblock
+    local cFile     := "fwwebex-example-056" as character
+    local cHTML     := "" as character
+    local cTitle    := "FWWebEx :: Example 056 - Programacao de Producao em Abas (WebExGantt)" as character
+    local oBrowse   as object
+    local oChannel  as object
+    local oError    as object
+    local oGantt    as object
+    local oPage     as object
+    local oScript   as object
+    local oTabs     as object
+
+    oGantt := WebExGantt():New("Cronograma de Ordens de Producao (PCP)","Clique em uma barra para detalhar ou use -1d / +1d para reagendar via TWebChannel")
+    oGantt:SetFixedID("gnt_056_pcp")
+    oGantt:SetViewMode("DAY")
+    oGantt:AddReloadTarget("brw_056_ops")
+    oGantt:AddLegend("#198754","Concluida (100%)")
+    oGantt:AddLegend("#0dcaf0","Reta Final (> 70%)")
+    oGantt:AddLegend("#0d6efd","Em Andamento")
+    oGantt:AddLegend("#ffc107","Inicio / Atencao")
+    oGantt:AddLegend("#dc3545","Pendente (0%)")
+
+    oGantt:AddTask("OP001","Corte Laser Chapa 3mm","Setor Corte","2026-11-01","2026-11-03",100,"#198754","")
+    oGantt:AddTask("OP002","Dobra CNC Gabinetes","Setor Estamparia","2026-11-04","2026-11-07",80,"#0dcaf0","OP001")
+    oGantt:AddTask("OP003","Soldagem Estrutural","Setor Solda","2026-11-06","2026-11-11",45,"#0d6efd","OP002")
+    oGantt:AddTask("OP004","Pintura Eletrostatica","Cabine Pintura","2026-11-12","2026-11-14",15,"#ffc107","OP003")
+    oGantt:AddTask("OP005","Inspecao Final & Expedicao","Qualidade","2026-11-15","2026-11-16",0,"#dc3545","OP004")
+
+    aOps := SyncOpsFromGantt056(oGantt)
+
+    oBrowse := WebExBrowse():New("Carteira de Ordens de Producao (SC2)")
+    oBrowse:SetFixedID("brw_056_ops")
+    oBrowse:SetDataArray()
+    oBrowse:SetServerSide(.T.)
+    oBrowse:SetPageLength(10)
+    oBrowse:AddLegend({|oB,aR| aR[6] == "CONCLUIDA"  },"#198754","Concluida (100%)")
+    oBrowse:AddLegend({|oB,aR| aR[6] == "RETA FINAL" },"#0dcaf0","Reta Final (> 70%)")
+    oBrowse:AddLegend({|oB,aR| aR[6] == "ANDAMENTO"  },"#0d6efd","Em Andamento")
+    oBrowse:AddLegend({|oB,aR| aR[6] == "INICIO"     },"#ffc107","Inicio / Atencao")
+    oBrowse:AddLegend({|oB,aR| aR[6] == "PENDENTE"   },"#dc3545","Pendente (0%)")
+    oBrowse:AddColumn({"OP",         {|oB,aR| aR[1] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 10, 0})
+    oBrowse:AddColumn({"Atividade",  {|oB,aR| aR[2] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_LEFT,   28, 0})
+    oBrowse:AddColumn({"Inicio",     {|oB,aR| aR[3] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 12, 0})
+    oBrowse:AddColumn({"Fim",        {|oB,aR| aR[4] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 12, 0})
+    oBrowse:AddColumn({"Avanco (%)", {|oB,aR| aR[5] }, "N", "@E 999", FWWEBEX_BROWSE_ALIGN_RIGHT, 8, 0})
+    oBrowse:AddColumn({"Situacao",   {|oB,aR| aR[6] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 12, 0})
+    oBrowse:SetArray(aOps)
+
+    oGantt:SetOnTaskClick({|oG,jTask,jReq| OnGanttClick056(jTask) })
+    oGantt:SetOnTaskMove({|oG,jTask,cIni,cFim,nDelta,jReq| OnGanttMove056(oG,jTask,cIni,cFim,@aOps,oBrowse) })
+
+    oGantt:Activate()
+    oBrowse:Activate()
+
+    oTabs := WebExTabs():New("tabs_056","tabs")
+    oTabs:AddTab("tab_gantt","Cronograma (Gantt)",          oGantt,  .T.)
+    oTabs:AddTab("tab_sc2",  "Carteira de Ordens (SC2)",    oBrowse, .F.)
+
+    oScript := WebExScript():New()
+    oScript:SetContent("document.addEventListener('shown.bs.tab', function(){ if (window.jQuery && window.jQuery.fn && window.jQuery.fn.dataTable) { window.jQuery.fn.dataTable.tables({ visible: true, api: true }).columns.adjust(); } });")
+
+    BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+        WITH WEBEXOBJECT CLASS WebExBody
+            WITH WEBEXOBJECT CLASS WebExMain
+                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                    .:AddChild(oTabs)
+                    .:AddChild(oScript)
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END FWWEBEX
+
+    oChannel  := TWebChannel():New()
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    WebExBrowseDispatcher():Unregister(oGantt:GetFixedID())
+    WebExBrowseDispatcher():Unregister(oBrowse:GetFixedID())
+
+    if (ValType(oTabs) == "O")
+        oTabs:Clean()
+        FreeObj(@oTabs)
+    endif
+    if (ValType(oGantt) == "O")
+        oGantt:Clean()
+        FreeObj(@oGantt)
+    endif
+    if (ValType(oBrowse) == "O")
+        oBrowse:Clean()
+        FreeObj(@oBrowse)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+
+    WEBEXOBJECT CLEAN
+
+    if (!Empty(cFile) .and. File(cFile))
+        fErase(cFile)
+    endif
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+
+    FreeObj(@oChannel)
+    FWFreeArray(@aOps)
+return
+
+static function SyncOpsFromGantt056(oGantt as object) as array
+    local aOps   := {} as array
+    local cSit   as character
+    local jT     as json
+    local nI     as numeric
+    local nProg  as numeric
+
+    for nI := 1 to Len(oGantt:aTasks)
+        jT    := oGantt:aTasks[nI]
+        nProg := jT["progress"]
+        if (nProg >= 100)
+            cSit := "CONCLUIDA"
+        elseif (nProg > 70)
+            cSit := "RETA FINAL"
+        elseif (nProg > 25)
+            cSit := "ANDAMENTO"
+        elseif (nProg > 0)
+            cSit := "INICIO"
+        else
+            cSit := "PENDENTE"
+        endif
+        aAdd(aOps,{jT["id"],jT["label"],jT["start"],jT["end"],nProg,cSit})
+    next nI
+return(aOps)
+
+static function OnGanttClick056(jTask as json) as json
+    local jRes := JSONObject():New() as json
+    jRes["ok"]      := .T.
+    jRes["message"] := "OP selecionada: " + jTask["id"] + " - " + jTask["label"] + " (" + AllTrim(Str(jTask["progress"])) + "%)"
+return(jRes)
+
+static function OnGanttMove056(oGantt as object,jTask as json,cIni as character,cFim as character,aOps as array,oBrowse as object) as json
+    local jRes := JSONObject():New() as json
+
+    jTask["start"] := cIni
+    jTask["end"]   := cFim
+    FWFreeArray(@aOps)
+    aOps := SyncOpsFromGantt056(oGantt)
+    oBrowse:SetArray(aOps)
+
+    jRes["ok"]      := .T.
+    jRes["message"] := "OP " + jTask["id"] + " reagendada para " + cIni + " -> " + cFim + "."
+return(jRes)

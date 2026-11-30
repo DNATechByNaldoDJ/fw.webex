@@ -17,6 +17,7 @@ namespace FWWebEx
 
 class WebExGantt from WebExDiv
 
+    public data aLegends       as array
     public data aReloadTargets as array
     public data aTasks         as array
     public data bOnTaskClick   as codeblock
@@ -36,6 +37,7 @@ class WebExGantt from WebExDiv
     public method SetEmptyText(cText as character) as object
     public method SetFeedbackMode(cMode as character) as object
 
+    public method AddLegend(cColor as character,cLabel as character) as object
     public method AddTask(cTaskID as character,cLabel as character,cGroup as character,cStartDate as character,cEndDate as character,nProgress as numeric,cColor as character,cDependsOn as character,jMeta as json) as object
     public method ClearTasks() as object
     public method GetTask(cTaskID as character) as json
@@ -55,6 +57,7 @@ method New(cTitle,cSubtitle) class WebExGantt
     paramtype 1 var cTitle    as character optional default "Cronograma Gantt"
     paramtype 2 var cSubtitle as character optional default ""
 
+    ::aLegends       := Array(0)
     ::aReloadTargets := Array(0)
     ::aTasks         := Array(0)
     ::cEmptyText     := "Nenhuma tarefa programada no cronograma."
@@ -95,6 +98,15 @@ method SetFeedbackMode(cMode) class WebExGantt
     if (cNorm $ "HEADER|FOOTER|NONE")
         ::cFeedbackMode := cNorm
     endif
+return(self)
+
+method AddLegend(cColor,cLabel) class WebExGantt
+    local jLeg := JSONObject():New() as json
+    paramtype 1 var cColor as character
+    paramtype 2 var cLabel as character
+    jLeg["color"] := AllTrim(cColor)
+    jLeg["label"] := cLabel
+    aAdd(::aLegends,jLeg)
 return(self)
 
 method AddTask(cTaskID,cLabel,cGroup,cStartDate,cEndDate,nProgress,cColor,cDependsOn,jMeta) class WebExGantt
@@ -257,6 +269,7 @@ method RenderHTML() class WebExGantt
     local oFeedback  as object
     local oFilterRow as object
     local oHeader    as object
+    local oBtnLeg    as object
     local oHost      as object
     local oOpt       as object
     local oScript    as object
@@ -337,6 +350,14 @@ method RenderHTML() class WebExGantt
 
     oFilterRow:AddChild(oSearch)
     oFilterRow:AddChild(oSelView)
+    if (Len(::aLegends) > 0)
+        oBtnLeg := WebExControl():New("button")
+        oBtnLeg:SetFixedID(cID + "_legend")
+        oBtnLeg:SetAttr("type","button")
+        oBtnLeg:AddClass("btn btn-sm btn-outline-info")
+        oBtnLeg:SetContent("Legenda")
+        oFilterRow:AddChild(oBtnLeg)
+    endif
     oHeader:AddChild(oFilterRow)
     ::AddChild(oHeader)
 
@@ -368,6 +389,7 @@ method RenderHTML() class WebExGantt
     jCfg["viewMode"]      := ::cViewMode
     jCfg["emptyText"]     := ::cEmptyText
     jCfg["reloadTargets"] := ::aReloadTargets
+    jCfg["legends"]       := ::aLegends
     jCfg["tasks"]         := ::aTasks
 
     oScript := WebExScript():New()
@@ -385,14 +407,16 @@ method __StyleTag() class WebExGantt
     local oStyle := WebExControl():New("style") as object
 
     cCSS := ;
-        ".fwwebex-gantt-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }" + CRLF + ;
+        ".fwwebex-gantt, .fwwebex-gantt .card-header, .fwwebex-gantt h6 { color: var(--totvs-text, var(--bs-body-color, inherit)) !important; }" + CRLF + ;
+        ".fwwebex-gantt-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; color: var(--totvs-text, var(--bs-body-color, inherit)); }" + CRLF + ;
         ".fwwebex-gantt-table th, .fwwebex-gantt-table td { border: 1px solid var(--bs-border-color, #dee2e6); padding: 0.4rem 0.55rem; vertical-align: middle; }" + CRLF + ;
         ".fwwebex-gantt-track { position: relative; height: 22px; background: var(--bs-tertiary-bg, rgba(128,128,128,0.1)); border-radius: 0.35rem; overflow: hidden; }" + CRLF + ;
         ".fwwebex-gantt-bar { position: absolute; top: 2px; bottom: 2px; border-radius: 0.25rem; cursor: pointer; display: flex; align-items: center; overflow: hidden; transition: filter .15s ease; }" + CRLF + ;
         ".fwwebex-gantt-bar:hover { filter: brightness(1.1); }" + CRLF + ;
         ".fwwebex-gantt-bar-fill { height: 100%; background: rgba(255,255,255,0.28); }" + CRLF + ;
         ".fwwebex-gantt-bar-txt { position: relative; z-index: 1; padding: 0 0.4rem; color: #fff; font-size: 0.72rem; font-weight: 600; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,0.45); }" + CRLF + ;
-        ".fwwebex-gantt-row.is-selected { background: rgba(13,110,253,0.08); }"
+        ".fwwebex-gantt-row.is-selected { background: rgba(13,110,253,0.08); }" + CRLF + ;
+        ".fwwebex-gantt-dot { display: inline-block; width: 0.65rem; height: 0.65rem; border-radius: 50%; flex-shrink: 0; }"
 
     oStyle:SetContent(cCSS)
 return(oStyle)
@@ -477,7 +501,7 @@ window.FWWebEx.Gantt = window.FWWebEx.Gantt || (function(){
             const grp = t.group ? '<div class="small text-body-secondary">' + esc(t.group) + '</div>' : '';
             const color = t.color || '#0d6efd';
             return '<tr class="fwwebex-gantt-row' + selCls + '" data-task-id="' + esc(t.id) + '">' +
-                '<td style="min-width: 220px;"><div class="fw-semibold">' + esc(t.label) + dep + '</div>' + grp + '</td>' +
+                '<td style="min-width: 220px;"><div class="fw-semibold d-flex align-items-center gap-2 flex-wrap"><span class="fwwebex-gantt-dot" style="background:' + esc(color) + ';"></span><span>' + esc(t.label) + '</span>' + dep + '</div>' + grp + '</td>' +
                 '<td class="text-nowrap small text-center">' + esc(t.start) + ' -> ' + esc(t.end) + '</td>' +
                 '<td style="min-width: 280px;">' +
                     '<div class="fwwebex-gantt-track">' +
@@ -496,7 +520,7 @@ window.FWWebEx.Gantt = window.FWWebEx.Gantt || (function(){
             '</tr>';
         }).join('');
         return '<div class="table-responsive"><table class="fwwebex-gantt-table">' +
-            '<thead><tr><th>Tarefa / Grupo</th><th class="text-center">Periodo</th><th>Cronograma (' + buildScaleHeaders(range, viewMode) + ')</th><th class="text-center">Ajuste</th></tr></thead>' +
+            '<thead><tr><th>Tarefa / Grupo</th><th class="text-center">Periodo</th><th><div>Cronograma</div>' + buildScaleHeaders(range, viewMode) + '</th><th class="text-center">Ajuste</th></tr></thead>' +
             '<tbody>' + rowsHtml + '</tbody>' +
         '</table></div>';
     }
@@ -580,16 +604,29 @@ window.FWWebEx.Gantt = window.FWWebEx.Gantt || (function(){
             return res;
         });
     }
+    function showLegend(id){
+        const inst = instances[id];
+        const slot = document.getElementById(id + '_feedback');
+        if (!inst || !slot) return;
+        const legs = Array.isArray(inst.cfg.legends) ? inst.cfg.legends : [];
+        if (!legs.length) return;
+        const itemsHtml = legs.map(function(l){
+            return '<span class="d-inline-flex align-items-center gap-1 me-3"><span class="fwwebex-gantt-dot" style="background:' + esc(l.color) + ';"></span><span>' + esc(l.label) + '</span></span>';
+        }).join('');
+        slot.innerHTML = '<div class="alert alert-secondary alert-dismissible fade show py-2 px-3 small mb-2 d-flex flex-wrap align-items-center justify-content-between" role="alert"><div><strong class="me-2">Legenda:</strong>' + itemsHtml + '</div><button type="button" class="btn-close py-2" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+    }
     function mount(cfg){
         if (!cfg || !cfg.id) return;
         instances[cfg.id] = { cfg: cfg, selectedId: '' };
         const searchEl = document.getElementById(cfg.id + '_search');
         const viewEl = document.getElementById(cfg.id + '_view');
+        const legEl = document.getElementById(cfg.id + '_legend');
         if (searchEl) searchEl.addEventListener('input', function(){ render(cfg.id); });
         if (viewEl) viewEl.addEventListener('change', function(){ cfg.viewMode = viewEl.value; render(cfg.id); });
+        if (legEl) legEl.addEventListener('click', function(){ showLegend(cfg.id); });
         render(cfg.id);
     }
-    return { mount, render, computeTimelineRange, computeBarGeometry, buildGanttMarkup, sendAction, onSelectTask, onShiftTask };
+    return { mount, render, computeTimelineRange, computeBarGeometry, buildGanttMarkup, sendAction, onSelectTask, onShiftTask, showLegend };
 })();
     endContent
 return(cJS)
@@ -602,5 +639,6 @@ method Clean() class WebExGantt
     endif
     WebExBrowseDispatcher():Unregister(cID)
     ::ClearTasks()
+    FWFreeArray(@::aLegends)
     FWFreeArray(@::aReloadTargets)
 return(_Super:Clean())

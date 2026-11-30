@@ -64,6 +64,7 @@ static procedure FWWebExExample055Run()
     oBrowse:AddColumn({"Mes",       {|oB,aR| aR[4] }, "C", "@!",           FWWEBEX_BROWSE_ALIGN_CENTER, 10, 0})
     oBrowse:AddColumn({"Qtde",      {|oB,aR| aR[5] }, "N", "@E 999,999",   FWWEBEX_BROWSE_ALIGN_RIGHT,  10, 0})
     oBrowse:AddColumn({"Valor (R$)",{|oB,aR| aR[6] }, "N", "@E 999,999.99",FWWEBEX_BROWSE_ALIGN_RIGHT,  14, 2})
+    oBrowse:AddButton("Limpar Filtro",{|| OnClearDrill055(aCubo,@aGrid,oBrowse) },"","btn btn-sm btn-outline-warning")
     oBrowse:SetArray(aGrid)
 
     oPivot:SetOnDrillDown({|oP,jReq| OnPivotDrillDown055(jReq,aCubo,@aGrid,oBrowse) })
@@ -171,12 +172,27 @@ static function CubeToBrowseRows055(aCubo as array,cRowF as character,cRowK as c
     next nI
 return(aOut)
 
+static function OnClearDrill055(aCubo as array,aGrid as array,oBrowse as object) as json
+    local jRes := JSONObject():New() as json
+    FWFreeArray(@aGrid)
+    aGrid := CubeToBrowseRows055(aCubo,"","","","")
+    oBrowse:SetArray(aGrid)
+    jRes["ok"]      := .T.
+    jRes["refresh"] := .T.
+    jRes["message"] := "Filtro limpo: todos os " + AllTrim(Str(Len(aGrid))) + " lancamentos restaurados."
+return(jRes)
+
 static function OnPivotDrillDown055(jReq as json,aCubo as array,aGrid as array,oBrowse as object) as json
+    local cAct  := Upper(AllTrim(if(jReq:HasProperty("action"),jReq["action"],"DRILLDOWN"))) as character
     local cColF := AllTrim(if(jReq:HasProperty("colField"),jReq["colField"],"")) as character
     local cColK := AllTrim(if(jReq:HasProperty("colKey"),  jReq["colKey"],  "")) as character
     local cRowF := AllTrim(if(jReq:HasProperty("rowField"),jReq["rowField"],"")) as character
     local cRowK := AllTrim(if(jReq:HasProperty("rowKey"),  jReq["rowKey"],  "")) as character
     local jRes  := JSONObject():New() as json
+
+    if (cAct == "CLEAR")
+        return(OnClearDrill055(aCubo,@aGrid,oBrowse))
+    endif
 
     FWFreeArray(@aGrid)
     aGrid := CubeToBrowseRows055(aCubo,cRowF,cRowK,cColF,cColK)

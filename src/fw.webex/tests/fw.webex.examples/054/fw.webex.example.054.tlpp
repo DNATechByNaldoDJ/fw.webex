@@ -6,7 +6,7 @@
 |_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
 
 Exemplo 054: WebExGantt (Fase 9 - Cronograma PCP / Projetos) + WebExBrowse
-Demonstracao de Gantt 100% offline com barras de progresso, dependencias, reagendamento (-1d/+1d) e grid sincronizado.
+Demonstracao de Gantt 100% offline com barras de progresso, legenda, dependencias e reagendamento (-1d/+1d).
 Released to Public Domain.
 --------------------------------------------------------------------------------------
 */
@@ -39,6 +39,11 @@ static procedure FWWebExExample054Run()
     oGantt:SetFixedID("gnt_054_pcp")
     oGantt:SetViewMode("DAY")
     oGantt:AddReloadTarget("brw_054_ops")
+    oGantt:AddLegend("#198754","Concluida (100%)")
+    oGantt:AddLegend("#0dcaf0","Reta Final (> 70%)")
+    oGantt:AddLegend("#0d6efd","Em Andamento")
+    oGantt:AddLegend("#ffc107","Inicio / Atencao")
+    oGantt:AddLegend("#dc3545","Pendente (0%)")
 
     oGantt:AddTask("OP001","Corte Laser Chapa 3mm","Setor Corte","2026-11-01","2026-11-03",100,"#198754","")
     oGantt:AddTask("OP002","Dobra CNC Gabinetes","Setor Estamparia","2026-11-04","2026-11-07",80,"#0dcaf0","OP001")
@@ -53,9 +58,11 @@ static procedure FWWebExExample054Run()
     oBrowse:SetDataArray()
     oBrowse:SetServerSide(.T.)
     oBrowse:SetPageLength(5)
-    oBrowse:AddLegend({|oB,aR| aR[6] == "CONCLUIDA" },"#198754","Concluida (100%)")
-    oBrowse:AddLegend({|oB,aR| aR[6] == "ANDAMENTO" },"#0d6efd","Em Andamento")
-    oBrowse:AddLegend({|oB,aR| aR[6] == "PENDENTE"  },"#dc3545","Pendente (0%)")
+    oBrowse:AddLegend({|oB,aR| aR[6] == "CONCLUIDA"  },"#198754","Concluida (100%)")
+    oBrowse:AddLegend({|oB,aR| aR[6] == "RETA FINAL" },"#0dcaf0","Reta Final (> 70%)")
+    oBrowse:AddLegend({|oB,aR| aR[6] == "ANDAMENTO"  },"#0d6efd","Em Andamento")
+    oBrowse:AddLegend({|oB,aR| aR[6] == "INICIO"     },"#ffc107","Inicio / Atencao")
+    oBrowse:AddLegend({|oB,aR| aR[6] == "PENDENTE"   },"#dc3545","Pendente (0%)")
     oBrowse:AddColumn({"OP",         {|oB,aR| aR[1] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 10, 0})
     oBrowse:AddColumn({"Atividade",  {|oB,aR| aR[2] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_LEFT,   28, 0})
     oBrowse:AddColumn({"Inicio",     {|oB,aR| aR[3] }, "C", "@!", FWWEBEX_BROWSE_ALIGN_CENTER, 12, 0})
@@ -136,7 +143,17 @@ static function SyncOpsFromGantt054(oGantt as object) as array
     for nI := 1 to Len(oGantt:aTasks)
         jT    := oGantt:aTasks[nI]
         nProg := jT["progress"]
-        cSit  := if(nProg >= 100,"CONCLUIDA",if(nProg > 0,"ANDAMENTO","PENDENTE"))
+        if (nProg >= 100)
+            cSit := "CONCLUIDA"
+        elseif (nProg > 70)
+            cSit := "RETA FINAL"
+        elseif (nProg > 25)
+            cSit := "ANDAMENTO"
+        elseif (nProg > 0)
+            cSit := "INICIO"
+        else
+            cSit := "PENDENTE"
+        endif
         aAdd(aOps,{jT["id"],jT["label"],jT["start"],jT["end"],nProg,cSit})
     next nI
 return(aOps)
