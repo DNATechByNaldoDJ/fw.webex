@@ -13,3 +13,8 @@ Demonstração do componente **`WebExGantt`** (`src/fw.webex/core/component/fw.w
 ```advpl
 u_FWWebExExample_054()
 ```
+
+--- 
+
+<img width="1354" height="680" alt="image" src="https://github.com/user-attachments/assets/c1ba603f-eca0-4fa7-a983-859aa997694e" />
+<img width="1357" height="683" alt="image" src="https://github.com/user-attachments/assets/f0e07bac-292d-4512-9b57-0f63e1a0939c" />
