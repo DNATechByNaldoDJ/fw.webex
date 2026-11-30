@@ -186,3 +186,7 @@
   arquivos, URLs ou headers, verifique `src/fw.webex/core/tools/` (como
   `JSONObjectTools():ToJSObjectString()`, `WebExHelper()` e `WebFileTools()`)
   para reutilizar os utilitários já existentes no framework.
+* Prefira sempre declarar funções públicas com `Function U_<nome>` e
+  procedures públicas com `Procedure U_<nome>`; nunca utilize `user procedure`
+  (o pré-processador do Protheus converte apenas `User Function => U_`, e
+  `user procedure` falha na resolução gerando erro `C2051`).

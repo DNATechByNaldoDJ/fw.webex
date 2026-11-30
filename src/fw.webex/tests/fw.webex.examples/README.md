@@ -59,3 +59,4 @@ Todo novo exemplo adicionado em `src/fw.webex/tests/fw.webex.examples/<NNN>/` de
 | `061` | Fase 11 | `WebExCommandPalette` (Paleta de Comandos `Ctrl+K` com busca fuzzy) + `WebExBrowse` | [README](./061/README.md) | [`fw.webex.example.061.tlpp`](./061/fw.webex.example.061.tlpp) |
 | `062` | Fase 11 | `WebExRichEditor` (Editor Rich Text com variaveis `{{campo}}` e modelos) + `WebExBrowse` | [README](./062/README.md) | [`fw.webex.example.062.tlpp`](./062/fw.webex.example.062.tlpp) |
 | `063` | Fase 11 | `WebExNotificationCenter` (Central de Notificacoes, severidade e toasts) + `WebExBrowse` | [README](./063/README.md) | [`fw.webex.example.063.tlpp`](./063/fw.webex.example.063.tlpp) |
+- [Exemplo 064](064/README.md) — Turnover Real (`hb.bridge` + `WebExLayer`, `WebExChart`, `WebExBrowse`, `WebExBrowseLegend` e `TWebChannel`, com protecao `FindClass()`).

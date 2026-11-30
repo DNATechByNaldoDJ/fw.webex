@@ -152,3 +152,7 @@
   header helpers, check `src/fw.webex/core/tools/` (such as
   `JSONObjectTools():ToJSObjectString()`, `WebExHelper()`, and
   `WebFileTools()`) to reuse existing framework utilities.
+- Always declare public user functions as `Function U_<name>` and public
+  procedures as `Procedure U_<name>`; never use `user procedure` (the
+  Protheus preprocessor only translates `User Function` into `U_`, whereas
+  `user procedure` fails to resolve and causes `C2051`).

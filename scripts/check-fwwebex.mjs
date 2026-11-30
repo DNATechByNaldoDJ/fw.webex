@@ -223,6 +223,14 @@ if (browseTh) {
                 errors.push(`[EVENT] ${rel}: JS event literal ${JSON.stringify(evt)} is not defined in include/fw.webex.totvs.features.th`);
             }
         }
+        // Guard against invalid `user procedure` (Protheus only preprocesses `User Function`)
+        if (/^\s*user\s+procedure\b/im.test(content)) {
+            errors.push(`[SYNTAX] ${rel}: use 'Procedure U_<name>' or 'Function U_<name>' instead of 'user procedure' (causes C2051)`);
+        }
+        // Guard against WITH OBJECT without fw.webex.object.context.th
+        if (/\bWITH\s+OBJECT\b/.test(content) && !/fw\.webex\.object\.context\.th|"fw\.webex\.th"/.test(content)) {
+            errors.push(`[SYNTAX] ${rel}: WITH OBJECT requires #include "fw.webex.object.context.th"`);
+        }
         // Guard against forceReconnect: true outside core fw.webex.page.tlpp
         if (!rel.endsWith("fw.webex.page.tlpp") && /forceReconnect\s*:\s*true/.test(content)) {
             errors.push(`[BRIDGE] ${rel}: do not pass forceReconnect: true by default (replaces preloader MessageChannel)`);
