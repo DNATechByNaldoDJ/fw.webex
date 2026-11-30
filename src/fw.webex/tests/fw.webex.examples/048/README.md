@@ -32,4 +32,10 @@ Compile `src/fw.webex/core/component/`, `src/fw.webex/contrib/fw.webex.totvs.fea
 u_FWWebExExample_048()
 ```
 
-Código-fonte: [`fw.webex.example.048.tlpp`](./fw.webex.example.048.tlpp)
+---
+
+<img width="1359" height="684" alt="image" src="https://github.com/user-attachments/assets/7192fca0-2d45-4d13-93a5-72308d697b73" />
+<img width="1359" height="679" alt="image" src="https://github.com/user-attachments/assets/2f22e22a-19a6-4804-b0a5-59f1379b475c" />
+<img width="1359" height="675" alt="image" src="https://github.com/user-attachments/assets/c5d192e1-2b57-46fb-b2df-16ab71b0de7d" />
+<img width="1357" height="673" alt="image" src="https://github.com/user-attachments/assets/60875c79-1c4c-41bf-9269-adaf08374375" />
+<img width="1359" height="677" alt="image" src="https://github.com/user-attachments/assets/ea0c3a3d-29ce-4818-a9f8-dfd26c04eafe" />
