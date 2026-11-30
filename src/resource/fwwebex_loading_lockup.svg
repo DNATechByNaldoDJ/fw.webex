@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    FWWebEx - Indicador animado de carregamento (Lockup Horizontal Oficial).
+    Mantem o hexagono FW com animacao de circuito da arte original na esquerda
+    e adiciona animacao sincronizada no wordmark WebEx + trilha de sinal na direita.
+-->
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="420" height="140"
+     viewBox="0 0 420 140"
+     role="img"
+     aria-label="FWWebEx - Carregando">
+    <title>FWWebEx - Carregando</title>
+
+    <style>
+        @keyframes fwHexCircuit {
+            to { stroke-dashoffset: -100; }
+        }
+
+        @keyframes fwWordPulse {
+            0%, 100% { opacity: 1; }
+            50%      { opacity: 0.62; }
+        }
+
+        @keyframes fwExGlow {
+            0%, 100% { fill: #1f7480; }
+            50%      { fill: #38bdf8; }
+        }
+
+        @keyframes fwSweep {
+            0%   { transform: translateX(-60px); opacity: 0.25; }
+            50%  { transform: translateX(135px); opacity: 1; }
+            100% { transform: translateX(260px); opacity: 0.25; }
+        }
+
+        .fwHexOrbit {
+            animation: fwHexCircuit 1.6s linear infinite;
+        }
+
+        .fwWebText {
+            animation: fwWordPulse 1.6s ease-in-out infinite;
+        }
+
+        .fwExText {
+            animation: fwExGlow 1.6s ease-in-out infinite;
+        }
+
+        .fwTrackComet {
+            animation: fwSweep 1.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+            will-change: transform, opacity;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .fwHexOrbit,
+            .fwWebText,
+            .fwExText,
+            .fwTrackComet {
+                animation: none;
+            }
+        }
+    </style>
+
+    <defs>
+        <clipPath id="fwTrackClip">
+            <rect x="148" y="102" width="236" height="8" rx="4"/>
+        </clipPath>
+    </defs>
+
+    <!-- Base escura para contraste garantido em temas Dark e Light -->
+    <rect x="4" y="4" width="412" height="132" rx="18"
+          fill="#171b1b" stroke="#173f44" stroke-width="1.5"/>
+
+    <!-- Hexagono FW original com circuito animado na esquerda -->
+    <g transform="translate(22, 10) scale(0.667)">
+        <path d="M80 10 146 50V130L80 170 14 130V50Z"
+              fill="#171b1b"
+              stroke="#173f44"
+              stroke-width="8"
+              stroke-linejoin="round"/>
+        <path class="fwHexOrbit"
+              d="M80 10 146 50V130L80 170 14 130V50Z"
+              fill="none"
+              stroke="#1f7480"
+              stroke-width="8"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+              pathLength="100"
+              stroke-dasharray="24 76"/>
+        <path transform="translate(0, 4)"
+              d="M36 64H67V74H47V86H64V96H47V116H36Z M72 64H83L89 98 97 75H106L114 98 120 64H131L120 116H109L101 94 93 116H82Z"
+              fill="#f5f4f0"/>
+    </g>
+
+    <!-- Wordmark WebEx animado na direita -->
+    <text x="148" y="88"
+          font-family="Arial, Helvetica, sans-serif"
+          font-size="56"
+          font-weight="700"
+          letter-spacing="-1.2">
+        <tspan class="fwWebText" fill="#f5f4f0">Web</tspan><tspan class="fwExText" fill="#1f7480">Ex</tspan>
+    </text>
+
+    <!-- Trilha de carregamento sincronizada abaixo de WebEx -->
+    <rect x="148" y="103" width="236" height="4" rx="2"
+          fill="#173f44" opacity="0.55"/>
+    <g clip-path="url(#fwTrackClip)">
+        <g class="fwTrackComet">
+            <rect x="148" y="102" width="72" height="6" rx="3" fill="#1f7480"/>
+            <circle cx="218" cy="105" r="3.5" fill="#38bdf8"/>
+        </g>
+    </g>
+</svg>
