@@ -321,3 +321,11 @@ do Blob é revogada após o período de segurança.
 - Falhas HTTP são tratadas antes da geração do PDF.
 - As bibliotecas de terceiros mantêm suas próprias licenças.
 - Calibração da impressora e margens físicas devem ser homologadas à parte.
+
+---
+
+<img width="1359" height="677" alt="image" src="https://github.com/user-attachments/assets/c4d1aa2e-7173-413a-9d62-80cb9a820ae2" />
+<img width="1359" height="683" alt="image" src="https://github.com/user-attachments/assets/3af15dfe-e48e-4968-8b00-d363696e1d6e" />
+<img width="1359" height="677" alt="image" src="https://github.com/user-attachments/assets/5b4c9fda-9f66-4a24-952c-7b21999a7aee" />
+<img width="1359" height="676" alt="image" src="https://github.com/user-attachments/assets/b4507552-1ede-4e93-ac2e-5b455d3981a9" />
+<img width="1356" height="725" alt="image" src="https://github.com/user-attachments/assets/fb63417e-4b07-4eba-ab58-63dc8f447530" />
