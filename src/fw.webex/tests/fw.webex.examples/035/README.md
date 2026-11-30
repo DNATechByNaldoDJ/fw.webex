@@ -66,5 +66,9 @@ node src/fw.webex/contrib/fw.webex.features/tests/fwloader-preview.mjs --offline
 ```
 
 O segundo comando gera uma prévia com o HTML/scripts reais e dados simulados
-na pasta temporária do sistema. Os testes Node não substituem compilação TLPP
-e execução real em Protheus.
+
+---
+
+<img width="1359" height="677" alt="image" src="https://github.com/user-attachments/assets/7aad071e-00bc-43c9-9a8c-2284a6ed0543" />
+<img width="1354" height="681" alt="image" src="https://github.com/user-attachments/assets/2d5b1cea-47e0-47a8-a8b0-cecc39247450" />
+<img width="1359" height="682" alt="image" src="https://github.com/user-attachments/assets/a5d988bb-926a-498b-a30a-eb1e5cfea68c" />
