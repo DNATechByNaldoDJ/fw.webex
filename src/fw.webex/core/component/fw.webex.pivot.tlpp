@@ -1,0 +1,601 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExPivot - Tabela Dinamica / Cubo de BI 100% Offline via TWebChannel
+Suporta dimensoes dinamicas, agregadores (SUM/COUNT/AVG/MIN/MAX), CSV e drill-down.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.browse.th"
+#include "fw.webex.object.context.th"
+
+class WebExPivot from WebExDiv
+
+    public data aData          as array
+    public data aDimensions    as array
+    public data aMeasures      as array
+    public data aReloadTargets as array
+    public data bOnDrillDown   as codeblock
+    public data cAgg           as character
+    public data cColField      as character
+    public data cFeedbackMode  as character
+    public data cMeasureMask   as character
+    public data cRowField      as character
+    public data cSubtitle      as character
+    public data cTitle         as character
+    public data cValueField    as character
+
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method SetTitle(cTitle as character,cSubtitle as character) as object
+    public method SetRowField(cField as character) as object
+    public method SetColField(cField as character) as object
+    public method SetValueField(cField as character,cAgg as character,cMask as character) as object
+    public method AddDimension(cField as character,cLabel as character) as object
+    public method AddMeasure(cField as character,cLabel as character,cMask as character) as object
+    public method SetData(aRows as array) as object
+    public method SetFeedbackMode(cMode as character) as object
+
+    public method AddReloadTarget(cTargetID as character) as object
+    public method SetOnDrillDown(bOnDrill as codeblock) as object
+
+    public method Activate() as object
+    public method HandlePivotRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExPivot
+    paramtype 1 var cTitle    as character optional default "Tabela Dinamica (Pivot)"
+    paramtype 2 var cSubtitle as character optional default ""
+
+    ::aData          := Array(0)
+    ::aDimensions    := Array(0)
+    ::aMeasures      := Array(0)
+    ::aReloadTargets := Array(0)
+    ::cAgg           := "SUM"
+    ::cColField      := ""
+    ::cFeedbackMode  := "HEADER"
+    ::cMeasureMask   := "NUMBER"
+    ::cRowField      := ""
+    ::cSubtitle      := cSubtitle
+    ::cTitle         := cTitle
+    ::cValueField    := ""
+
+    _Super:New()
+    ::AddClass("fwwebex-pivot card shadow-sm border-0")
+return(self)
+
+method SetTitle(cTitle,cSubtitle) class WebExPivot
+    paramtype 1 var cTitle    as character
+    paramtype 2 var cSubtitle as character optional default ::cSubtitle
+    ::cTitle    := cTitle
+    ::cSubtitle := cSubtitle
+return(self)
+
+method SetRowField(cField) class WebExPivot
+    paramtype 1 var cField as character
+    ::cRowField := AllTrim(cField)
+return(self)
+
+method SetColField(cField) class WebExPivot
+    paramtype 1 var cField as character
+    ::cColField := AllTrim(cField)
+return(self)
+
+method SetValueField(cField,cAgg,cMask) class WebExPivot
+    local cNormAgg as character
+    paramtype 1 var cField as character
+    paramtype 2 var cAgg   as character optional default "SUM"
+    paramtype 3 var cMask  as character optional default "NUMBER"
+    cNormAgg := Upper(AllTrim(cAgg))
+    if (!(cNormAgg $ "SUM|COUNT|AVG|MIN|MAX"))
+        cNormAgg := "SUM"
+    endif
+    ::cValueField  := AllTrim(cField)
+    ::cAgg         := cNormAgg
+    ::cMeasureMask := Upper(AllTrim(cMask))
+return(self)
+
+method AddDimension(cField,cLabel) class WebExPivot
+    local jDim := JSONObject():New() as json
+    paramtype 1 var cField as character
+    paramtype 2 var cLabel as character optional default cField
+    jDim["field"] := AllTrim(cField)
+    jDim["label"] := cLabel
+    aAdd(::aDimensions,jDim)
+return(self)
+
+method AddMeasure(cField,cLabel,cMask) class WebExPivot
+    local jMea := JSONObject():New() as json
+    paramtype 1 var cField as character
+    paramtype 2 var cLabel as character optional default cField
+    paramtype 3 var cMask  as character optional default "NUMBER"
+    jMea["field"] := AllTrim(cField)
+    jMea["label"] := cLabel
+    jMea["mask"]  := Upper(AllTrim(cMask))
+    aAdd(::aMeasures,jMea)
+return(self)
+
+method SetData(aRows) class WebExPivot
+    paramtype 1 var aRows as array
+    ::aData := aClone(aRows)
+return(self)
+
+method SetFeedbackMode(cMode) class WebExPivot
+    local cNorm as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm $ "HEADER|FOOTER|NONE")
+        ::cFeedbackMode := cNorm
+    endif
+return(self)
+
+method AddReloadTarget(cTargetID) class WebExPivot
+    paramtype 1 var cTargetID as character
+    if (!Empty(cTargetID))
+        aAdd(::aReloadTargets,AllTrim(cTargetID))
+    endif
+return(self)
+
+method SetOnDrillDown(bOnDrill) class WebExPivot
+    paramtype 1 var bOnDrill as block
+    ::bOnDrillDown := bOnDrill
+return(self)
+
+method Activate() class WebExPivot
+    WebExBrowseDispatcher():Register(self)
+return(self)
+
+method HandlePivotRequest(jRequest) class WebExPivot
+    local jRes := JSONObject():New() as json
+    local xRet as variant
+
+    paramtype 1 var jRequest as json
+
+    jRes["ok"] := .T.
+
+    if (ValType(::bOnDrillDown) == "B")
+        xRet := Eval(::bOnDrillDown,self,jRequest)
+        if (ValType(xRet) == "L")
+            jRes["ok"] := xRet
+        elseif (ValType(xRet) == "J")
+            FreeObj(@jRes)
+            jRes := xRet
+        endif
+    endif
+
+    if (!jRes:HasProperty("reloadTargets") .and. Len(::aReloadTargets) > 0)
+        jRes["reloadTargets"] := ::aReloadTargets
+    endif
+return(jRes)
+
+method RenderHTML() class WebExPivot
+    local cID        as character
+    local jCfg       := JSONObject():New() as json
+    local nI         as numeric
+    local oBody      as object
+    local oBtnCsv    as object
+    local oControls  as object
+    local oFeedback  as object
+    local oHeader    as object
+    local oHost      as object
+    local oOpt       as object
+    local oScript    as object
+    local oSelAgg    as object
+    local oSelCol    as object
+    local oSelMea    as object
+    local oSelRow    as object
+    local oSub       as object
+    local oTitleEl   as object
+    local oTitleWrap as object
+
+    ::Activate()
+
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+    endif
+
+    ::CleanChildren()
+
+    oHeader := WebExDiv():New()
+    oHeader:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2")
+
+    oTitleWrap := WebExDiv():New()
+    oTitleEl := WebExControl():New("h6")
+    oTitleEl:AddClass("mb-0 fw-semibold")
+    oTitleEl:SetContent(::cTitle)
+    oTitleWrap:AddChild(oTitleEl)
+    if (!Empty(::cSubtitle))
+        oSub := WebExControl():New("div")
+        oSub:AddClass("small text-body-secondary")
+        oSub:SetContent(::cSubtitle)
+        oTitleWrap:AddChild(oSub)
+    endif
+    oHeader:AddChild(oTitleWrap)
+
+    oControls := WebExDiv():New()
+    oControls:AddClass("d-flex flex-wrap align-items-center gap-2")
+
+    // Row selector
+    oSelRow := WebExControl():New("select")
+    oSelRow:SetFixedID(cID + "_row")
+    oSelRow:SetAttr("aria-label","Dimensao de Linhas")
+    oSelRow:AddClass("form-select form-select-sm")
+    oSelRow:SetAttr("style","width: 145px;")
+    for nI := 1 to Len(::aDimensions)
+        oOpt := WebExControl():New("option")
+        oOpt:SetAttr("value",::aDimensions[nI]["field"])
+        if (::aDimensions[nI]["field"] == ::cRowField)
+            oOpt:SetAttr("selected","selected")
+        endif
+        oOpt:SetContent("Lin: " + ::aDimensions[nI]["label"])
+        oSelRow:AddChild(oOpt)
+    next nI
+
+    // Col selector
+    oSelCol := WebExControl():New("select")
+    oSelCol:SetFixedID(cID + "_col")
+    oSelCol:SetAttr("aria-label","Dimensao de Colunas")
+    oSelCol:AddClass("form-select form-select-sm")
+    oSelCol:SetAttr("style","width: 145px;")
+    for nI := 1 to Len(::aDimensions)
+        oOpt := WebExControl():New("option")
+        oOpt:SetAttr("value",::aDimensions[nI]["field"])
+        if (::aDimensions[nI]["field"] == ::cColField)
+            oOpt:SetAttr("selected","selected")
+        endif
+        oOpt:SetContent("Col: " + ::aDimensions[nI]["label"])
+        oSelCol:AddChild(oOpt)
+    next nI
+
+    // Measure selector
+    oSelMea := WebExControl():New("select")
+    oSelMea:SetFixedID(cID + "_mea")
+    oSelMea:SetAttr("aria-label","Medida do Pivot")
+    oSelMea:AddClass("form-select form-select-sm")
+    oSelMea:SetAttr("style","width: 145px;")
+    for nI := 1 to Len(::aMeasures)
+        oOpt := WebExControl():New("option")
+        oOpt:SetAttr("value",::aMeasures[nI]["field"])
+        oOpt:SetAttr("data-mask",::aMeasures[nI]["mask"])
+        if (::aMeasures[nI]["field"] == ::cValueField)
+            oOpt:SetAttr("selected","selected")
+        endif
+        oOpt:SetContent(::aMeasures[nI]["label"])
+        oSelMea:AddChild(oOpt)
+    next nI
+
+    // Aggregator selector
+    oSelAgg := WebExControl():New("select")
+    oSelAgg:SetFixedID(cID + "_agg")
+    oSelAgg:SetAttr("aria-label","Agregador do Pivot")
+    oSelAgg:AddClass("form-select form-select-sm")
+    oSelAgg:SetAttr("style","width: 115px;")
+
+    WITH OBJECT WebExControl():New("option")
+        .:self:SetAttr("value","SUM")
+        .:self:SetContent("Soma")
+        if (::cAgg=="SUM")
+            .:self:SetAttr("selected","selected")
+        endif
+        oSelAgg:AddChild(.:self)
+    END OBJECT
+
+    WITH OBJECT WebExControl():New("option")
+        .:self:SetAttr("value","COUNT")
+        .:self:SetContent("Qtde")
+        if (::cAgg=="COUNT")
+            .:self:SetAttr("selected","selected")
+        endif
+        oSelAgg:AddChild(.:self)
+    END OBJECT
+
+    WITH OBJECT WebExControl():New("option")
+        .:self:SetAttr("value","AVG")
+        .:self:SetContent("Media")
+        if (::cAgg=="AVG")
+            .:self:SetAttr("selected","selected")
+        endif
+        oSelAgg:AddChild(.:self)
+    END OBJECT
+
+    WITH OBJECT WebExControl():New("option")
+        .:self:SetAttr("value","MIN")
+        .:self:SetContent("Minimo")
+        if (::cAgg=="MIN")
+            .:self:SetAttr("selected","selected")
+        endif
+        oSelAgg:AddChild(.:self)
+    END OBJECT
+
+    WITH OBJECT WebExControl():New("option")
+        .:self:SetAttr("value","MAX")
+        .:self:SetContent("Maximo")
+        if (::cAgg=="MAX")
+            .:self:SetAttr("selected","selected")
+        endif
+        oSelAgg:AddChild(.:self)
+    END OBJECT
+
+    oBtnCsv := WebExControl():New("button")
+    oBtnCsv:SetFixedID(cID + "_csv")
+    oBtnCsv:SetAttr("type","button")
+    oBtnCsv:AddClass("btn btn-sm btn-outline-secondary")
+    oBtnCsv:SetContent("CSV")
+
+    oControls:AddChild(oSelRow)
+    oControls:AddChild(oSelCol)
+    oControls:AddChild(oSelMea)
+    oControls:AddChild(oSelAgg)
+    oControls:AddChild(oBtnCsv)
+    oHeader:AddChild(oControls)
+    ::AddChild(oHeader)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body py-3")
+
+    if (::cFeedbackMode == "HEADER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cID + "_feedback")
+        oBody:AddChild(oFeedback)
+    endif
+
+    oHost := WebExDiv():New()
+    oHost:SetFixedID(cID + "_host")
+    oHost:AddClass("fwwebex-pivot-host")
+    oBody:AddChild(oHost)
+
+    if (::cFeedbackMode == "FOOTER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cID + "_feedback")
+        oFeedback:AddClass("mt-2")
+        oBody:AddChild(oFeedback)
+    endif
+
+    ::AddChild(oBody)
+    ::AddChild(::__StyleTag())
+
+    jCfg["id"]            := cID
+    jCfg["rowField"]      := ::cRowField
+    jCfg["colField"]      := ::cColField
+    jCfg["valueField"]    := ::cValueField
+    jCfg["agg"]           := ::cAgg
+    jCfg["measureMask"]   := ::cMeasureMask
+    jCfg["dimensions"]    := ::aDimensions
+    jCfg["measures"]      := ::aMeasures
+    jCfg["reloadTargets"] := ::aReloadTargets
+    jCfg["data"]          := ::aData
+
+    oScript := WebExScript():New()
+    oScript:SetContent(::__RuntimeScript() + CRLF + ;
+        "(function(){ var cfg = " + jCfg:ToJSON() + "; " + ;
+        "if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', function(){ window.FWWebEx.Pivot.mount(cfg); }); } " + ;
+        "else { window.FWWebEx.Pivot.mount(cfg); } })();")
+    ::AddChild(oScript)
+
+    FreeObj(@jCfg)
+return(_Super:RenderHTML())
+
+method __StyleTag() class WebExPivot
+    local cCSS as character
+    local oStyle := WebExControl():New("style") as object
+
+    cCSS := ;
+        ".fwwebex-pivot-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }" + CRLF + ;
+        ".fwwebex-pivot-table th, .fwwebex-pivot-table td { border: 1px solid var(--bs-border-color, #dee2e6); padding: 0.45rem 0.65rem; }" + CRLF + ;
+        ".fwwebex-pivot-cell { cursor: pointer; transition: background-color .15s ease; }" + CRLF + ;
+        ".fwwebex-pivot-cell:hover { background: rgba(13,110,253,0.12); }" + CRLF + ;
+        ".fwwebex-pivot-total { font-weight: 700; background: var(--bs-tertiary-bg, rgba(128,128,128,0.08)); }"
+
+    oStyle:SetContent(cCSS)
+return(oStyle)
+
+method __RuntimeScript() class WebExPivot
+    local cJS as character
+
+    beginContent var cJS
+window.FWWebEx = window.FWWebEx || {};
+window.FWWebEx.Pivot = window.FWWebEx.Pivot || (function(){
+    const instances = {};
+    let reqSeq = 0;
+    function esc(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function aggValues(arr, agg){
+        if (!arr || !arr.length) return 0;
+        const mode = String(agg || 'SUM').toUpperCase();
+        if (mode === 'COUNT') return arr.length;
+        if (mode === 'MIN') return Math.min.apply(null, arr);
+        if (mode === 'MAX') return Math.max.apply(null, arr);
+        const sum = arr.reduce(function(a, b){ return a + b; }, 0);
+        if (mode === 'AVG') return sum / arr.length;
+        return sum;
+    }
+    function computePivot(rows, rowField, colField, valField, agg){
+        const rSet = new Set();
+        const cSet = new Set();
+        const buckets = {};
+        (Array.isArray(rows) ? rows : []).forEach(function(r){
+            const rk = String(r && r[rowField] != null ? r[rowField] : '(Vazio)');
+            const ck = String(r && r[colField] != null ? r[colField] : '(Vazio)');
+            const v = Number(r && r[valField] != null ? r[valField] : 0);
+            rSet.add(rk);
+            cSet.add(ck);
+            const k = rk + '\u0001' + ck;
+            if (!buckets[k]) buckets[k] = [];
+            buckets[k].push(Number.isFinite(v) ? v : 0);
+        });
+        const rowKeys = Array.from(rSet).sort();
+        const colKeys = Array.from(cSet).sort();
+        const matrix = {};
+        const rowTotals = {};
+        const colTotals = {};
+        const allVals = [];
+        colKeys.forEach(function(ck){ colTotals[ck] = []; });
+        rowKeys.forEach(function(rk){
+            matrix[rk] = {};
+            const rArr = [];
+            colKeys.forEach(function(ck){
+                const list = buckets[rk + '\u0001' + ck] || [];
+                matrix[rk][ck] = list.length ? aggValues(list, agg) : 0;
+                list.forEach(function(n){ rArr.push(n); colTotals[ck].push(n); allVals.push(n); });
+            });
+            rowTotals[rk] = rArr.length ? aggValues(rArr, agg) : 0;
+        });
+        const colTotalVals = {};
+        colKeys.forEach(function(ck){ colTotalVals[ck] = colTotals[ck].length ? aggValues(colTotals[ck], agg) : 0; });
+        const grandTotal = allVals.length ? aggValues(allVals, agg) : 0;
+        return { rowKeys: rowKeys, colKeys: colKeys, matrix: matrix, rowTotals: rowTotals, colTotals: colTotalVals, grandTotal: grandTotal };
+    }
+    function formatMeasure(val, mask, agg){
+        const n = Number(val || 0);
+        if (String(agg || '').toUpperCase() === 'COUNT' || String(mask || '').toUpperCase() === 'INT') {
+            return String(Math.round(n));
+        }
+        const fixed = n.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+        if (String(mask || '').toUpperCase() === 'BRL') return 'R$ ' + fixed;
+        return fixed;
+    }
+    function buildPivotMarkup(cfg, res){
+        if (!res || !res.rowKeys.length) {
+            return '<div class="text-body-secondary small py-2">Sem dados para tabular no Pivot.</div>';
+        }
+        const mask = cfg && cfg.measureMask || 'NUMBER';
+        const agg = cfg && cfg.agg || 'SUM';
+        const headCols = res.colKeys.map(function(ck){ return '<th class="text-end">' + esc(ck) + '</th>'; }).join('');
+        const bodyRows = res.rowKeys.map(function(rk){
+            const cells = res.colKeys.map(function(ck){
+                const val = res.matrix[rk][ck];
+                return '<td class="text-end fwwebex-pivot-cell" data-row-key="' + esc(rk) + '" data-col-key="' + esc(ck) + '">' + esc(formatMeasure(val, mask, agg)) + '</td>';
+            }).join('');
+            return '<tr><th scope="row">' + esc(rk) + '</th>' + cells + '<td class="text-end fwwebex-pivot-total">' + esc(formatMeasure(res.rowTotals[rk], mask, agg)) + '</td></tr>';
+        }).join('');
+        const footCols = res.colKeys.map(function(ck){
+            return '<td class="text-end fwwebex-pivot-total">' + esc(formatMeasure(res.colTotals[ck], mask, agg)) + '</td>';
+        }).join('');
+        return '<div class="table-responsive"><table class="fwwebex-pivot-table">' +
+            '<thead><tr><th>' + esc(cfg.rowField) + ' \\ ' + esc(cfg.colField) + '</th>' + headCols + '<th class="text-end fwwebex-pivot-total">Total</th></tr></thead>' +
+            '<tbody>' + bodyRows + '</tbody>' +
+            '<tfoot><tr><th class="fwwebex-pivot-total">Total Geral</th>' + footCols + '<td class="text-end fwwebex-pivot-total">' + esc(formatMeasure(res.grandTotal, mask, agg)) + '</td></tr></tfoot>' +
+        '</table></div>';
+    }
+    function showFeedback(id, ok, msg){
+        const slot = document.getElementById(id + '_feedback');
+        if (!slot || !msg) return;
+        const cls = ok ? 'alert-success' : 'alert-danger';
+        slot.innerHTML = '<div class="alert ' + cls + ' alert-dismissible fade show py-2 px-3 small mb-2" role="alert">' + esc(msg) + '<button type="button" class="btn-close py-2" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+    }
+    function sendDrillDown(id, cellInfo){
+        const bridge = window.FWWebEx && window.FWWebEx.TWebChannel;
+        if (!bridge) return Promise.resolve({ ok: false, error: 'TWebChannel indisponivel' });
+        const reqId = 'pvt_' + (++reqSeq) + '_' + Date.now();
+        const payload = Object.assign({ id: reqId, targetId: id, browseId: id, action: 'DRILLDOWN' }, cellInfo || {});
+        return new Promise(function(resolve){
+            let settled = false;
+            const unsub = bridge.onAdvplToJs(function(evt, raw){
+                if (evt !== 'FWWEBEX_PIVOT_ACTION_RESULT') return;
+                let data = {};
+                try { data = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch(_) { return; }
+                if (data.id !== reqId) return;
+                settled = true;
+                if (typeof unsub === 'function') unsub();
+                resolve(data);
+            });
+            setTimeout(function(){ if (!settled) { settled = true; if (typeof unsub === 'function') unsub(); resolve({ ok: false, error: 'Timeout' }); } }, 15000);
+            bridge.send('FWWEBEX_PIVOT_ACTION', JSON.stringify(payload));
+        });
+    }
+    function exportCsv(id){
+        const inst = instances[id];
+        if (!inst || !inst.lastResult) return;
+        const res = inst.lastResult;
+        const lines = [];
+        lines.push([inst.cfg.rowField].concat(res.colKeys).concat(['Total']).join(';'));
+        res.rowKeys.forEach(function(rk){
+            const row = [rk].concat(res.colKeys.map(function(ck){ return res.matrix[rk][ck]; })).concat([res.rowTotals[rk]]);
+            lines.push(row.join(';'));
+        });
+        const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = id + '.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+    function render(id){
+        const inst = instances[id];
+        if (!inst) return;
+        const host = document.getElementById(id + '_host');
+        if (!host) return;
+        const res = computePivot(inst.cfg.data, inst.cfg.rowField, inst.cfg.colField, inst.cfg.valueField, inst.cfg.agg);
+        inst.lastResult = res;
+        host.innerHTML = buildPivotMarkup(inst.cfg, res);
+        host.querySelectorAll('.fwwebex-pivot-cell').forEach(function(td){
+            td.addEventListener('click', function(){
+                const rowKey = td.getAttribute('data-row-key');
+                const colKey = td.getAttribute('data-col-key');
+                sendDrillDown(id, {
+                    rowField: inst.cfg.rowField,
+                    colField: inst.cfg.colField,
+                    rowKey: rowKey,
+                    colKey: colKey,
+                    valueField: inst.cfg.valueField,
+                    agg: inst.cfg.agg
+                }).then(function(r){
+                    if (r && r.message) showFeedback(id, !!r.ok, r.message);
+                    const targets = (r && Array.isArray(r.reloadTargets) ? r.reloadTargets : inst.cfg.reloadTargets) || [];
+                    if (targets.length && window.FWWebEx && window.FWWebEx.Browse && typeof window.FWWebEx.Browse.reloadTargets === 'function') {
+                        window.FWWebEx.Browse.reloadTargets(targets);
+                    }
+                });
+            });
+        });
+    }
+    function mount(cfg){
+        if (!cfg || !cfg.id) return;
+        instances[cfg.id] = { cfg: cfg, lastResult: null };
+        const rowEl = document.getElementById(cfg.id + '_row');
+        const colEl = document.getElementById(cfg.id + '_col');
+        const meaEl = document.getElementById(cfg.id + '_mea');
+        const aggEl = document.getElementById(cfg.id + '_agg');
+        const csvEl = document.getElementById(cfg.id + '_csv');
+        if (rowEl) rowEl.addEventListener('change', function(){ cfg.rowField = rowEl.value; render(cfg.id); });
+        if (colEl) colEl.addEventListener('change', function(){ cfg.colField = colEl.value; render(cfg.id); });
+        if (meaEl) meaEl.addEventListener('change', function(){
+            cfg.valueField = meaEl.value;
+            const opt = meaEl.options[meaEl.selectedIndex];
+            if (opt && opt.getAttribute('data-mask')) cfg.measureMask = opt.getAttribute('data-mask');
+            render(cfg.id);
+        });
+        if (aggEl) aggEl.addEventListener('change', function(){ cfg.agg = aggEl.value; render(cfg.id); });
+        if (csvEl) csvEl.addEventListener('click', function(){ exportCsv(cfg.id); });
+        render(cfg.id);
+    }
+    return { mount, render, computePivot, formatMeasure, buildPivotMarkup, sendDrillDown, exportCsv };
+})();
+    endContent
+return(cJS)
+
+method Clean() class WebExPivot
+    local cID as character
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+    endif
+    WebExBrowseDispatcher():Unregister(cID)
+    FWFreeArray(@::aData)
+    FWFreeArray(@::aDimensions)
+    FWFreeArray(@::aMeasures)
+    FWFreeArray(@::aReloadTargets)
+return(_Super:Clean())

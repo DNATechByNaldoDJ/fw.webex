@@ -1,4 +1,4 @@
-# FWWebEx.Browse (Fases 1 a 8)
+# FWWebEx.Browse (Fases 1 a 9)
 
 Portabilidade Web das classes de visualização e BI do TOTVS Protheus (`FWBrowse`, `FWFormBrowse`, `FWMBrowse`, `FWMarkBrowse`, `FWBrwRelation`, `FWLayer`, `FWFilter`, `FWSeek`, `FWLegend`, `FWFormView`, `FWChart`, `APWizard`/`FWStepWiz`, `FWCalend`, `DBTree` e `Kanban`) construída sobre [DNATechByNaldoDJ/fw.webex](https://github.com/DNATechByNaldoDJ/fw.webex) via `TWebEngine` + `TWebChannel` (`JSToAdvPL`), sem dependência de REST.
 
@@ -22,10 +22,13 @@ Portabilidade Web das classes de visualização e BI do TOTVS Protheus (`FWBrows
 - **Fase 8 — Timeline & Upload Offline (`core/component/`):**
   - `WebExTimeline` (`../../core/component/fw.webex.timeline.tlpp`): linha do tempo interativa para auditoria e workflow com filtros instantâneos por status/texto e sincronização com `WebExBrowse` — [Exemplo 052](../../tests/fw.webex.examples/052/README.md).
   - `WebExUpload` (`../../core/component/fw.webex.upload.tlpp`): dropzone 100% offline com envio em chunks Base64 via `TWebChannel`, barra de progresso e recarga automática de `WebExBrowse` — [Exemplo 053](../../tests/fw.webex.examples/053/README.md).
+- **Fase 9 — Cronograma Gantt & Cubo BI (`core/component/`):**
+  - `WebExGantt` (`../../core/component/fw.webex.gantt.tlpp`): cronograma PCP/projetos 100% offline com barras proporcionais, dependências, reagendamento via `TWebChannel` e recarga de `WebExBrowse` — [Exemplo 054](../../tests/fw.webex.examples/054/README.md).
+  - `WebExPivot` (`../../core/component/fw.webex.pivot.tlpp`): tabela dinâmica offline com troca de dimensões/medidas, agregadores (`SUM`/`COUNT`/`AVG`/`MIN`/`MAX`), CSV e drill-down para `WebExBrowse` — [Exemplo 055](../../tests/fw.webex.examples/055/README.md).
 
 ## Auditoria & Testes Automatizados (Node.js)
 
-Execute o validador completo do repositório (checagens estáticas + 73 testes de contrato):
+Execute o validador completo do repositório (checagens estáticas + 77 testes de contrato):
 
 ```bash
 node scripts/check-fwwebex.mjs

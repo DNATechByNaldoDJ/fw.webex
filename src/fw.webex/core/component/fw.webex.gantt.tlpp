@@ -1,0 +1,606 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExGantt - Componente generico e reutilizavel de Grafico de Gantt (PCP / Projetos)
+100% HTML/CSS/JS puro (zero CDN externo), barras de progresso, dependencias, multi-tema e TWebChannel.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.browse.th"
+
+class WebExGantt from WebExDiv
+
+    public data aReloadTargets as array
+    public data aTasks         as array
+    public data bOnTaskClick   as codeblock
+    public data bOnTaskMove    as codeblock
+    public data cEmptyText     as character
+    public data cFeedbackMode  as character
+    public data cSubtitle      as character
+    public data cTitle         as character
+    public data cViewMode      as character
+
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method SetTitle(cTitle as character,cSubtitle as character) as object
+    public method SetViewMode(cMode as character) as object
+    public method SetEmptyText(cText as character) as object
+    public method SetFeedbackMode(cMode as character) as object
+
+    public method AddTask(cTaskID as character,cLabel as character,cGroup as character,cStartDate as character,cEndDate as character,nProgress as numeric,cColor as character,cDependsOn as character,jMeta as json) as object
+    public method ClearTasks() as object
+    public method GetTask(cTaskID as character) as json
+
+    public method AddReloadTarget(cTargetID as character) as object
+    public method SetOnTaskClick(bOnClick as codeblock) as object
+    public method SetOnTaskMove(bOnMove as codeblock) as object
+
+    public method Activate() as object
+    public method HandleGanttRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExGantt
+    paramtype 1 var cTitle    as character optional default "Cronograma Gantt"
+    paramtype 2 var cSubtitle as character optional default ""
+
+    ::aReloadTargets := Array(0)
+    ::aTasks         := Array(0)
+    ::cEmptyText     := "Nenhuma tarefa programada no cronograma."
+    ::cFeedbackMode  := "HEADER"
+    ::cSubtitle      := cSubtitle
+    ::cTitle         := cTitle
+    ::cViewMode      := "DAY"
+
+    _Super:New()
+    ::AddClass("fwwebex-gantt card shadow-sm border-0")
+return(self)
+
+method SetTitle(cTitle,cSubtitle) class WebExGantt
+    paramtype 1 var cTitle    as character
+    paramtype 2 var cSubtitle as character optional default ::cSubtitle
+    ::cTitle    := cTitle
+    ::cSubtitle := cSubtitle
+return(self)
+
+method SetViewMode(cMode) class WebExGantt
+    local cNorm as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm $ "DAY|WEEK|MONTH")
+        ::cViewMode := cNorm
+    endif
+return(self)
+
+method SetEmptyText(cText) class WebExGantt
+    paramtype 1 var cText as character
+    ::cEmptyText := cText
+return(self)
+
+method SetFeedbackMode(cMode) class WebExGantt
+    local cNorm as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm $ "HEADER|FOOTER|NONE")
+        ::cFeedbackMode := cNorm
+    endif
+return(self)
+
+method AddTask(cTaskID,cLabel,cGroup,cStartDate,cEndDate,nProgress,cColor,cDependsOn,jMeta) class WebExGantt
+    local jTask := JSONObject():New() as json
+
+    paramtype 1 var cTaskID    as character
+    paramtype 2 var cLabel     as character
+    paramtype 3 var cGroup     as character optional default ""
+    paramtype 4 var cStartDate as character
+    paramtype 5 var cEndDate   as character
+    paramtype 6 var nProgress  as numeric   optional default 0
+    paramtype 7 var cColor     as character optional default "#0d6efd"
+    paramtype 8 var cDependsOn as character optional default ""
+    paramtype 9 var jMeta      as json      optional
+
+    jTask["id"]        := AllTrim(cTaskID)
+    jTask["label"]     := cLabel
+    jTask["group"]     := cGroup
+    jTask["start"]     := AllTrim(cStartDate)
+    jTask["end"]       := AllTrim(cEndDate)
+    jTask["progress"]  := Max(0,Min(100,nProgress))
+    jTask["color"]     := cColor
+    jTask["dependsOn"] := AllTrim(cDependsOn)
+    if (ValType(jMeta) == "J")
+        jTask["meta"] := jMeta
+    endif
+
+    aAdd(::aTasks,jTask)
+return(self)
+
+method ClearTasks() class WebExGantt
+    local nI as numeric
+    for nI := 1 to Len(::aTasks)
+        if (ValType(::aTasks[nI]) == "J")
+            FreeObj(@::aTasks[nI])
+        endif
+    next nI
+    FWFreeArray(@::aTasks)
+    ::aTasks := Array(0)
+return(self)
+
+method GetTask(cTaskID) class WebExGantt
+    local cKey as character
+    local nI   as numeric
+    paramtype 1 var cTaskID as character
+    cKey := AllTrim(cTaskID)
+    for nI := 1 to Len(::aTasks)
+        if (::aTasks[nI]["id"] == cKey)
+            return(::aTasks[nI])
+        endif
+    next nI
+return(NIL)
+
+method AddReloadTarget(cTargetID) class WebExGantt
+    paramtype 1 var cTargetID as character
+    if (!Empty(cTargetID))
+        aAdd(::aReloadTargets,AllTrim(cTargetID))
+    endif
+return(self)
+
+method SetOnTaskClick(bOnClick) class WebExGantt
+    paramtype 1 var bOnClick as block
+    ::bOnTaskClick := bOnClick
+return(self)
+
+method SetOnTaskMove(bOnMove) class WebExGantt
+    paramtype 1 var bOnMove as block
+    ::bOnTaskMove := bOnMove
+return(self)
+
+method Activate() class WebExGantt
+    WebExBrowseDispatcher():Register(self)
+return(self)
+
+method HandleGanttRequest(jRequest) class WebExGantt
+    local cAction   := "" as character
+    local cEnd      := "" as character
+    local cStart    := "" as character
+    local cTaskID   := "" as character
+    local jRes      := JSONObject():New() as json
+    local jTask     as json
+    local lApproved := .T. as logical
+    local nDelta    := 0 as numeric
+    local xRet      as variant
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("action") .and. ValType(jRequest["action"]) == "C")
+        cAction := Upper(AllTrim(jRequest["action"]))
+    endif
+    if (jRequest:HasProperty("taskId") .and. ValType(jRequest["taskId"]) == "C")
+        cTaskID := AllTrim(jRequest["taskId"])
+    endif
+
+    jTask := ::GetTask(cTaskID)
+    if (ValType(jTask) != "J")
+        jRes["ok"]    := .F.
+        jRes["error"] := "Tarefa nao encontrada no Gantt: " + cTaskID
+        return(jRes)
+    endif
+
+    jRes["ok"] := .T.
+
+    do case
+        case (cAction == "CLICK")
+            if (ValType(::bOnTaskClick) == "B")
+                xRet := Eval(::bOnTaskClick,self,jTask,jRequest)
+                if (ValType(xRet) == "L")
+                    jRes["ok"] := xRet
+                elseif (ValType(xRet) == "J")
+                    FreeObj(@jRes)
+                    jRes := xRet
+                endif
+            endif
+            jRes["task"] := jTask
+            if (!jRes:HasProperty("reloadTargets") .and. Len(::aReloadTargets) > 0)
+                jRes["reloadTargets"] := ::aReloadTargets
+            endif
+
+        case (cAction == "RESCHEDULE")
+            cStart := AllTrim(if(jRequest:HasProperty("start") .and. ValType(jRequest["start"]) == "C",jRequest["start"],jTask["start"]))
+            cEnd   := AllTrim(if(jRequest:HasProperty("end")   .and. ValType(jRequest["end"])   == "C",jRequest["end"],jTask["end"]))
+            nDelta := if(jRequest:HasProperty("deltaDays") .and. ValType(jRequest["deltaDays"]) == "N",jRequest["deltaDays"],0)
+            if (ValType(::bOnTaskMove) == "B")
+                xRet := Eval(::bOnTaskMove,self,jTask,cStart,cEnd,nDelta,jRequest)
+                if (ValType(xRet) == "L")
+                    lApproved := xRet
+                    jRes["ok"] := xRet
+                    if (!xRet)
+                        jRes["error"] := "Reagendamento bloqueado pelo servidor para " + cTaskID
+                    endif
+                elseif (ValType(xRet) == "J")
+                    FreeObj(@jRes)
+                    jRes := xRet
+                    lApproved := if(jRes:HasProperty("ok") .and. ValType(jRes["ok"]) == "L",jRes["ok"],.T.)
+                endif
+            endif
+            if (lApproved)
+                jTask["start"] := cStart
+                jTask["end"]   := cEnd
+            endif
+            jRes["task"]  := jTask
+            jRes["tasks"] := ::aTasks
+            if (!jRes:HasProperty("reloadTargets") .and. Len(::aReloadTargets) > 0)
+                jRes["reloadTargets"] := ::aReloadTargets
+            endif
+
+        otherwise
+            jRes["ok"]    := .F.
+            jRes["error"] := "Acao invalida no WebExGantt: " + cAction
+    end case
+return(jRes)
+
+method RenderHTML() class WebExGantt
+    local cID        as character
+    local cSearchID  as character
+    local cViewID    as character
+    local jCfg       := JSONObject():New() as json
+    local oBody      as object
+    local oFeedback  as object
+    local oFilterRow as object
+    local oHeader    as object
+    local oHost      as object
+    local oOpt       as object
+    local oScript    as object
+    local oSearch    as object
+    local oSelView   as object
+    local oSub       as object
+    local oTitleEl   as object
+    local oTitleWrap as object
+
+    ::Activate()
+
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+    endif
+    cSearchID := cID + "_search"
+    cViewID   := cID + "_view"
+
+    ::CleanChildren()
+
+    // Header
+    oHeader := WebExDiv():New()
+    oHeader:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2")
+
+    oTitleWrap := WebExDiv():New()
+    oTitleEl := WebExControl():New("h6")
+    oTitleEl:AddClass("mb-0 fw-semibold")
+    oTitleEl:SetContent(::cTitle)
+    oTitleWrap:AddChild(oTitleEl)
+    if (!Empty(::cSubtitle))
+        oSub := WebExControl():New("div")
+        oSub:AddClass("small text-body-secondary")
+        oSub:SetContent(::cSubtitle)
+        oTitleWrap:AddChild(oSub)
+    endif
+    oHeader:AddChild(oTitleWrap)
+
+    oFilterRow := WebExDiv():New()
+    oFilterRow:AddClass("d-flex flex-wrap align-items-center gap-2")
+
+    oSearch := WebExControl():New("input")
+    oSearch:SetFixedID(cSearchID)
+    oSearch:SetAttr("type","search")
+    oSearch:SetAttr("placeholder","Filtrar tarefa...")
+    oSearch:SetAttr("aria-label","Filtrar tarefas do Gantt")
+    oSearch:AddClass("form-control form-control-sm")
+    oSearch:SetAttr("style","width: 180px;")
+
+    oSelView := WebExControl():New("select")
+    oSelView:SetFixedID(cViewID)
+    oSelView:SetAttr("aria-label","Escala do cronograma")
+    oSelView:AddClass("form-select form-select-sm")
+    oSelView:SetAttr("style","width: 130px;")
+
+    oOpt := WebExControl():New("option")
+    oOpt:SetAttr("value","DAY")
+    if (::cViewMode == "DAY")
+        oOpt:SetAttr("selected","selected")
+    endif
+    oOpt:SetContent("Escala: Dia")
+    oSelView:AddChild(oOpt)
+
+    oOpt := WebExControl():New("option")
+    oOpt:SetAttr("value","WEEK")
+    if (::cViewMode == "WEEK")
+        oOpt:SetAttr("selected","selected")
+    endif
+    oOpt:SetContent("Escala: Semana")
+    oSelView:AddChild(oOpt)
+
+    oOpt := WebExControl():New("option")
+    oOpt:SetAttr("value","MONTH")
+    if (::cViewMode == "MONTH")
+        oOpt:SetAttr("selected","selected")
+    endif
+    oOpt:SetContent("Escala: Mes")
+    oSelView:AddChild(oOpt)
+
+    oFilterRow:AddChild(oSearch)
+    oFilterRow:AddChild(oSelView)
+    oHeader:AddChild(oFilterRow)
+    ::AddChild(oHeader)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body py-3")
+
+    if (::cFeedbackMode == "HEADER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cID + "_feedback")
+        oBody:AddChild(oFeedback)
+    endif
+
+    oHost := WebExDiv():New()
+    oHost:SetFixedID(cID + "_host")
+    oHost:AddClass("fwwebex-gantt-host")
+    oBody:AddChild(oHost)
+
+    if (::cFeedbackMode == "FOOTER")
+        oFeedback := WebExDiv():New()
+        oFeedback:SetFixedID(cID + "_feedback")
+        oFeedback:AddClass("mt-2")
+        oBody:AddChild(oFeedback)
+    endif
+
+    ::AddChild(oBody)
+    ::AddChild(::__StyleTag())
+
+    jCfg["id"]            := cID
+    jCfg["viewMode"]      := ::cViewMode
+    jCfg["emptyText"]     := ::cEmptyText
+    jCfg["reloadTargets"] := ::aReloadTargets
+    jCfg["tasks"]         := ::aTasks
+
+    oScript := WebExScript():New()
+    oScript:SetContent(::__RuntimeScript() + CRLF + ;
+        "(function(){ var cfg = " + jCfg:ToJSON() + "; " + ;
+        "if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', function(){ window.FWWebEx.Gantt.mount(cfg); }); } " + ;
+        "else { window.FWWebEx.Gantt.mount(cfg); } })();")
+    ::AddChild(oScript)
+
+    FreeObj(@jCfg)
+return(_Super:RenderHTML())
+
+method __StyleTag() class WebExGantt
+    local cCSS as character
+    local oStyle := WebExControl():New("style") as object
+
+    cCSS := ;
+        ".fwwebex-gantt-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }" + CRLF + ;
+        ".fwwebex-gantt-table th, .fwwebex-gantt-table td { border: 1px solid var(--bs-border-color, #dee2e6); padding: 0.4rem 0.55rem; vertical-align: middle; }" + CRLF + ;
+        ".fwwebex-gantt-track { position: relative; height: 22px; background: var(--bs-tertiary-bg, rgba(128,128,128,0.1)); border-radius: 0.35rem; overflow: hidden; }" + CRLF + ;
+        ".fwwebex-gantt-bar { position: absolute; top: 2px; bottom: 2px; border-radius: 0.25rem; cursor: pointer; display: flex; align-items: center; overflow: hidden; transition: filter .15s ease; }" + CRLF + ;
+        ".fwwebex-gantt-bar:hover { filter: brightness(1.1); }" + CRLF + ;
+        ".fwwebex-gantt-bar-fill { height: 100%; background: rgba(255,255,255,0.28); }" + CRLF + ;
+        ".fwwebex-gantt-bar-txt { position: relative; z-index: 1; padding: 0 0.4rem; color: #fff; font-size: 0.72rem; font-weight: 600; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,0.45); }" + CRLF + ;
+        ".fwwebex-gantt-row.is-selected { background: rgba(13,110,253,0.08); }"
+
+    oStyle:SetContent(cCSS)
+return(oStyle)
+
+method __RuntimeScript() class WebExGantt
+    local cJS as character
+
+    beginContent var cJS
+window.FWWebEx = window.FWWebEx || {};
+window.FWWebEx.Gantt = window.FWWebEx.Gantt || (function(){
+    const instances = {};
+    let reqSeq = 0;
+    const DAY_MS = 86400000;
+    function esc(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function parseIsoDay(s){
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ''));
+        if (!m) return NaN;
+        return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    }
+    function formatIsoDay(ms){
+        const d = new Date(ms);
+        const y = d.getUTCFullYear();
+        const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const dd = String(d.getUTCDate()).padStart(2, '0');
+        return y + '-' + m + '-' + dd;
+    }
+    function formatBrDay(ms){
+        const d = new Date(ms);
+        return String(d.getUTCDate()).padStart(2, '0') + '/' + String(d.getUTCMonth() + 1).padStart(2, '0');
+    }
+    function computeTimelineRange(tasks){
+        let minMs = Infinity;
+        let maxMs = -Infinity;
+        (Array.isArray(tasks) ? tasks : []).forEach(function(t){
+            const s = parseIsoDay(t.start);
+            const e = parseIsoDay(t.end);
+            if (!Number.isNaN(s) && s < minMs) minMs = s;
+            if (!Number.isNaN(e) && e > maxMs) maxMs = e;
+        });
+        if (!Number.isFinite(minMs) || !Number.isFinite(maxMs)) {
+            const today = parseIsoDay('2026-11-01');
+            return { minMs: today, maxMs: today + 6 * DAY_MS, totalDays: 7 };
+        }
+        if (maxMs < minMs) maxMs = minMs;
+        const totalDays = Math.max(1, Math.round((maxMs - minMs) / DAY_MS) + 1);
+        return { minMs: minMs, maxMs: maxMs, totalDays: totalDays };
+    }
+    function computeBarGeometry(task, range){
+        const s = parseIsoDay(task.start);
+        const e = parseIsoDay(task.end);
+        const r = range || { minMs: s, totalDays: 1 };
+        const startOffset = Number.isNaN(s) ? 0 : Math.max(0, Math.round((s - r.minMs) / DAY_MS));
+        const durDays = (Number.isNaN(s) || Number.isNaN(e)) ? 1 : Math.max(1, Math.round((e - s) / DAY_MS) + 1);
+        const leftPct = Math.min(100, (startOffset / r.totalDays) * 100);
+        const widthPct = Math.max(4, Math.min(100 - leftPct, (durDays / r.totalDays) * 100));
+        const progress = Math.max(0, Math.min(100, Number(task.progress || 0)));
+        return { leftPct: Number(leftPct.toFixed(2)), widthPct: Number(widthPct.toFixed(2)), durDays: durDays, progress: progress };
+    }
+    function buildScaleHeaders(range, viewMode){
+        const step = viewMode === 'MONTH' ? 15 : (viewMode === 'WEEK' ? 7 : Math.max(1, Math.ceil(range.totalDays / 12)));
+        const ticks = [];
+        for (let d = 0; d < range.totalDays; d += step) {
+            ticks.push(formatBrDay(range.minMs + d * DAY_MS));
+        }
+        return '<div class="d-flex justify-content-between small text-body-secondary px-1">' + ticks.map(function(lb){ return '<span>' + esc(lb) + '</span>'; }).join('') + '</div>';
+    }
+    function buildGanttMarkup(cfg, tasks, selectedId, query){
+        const q = String(query || '').trim().toLowerCase();
+        const filtered = (Array.isArray(tasks) ? tasks : []).filter(function(t){
+            if (!q) return true;
+            return (String(t.label || '') + ' ' + String(t.group || '') + ' ' + String(t.id || '')).toLowerCase().indexOf(q) !== -1;
+        });
+        if (!filtered.length) {
+            return '<div class="text-body-secondary small py-2">' + esc(cfg && cfg.emptyText || 'Nenhuma tarefa encontrada.') + '</div>';
+        }
+        const range = computeTimelineRange(filtered);
+        const viewMode = (cfg && cfg.viewMode) || 'DAY';
+        const rowsHtml = filtered.map(function(t){
+            const g = computeBarGeometry(t, range);
+            const selCls = (selectedId && selectedId === t.id) ? ' is-selected' : '';
+            const dep = t.dependsOn ? '<span class="badge text-bg-secondary ms-1">Dep: ' + esc(t.dependsOn) + '</span>' : '';
+            const grp = t.group ? '<div class="small text-body-secondary">' + esc(t.group) + '</div>' : '';
+            const color = t.color || '#0d6efd';
+            return '<tr class="fwwebex-gantt-row' + selCls + '" data-task-id="' + esc(t.id) + '">' +
+                '<td style="min-width: 220px;"><div class="fw-semibold">' + esc(t.label) + dep + '</div>' + grp + '</td>' +
+                '<td class="text-nowrap small text-center">' + esc(t.start) + ' -> ' + esc(t.end) + '</td>' +
+                '<td style="min-width: 280px;">' +
+                    '<div class="fwwebex-gantt-track">' +
+                        '<div class="fwwebex-gantt-bar" data-task-id="' + esc(t.id) + '" style="left:' + g.leftPct + '%;width:' + g.widthPct + '%;background:' + esc(color) + ';" title="' + esc(t.label) + ' (' + g.progress + '%)">' +
+                            '<div class="fwwebex-gantt-bar-fill" style="width:' + g.progress + '%;"></div>' +
+                            '<span class="fwwebex-gantt-bar-txt">' + g.progress + '% (' + g.durDays + 'd)</span>' +
+                        '</div>' +
+                    '</div>' +
+                '</td>' +
+                '<td class="text-nowrap text-center">' +
+                    '<div class="btn-group btn-group-sm">' +
+                        '<button type="button" class="btn btn-outline-secondary py-0 px-2 fwwebex-gantt-shift" data-task-id="' + esc(t.id) + '" data-delta="-1" title="Antecipar 1 dia">-1d</button>' +
+                        '<button type="button" class="btn btn-outline-secondary py-0 px-2 fwwebex-gantt-shift" data-task-id="' + esc(t.id) + '" data-delta="1" title="Adiar 1 dia">+1d</button>' +
+                    '</div>' +
+                '</td>' +
+            '</tr>';
+        }).join('');
+        return '<div class="table-responsive"><table class="fwwebex-gantt-table">' +
+            '<thead><tr><th>Tarefa / Grupo</th><th class="text-center">Periodo</th><th>Cronograma (' + buildScaleHeaders(range, viewMode) + ')</th><th class="text-center">Ajuste</th></tr></thead>' +
+            '<tbody>' + rowsHtml + '</tbody>' +
+        '</table></div>';
+    }
+    function showFeedback(id, ok, msg){
+        const slot = document.getElementById(id + '_feedback');
+        if (!slot || !msg) return;
+        const cls = ok ? 'alert-success' : 'alert-danger';
+        slot.innerHTML = '<div class="alert ' + cls + ' alert-dismissible fade show py-2 px-3 small mb-2" role="alert">' + esc(msg) + '<button type="button" class="btn-close py-2" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
+    }
+    function sendAction(id, action, extra){
+        const bridge = window.FWWebEx && window.FWWebEx.TWebChannel;
+        if (!bridge) return Promise.resolve({ ok: false, error: 'TWebChannel indisponivel' });
+        const reqId = 'gnt_' + (++reqSeq) + '_' + Date.now();
+        const payload = Object.assign({ id: reqId, targetId: id, browseId: id, action: action }, extra || {});
+        return new Promise(function(resolve){
+            let settled = false;
+            const unsub = bridge.onAdvplToJs(function(evt, raw){
+                if (evt !== 'FWWEBEX_GANTT_ACTION_RESULT') return;
+                let data = {};
+                try { data = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch(_) { return; }
+                if (data.id !== reqId) return;
+                settled = true;
+                if (typeof unsub === 'function') unsub();
+                resolve(data);
+            });
+            setTimeout(function(){ if (!settled) { settled = true; if (typeof unsub === 'function') unsub(); resolve({ ok: false, error: 'Timeout' }); } }, 15000);
+            bridge.send('FWWEBEX_GANTT_ACTION', JSON.stringify(payload));
+        });
+    }
+    function render(id){
+        const inst = instances[id];
+        if (!inst) return;
+        const host = document.getElementById(id + '_host');
+        const searchEl = document.getElementById(id + '_search');
+        if (!host) return;
+        host.innerHTML = buildGanttMarkup(inst.cfg, inst.cfg.tasks, inst.selectedId, searchEl ? searchEl.value : '');
+        host.querySelectorAll('.fwwebex-gantt-bar').forEach(function(el){
+            el.addEventListener('click', function(){ onSelectTask(id, el.getAttribute('data-task-id')); });
+        });
+        host.querySelectorAll('.fwwebex-gantt-shift').forEach(function(btn){
+            btn.addEventListener('click', function(){ onShiftTask(id, btn.getAttribute('data-task-id'), Number(btn.getAttribute('data-delta') || 0)); });
+        });
+    }
+    function onSelectTask(id, taskId){
+        const inst = instances[id];
+        if (!inst) return;
+        inst.selectedId = taskId;
+        render(id);
+        return sendAction(id, 'CLICK', { taskId: taskId }).then(function(res){
+            if (res && res.message) showFeedback(id, !!res.ok, res.message);
+            if (res && !res.ok && res.error) showFeedback(id, false, res.error);
+            const targets = (res && Array.isArray(res.reloadTargets) ? res.reloadTargets : inst.cfg.reloadTargets) || [];
+            if (targets.length && window.FWWebEx && window.FWWebEx.Browse && typeof window.FWWebEx.Browse.reloadTargets === 'function') {
+                window.FWWebEx.Browse.reloadTargets(targets);
+            }
+            return res;
+        });
+    }
+    function onShiftTask(id, taskId, deltaDays){
+        const inst = instances[id];
+        if (!inst) return Promise.resolve({ ok: false });
+        const task = (inst.cfg.tasks || []).find(function(t){ return t.id === taskId; });
+        if (!task) return Promise.resolve({ ok: false });
+        const sMs = parseIsoDay(task.start) + deltaDays * DAY_MS;
+        const eMs = parseIsoDay(task.end) + deltaDays * DAY_MS;
+        const newStart = formatIsoDay(sMs);
+        const newEnd = formatIsoDay(eMs);
+        return sendAction(id, 'RESCHEDULE', { taskId: taskId, start: newStart, end: newEnd, deltaDays: deltaDays }).then(function(res){
+            if (res && res.ok) {
+                task.start = newStart;
+                task.end = newEnd;
+                render(id);
+                if (res.message) showFeedback(id, true, res.message);
+                const targets = (Array.isArray(res.reloadTargets) ? res.reloadTargets : inst.cfg.reloadTargets) || [];
+                if (targets.length && window.FWWebEx && window.FWWebEx.Browse && typeof window.FWWebEx.Browse.reloadTargets === 'function') {
+                    window.FWWebEx.Browse.reloadTargets(targets);
+                }
+            } else if (res && res.error) {
+                showFeedback(id, false, res.error);
+            }
+            return res;
+        });
+    }
+    function mount(cfg){
+        if (!cfg || !cfg.id) return;
+        instances[cfg.id] = { cfg: cfg, selectedId: '' };
+        const searchEl = document.getElementById(cfg.id + '_search');
+        const viewEl = document.getElementById(cfg.id + '_view');
+        if (searchEl) searchEl.addEventListener('input', function(){ render(cfg.id); });
+        if (viewEl) viewEl.addEventListener('change', function(){ cfg.viewMode = viewEl.value; render(cfg.id); });
+        render(cfg.id);
+    }
+    return { mount, render, computeTimelineRange, computeBarGeometry, buildGanttMarkup, sendAction, onSelectTask, onShiftTask };
+})();
+    endContent
+return(cJS)
+
+method Clean() class WebExGantt
+    local cID as character
+    cID := ::GetFixedID()
+    if (Empty(cID))
+        cID := ::GetID()
+    endif
+    WebExBrowseDispatcher():Unregister(cID)
+    ::ClearTasks()
+    FWFreeArray(@::aReloadTargets)
+return(_Super:Clean())

@@ -1623,3 +1623,127 @@ test("Upload.sendChunk envia FWWEBEX_UPLOAD_CHUNK via TWebChannel e recebe confi
     assert.equal(res.fileName, "nota.xml");
     assert.equal(listeners.size, 0);
 });
+
+const ganttRuntimeCode = await extractBeginContent("../../core/component/fw.webex.gantt.tlpp", "method __RuntimeScript() class WebExGantt");
+
+test("Gantt.computeTimelineRange, computeBarGeometry e buildGanttMarkup calculam barras e escapam HTML", () => {
+    const windowObj = { FWWebEx: {}, document: {} };
+    vm.runInNewContext(ganttRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const tasks = [
+        { id: "T1", label: "Corte <Chapa>", group: "OP001", start: "2026-11-01", end: "2026-11-03", progress: 100, color: "#198754", dependsOn: "" },
+        { id: "T2", label: "Soldagem", group: "OP001", start: "2026-11-04", end: "2026-11-10", progress: 50, color: "#0d6efd", dependsOn: "T1" }
+    ];
+    const range = windowObj.FWWebEx.Gantt.computeTimelineRange(tasks);
+    assert.equal(range.totalDays, 10);
+
+    const g1 = windowObj.FWWebEx.Gantt.computeBarGeometry(tasks[0], range);
+    assert.equal(g1.leftPct, 0);
+    assert.equal(g1.widthPct, 30);
+    assert.equal(g1.durDays, 3);
+
+    const html = windowObj.FWWebEx.Gantt.buildGanttMarkup({ viewMode: "DAY" }, tasks, "T2", "");
+    assert.match(html, /Corte &lt;Chapa&gt;/);
+    assert.match(html, /Dep: T1/);
+    assert.match(html, /is-selected/);
+});
+
+test("Gantt.onShiftTask envia FWWEBEX_GANTT_ACTION RESCHEDULE e atualiza datas", async () => {
+    const listeners = new Set();
+    const reloaded = [];
+    const hostEl = { innerHTML: "", querySelectorAll: () => [] };
+    const fbSlot = { innerHTML: "" };
+    const windowObj = {
+        FWWebEx: {
+            Browse: { reloadTargets(t) { reloaded.push(...t); } },
+            TWebChannel: {
+                onAdvplToJs(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+                send(evt, content) {
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn("FWWEBEX_GANTT_ACTION_RESULT", JSON.stringify({
+                            id: req.id, ok: true, message: "OP reagendada", reloadTargets: ["brw_054"]
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        },
+        document: {
+            getElementById(id) {
+                if (id === "gnt_1_host") return hostEl;
+                if (id === "gnt_1_feedback") return fbSlot;
+                return null;
+            }
+        }
+    };
+    vm.runInNewContext(ganttRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    const tasks = [{ id: "T1", label: "Usinagem", start: "2026-11-01", end: "2026-11-03", progress: 40 }];
+    windowObj.FWWebEx.Gantt.mount({ id: "gnt_1", viewMode: "DAY", reloadTargets: ["brw_054"], tasks });
+    const res = await windowObj.FWWebEx.Gantt.onShiftTask("gnt_1", "T1", 2);
+    assert.equal(res.ok, true);
+    assert.equal(tasks[0].start, "2026-11-03");
+    assert.equal(tasks[0].end, "2026-11-05");
+    assert.deepEqual(reloaded, ["brw_054"]);
+    assert.equal(listeners.size, 0);
+});
+
+const pivotRuntimeCode = await extractBeginContent("../../core/component/fw.webex.pivot.tlpp", "method __RuntimeScript() class WebExPivot");
+
+test("Pivot.computePivot agrega SUM/COUNT/AVG corretamente e buildPivotMarkup escapa HTML", () => {
+    const windowObj = { FWWebEx: {}, document: {} };
+    vm.runInNewContext(pivotRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON, Set
+    });
+    const rows = [
+        { REGIAO: "Sudeste", CATEGORIA: "ERP", VALOR: 1000 },
+        { REGIAO: "Sudeste", CATEGORIA: "ERP", VALOR: 2000 },
+        { REGIAO: "Sul", CATEGORIA: "<Cloud>", VALOR: 1500 }
+    ];
+    const sumRes = windowObj.FWWebEx.Pivot.computePivot(rows, "REGIAO", "CATEGORIA", "VALOR", "SUM");
+    assert.equal(sumRes.matrix["Sudeste"]["ERP"], 3000);
+    assert.equal(sumRes.rowTotals["Sudeste"], 3000);
+    assert.equal(sumRes.grandTotal, 4500);
+
+    const avgRes = windowObj.FWWebEx.Pivot.computePivot(rows, "REGIAO", "CATEGORIA", "VALOR", "AVG");
+    assert.equal(avgRes.matrix["Sudeste"]["ERP"], 1500);
+
+    const html = windowObj.FWWebEx.Pivot.buildPivotMarkup({ rowField: "REGIAO", colField: "CATEGORIA", measureMask: "BRL", agg: "SUM" }, sumRes);
+    assert.match(html, /&lt;Cloud&gt;/);
+    assert.match(html, /R\$ 3\.000,00/);
+});
+
+test("Pivot.sendDrillDown envia FWWEBEX_PIVOT_ACTION via TWebChannel e limpa listener", async () => {
+    const listeners = new Set();
+    const windowObj = {
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+                send(evt, content) {
+                    const req = JSON.parse(content);
+                    setTimeout(() => {
+                        listeners.forEach((fn) => fn("FWWEBEX_PIVOT_ACTION_RESULT", JSON.stringify({
+                            id: req.id, ok: true, message: "Drill-down aplicado", reloadTargets: ["brw_055"]
+                        })));
+                    }, 2);
+                    return Promise.resolve(true);
+                }
+            }
+        },
+        document: {}
+    };
+    vm.runInNewContext(pivotRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON, Set
+    });
+    const res = await windowObj.FWWebEx.Pivot.sendDrillDown("pvt_1", { rowKey: "Sudeste", colKey: "ERP" });
+    assert.equal(res.ok, true);
+    assert.deepEqual(res.reloadTargets, ["brw_055"]);
+    assert.equal(listeners.size, 0);
+});
