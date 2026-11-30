@@ -156,3 +156,12 @@
   procedures as `Procedure U_<name>`; never use `user procedure` (the
   Protheus preprocessor only translates `User Function` into `U_`, whereas
   `user procedure` fails to resolve and causes `C2051`).
+- Never call `FreeObj(@xRef)` on a local variable that holds a shared or
+  returned object/JSON reference (for example, `Eval()` results or nested
+  properties copied into another JSON object), because `FreeObj()` destroys
+  the underlying instance in memory along with all external references to it.
+  To dereference a local pointer without destroying the target object, assign
+  `xRef := Nil` (or clone independently via `JSONObjectClone():CloneJSON(jObject)`
+  from `src/fw.webex/core/tools/fw.webex.jsonobject.clone.tlpp`). Likewise,
+  use shallow `aSize(aTemp, 0)` instead of `FWFreeArray(@aTemp)` when clearing
+  temporary arrays holding references to owned sub-arrays.
