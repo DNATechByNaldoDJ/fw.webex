@@ -154,3 +154,9 @@ Pontos importantes:
 Este exemplo não gera rótulos ou PDFs. Sua única responsabilidade é demonstrar
 e diagnosticar a publicação e a resolução HTTP de recursos pelo
 `CpyF2Web`/`TWebEngine`.
+
+---
+
+<img width="1359" height="681" alt="image" src="https://github.com/user-attachments/assets/827bd82e-8d1b-41db-a813-f42e1bbe8aec" />
+<img width="1359" height="683" alt="image" src="https://github.com/user-attachments/assets/23060ad6-c9eb-46da-bd46-68a98acb082d" />
+<img width="1358" height="676" alt="image" src="https://github.com/user-attachments/assets/881730e8-e0bd-490f-b64b-b44331e3fa37" />
