@@ -1,0 +1,1111 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 064 - Turnover Real (HBBridge + FWWebEx TOTVS Features)
+Consome os dados reais do Turnover (hb.bridge + MSSQL + GEP/SRA/SRE/SRJ/CTT/SR7)
+e exibe em painel executivo com WebExLayer, WebExChart (Linha + Barras),
+WebExBrowse (Mensal, Filial e Drill-Down C.Custo -> Funcao -> Colaborador)
+e WebExBrowseLegend via TWebChannel.
+Protegido com FindClass() caso o hb.bridge nao esteja compilado no RPO.
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_064()
+    local bExecute := {|| FWMsgRun(nil,{|| FWWebExExample064Run() },"Turnover Real (HBBridge)","Carregando indicadores reais via HBBridge...") } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 064 - Turnover Real (HBBridge)",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure FWWebExExample064Run()
+    local aBranchFields := { ;
+        {"PERIODO","C",6,0}, {"RA_FILIAL","C",0,0}, {"TTRFSAI","N",16,0}, {"TTRFENT","N",16,0}, ;
+        {"TFUNIMES","N",16,0}, {"TFUNADMMES","N",16,0}, {"TFUNMES","N",16,0}, ;
+        {"TFUNDEMMES","N",16,0}, {"TFUNFMES","N",16,0}, {"TURNOVER","N",16,2}, {"TURNMOVF","N",16,2} ;
+    } as array
+    local aBranchRows   := Array(0) as array
+    local aCompanyBr    as array
+    local aDrillRows    := Array(0) as array
+    local aFields       := { ;
+        {"PERIODO","C",6,0}, {"TTRFSAI","N",16,0}, {"TTRFENT","N",16,0}, ;
+        {"TFUNIMES","N",16,0}, {"TFUNADMMES","N",16,0}, {"TFUNMES","N",16,0}, ;
+        {"TFUNDEMMES","N",16,0}, {"TFUNFMES","N",16,0}, {"TURNOVER","N",16,2}, {"TURNMOVF","N",16,2} ;
+    } as array
+    local aKeys         as array
+    local aLabels       := Array(0) as array
+    local aMonthlyRows  := Array(0) as array
+    local aSerAdm       := Array(0) as array
+    local aSerDem       := Array(0) as array
+    local aSerMov       := Array(0) as array
+    local aSerTrfIn     := Array(0) as array
+    local aSerTrfOut    := Array(0) as array
+    local aSerTurn      := Array(0) as array
+    local aTopInfo      as array
+
+    local bPrevious     as codeblock
+
+    local cBranch       := "" as character
+    local cBranchAlias  := "" as character
+    local cBranchCode   := "" as character
+    local cBranchSQL    := "" as character
+    local cBranchSrc    := "" as character
+    local cBranchTarget := "" as character
+    local cCompany      := "" as character
+    local cCompanyBr    := "" as character
+    local cEnd          := "" as character
+    local cFile         := "" as character
+    local cHTML         := "" as character
+    local cMessage      := "" as character
+    local cMonths       := "" as character
+    local cProfile      := "" as character
+    local cReportSQL    := "" as character
+    local cSource       := "" as character
+    local cSQL          := "" as character
+    local cStage        := "INIT" as character
+    local cStart        := "" as character
+    local cTarget       := "" as character
+    local cTitle        := "FWWebEx :: Example 064 - Turnover Real (HBBridge)" as character
+
+    local jBranches     := JSONObject():New() as json
+    local jBranchType   as json
+    local jCfg          as json
+    local jParams       := JSONObject():New() as json
+    local jQryBr        as json
+    local jQryMo        as json
+    local jRes          as json
+    local jRow          as json
+    local jState        := JSONObject():New() as json
+    local jTables       := JSONObject():New() as json
+
+    local lBound        := .F. as logical
+    local lOK           := .F. as logical
+
+    local nBr           := 0 as numeric
+    local nBranches     := 0 as numeric
+    local nI            := 0 as numeric
+    local nPrevArea     := Select() as numeric
+
+    local oBrwBranch    as object
+    local oBrwDrill     as object
+    local oBrwMonthly   as object
+    local oChannel      as object
+    local oChartLine    as object
+    local oChartMove    as object
+    local oClient       as object
+    local oColChart1    as object
+    local oColChart2    as object
+    local oFactory      as object
+    local oLayer        as object
+    local oLayerGrid    as object
+    local oPage         as object
+    local oRowCharts    as object
+    local oTempBranch   as object
+    local oTempMain     as object
+    local oWinBranch    as object
+    local oWinCharts    as object
+    local oWinDrill     as object
+    local oWinMonthly   as object
+
+    local xError        as variant
+
+    // 1. Protecao obrigatoria: verifica se as classes do HBBridge estao compiladas no RPO
+    if (!FindClass("HBBridge.Client.HBBridgeClient") .or. ;
+        !FindClass("HBBridge.Client.HBBridgeConfig") .or. ;
+        !FindClass("HBBridge.SQL.HBBridgeSQLExecutor") .or. ;
+        !FindClass("HBBridge.Examples.HBBridgeTurnoverReal"))
+        MsgStop("As classes do projeto hb.bridge (HBBridgeClient, HBBridgeConfig, HBBridgeSQLExecutor e HBBridgeTurnoverReal) nao estao compiladas neste RPO. Compile o hb.bridge para executar o Turnover Real.", "FWWebEx :: Turnover Real (HBBridge)")
+        return
+    endif
+
+    try
+        cStage := "CONTEXT"
+        if !TCIsConnected() .or. Upper(TCGetDB()) != "MSSQL" .or. Type("cEmpAnt") != "C"
+            throw "Conecte uma empresa Protheus em ambiente MSSQL via DBAccess."
+        endif
+
+        cCompany := AllTrim(cEmpAnt)
+        cBranch  := xFilial("SRA")
+        if Empty(cCompany) .or. ValType(cBranch) != "C"
+            throw "Empresa ou filial corrente indisponivel."
+        endif
+
+        jBranchType := SM0LayoutLevelType(cEmpAnt,cFilAnt)
+        aCompanyBr  := FWAllFilial(nil,nil,nil,!(jBranchType["lHasCompany"] .or. jBranchType["lHasUnit"]))
+        FreeObj(@jBranchType)
+        if ValType(aCompanyBr) != "A" .or. Len(aCompanyBr) == 0
+            throw "Nao foi possivel resolver as filiais da empresa corrente."
+        endif
+
+        nBranches := Len(aCompanyBr)
+        for nBr := 1 to nBranches
+            cBranchCode := aCompanyBr[nBr]
+            if ValType(cBranchCode) == "C" .and. !(Chr(0) $ cBranchCode)
+                cCompanyBr := IIf(Len(cFilAnt) > Len(cBranchCode),cCompany + cBranchCode,cBranchCode)
+                cBranchCode := FWxFilial("SRA",cCompanyBr)
+                if ValType(cBranchCode) == "C" .and. !(Chr(0) $ cBranchCode)
+                    jBranches[AllTrim(cBranchCode)] := .T.
+                endif
+            endif
+        next nBr
+        FWFreeArray(@aCompanyBr)
+
+        if !__c064AskPeriods(@cStart,@cEnd)
+            lOK := .T.
+            return
+        endif
+        if !__c064ValidPeriod(cStart) .or. !__c064ValidPeriod(cEnd) .or. cStart > cEnd
+            throw "Informe periodos validos no formato YYYYMM (Inicial <= Final)."
+        endif
+
+        cStage := "PROFILE"
+        jCfg := HBBridge.Client.HBBridgeConfig():Read()
+        if (ValType(jCfg) == "J" .and. jCfg:HasProperty("sqlProfile"))
+            cProfile := jCfg["sqlProfile"]
+        endif
+        FreeObj(@jCfg)
+        if Empty(cProfile)
+            aTopInfo := FWGetTopInfo()
+            if ValType(aTopInfo) == "A" .and. Len(aTopInfo) >= 5
+                cProfile := aTopInfo[4] + "/" + aTopInfo[5]
+            endif
+            FWFreeArray(@aTopInfo)
+        endif
+        if Empty(AllTrim(cProfile))
+            throw "Profile SQL do HBBridge nao configurado."
+        endif
+
+        cStage := "MODEL"
+        cSource    := __c064Source("TURNOVERGERALEMPRESA")
+        cBranchSrc := __c064Source("TURNOVERGERALFILIAL")
+        if Empty(cSource) .or. Empty(cBranchSrc)
+            throw "Consultas GEP (TURNOVERGERALEMPRESA / TURNOVERGERALFILIAL) nao localizadas em ZZ_/ZX_."
+        endif
+
+        jTables["SRA990"] := RetSQLName("SRA")
+        jTables["SRE990"] := RetSQLName("SRE")
+        jTables["SRJ990"] := RetSQLName("SRJ")
+        jTables["CTT990"] := RetSQLName("CTT")
+        jTables["SR7990"] := RetSQLName("SR7")
+
+        cStage := "CONNECT"
+        oClient := HBBridge.Client.HBBridgeClient():New()
+        if !__c064SameDatabase(cProfile,oClient)
+            throw "DBAccess e HBBridge precisam apontar para o mesmo banco MSSQL."
+        endif
+
+        cStage := "TEMPORARY_TABLES"
+        oTempMain := FWTemporaryTable():New(GetNextAlias(),aFields)
+        oTempMain:Create()
+        cTarget := AllTrim(oTempMain:GetRealName())
+
+        aBranchFields[2][3] := TamSX3("RA_FILIAL")[1]
+        cBranchAlias := GetNextAlias()
+        oTempBranch := FWTemporaryTable():New(cBranchAlias,aBranchFields)
+        oTempBranch:Create()
+        cBranchTarget := AllTrim(oTempBranch:GetRealName())
+
+        if Empty(cTarget) .or. Empty(cBranchTarget)
+            throw "Falha ao criar tabelas temporarias de trabalho."
+        endif
+
+        cStage := "EXEC_COMPANY"
+        cMonths := "#HBM" + StrTran(UUIDRandom(),"-","")
+        cSQL := HBBridge.Examples.HBBridgeTurnoverReal():Prepare(cSource,cTarget,cMonths,;
+            cCompany,cBranch,cStart,cEnd,jTables,.F.,jBranches)
+        if Empty(cSQL)
+            throw "Falha ao preparar consulta consolidada de turnover."
+        endif
+        jRes := HBBridge.SQL.HBBridgeSQLExecutor():Execute(oClient,cProfile,cSQL)
+        if ValType(jRes) != "J" .or. !jRes:HasProperty("success") .or. !jRes["success"]
+            throw "Execucao da consulta consolidada no HBBridge nao confirmada."
+        endif
+        FreeObj(@jRes)
+
+        cStage := "EXEC_BRANCH"
+        cMonths := "#HBM" + StrTran(UUIDRandom(),"-","")
+        cSQL := HBBridge.Examples.HBBridgeTurnoverReal():Prepare(cBranchSrc,cBranchTarget,cMonths,;
+            cCompany,cBranch,cStart,cEnd,jTables,.T.,jBranches)
+        if Empty(cSQL)
+            throw "Falha ao preparar consulta de turnover por filial."
+        endif
+        jRes := HBBridge.SQL.HBBridgeSQLExecutor():Execute(oClient,cProfile,cSQL)
+        if ValType(jRes) != "J" .or. !jRes:HasProperty("success") .or. !jRes["success"]
+            throw "Execucao da consulta por filial no HBBridge nao confirmada."
+        endif
+        FreeObj(@jRes)
+
+        cStage := "FETCH_ROWS"
+        cReportSQL := "SELECT PERIODO,TTRFSAI,TTRFENT,TFUNIMES,TFUNADMMES,TFUNMES," + ;
+            "TFUNDEMMES,TFUNFMES,TURNOVER,TURNMOVF FROM " + cTarget + " ORDER BY PERIODO"
+        cBranchSQL := "SELECT PERIODO,RA_FILIAL,TTRFSAI,TTRFENT,TFUNIMES,TFUNADMMES,TFUNMES," + ;
+            "TFUNDEMMES,TFUNFMES,TURNOVER,TURNMOVF FROM " + cBranchTarget + " ORDER BY PERIODO,RA_FILIAL"
+
+        jParams["requestVersion"] := 1
+        jParams["alias"]          := cProfile
+        jParams["sql"]            := cReportSQL
+        jParams["bindings"]       := JSONObject():New()
+        jQryMo := oClient:CallService("RPCRDD.QueryTyped",jParams)
+        if ValType(jQryMo) != "J" .or. !jQryMo:HasProperty("success") .or. !jQryMo["success"] .or. !jQryMo:HasProperty("rows")
+            throw "Falha ao ler resultados consolidados via RPCRDD.QueryTyped."
+        endif
+
+        jParams["sql"] := cBranchSQL
+        jQryBr := oClient:CallService("RPCRDD.QueryTyped",jParams)
+        if ValType(jQryBr) != "J" .or. !jQryBr:HasProperty("success") .or. !jQryBr["success"] .or. !jQryBr:HasProperty("rows")
+            throw "Falha ao ler resultados por filial via RPCRDD.QueryTyped."
+        endif
+
+        aKeys := jQryMo["rows"]:GetNames()
+        for nI := 1 to Len(aKeys)
+            jRow := jQryMo["rows"][aKeys[nI]]
+            aAdd(aMonthlyRows,{ ;
+                __c064SafeChar(jRow["PERIODO"]), ;
+                __c064SafeNum(jRow["TFUNIMES"]), ;
+                __c064SafeNum(jRow["TFUNADMMES"]), ;
+                __c064SafeNum(jRow["TFUNDEMMES"]), ;
+                __c064SafeNum(jRow["TFUNMES"]), ;
+                __c064SafeNum(jRow["TFUNFMES"]), ;
+                __c064SafeNum(jRow["TTRFENT"]), ;
+                __c064SafeNum(jRow["TTRFSAI"]), ;
+                __c064SafeNum(jRow["TURNOVER"]), ;
+                __c064SafeNum(jRow["TURNMOVF"]) ;
+            })
+            aAdd(aLabels,__c064FormatPeriod(__c064SafeChar(jRow["PERIODO"])))
+            aAdd(aSerTurn,__c064SafeNum(jRow["TURNOVER"]))
+            aAdd(aSerMov,__c064SafeNum(jRow["TURNMOVF"]))
+            aAdd(aSerAdm,__c064SafeNum(jRow["TFUNADMMES"]))
+            aAdd(aSerDem,__c064SafeNum(jRow["TFUNDEMMES"]))
+            aAdd(aSerTrfIn,__c064SafeNum(jRow["TTRFENT"]))
+            aAdd(aSerTrfOut,__c064SafeNum(jRow["TTRFSAI"]))
+        next nI
+        FWFreeArray(@aKeys)
+
+        aKeys := jQryBr["rows"]:GetNames()
+        for nI := 1 to Len(aKeys)
+            jRow := jQryBr["rows"][aKeys[nI]]
+            aAdd(aBranchRows,{ ;
+                __c064SafeChar(jRow["PERIODO"]), ;
+                __c064SafeChar(jRow["RA_FILIAL"]), ;
+                __c064SafeNum(jRow["TFUNIMES"]), ;
+                __c064SafeNum(jRow["TFUNADMMES"]), ;
+                __c064SafeNum(jRow["TFUNDEMMES"]), ;
+                __c064SafeNum(jRow["TFUNMES"]), ;
+                __c064SafeNum(jRow["TFUNFMES"]), ;
+                __c064SafeNum(jRow["TTRFENT"]), ;
+                __c064SafeNum(jRow["TTRFSAI"]), ;
+                __c064SafeNum(jRow["TURNOVER"]), ;
+                __c064SafeNum(jRow["TURNMOVF"]) ;
+            })
+        next nI
+        FWFreeArray(@aKeys)
+
+        FreeObj(@jQryMo)
+        FreeObj(@jQryBr)
+
+        jState["client"]      := oClient
+        jState["profile"]     := cProfile
+        jState["company"]     := cCompany
+        jState["tables"]      := jTables
+        jState["branches"]    := jBranches
+        jState["start"]       := cStart
+        jState["end"]         := cEnd
+        jState["monthlyRows"] := aMonthlyRows
+        jState["branchRows"]  := aBranchRows
+        jState["drillRows"]   := aDrillRows
+        jState["period"]      := ""
+        jState["branch"]      := ""
+        jState["cost"]        := ""
+        jState["job"]         := ""
+
+        cStage := "CHANNEL"
+        oChannel := WebApp():GetTWebChannel(.T.)
+        if (!oChannel:lConnected)
+            throw "Nao foi possivel conectar o TWebChannel."
+        endif
+        bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+        lBound    := .T.
+
+        cStage := "UI_BUILD"
+        oFactory := WebExChartFactory():New()
+
+        // 1. Graficos lado a lado (Linha + Barras) dentro de um unico WebExLayer
+        oChartLine := oFactory:GetInstance(FWWEBEX_CHART_LINE,"Evolucao Mensal do Turnover (%)",FWWEBEX_CHART_ENGINE_CHARTJS)
+        oChartLine:SetSubtitle("Turnover Geral (%) vs c/ Movimentacao (%)")
+        oChartLine:SetLegend(FWWEBEX_ALIGN_BOTTOM)
+        oChartLine:SetMask("@E 999.99")
+        oChartLine:SetHeight("240px")
+        oChartLine:SetLabels(aLabels)
+        oChartLine:AddSerie("Turnover Geral (%)",aSerTurn,"#0d6efd")
+        oChartLine:AddSerie("Turnover c/ Mov. (%)",aSerMov,"#198754")
+
+        oChartMove := oFactory:GetInstance(FWWEBEX_CHART_BAR,"Movimentacoes Mensais (Adm / Dem / Transf)",FWWEBEX_CHART_ENGINE_CHARTJS)
+        oChartMove:SetSubtitle("Admissoes, Demissoes e Transferencias")
+        oChartMove:SetLegend(FWWEBEX_ALIGN_BOTTOM)
+        oChartMove:SetMask("@E 99,999")
+        oChartMove:SetHeight("240px")
+        oChartMove:SetLabels(aLabels)
+        oChartMove:AddSerie("Admissoes",aSerAdm,"#198754")
+        oChartMove:AddSerie("Demissoes",aSerDem,"#dc3545")
+        oChartMove:AddSerie("Transf. Ent.",aSerTrfIn,"#0dcaf0")
+        oChartMove:AddSerie("Transf. Sai.",aSerTrfOut,"#ffc107")
+
+        // 2. Browses Mensal, Filial e Drill-Down (Centro de Custo -> Funcao -> Colaborador)
+        oBrwMonthly := WebExBrowse():New("Consolidado Mensal da Empresa (" + cCompany + ")")
+        oBrwMonthly:SetDataArray()
+        oBrwMonthly:SetArray(aMonthlyRows)
+        oBrwMonthly:SetPageLength(6)
+        oBrwMonthly:SetServerSide(.T.)
+        oBrwMonthly:AddLegend({|oB,aR| aR[9] < 2                   },"#198754","Saudavel (< 2%)",  "TURN","Turnover")
+        oBrwMonthly:AddLegend({|oB,aR| aR[9] >= 2 .and. aR[9] <= 5 },"#ffc107","Atencao (2% a 5%)","TURN","Turnover")
+        oBrwMonthly:AddLegend({|oB,aR| aR[9] > 5                   },"#dc3545","Critico (> 5%)",   "TURN","Turnover")
+        oBrwMonthly:AddColumn({"Periodo",    {|oB,aR| __c064FormatPeriod(aR[1]) }, "C", "@!",       FWWEBEX_BROWSE_ALIGN_CENTER, 10, 0})
+        oBrwMonthly:AddColumn({"Ini.",       {|oB,aR| aR[2] },                     "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   8, 0})
+        oBrwMonthly:AddColumn({"Admissoes",  {|oB,aR| aR[3] },                     "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   8, 0})
+        oBrwMonthly:AddColumn({"Demissoes",  {|oB,aR| aR[4] },                     "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   8, 0})
+        oBrwMonthly:AddColumn({"Trf. Ent.",  {|oB,aR| aR[7] },                     "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   8, 0})
+        oBrwMonthly:AddColumn({"Trf. Sai.",  {|oB,aR| aR[8] },                     "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   8, 0})
+        oBrwMonthly:AddColumn({"Final",      {|oB,aR| aR[6] },                     "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   8, 0})
+        oBrwMonthly:AddColumn({"Turnover %", {|oB,aR| aR[9] },                     "N", "@E 999.99", FWWEBEX_BROWSE_ALIGN_RIGHT,   9, 2})
+        oBrwMonthly:AddColumn({"Turn.Mov %", {|oB,aR| aR[10] },                    "N", "@E 999.99", FWWEBEX_BROWSE_ALIGN_RIGHT,   9, 2})
+        oBrwMonthly:AddButton("Mostrar Todos",{|oB| ResetFilter064(jState,oBrwBranch) },"","btn btn-sm btn-outline-secondary")
+        oBrwMonthly:AddRowAction("Filtrar Filiais",{|oB,nKey,aRow| OnMonthly064Row(aRow,jState,oBrwBranch) },"","btn btn-sm btn-outline-info")
+        oBrwMonthly:SetDoubleClick({|oB,nKey,aRow| OnMonthly064Row(aRow,jState,oBrwBranch) })
+
+        oBrwBranch := WebExBrowse():New("Consolidado por Filial")
+        oBrwBranch:SetDataArray()
+        oBrwBranch:SetArray(aBranchRows)
+        oBrwBranch:SetPageLength(6)
+        oBrwBranch:SetServerSide(.T.)
+        oBrwBranch:AddLegend({|oB,aR| aR[10] < 2                    },"#198754","Saudavel (< 2%)",  "TURN","Turnover")
+        oBrwBranch:AddLegend({|oB,aR| aR[10] >= 2 .and. aR[10] <= 5 },"#ffc107","Atencao (2% a 5%)","TURN","Turnover")
+        oBrwBranch:AddLegend({|oB,aR| aR[10] > 5                    },"#dc3545","Critico (> 5%)",   "TURN","Turnover")
+        oBrwBranch:AddColumn({"Periodo",    {|oB,aR| __c064FormatPeriod(aR[1]) }, "C", "@!",       FWWEBEX_BROWSE_ALIGN_CENTER, 10, 0})
+        oBrwBranch:AddColumn({"Filial",     {|oB,aR| aR[2] },                     "C", "@!",       FWWEBEX_BROWSE_ALIGN_CENTER,  8, 0})
+        oBrwBranch:AddColumn({"Ini.",       {|oB,aR| aR[3] },                     "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   8, 0})
+        oBrwBranch:AddColumn({"Admissoes",  {|oB,aR| aR[4] },                     "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   8, 0})
+        oBrwBranch:AddColumn({"Demissoes",  {|oB,aR| aR[5] },                     "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   8, 0})
+        oBrwBranch:AddColumn({"Trf. Ent.",  {|oB,aR| aR[8] },                     "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   8, 0})
+        oBrwBranch:AddColumn({"Trf. Sai.",  {|oB,aR| aR[9] },                     "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   8, 0})
+        oBrwBranch:AddColumn({"Final",      {|oB,aR| aR[7] },                     "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   8, 0})
+        oBrwBranch:AddColumn({"Turnover %", {|oB,aR| aR[10] },                    "N", "@E 999.99", FWWEBEX_BROWSE_ALIGN_RIGHT,   9, 2})
+        oBrwBranch:AddColumn({"Turn.Mov %", {|oB,aR| aR[11] },                    "N", "@E 999.99", FWWEBEX_BROWSE_ALIGN_RIGHT,   9, 2})
+        oBrwBranch:AddRowAction("Detalhar C.Custo",{|oB,nKey,aRow| OnBranch064Row(aRow,jState,oBrwDrill) },"","btn btn-sm btn-outline-primary")
+        oBrwBranch:SetDoubleClick({|oB,nKey,aRow| OnBranch064Row(aRow,jState,oBrwDrill) })
+
+        oBrwDrill := WebExBrowse():New("Drill-Down Analitico (Centro de Custo -> Funcao -> Colaborador)")
+        oBrwDrill:SetDataArray()
+        oBrwDrill:SetArray(aDrillRows)
+        oBrwDrill:SetPageLength(8)
+        oBrwDrill:SetServerSide(.T.)
+        oBrwDrill:AddLegend({|oB,aR| aR[9] < 2                   },"#198754","Saudavel (< 2%)",  "TURN","Turnover")
+        oBrwDrill:AddLegend({|oB,aR| aR[9] >= 2 .and. aR[9] <= 5 },"#ffc107","Atencao (2% a 5%)","TURN","Turnover")
+        oBrwDrill:AddLegend({|oB,aR| aR[9] > 5                   },"#dc3545","Critico (> 5%)",   "TURN","Turnover")
+        oBrwDrill:AddColumn({"Nivel",           {|oB,aR| aR[1] }, "C", "@!",       FWWEBEX_BROWSE_ALIGN_CENTER, 12, 0})
+        oBrwDrill:AddColumn({"Codigo",          {|oB,aR| aR[2] }, "C", "@!",       FWWEBEX_BROWSE_ALIGN_LEFT,   12, 0})
+        oBrwDrill:AddColumn({"Descricao / Nome",{|oB,aR| aR[3] }, "C", "@!",       FWWEBEX_BROWSE_ALIGN_LEFT,   32, 0})
+        oBrwDrill:AddColumn({"Detalhe",         {|oB,aR| aR[4] }, "C", "@!",       FWWEBEX_BROWSE_ALIGN_LEFT,   28, 0})
+        oBrwDrill:AddColumn({"Ini.",            {|oB,aR| aR[5] }, "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   7, 0})
+        oBrwDrill:AddColumn({"Adm.",            {|oB,aR| aR[6] }, "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   7, 0})
+        oBrwDrill:AddColumn({"Dem.",            {|oB,aR| aR[7] }, "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   7, 0})
+        oBrwDrill:AddColumn({"Fin.",            {|oB,aR| aR[8] }, "N", "@E 99,999", FWWEBEX_BROWSE_ALIGN_RIGHT,   7, 0})
+        oBrwDrill:AddColumn({"Turnover %",      {|oB,aR| aR[9] }, "N", "@E 999.99", FWWEBEX_BROWSE_ALIGN_RIGHT,   9, 2})
+        oBrwDrill:AddButton("Voltar Nivel",{|oB| StepUpDrill064(jState,oBrwDrill) },"","btn btn-sm btn-outline-secondary")
+        oBrwDrill:AddRowAction("Aprofundar",{|oB,nKey,aRow| OnDrill064Row(aRow,jState,oBrwDrill) },"","btn btn-sm btn-outline-success")
+        oBrwDrill:SetDoubleClick({|oB,nKey,aRow| OnDrill064Row(aRow,jState,oBrwDrill) })
+
+        oChartLine:SetOnClick({|oC,cSeries,cLabel,nVal| OnChart064Click(cLabel,jState,oBrwBranch) })
+        oChartMove:SetOnClick({|oC,cSeries,cLabel,nVal| OnChart064Click(cLabel,jState,oBrwBranch) })
+
+        oChartLine:Build()
+        oChartMove:Build()
+        oBrwMonthly:Activate()
+        oBrwBranch:Activate()
+        oBrwDrill:Activate()
+
+        oRowCharts := WebExDiv():New()
+        oRowCharts:AddClass("row g-3 align-items-stretch")
+        oColChart1 := WebExDiv():New()
+        oColChart1:AddClass("col-12 col-lg-6 d-flex")
+        oChartLine:AddClass("w-100")
+        oColChart1:AddChild(oChartLine)
+        oColChart2 := WebExDiv():New()
+        oColChart2:AddClass("col-12 col-lg-6 d-flex")
+        oChartMove:AddClass("w-100")
+        oColChart2:AddChild(oChartMove)
+        oRowCharts:AddChild(oColChart1)
+        oRowCharts:AddChild(oColChart2)
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(__c064BuildKpiBar(aMonthlyRows,cCompany,cStart,cEnd,nBranches))
+
+                        WITH WEBEXOBJECT oLayer CLASS WebExLayer
+                            .:AddLine("LIN_CHARTS",40,.F.)
+                            .:AddCollumn("COL_CHARTS",100,.F.,"LIN_CHARTS")
+                            oWinCharts := .:AddWindow("COL_CHARTS","WIN_CHARTS","Indicadores Visuais de Turnover (Clique nas barras/pontos para filtrar filiais)",100,.T.,.T.,"LIN_CHARTS")
+                            oWinCharts:AddChild(oRowCharts)
+                        END WEBEXOBJECT
+
+                        WITH WEBEXOBJECT oLayerGrid CLASS WebExLayer
+                            .:AddLine("LIN_TOP_BRW",48,.F.)
+                            .:AddCollumn("COL_MONTHLY",50,.F.,"LIN_TOP_BRW")
+                            .:AddCollumn("COL_BRANCH",50,.F.,"LIN_TOP_BRW")
+                            oWinMonthly := .:AddWindow("COL_MONTHLY","WIN_MONTHLY","Visao Mensal",100,.T.,.T.,"LIN_TOP_BRW")
+                            oWinMonthly:AddChild(oBrwMonthly)
+                            oWinBranch  := .:AddWindow("COL_BRANCH","WIN_BRANCH","Visao por Filial",100,.T.,.T.,"LIN_TOP_BRW")
+                            oWinBranch:AddChild(oBrwBranch)
+
+                            .:AddLine("LIN_DRILL",52,.F.)
+                            .:AddCollumn("COL_DRILL",100,.F.,"LIN_DRILL")
+                            oWinDrill := .:AddWindow("COL_DRILL","WIN_DRILL","Detalhamento Hierarquico (Centro de Custo -> Funcao -> Colaborador)",100,.T.,.T.,"LIN_DRILL")
+                            oWinDrill:AddChild(oBrwDrill)
+                        END WEBEXOBJECT
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+        lOK := .T.
+    catch xError
+        if (ValType(xError) == "C")
+            cMessage := xError
+        else
+            cMessage := "Erro ao carregar Turnover Real via HBBridge."
+        endif
+        cMessage += " [Etapa: " + cStage + "]"
+        if (ValType(xError) == "O")
+            EEcView(xError:ErrorStack,xError:Description)
+            FreeObj(@xError)
+        endif
+    endtry
+
+    if lBound .and. ValType(oChannel) == "O"
+        oChannel:bJSToAdvPL := bPrevious
+    endif
+    if (ValType(oBrwMonthly) == "O")
+        oBrwMonthly:Clean()
+        FreeObj(@oBrwMonthly)
+    endif
+    if (ValType(oBrwBranch) == "O")
+        oBrwBranch:Clean()
+        FreeObj(@oBrwBranch)
+    endif
+    if (ValType(oBrwDrill) == "O")
+        oBrwDrill:Clean()
+        FreeObj(@oBrwDrill)
+    endif
+    if (ValType(oChartLine) == "O")
+        oChartLine:Clean()
+        FreeObj(@oChartLine)
+    endif
+    if (ValType(oChartMove) == "O")
+        oChartMove:Clean()
+        FreeObj(@oChartMove)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+    if (!Empty(cFile) .and. File(cFile))
+        FErase(cFile)
+    endif
+    FreeObj(@oFactory)
+
+    if ValType(oClient) == "O"
+        try
+            oClient:Close()
+        catch xError
+            if ValType(xError) == "O"
+                FreeObj(@xError)
+            endif
+        endtry
+        FreeObj(@oClient)
+    endif
+    if ValType(oTempBranch) == "O"
+        try
+            oTempBranch:Delete()
+        catch xError
+            if ValType(xError) == "O"
+                FreeObj(@xError)
+            endif
+        endtry
+        FreeObj(@oTempBranch)
+    endif
+    if ValType(oTempMain) == "O"
+        try
+            oTempMain:Delete()
+        catch xError
+            if ValType(xError) == "O"
+                FreeObj(@xError)
+            endif
+        endtry
+        FreeObj(@oTempMain)
+    endif
+    if (Select() != nPrevArea)
+        dbSelectArea(IIf(nPrevArea > 0,nPrevArea,Nil))
+    endif
+
+    FreeObj(@oPage)
+    FreeObj(@jTables)
+    FreeObj(@jBranches)
+    FreeObj(@jParams)
+    FreeObj(@jState)
+    FWFreeArray(@aMonthlyRows)
+    FWFreeArray(@aBranchRows)
+    FWFreeArray(@aDrillRows)
+    FWFreeArray(@aLabels)
+    FWFreeArray(@aSerTurn)
+    FWFreeArray(@aSerMov)
+    FWFreeArray(@aSerAdm)
+    FWFreeArray(@aSerDem)
+    FWFreeArray(@aSerTrfIn)
+    FWFreeArray(@aSerTrfOut)
+    FWFreeArray(@aBranchFields)
+    FWFreeArray(@aFields)
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+
+    if !lOK .and. !Empty(cMessage)
+        MsgStop(cMessage,"FWWebEx :: Turnover Real (HBBridge)")
+    endif
+return
+
+static function __c064FilterBranches(cPeriodFmt as character,jState as json,oBrwBranch as object) as json
+    local aAll      := jState["branchRows"] as array
+    local aFiltered := Array(0) as array
+    local cTarget   := "" as character
+    local jRet      := JSONObject():New() as json
+    local nI        := 0 as numeric
+
+    // Aceita "MM/YYYY" ou "YYYYMM"
+    cTarget := AllTrim(cPeriodFmt)
+    if (Len(cTarget) == 7 .and. SubStr(cTarget,3,1) == "/")
+        cTarget := Right(cTarget,4) + Left(cTarget,2)
+    endif
+    for nI := 1 to Len(aAll)
+        if (Empty(cTarget) .or. aAll[nI][1] == cTarget)
+            aAdd(aFiltered,aAll[nI])
+        endif
+    next nI
+    oBrwBranch:SetArray(aFiltered)
+    jRet["ok"]            := .T.
+    jRet["refresh"]       := .T.
+    jRet["reloadTargets"] := {oBrwBranch:GetFixedID()}
+    jRet["message"]       := IIf(Empty(cTarget),"Exibindo todas as filiais.","Filiais filtradas para " + __c064FormatPeriod(cTarget) + ".")
+return(jRet)
+
+static function OnChart064Click(cLabel as character,jState as json,oBrwBranch as object) as json
+return(__c064FilterBranches(cLabel,jState,oBrwBranch))
+
+static function ResetFilter064(jState as json,oBrwBranch as object) as json
+return(__c064FilterBranches("",jState,oBrwBranch))
+
+static function OnMonthly064Row(aRow as array,jState as json,oBrwBranch as object) as json
+    local cPeriod := "" as character
+    if (ValType(aRow) == "A" .and. Len(aRow) >= 1)
+        cPeriod := __c064SafeChar(aRow[1])
+    endif
+return(__c064FilterBranches(cPeriod,jState,oBrwBranch))
+
+static function __c064LoadDrill(jState as json,oBrwDrill as object,cPeriod as character,cBranch as character,cCost as character,cJob as character) as json
+    local aNew      := Array(0) as array
+    local aKeys     as array
+    local cLevel    := "C.CUSTO" as character
+    local cDetail   := "" as character
+    local cCode     := "" as character
+    local cDesc     := "" as character
+    local jDetail   as json
+    local jRet      := JSONObject():New() as json
+    local jRow      as json
+    local nI        := 0 as numeric
+
+    jState["period"] := cPeriod
+    jState["branch"] := cBranch
+    jState["cost"]   := IIf(ValType(cCost) == "C",cCost,"")
+    jState["job"]    := IIf(ValType(cJob) == "C",cJob,"")
+
+    if !Empty(jState["job"])
+        cLevel := "COLAB"
+    elseif !Empty(jState["cost"])
+        cLevel := "FUNCAO"
+    endif
+
+    jDetail := HBBridge.Examples.HBBridgeTurnoverReal():DetailRows( ;
+        jState["client"], jState["profile"], jState["company"], ;
+        jState["tables"], jState["branches"], cPeriod, cBranch, ;
+        jState["start"], jState["end"], ;
+        IIf(Empty(jState["cost"]),Nil,jState["cost"]), ;
+        IIf(Empty(jState["job"]),Nil,jState["job"]) ;
+    )
+
+    if (ValType(jDetail) != "J" .or. !jDetail:HasProperty("success") .or. !jDetail["success"] .or. !jDetail:HasProperty("rows"))
+        jRet["ok"]      := .F.
+        jRet["message"] := "Falha ao consultar detalhamento (" + cLevel + ") no HBBridge."
+        FreeObj(@jDetail)
+        return(jRet)
+    endif
+
+    aKeys := jDetail["rows"]:GetNames()
+    for nI := 1 to Len(aKeys)
+        jRow := jDetail["rows"][aKeys[nI]]
+        do case
+        case cLevel == "C.CUSTO"
+            cCode   := __c064SafeChar(jRow["RA_CC"])
+            cDesc   := __c064SafeChar(jRow["CTT_DESC01"])
+            cDetail := "Filial " + cBranch + " | " + __c064FormatPeriod(cPeriod)
+        case cLevel == "FUNCAO"
+            cCode   := __c064SafeChar(jRow["RA_CODFUNC"])
+            cDesc   := __c064SafeChar(jRow["RJ_DESC"])
+            cDetail := "CC " + jState["cost"] + " | Filial " + cBranch
+        otherwise
+            cCode   := __c064SafeChar(jRow["RA_MAT"])
+            cDesc   := __c064SafeChar(jRow["RA_NOME"])
+            cDetail := "Adm: " + __c064FormatDate(__c064SafeChar(jRow["RA_ADMISSA"])) + ;
+                IIf(!Empty(__c064SafeChar(jRow["RA_DEMISSA"]))," | Dem: " + __c064FormatDate(__c064SafeChar(jRow["RA_DEMISSA"])),"")
+        endcase
+        aAdd(aNew,{ ;
+            cLevel, ;
+            cCode, ;
+            cDesc, ;
+            cDetail, ;
+            __c064SafeNum(jRow["TFUNIMES"]), ;
+            __c064SafeNum(jRow["TFUNADMMES"]), ;
+            __c064SafeNum(jRow["TFUNDEMMES"]), ;
+            __c064SafeNum(jRow["TFUNFMES"]), ;
+            __c064SafeNum(jRow["TURNOVER"]) ;
+        })
+    next nI
+    FWFreeArray(@aKeys)
+    FreeObj(@jDetail)
+
+    oBrwDrill:SetArray(aNew)
+    jRet["ok"]            := .T.
+    jRet["refresh"]       := .T.
+    jRet["reloadTargets"] := {oBrwDrill:GetFixedID()}
+    jRet["message"]       := "Drill-down carregado (" + cLevel + "): " + AllTrim(Str(Len(aNew))) + " registro(s)."
+return(jRet)
+
+static function OnBranch064Row(aRow as array,jState as json,oBrwDrill as object) as json
+    local cBranch := "" as character
+    local cPeriod := "" as character
+    local jRet    := JSONObject():New() as json
+    if (ValType(aRow) == "A" .and. Len(aRow) >= 2)
+        cPeriod := __c064SafeChar(aRow[1])
+        cBranch := __c064SafeChar(aRow[2])
+        FreeObj(@jRet)
+        return(__c064LoadDrill(jState,oBrwDrill,cPeriod,cBranch,Nil,Nil))
+    endif
+    jRet["ok"] := .T.
+return(jRet)
+
+static function OnDrill064Row(aRow as array,jState as json,oBrwDrill as object) as json
+    local cCode  := "" as character
+    local cLevel := "" as character
+    local jRet   := JSONObject():New() as json
+    if (ValType(aRow) == "A" .and. Len(aRow) >= 2)
+        cLevel := __c064SafeChar(aRow[1])
+        cCode  := __c064SafeChar(aRow[2])
+        if (cLevel == "C.CUSTO")
+            FreeObj(@jRet)
+            return(__c064LoadDrill(jState,oBrwDrill,jState["period"],jState["branch"],cCode,Nil))
+        elseif (cLevel == "FUNCAO")
+            FreeObj(@jRet)
+            return(__c064LoadDrill(jState,oBrwDrill,jState["period"],jState["branch"],jState["cost"],cCode))
+        endif
+        jRet["ok"]      := .T.
+        jRet["message"] := "Nivel maximo atingido (Colaborador: " + cCode + ")."
+        return(jRet)
+    endif
+    jRet["ok"] := .T.
+return(jRet)
+
+static function StepUpDrill064(jState as json,oBrwDrill as object) as json
+    local jRet := JSONObject():New() as json
+    if (!Empty(jState["job"]))
+        FreeObj(@jRet)
+        return(__c064LoadDrill(jState,oBrwDrill,jState["period"],jState["branch"],jState["cost"],Nil))
+    elseif (!Empty(jState["cost"]))
+        FreeObj(@jRet)
+        return(__c064LoadDrill(jState,oBrwDrill,jState["period"],jState["branch"],Nil,Nil))
+    endif
+    jRet["ok"]      := .T.
+    jRet["message"] := "Ja esta no nivel inicial de Centro de Custo."
+return(jRet)
+
+static function __c064FormatInt(nVal as numeric) as character
+return(AllTrim(Transform(nVal,"@E 999,999,999")))
+
+static function __c064FormatPct(nVal as numeric) as character
+return(AllTrim(Transform(nVal,"@E 999.99")) + "%")
+
+static function __c064FormatPeriod(cPeriod as character) as character
+    local cFmt := AllTrim(cPeriod) as character
+    if (Len(cFmt) == 6)
+        cFmt := Right(cFmt,2) + "/" + Left(cFmt,4)
+    endif
+return(cFmt)
+
+static function __c064FormatDate(cDate as character) as character
+    local cClean := AllTrim(cDate) as character
+    if (Len(cClean) == 8)
+        return(Right(cClean,2) + "/" + SubStr(cClean,5,2) + "/" + Left(cClean,4))
+    endif
+return(cClean)
+
+static function __c064SafeNum(xVal as variant) as numeric
+    if (ValType(xVal) == "N")
+        return(xVal)
+    elseif (ValType(xVal) == "C")
+        return(Val(StrTran(AllTrim(xVal),",",".")))
+    endif
+return(0)
+
+static function __c064SafeChar(xVal as variant) as character
+    if (ValType(xVal) == "C")
+        return(AllTrim(xVal))
+    elseif (ValType(xVal) == "N")
+        return(AllTrim(Str(xVal)))
+    endif
+return("")
+
+static function __c064Identifier(cValue as character,lTemporary as logical) as logical
+    local cAllowed := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_." + IIf(lTemporary,"#","") as character
+    local nChar    := 0 as numeric
+    local nLength  := 0 as numeric
+    if (ValType(cValue) != "C")
+        return(.F.)
+    endif
+    nLength := Len(cValue)
+    if (nLength == 0 .or. nLength > 255)
+        return(.F.)
+    endif
+    for nChar := 1 to nLength
+        if !(Upper(SubStr(cValue,nChar,1)) $ cAllowed)
+            return(.F.)
+        endif
+    next nChar
+return(.T.)
+
+static function __c064ValidPeriod(cPeriod as character) as logical
+    local cDigits := "0123456789" as character
+    local nChar   := 0 as numeric
+    if (ValType(cPeriod) != "C" .or. Len(cPeriod) != 6)
+        return(.F.)
+    endif
+    for nChar := 1 to 6
+        if !(SubStr(cPeriod,nChar,1) $ cDigits)
+            return(.F.)
+        endif
+    next nChar
+return(Val(Left(cPeriod,4)) > 0 .and. Val(Right(cPeriod,2)) >= 1 .and. Val(Right(cPeriod,2)) <= 12)
+
+static function __c064Scalar(cQuery as character) as variant
+    local cAlias := GetNextAlias() as character
+    local nPrev  := Select() as numeric
+    local xError as variant
+    local xValue as variant
+    try
+        dbUseArea(.T.,"TOPCONN",TcGenQry(,,cQuery),cAlias,.F.,.T.)
+        if (Select(cAlias) > 0)
+            if !(cAlias)->(Eof()) .and. (cAlias)->(FCount()) >= 1
+                xValue := (cAlias)->(FieldGet(1))
+            endif
+            (cAlias)->(dbCloseArea())
+        endif
+    catch xError
+        if (Select(cAlias) > 0)
+            (cAlias)->(dbCloseArea())
+        endif
+        if (ValType(xError) == "O")
+            FreeObj(@xError)
+        endif
+    endtry
+    if (Select() != nPrev)
+        dbSelectArea(IIf(nPrev > 0,nPrev,Nil))
+    endif
+return(xValue)
+
+static function __c064LatestPeriod() as character
+    local cPeriod := "" as character
+    local cSRD    := RetSQLName("SRD") as character
+    local xValue  as variant
+    if !__c064Identifier(cSRD,.F.)
+        return("")
+    endif
+    xValue := __c064Scalar("SELECT MAX(RD_PERIODO) AS LASTPERIOD FROM " + cSRD + " WHERE D_E_L_E_T_=' '")
+    if (ValType(xValue) == "C")
+        cPeriod := AllTrim(xValue)
+        if !__c064ValidPeriod(cPeriod)
+            cPeriod := ""
+        endif
+    endif
+return(cPeriod)
+
+static function __c064Source(cModel as character) as character
+    local aZXArea as array
+    local cCode   := "" as character
+    local cQuery  := "" as character
+    local cSource := "" as character
+    local cZX     := "" as character
+    local cZZ     := "" as character
+    local nRecord := 0 as numeric
+    local xError  as variant
+    local xFlag   as variant
+    local xValue  as variant
+    try
+        cZZ := RetSQLName("ZZ_")
+        cZX := RetSQLName("ZX_")
+        if !__c064Identifier(cZZ,.F.) .or. !__c064Identifier(cZX,.F.)
+            throw "As tabelas ZZ_ e ZX_ nao estao disponiveis."
+        endif
+        cQuery := "SELECT DISTINCT ZZ__QUERY FROM " + cZZ + " WHERE D_E_L_E_T_=' ' AND ZZ__ATIVO='1' " + ;
+            "AND ZZ__ALIAS='ZX_' AND ZZ__MODEL='" + StrTran(cModel,"'","''") + "' AND ZZ__FILIAL='" + ;
+            StrTran(xFilial("ZZ_"),"'","''") + "'"
+        xValue := __c064Scalar(cQuery)
+        if (ValType(xValue) != "C" .or. Empty(AllTrim(xValue)))
+            throw "Modelo de turnover (" + cModel + ") nao encontrado em ZZ_."
+        endif
+        cCode := AllTrim(xValue)
+        cQuery := "SELECT R_E_C_N_O_ FROM " + cZX + " WHERE D_E_L_E_T_=' ' AND ZX__CODIGO='" + ;
+            StrTran(cCode,"'","''") + "' AND ZX__FILIAL='" + StrTran(xFilial("ZX_"),"'","''") + "'"
+        xValue := __c064Scalar(cQuery)
+        if (ValType(xValue) == "C")
+            nRecord := Val(xValue)
+        elseif (ValType(xValue) == "N")
+            nRecord := xValue
+        endif
+        if (nRecord < 1)
+            throw "Consulta registrada (" + cCode + ") nao encontrada em ZX_."
+        endif
+        if (Select("ZX_") == 0)
+            ChkFile("ZX_")
+        endif
+        if (Select("ZX_") == 0)
+            throw "Area de trabalho ZX_ indisponivel."
+        endif
+        aZXArea := ZX_->(GetArea())
+        ZX_->(DbGoTo(nRecord))
+        if ZX_->(Eof())
+            throw "Registro da consulta em ZX_ indisponivel."
+        endif
+        xFlag := ZX_->(FieldGet(FieldPos("ZX__QUERYT")))
+        if !((ValType(xFlag) == "L" .and. xFlag) .or. (ValType(xFlag) == "C" .and. Upper(AllTrim(xFlag)) == "T"))
+            throw "A consulta registrada em ZX_ nao esta marcada como lote de execucao."
+        endif
+        xValue := ZX_->(FieldGet(FieldPos("ZX__QUERY")))
+        if (ValType(xValue) == "C")
+            cSource := xValue
+            do while !Empty(cSource) .and. Right(cSource,1) == Chr(0)
+                cSource := Left(cSource,Len(cSource) - 1)
+            enddo
+        endif
+    catch xError
+        cSource := ""
+        if (ValType(xError) == "O")
+            FreeObj(@xError)
+        endif
+    endtry
+    if (ValType(aZXArea) == "A")
+        RestArea(aZXArea)
+        FWFreeArray(@aZXArea)
+    endif
+return(cSource)
+
+static function __c064SameDatabase(cProfile as character,oClient as object) as logical
+    local aTopInfo as array
+    local cDBName  := "" as character
+    local cServer  := "" as character
+    local jParams  := JSONObject():New() as json
+    local jRes     as json
+    local jRow     as json
+    local lSame    := .F. as logical
+    local xLocal   as variant
+    aTopInfo := FWGetTopInfo()
+    if (ValType(aTopInfo) != "A" .or. Len(aTopInfo) < 5)
+        if (ValType(aTopInfo) == "A")
+            FWFreeArray(@aTopInfo)
+        endif
+        FreeObj(@jParams)
+        return(.F.)
+    endif
+    cServer := Upper(AllTrim(aTopInfo[4]))
+    cDBName := Upper(AllTrim(aTopInfo[5]))
+    FWFreeArray(@aTopInfo)
+    xLocal := __c064Scalar("SELECT DB_NAME() AS DBNAME")
+    if (ValType(xLocal) != "C" .or. Upper(AllTrim(xLocal)) != cDBName)
+        FreeObj(@jParams)
+        return(.F.)
+    endif
+    jParams["requestVersion"] := 1
+    jParams["alias"]          := cProfile
+    jParams["sql"]            := "SELECT @@SERVERNAME AS SERVERNAME, DB_NAME() AS DBNAME"
+    jParams["bindings"]       := JSONObject():New()
+    jRes := oClient:CallService("RPCRDD.QueryTyped",jParams)
+    FreeObj(@jParams)
+    if (ValType(jRes) == "J" .and. jRes:HasProperty("success") .and. jRes["success"] .and. ;
+        jRes:HasProperty("rows") .and. ValType(jRes["rows"]) == "J" .and. jRes["rows"]:HasProperty("1"))
+        jRow := jRes["rows"]["1"]
+        lSame := (Upper(AllTrim(__c064SafeChar(jRow["DBNAME"]))) == cDBName) .and. ;
+            (Empty(cServer) .or. .T.)
+    endif
+    FreeObj(@jRes)
+return(lSame)
+
+static function __c064AskPeriods(cStart as character,cEnd as character) as logical
+    local aParam   := Array(0) as array
+    local aRet     := Array(2) as array
+    local cLatest  := __c064LatestPeriod() as character
+    local lConfirm := .F. as logical
+    if (Empty(cLatest))
+        cLatest := Left(DToS(Date()),6)
+    endif
+    cStart := Left(cLatest,4) + "01"
+    cEnd   := cLatest
+    aAdd(aParam,{1,"Periodo Inicial (YYYYMM)",cStart,"@R 999999","","","",60,.T.})
+    aAdd(aParam,{1,"Periodo Final (YYYYMM)",  cEnd,  "@R 999999","","","",60,.T.})
+    lConfirm := ParamBox(aParam,"Turnover Real (HBBridge)",@aRet)
+    if (lConfirm)
+        cStart := AllTrim(aRet[1])
+        cEnd   := AllTrim(aRet[2])
+    endif
+    FWFreeArray(@aParam)
+    FWFreeArray(@aRet)
+return(lConfirm)
+
+static function __c064BuildKpiBar(aMonthly as array,cCompany as character,cStart as character,cEnd as character,nBranches as numeric) as object
+    local nAdm     := 0 as numeric
+    local nDem     := 0 as numeric
+    local nFinal   := 0 as numeric
+    local nI       := 0 as numeric
+    local nInit    := 0 as numeric
+    local nRows    := Len(aMonthly) as numeric
+    local nTrfIn   := 0 as numeric
+    local nTrfOut  := 0 as numeric
+    local nTurnAvg := 0 as numeric
+    local nTurnMov := 0 as numeric
+    local oCard    as object
+    local oCol     as object
+    local oRow     as object
+    local oVal     as object
+    local oLbl     as object
+
+    for nI := 1 to nRows
+        if (nI == 1)
+            nInit := aMonthly[nI][2]
+        endif
+        nFinal   := aMonthly[nI][6]
+        nAdm     += aMonthly[nI][3]
+        nDem     += aMonthly[nI][4]
+        nTrfIn   += aMonthly[nI][7]
+        nTrfOut  += aMonthly[nI][8]
+        nTurnAvg += aMonthly[nI][9]
+        nTurnMov += aMonthly[nI][10]
+    next nI
+    if (nRows > 0)
+        nTurnAvg := Round(nTurnAvg / nRows,2)
+        nTurnMov := Round(nTurnMov / nRows,2)
+    endif
+
+    oRow := WebExDiv():New()
+    oRow:AddClass("row g-2 mb-3")
+
+    // Helper inline-like loop over 6 KPI cards
+    for nI := 1 to 6
+        oCol := WebExDiv():New()
+        oCol:AddClass("col-6 col-md-4 col-xl-2 d-flex")
+
+        oCard := WebExDiv():New()
+        oCard:AddClass("card border-secondary-subtle bg-body-tertiary w-100 shadow-sm")
+        oCard:SetAttr("style","border-radius:10px;")
+
+        WITH OBJECT WebExDiv():New()
+            .:self:AddClass("card-body py-2 px-3 d-flex flex-column justify-content-between")
+
+            oLbl := WebExControl():New("div")
+            oLbl:AddClass("small text-body-secondary text-uppercase fw-semibold")
+            oLbl:SetAttr("style","font-size:0.70rem;letter-spacing:0.04em;")
+
+            oVal := WebExControl():New("div")
+            oVal:AddClass("fs-5 fw-bold mt-1")
+
+            do case
+            case nI == 1
+                oLbl:SetContent("Empresa / Periodo")
+                oVal:AddClass("text-info")
+                oVal:SetContent(cCompany + " | " + __c064FormatPeriod(cStart) + "-" + __c064FormatPeriod(cEnd))
+                oVal:SetAttr("style","font-size:0.95rem;")
+            case nI == 2
+                oLbl:SetContent("Headcount Ini -> Fin")
+                oVal:SetContent(__c064FormatInt(nInit) + " -> " + __c064FormatInt(nFinal))
+                oVal:SetAttr("style","font-size:0.95rem;")
+            case nI == 3
+                oLbl:SetContent("Admissoes (" + AllTrim(Str(nBranches)) + " fil.)")
+                oVal:AddClass("text-success")
+                oVal:SetContent("+" + __c064FormatInt(nAdm))
+            case nI == 4
+                oLbl:SetContent("Demissoes")
+                oVal:AddClass("text-danger")
+                oVal:SetContent("-" + __c064FormatInt(nDem))
+            case nI == 5
+                oLbl:SetContent("Transf. Ent / Sai")
+                oVal:AddClass("text-warning")
+                oVal:SetContent(__c064FormatInt(nTrfIn) + " / " + __c064FormatInt(nTrfOut))
+            case nI == 6
+                oLbl:SetContent("Turnover Medio / Mov")
+                oVal:AddClass(IIf(nTurnAvg > 5,"text-danger",IIf(nTurnAvg >= 2,"text-warning","text-success")))
+                oVal:SetContent(__c064FormatPct(nTurnAvg) + " / " + __c064FormatPct(nTurnMov))
+                oVal:SetAttr("style","font-size:0.95rem;")
+            endcase
+
+            .:self:AddChild(oLbl)
+            .:self:AddChild(oVal)
+            oCard:AddChild(.:self)
+        END OBJECT
+        oCol:AddChild(oCard)
+        oRow:AddChild(oCol)
+    next nI
+return(oRow)
+
+static function SM0LayoutLevelType(cGrpEmp as Character, cFil as Character) as json
+
+    local aSM0Data as array
+
+    local cLevel as character
+
+    local jLevel as json
+
+    DEFAULT cGrpEmp := cEmpAnt
+    DEFAULT cFil    := cFilAnt
+
+    jLevel:={"lHasCompany":.F.,"lHasUnit":.F.,"lHasBranch":.T.}
+
+    aSM0Data:=FWSM0Util():GetSM0Data(cGrpEmp,cFil,{"M0_LEIAUTE"})
+    if (Len(aSM0Data)>0)
+        cLevel:=Upper(AllTrim(aSM0Data[1][2]))
+        jLevel["lHasCompany"]:=("E"$cLevel)
+        jLevel["lHasUnit"]:=("U"$cLevel)
+        jLevel["lHasBranch"]:=("F"$cLevel)
+    endif
+    FWFreeArray(@aSM0Data)
+
+return(jLevel)
