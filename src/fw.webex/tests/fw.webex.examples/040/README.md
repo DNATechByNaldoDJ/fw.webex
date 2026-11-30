@@ -28,4 +28,10 @@ Compile `src/fw.webex/contrib/fw.webex.totvs.features/` e `src/fw.webex/tests/fw
 u_FWWebExExample_040()
 ```
 
-Código-fonte: [`fw.webex.example.040.tlpp`](./fw.webex.example.040.tlpp)
+---
+
+<img width="1354" height="682" alt="image" src="https://github.com/user-attachments/assets/f5f084ab-1a64-47da-b685-d94611ad2794" />
+<img width="1359" height="675" alt="image" src="https://github.com/user-attachments/assets/40bf7ba3-364b-476c-84ed-c62f67611eda" />
+<img width="1359" height="679" alt="image" src="https://github.com/user-attachments/assets/6e951c7b-8ad6-4a05-b84f-83e1b638102a" />
+<img width="1359" height="675" alt="image" src="https://github.com/user-attachments/assets/904c7586-dab1-4014-927f-94dfaad26e6f" />
+<img width="1359" height="671" alt="image" src="https://github.com/user-attachments/assets/47bead8f-ce40-494e-bbd6-cb13c5a7a471" />
