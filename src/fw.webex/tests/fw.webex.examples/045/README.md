@@ -18,3 +18,14 @@ u_FWWebExExample_045()
 ```
 
 Código-fonte: [`fw.webex.example.045.tlpp`](./fw.webex.example.045.tlpp)
+
+---
+
+<img width="1359" height="677" alt="image" src="https://github.com/user-attachments/assets/77f3336c-4b35-42b2-9e3f-cc6a8cd24fae" />
+<img width="1359" height="680" alt="image" src="https://github.com/user-attachments/assets/a5b351b9-d23d-4d73-b6bf-f5efc1ce8512" />
+<img width="1358" height="679" alt="image" src="https://github.com/user-attachments/assets/e880ce82-aba6-41f7-948f-64c98b10088c" />
+<img width="1359" height="679" alt="image" src="https://github.com/user-attachments/assets/96322c67-b417-4a6f-a86d-f951d1e387ba" />
+<img width="1355" height="669" alt="image" src="https://github.com/user-attachments/assets/b0de0ab4-5640-4180-97a0-dbc445276dfc" />
+<img width="1359" height="675" alt="image" src="https://github.com/user-attachments/assets/4353db57-5a4c-4efa-9881-cd60d2f8c95b" />
+<img width="1359" height="675" alt="image" src="https://github.com/user-attachments/assets/42e580b7-b9d9-46ae-93b8-e5f2985f0ac9" />
+<img width="1351" height="682" alt="image" src="https://github.com/user-attachments/assets/f427e167-791b-4ff1-a7f2-1ac563819773" />
