@@ -10,3 +10,9 @@ Variação do Exemplo 054 organizando o cronograma e o grid de Ordens de Produç
 ```advpl
 u_FWWebExExample_056()
 ```
+
+---
+
+<img width="1359" height="680" alt="image" src="https://github.com/user-attachments/assets/5cb5b8ff-5bd7-4ff8-bc71-b97dd37f5fcc" />
+<img width="1357" height="679" alt="image" src="https://github.com/user-attachments/assets/9246e053-2d06-45fd-90f7-8d2403f3c264" />
+<img width="1358" height="677" alt="image" src="https://github.com/user-attachments/assets/6509f61c-4fa3-411a-8295-0e9408612037" />
