@@ -229,13 +229,13 @@ if (browseTh) {
         }
     }
     // 4c: Verify every #define FWWEBEX_*_EVT_* macro in fw.webex.browse.th is routed in WebExBrowseDispatcher
-    const dispatcherFile = tlppFiles.find((f) => f.endsWith("fw.webex.browse.dispatcher.tlpp"));
+    const dispatcherFile = tlppFiles.find((f) => f.endsWith("fw.webex.totvs.feature.dispatcher.tlpp"));
     if (dispatcherFile) {
         const dispText = await readFile(dispatcherFile, "utf8");
         for (const m of thText.matchAll(/^\s*#define\s+(FWWEBEX_[A-Z0-9_]+_EVT_[A-Z0-9_]+)\s+"([^"]+)"/gm)) {
             const macro = m[1];
             if (!dispText.includes(macro)) {
-                errors.push(`[DISPATCHER] fw.webex.browse.dispatcher.tlpp: missing route for macro ${macro}`);
+                errors.push(`[DISPATCHER] fw.webex.totvs.feature.dispatcher.tlpp: missing route for macro ${macro}`);
             }
         }
     }

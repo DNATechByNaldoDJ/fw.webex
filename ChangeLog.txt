@@ -2,8 +2,50 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Add productivity and notification components)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Rename TOTVS sources and fix component rendering)"
  */
+
+2026-11-30 15:30 UTC naldodj (Rename TOTVS sources and fix component rendering)
+  Rename TOTVS sources and fix component rendering
+    Move feature files to the `fw.webex.totvs.feature.*` naming scheme and add legacy cleanup stubs for old RPO entries.
+    Update documentation, runtime tests, and checker paths;
+    detect empty components through JSON children and initialize the rich-editor template label with its control ID.
+      + src/__rpo-legacy-cleanup/fw.webex.totvs.features/fw.webex.browse.column.tlpp
+      + src/__rpo-legacy-cleanup/fw.webex.totvs.features/fw.webex.browse.dispatcher.tlpp
+      + src/__rpo-legacy-cleanup/fw.webex.totvs.features/fw.webex.browse.filter.tlpp
+      + src/__rpo-legacy-cleanup/fw.webex.totvs.features/fw.webex.browse.legend.tlpp
+      + src/__rpo-legacy-cleanup/fw.webex.totvs.features/fw.webex.browse.provider.tlpp
+      + src/__rpo-legacy-cleanup/fw.webex.totvs.features/fw.webex.browse.relation.tlpp
+      + src/__rpo-legacy-cleanup/fw.webex.totvs.features/fw.webex.browse.seek.tlpp
+      + src/__rpo-legacy-cleanup/fw.webex.totvs.features/fw.webex.browse.tlpp
+      + src/__rpo-legacy-cleanup/fw.webex.totvs.features/fw.webex.chart.tlpp
+      + src/__rpo-legacy-cleanup/fw.webex.totvs.features/fw.webex.form.browse.tlpp
+      + src/__rpo-legacy-cleanup/fw.webex.totvs.features/fw.webex.form.view.tlpp
+      + src/__rpo-legacy-cleanup/fw.webex.totvs.features/fw.webex.layer.tlpp
+      + src/__rpo-legacy-cleanup/fw.webex.totvs.features/fw.webex.mark.browse.tlpp
+      + src/__rpo-legacy-cleanup/fw.webex.totvs.features/fw.webex.mbrowse.tlpp
+      * AGENTS.md
+      * AGENTS.pt-BR.md
+      * scripts/check-fwwebex.mjs
+      * src/fw.webex/contrib/fw.webex.totvs.features/README.md
+      * src/fw.webex/contrib/fw.webex.totvs.features/tests/browse-runtime.test.mjs
+      * src/fw.webex/core/component/fw.webex.commandpalette.tlpp
+      * src/fw.webex/core/component/fw.webex.notifications.tlpp
+      * src/fw.webex/core/component/fw.webex.richeditor.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.browse.column.tlpp -> src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.column.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.browse.dispatcher.tlpp -> src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.dispatcher.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.browse.filter.tlpp -> src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.filter.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.browse.legend.tlpp -> src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.legend.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.browse.provider.tlpp -> src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.provider.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.browse.relation.tlpp -> src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.relation.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.browse.seek.tlpp -> src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.seek.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.browse.tlpp -> src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.chart.tlpp -> src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.chart.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.form.browse.tlpp -> src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.form.browse.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.form.view.tlpp -> src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.form.view.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.layer.tlpp -> src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.layer.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.mark.browse.tlpp -> src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.mark.browse.tlpp
+      * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.mbrowse.tlpp -> src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.mbrowse.tlpp
 
 2026-11-30 13:50 UTC naldodj (Add productivity and notification components)
   Add productivity and notification components

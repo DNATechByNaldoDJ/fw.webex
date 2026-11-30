@@ -381,7 +381,7 @@ method RenderHTML() class WebExCommandPalette
     local nI         as numeric
     local oScript    as object
 
-    if (Empty(cID) .or. Empty(::GetChildren()))
+    if (Empty(cID) .or. Empty(::GetJSONChildren():GetNames()))
         ::Activate()
         cID := ::GetFixedID()
     endif

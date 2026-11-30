@@ -33,8 +33,8 @@
     `src/fw.webex/contrib/<module>/`, headers under `include/`, and runnable
     examples under `src/fw.webex/tests/fw.webex.examples/<NNN>/`.
   - Files are lowercase words separated by dots (`WebExBrowse` lives in
-    `fw.webex.browse.tlpp`, `WebExFormView` in `fw.webex.form.view.tlpp`,
-    `WebExChart` in `fw.webex.chart.tlpp`).
+    `fw.webex.totvs.feature.browse.tlpp`, `WebExFormView` in `fw.webex.totvs.feature.form.view.tlpp`,
+    `WebExChart` in `fw.webex.totvs.feature.chart.tlpp`).
   - Namespaces (`FWWebEx`, `FWWebEx.Tools`), classes, methods, functions and
     procedures use PascalCase. Published example entry points follow
     `user function FWWebExExample_<NNN>()`.
