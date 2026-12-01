@@ -2405,3 +2405,512 @@ test("FormView.submit destaca errorField com is-invalid e limpa erro quando ok=t
     assert.equal(emailInput.classList.contains("is-invalid"), false);
     assert.equal(fbEmail.textContent, "");
 });
+
+test("FormView.setOperation atualiza badge e bloqueio de campos conforme MODEL_OPERATION", () => {
+    function makeCL() {
+        const s = new Set();
+        return { add: (...a) => a.forEach((c) => s.add(c)), remove: (...a) => a.forEach((c) => s.delete(c)), contains: (c) => s.has(c) };
+    }
+    const badgeEl = { textContent: "Incluir", classList: makeCL() };
+    const submitBtn = { classList: makeCL() };
+    const inputEl = { type: "text", readOnly: false, getAttribute: (k) => (k === "data-fwwebex-fv-canchange" ? "true" : "") };
+    const hostEl = {
+        querySelector: (sel) => {
+            if (sel === '[data-fwwebex-fv-op-badge="true"]') return badgeEl;
+            if (sel === '[data-fwwebex-fv-submit="fvOp"]') return submitBtn;
+            return null;
+        },
+        querySelectorAll: () => [inputEl]
+    };
+    const docMock = { getElementById: (id) => (id === "fvOp" ? hostEl : null) };
+    const windowObj = { FWWebEx: {}, document: docMock };
+    vm.runInNewContext(formViewRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: docMock, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+
+    assert.equal(windowObj.FWWebEx.FormView.setOperation("fvOp", 4), true);
+    assert.equal(badgeEl.textContent, "Alterar");
+    assert.equal(inputEl.readOnly, false);
+    assert.equal(submitBtn.classList.contains("d-none"), false);
+
+    assert.equal(windowObj.FWWebEx.FormView.setOperation("fvOp", 1), true);
+    assert.equal(badgeEl.textContent, "Visualizar");
+    assert.equal(inputEl.readOnly, true);
+    assert.equal(submitBtn.classList.contains("d-none"), true);
+});
+
+test("FormView.applyFieldStates oculta/exibe wrapper e alterna readonly/value dinamicamente", () => {
+    function makeCL() {
+        const s = new Set();
+        return { add: (...a) => a.forEach((c) => s.add(c)), remove: (...a) => a.forEach((c) => s.delete(c)), contains: (c) => s.has(c) };
+    }
+    const wrapObs = { classList: makeCL() };
+    const inputObs = { type: "textarea", readOnly: false, value: "", required: false, setAttribute: () => {}, removeAttribute: () => {} };
+    const hostEl = {
+        querySelector: (sel) => {
+            if (sel === '[data-fwwebex-fv-field-wrap="A1_OBS"]') return wrapObs;
+            if (sel === '[data-fwwebex-fv-field="A1_OBS"]') return inputObs;
+            return null;
+        }
+    };
+    const docMock = { getElementById: (id) => (id === "fvSt" ? hostEl : null) };
+    const windowObj = { FWWebEx: {}, document: docMock };
+    vm.runInNewContext(formViewRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: docMock, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+
+    assert.equal(windowObj.FWWebEx.FormView.applyFieldStates("fvSt", {
+        A1_OBS: { visible: false, readonly: true, value: "Bloqueado" }
+    }), true);
+    assert.equal(wrapObs.classList.contains("d-none"), true);
+    assert.equal(inputObs.readOnly, true);
+    assert.equal(inputObs.value, "Bloqueado");
+
+    assert.equal(windowObj.FWWebEx.FormView.applyFieldStates("fvSt", {
+        A1_OBS: { visible: true, readonly: false }
+    }), true);
+    assert.equal(wrapObs.classList.contains("d-none"), false);
+    assert.equal(inputObs.readOnly, false);
+});
+
+test("renderRowActions agrupa 2+ acoes em dropdown compacto Acoes preservando data-key", () => {
+    const payload = JSON.stringify({
+        items: [
+            { id: "rowact_1", label: "Visualizar", cls: "btn btn-sm btn-outline-secondary" },
+            { id: "rowact_2", label: "Alterar", cls: "btn btn-sm btn-outline-primary" },
+            { id: "rowact_3", label: "Excluir", cls: "btn btn-sm btn-outline-danger" }
+        ]
+    });
+    const windowObj = {
+        FWWebEx: {},
+        document: {
+            getElementById(id) {
+                return id === "brw_066" ? { getAttribute(a) { return a === "data-fwwebex-row-actions" ? payload : null; } } : null;
+            }
+        }
+    };
+    vm.runInNewContext(runtimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Map, Object, Array, String, Number, Error, JSON
+    });
+    const html = windowObj.FWWebEx.Browse.renderRowActions("brw_066", 3);
+    assert.match(html, /dropdown-toggle/);
+    assert.match(html, />Acoes</);
+    assert.match(html, /dropdown-item[^>]*text-danger[^>]*data-fwwebex-browse-row-action="rowact_3"/);
+    assert.match(html, /data-key="3"/);
+});
+
+test("FormView formata e converte campos numericos com mascara @E (ex: 450.000,00)", () => {
+    const attrs = {
+        "data-fwwebex-fv-field": "A1_LC",
+        "data-fwwebex-fv-type": "N",
+        "data-fwwebex-fv-picture": "@E 999,999,999,999.99",
+        "data-fwwebex-fv-decimals": "2"
+    };
+    const inputEl = {
+        type: "text",
+        value: "",
+        classList: { remove: () => {} },
+        getAttribute: (k) => attrs[k] || ""
+    };
+    const hostEl = { querySelectorAll: () => [inputEl] };
+    const docMock = { getElementById: (id) => (id === "fvMask" ? hostEl : null) };
+    const windowObj = { FWWebEx: {}, document: docMock };
+    vm.runInNewContext(formViewRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: docMock, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON, Intl
+    });
+
+    assert.equal(windowObj.FWWebEx.FormView.loadValues("fvMask", { A1_LC: 450000 }), true);
+    assert.equal(inputEl.value, "450.000,00");
+
+    inputEl.value = "450.000,75";
+    const collected = windowObj.FWWebEx.FormView.collectValues(hostEl);
+    assert.equal(collected.A1_LC, 450000.75);
+});
+
+test("FormView.Picture suporta @!, @R, @S<n>, @EZ, 9, A, N, X e ! (padrao Protheus/Clipper)", () => {
+    const windowObj = { FWWebEx: {} };
+    vm.runInNewContext(formViewRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: undefined, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON, Intl
+    });
+    const FV = windowObj.FWWebEx.FormView;
+
+    // @! maiusculas
+    assert.equal(FV.formatByPicture("dnatech", "C", "@!"), "DNATECH");
+
+    // @R CPF (exibe formatado, grava sem literais)
+    assert.equal(FV.formatByPicture("12345678901", "C", "@R 999.999.999-99"), "123.456.789-01");
+    assert.equal(FV.unformatByPicture("123.456.789-01", "C", "@R 999.999.999-99"), "12345678901");
+
+    // @R! Placa Mercosul (A=letra, 9=digito, N=alfanumerico)
+    assert.equal(FV.formatByPicture("abc1d23", "C", "@R! AAA-9N99"), "ABC-1D23");
+    assert.equal(FV.unformatByPicture("ABC-1D23", "C", "@R! AAA-9N99"), "ABC1D23");
+
+    // @EZ numerico (zero em branco, milhar com ponto, decimal com virgula)
+    assert.equal(FV.formatByPicture(0, "N", "@EZ 999,999.99", 2), "");
+    assert.equal(FV.formatByPicture(450000, "N", "@EZ 999,999.99", 2), "450.000,00");
+    assert.equal(FV.unformatByPicture("450.000,00", "N", "@EZ 999,999.99"), 450000);
+
+    // @S20 extrai largura visual de exibicao sem truncar o dado
+    const specS20 = FV.parsePicture("@!S20");
+    assert.equal(specS20.upper, true);
+    assert.equal(specS20.scrollWidth, 20);
+    assert.equal(FV.formatByPicture("texto muito maior que vinte caracteres", "C", "@!S20"), "TEXTO MUITO MAIOR QUE VINTE CARACTERES");
+});
+
+test("FormView.submit bloqueia reenvio duplicado apos INSERT e fecha modal quando closeModal=true", async () => {
+    let clickHandler = null;
+    let sendCount = 0;
+    let modalHidden = false;
+    const submitBtn = {
+        disabled: false,
+        classList: { add: () => {}, remove: () => {} },
+        addEventListener: (ev, fn) => { if (ev === "click") clickHandler = fn; }
+    };
+    const fakeModal = { id: "m65" };
+    const hostEl = {
+        id: "fvLock",
+        closest: () => fakeModal,
+        querySelectorAll: () => [],
+        querySelector: (sel) => (sel === '[data-fwwebex-fv-submit="fvLock"]' ? submitBtn : null)
+    };
+    const listeners = new Set();
+    const docMock = { getElementById: (id) => (id === "fvLock" ? hostEl : null) };
+    const windowObj = {
+        document: docMock,
+        bootstrap: {
+            Modal: {
+                getInstance: () => ({ hide: () => { modalHidden = true; } })
+            }
+        },
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs: (fn) => {
+                    listeners.add(fn);
+                    return () => listeners.delete(fn);
+                },
+                send: (evt, raw) => {
+                    sendCount++;
+                    const req = JSON.parse(raw);
+                    queueMicrotask(() => {
+                        for (const fn of [...listeners]) {
+                            fn("FWWEBEX_FORMVIEW_SUBMIT_RESULT", JSON.stringify({
+                                id: req.id, ok: true, closeModal: true, lockSubmit: true, message: "Incluido."
+                            }));
+                        }
+                    });
+                    return Promise.resolve();
+                }
+            }
+        }
+    };
+    vm.runInNewContext(formViewRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: docMock, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON, Intl
+    });
+
+    windowObj.FWWebEx.FormView.bind("fvLock");
+    windowObj.FWWebEx.FormView.setOperation("fvLock", 3);
+
+    await clickHandler();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(sendCount, 1);
+    assert.equal(submitBtn.disabled, true);
+    assert.equal(modalHidden, true);
+
+    // Segundo clique nao dispara novo envio
+    await clickHandler();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(sendCount, 1);
+});
+
+test("WebExModal.toggleExpand alterna modal-fullscreen e limpa transform de arrasto", async () => {
+    const modalCode = await extractBeginContent("../../core/component/fw.webex.modal.tlpp", "method __DragScript() class WebExModal");
+    const cls = new Set();
+    const dlg = {
+        __fwDragX: 120,
+        __fwDragY: 40,
+        style: { transform: "translate3d(120px,40px,0)" },
+        classList: {
+            toggle: (c) => { if (cls.has(c)) { cls.delete(c); return false; } cls.add(c); return true; },
+            remove: (c) => cls.delete(c),
+            contains: (c) => cls.has(c)
+        }
+    };
+    const btnAttrs = {};
+    const expBtn = { setAttribute: (k, v) => { btnAttrs[k] = v; } };
+    const modalEl = {
+        getAttribute: () => "true",
+        querySelector: (s) => (s === ".modal-dialog" ? dlg : (s === '[data-fwwebex-modal-expand="true"]' ? expBtn : null))
+    };
+    const docMock = { addEventListener: () => {} };
+    const windowObj = { FWWebEx: {}, document: docMock };
+    vm.runInNewContext(modalCode, {
+        window: windowObj, globalThis: windowObj, document: docMock, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+
+    assert.equal(windowObj.FWWebEx.Modal.toggleExpand(modalEl), true);
+    assert.equal(cls.has("modal-fullscreen"), true);
+    assert.equal(dlg.style.transform, "");
+    assert.equal(btnAttrs["aria-pressed"], "true");
+
+    assert.equal(windowObj.FWWebEx.Modal.toggleExpand(modalEl), false);
+    assert.equal(cls.has("modal-fullscreen"), false);
+    assert.equal(btnAttrs["aria-pressed"], "false");
+});
+
+test('FormView.Picture cobre padroes reais do SX3 (colados, CNPJ alfanum, sufixos, aspas, nao-pictures e bind inicial)', async () => {
+    const js = await extractBeginContent("fw.webex.totvs.feature.form.view.tlpp", "method __RuntimeScript() class WebExFormView");
+    const sandbox = {
+        window: {}, document: {}, console, Intl, Number, String, Array, Object, RegExp, Math,
+        setTimeout, clearTimeout, Promise, Date, Error, JSON
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(js, sandbox);
+    const fv = sandbox.FWWebEx.FormView;
+
+    // CNPJ alfanumerico 2026 (@!R NN.NNN.NNN/NNNN-99)
+    assert.equal(fv.formatByPicture('12abc345000199', 'C', '@!R NN.NNN.NNN/NNNN-99'), '12.ABC.345/0001-99');
+    assert.equal(fv.unformatByPicture('12.ABC.345/0001-99', 'C', '@!R NN.NNN.NNN/NNNN-99'), '12ABC345000199');
+
+    // Modificadores colados sem espaco e case-insensitive
+    assert.equal(fv.formatByPicture('143520', 'C', '@R99:99:99'), '14:35:20');
+    assert.equal(fv.unformatByPicture('14:35:20', 'C', '@R99:99:99'), '143520');
+    assert.equal(fv.formatByPicture('a123', 'C', '@R!.!!!'), 'A.123');
+    assert.equal(fv.unformatByPicture('A.123', 'C', '@R!.!!!'), 'A123');
+    assert.equal(fv.formatByPicture('4829', 'C', '@R****.****.****.9999'), '****.****.****.4829');
+    assert.equal(fv.unformatByPicture('****.****.****.4829', 'C', '@R****.****.****.9999'), '4829');
+    assert.equal(fv.formatByPicture(98765.43, 'N', '@E999,999.99', 2), '98.765,43');
+    assert.equal(fv.formatByPicture(12.5, 'N', 'E@ 99.99', 2), '12,50');
+    assert.equal(fv.formatByPicture(18.5, 'N', '@E 999.99%', 2), '18,50%');
+    assert.equal(fv.unformatByPicture('18,50%', 'N', '@E 999.99%'), 18.5);
+    assert.equal(fv.formatByPicture(12.75, 'N', '@E 99.99 m', 2), '12,75 m');
+    assert.equal(fv.unformatByPicture('12,75 m', 'N', '@E 99.99 m'), 12.75);
+    assert.equal(fv.formatByPicture(1500, 'N', '@EC 999,999.99', 2), '1.500,00 CR');
+    assert.equal(fv.unformatByPicture('1.500,00 CR', 'N', '@EC 999,999.99'), 1500);
+
+    // Aspas externas, @@S20, @S!15, @S50!, @A!, @9
+    assert.equal(fv.parsePicture('"@!"').upper, true);
+    assert.equal(fv.parsePicture("'@@S20'").scrollWidth, 20);
+    assert.equal(fv.parsePicture('@S!15').scrollWidth, 15);
+    assert.equal(fv.parsePicture('@S!15').upper, true);
+    assert.equal(fv.parsePicture('@S50!').scrollWidth, 50);
+    assert.equal(fv.formatByPicture('es123', 'C', '@A!'), 'ES');
+    assert.equal(fv.formatByPicture('abc1234', 'C', '@9'), '1234');
+
+    // Nao-pictures do SX3 sao ignoradas graciosamente sem bloquear digitacao
+    assert.equal(fv.parsePicture('PesqPict("SC5","C5_NUM")').ignore, true);
+    assert.equal(fv.parsePicture('Limite de Credito').ignore, true);
+    assert.equal(fv.parsePicture('@BMP').ignore, true);
+    assert.equal(fv.formatByPicture('Texto Livre 123', 'C', 'Limite de Credito'), 'Texto Livre 123');
+
+    // bind() formata imediatamente o valor inicial renderizado no HTML
+    const fakeInput = {
+        value: '12345678901',
+        style: {},
+        attrs: { 'data-fwwebex-fv-picture': '@R 999.999.999-99', 'data-fwwebex-fv-type': 'C', 'data-fwwebex-fv-decimals': '' },
+        getAttribute(k) { return this.attrs[k] || ''; },
+        addEventListener() {}
+    };
+    const fakeHost = {
+        querySelectorAll(sel) { return sel === '[data-fwwebex-fv-picture]' ? [fakeInput] : []; },
+        querySelector() { return null; }
+    };
+    sandbox.document.getElementById = (id) => (id === 'fv_test_init' ? fakeHost : null);
+    fv.bind('fv_test_init');
+    assert.equal(fakeInput.value, '123.456.789-01');
+});
+
+test('FormView.Picture atende 100% dos Clipper 5.3 Picture Codes (@B, @(, @), @X, L, Y, $, *)', async () => {
+    const js = await extractBeginContent("fw.webex.totvs.feature.form.view.tlpp", "method __RuntimeScript() class WebExFormView");
+    const sandbox = {
+        window: {}, document: {}, console, Intl, Number, String, Array, Object, RegExp, Math,
+        setTimeout, clearTimeout, Promise, Date, Error, JSON
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(js, sandbox);
+    const fv = sandbox.FWWebEx.FormView;
+
+    // @B (left-justified)
+    assert.equal(fv.parsePicture('@EB 999,999.99').leftJustify, true);
+
+    // @( e @) (negativos em parenteses) e ida/volta para numero negativo
+    assert.equal(fv.formatByPicture(-125.5, 'N', '@E) 999,999.99', 2), '(125,50)');
+    assert.equal(fv.unformatByPicture('(125,50)', 'N', '@E) 999,999.99'), -125.5);
+    assert.equal(fv.formatByPicture(-125.5, 'N', '@E( 999,999.99', 2), '(    125,50)');
+    assert.equal(fv.unformatByPicture('(    125,50)', 'N', '@E( 999,999.99'), -125.5);
+
+    // @X (DB em negativos)
+    assert.equal(fv.formatByPicture(-2350.4, 'N', '@EX 999,999.99', 2), '2.350,40 DB');
+    assert.equal(fv.unformatByPicture('2.350,40 DB', 'N', '@EX 999,999.99'), -2350.4);
+
+    // $ e * (preenchimento de espacos a esquerda em numericos)
+    assert.equal(fv.formatByPicture(125.5, 'N', '@E ***,**9.99', 2), '****125,50');
+    assert.equal(fv.unformatByPicture('****125,50', 'N', '@E ***,**9.99'), 125.5);
+    assert.equal(fv.formatByPicture(89.9, 'N', '@E $$$,$$9.99', 2), '$$$$$89,90');
+    assert.equal(fv.unformatByPicture('$$$$$89,90', 'N', '@E $$$,$$9.99'), 89.9);
+
+    // L (T/F/Y/N) e Y (Y/N)
+    assert.equal(fv.formatByPicture('t', 'C', 'L'), 'T');
+    assert.equal(fv.formatByPicture('z', 'C', 'L'), '');
+    assert.equal(fv.formatByPicture('n', 'C', 'Y'), 'N');
+    assert.equal(fv.formatByPicture('t', 'C', 'Y'), '');
+});
+
+test('Browse.renderEditableCell gera input inline com mascara e botao F3 (WebExLookup)', () => {
+    const windowObj = { FWWebEx: {}, document: { getElementById: () => null } };
+    vm.runInNewContext(runtimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Map, Object, Array, String, Number, Error, JSON
+    });
+    const Browse = windowObj.FWWebEx.Browse;
+
+    const htmlPrd = Browse.renderEditableCell('brw_sc6', 1, 'C6_PRODUTO', 'C', '@!', 'SB1_069', 'SRV-001');
+    assert.ok(htmlPrd.includes('data-fwwebex-grid-edit="true"'));
+    assert.ok(htmlPrd.includes('data-field="C6_PRODUTO"'));
+    assert.ok(htmlPrd.includes('data-fwwebex-lookup-btn="SB1_069"'));
+    assert.ok(htmlPrd.includes('data-fwwebex-lookup-target="brw_sc6_cell_1_c6_produto"'));
+
+    const htmlNum = Browse.renderEditableCell('brw_sc6', 2, 'C6_QTDVEN', 'N', '@E 999,999.99', '', '10,00');
+    assert.ok(htmlNum.includes('text-end'));
+    assert.ok(!htmlNum.includes('data-fwwebex-lookup-btn'));
+});
+
+// 84) WebExMVCAdapter:CommitFromForm nao sobrescreve jValues via SetModel + WebExFormView minimizar padrao + limpeza de is-invalid
+test("WebExMVCAdapter CommitFromForm preserves jValues and WebExFormView defaults collapsible + clears is-invalid", async () => {
+    const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+    const mvcSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.mvc.adapter.tlpp"), "utf8");
+
+    // Regression guard: SetModel(oModel, .F.) before SetValues in CommitFromForm
+    assert.match(fvSrc, /public data lCollapsible\s+as logical/);
+    assert.match(fvSrc, /public method SetModel\(oModel as object,lSync as logical\) as object/);
+    assert.match(fvSrc, /paramtype 2 var lSync\s+as logical optional default \.T\./);
+    assert.match(fvSrc, /::lCollapsible\s*:=\s*\.T\./);
+    assert.match(fvSrc, /data-fwwebex-fv-collapse-btn/);
+
+    const commitBlock = mvcSrc.slice(mvcSrc.lastIndexOf("method CommitFromForm"), mvcSrc.lastIndexOf("method SetFieldState"));
+    const idxSetModelNoSync = commitBlock.indexOf("oFormView:SetModel(::oModel,.F.)");
+    const idxSetValues = commitBlock.indexOf("oFormView:SetValues(jValues)");
+    assert.ok(idxSetModelNoSync > 0, "CommitFromForm must call oFormView:SetModel(::oModel,.F.)");
+    assert.ok(idxSetValues > idxSetModelNoSync, "CommitFromForm must call SetValues AFTER SetModel(::oModel,.F.)");
+    assert.ok(!commitBlock.includes("oFormView:SetModel(::oModel)"), "CommitFromForm must not call syncing SetModel(::oModel)");
+
+    // Verify JS runtime clears is-invalid on input/change and toggles collapse button '-' <-> '+'
+    const jsMatch = fvSrc.match(/beginContent var cJS([\s\S]*?)endContent/);
+    assert.ok(jsMatch, "FormView JS content must exist");
+    const listeners = {};
+    const fieldClassSet = new Set(["is-invalid"]);
+    const fbEl = { textContent: "Erro anterior" };
+    const inputEl = {
+        id: "fv_test_C5_CLIENTE",
+        value: "000001",
+        classList: {
+            contains: (c) => fieldClassSet.has(c),
+            remove: (c) => fieldClassSet.delete(c),
+            add: (c) => fieldClassSet.add(c)
+        },
+        getAttribute: (a) => (a === "data-fwwebex-fv-field" ? "C5_CLIENTE" : a === "data-fwwebex-fv-type" ? "C" : ""),
+        addEventListener: (ev, fn) => { listeners["inp:" + ev] = fn; }
+    };
+    const collapseTarget = {
+        addEventListener: (ev, fn) => { listeners["col:" + ev] = fn; }
+    };
+    const collapseBtn = {
+        textContent: "-",
+        attrs: { "data-bs-target": "#fv_test_collapse", "aria-expanded": "true" },
+        getAttribute: function (a) { return this.attrs[a]; },
+        setAttribute: function (a, v) { this.attrs[a] = v; }
+    };
+    const hostEl = {
+        __fwwebexFvBound: false,
+        querySelectorAll: (sel) => {
+            if (sel === "[data-fwwebex-fv-field]") return [inputEl];
+            if (sel === '[data-fwwebex-fv-collapse-btn="true"]') return [collapseBtn];
+            return [];
+        },
+        querySelector: () => null
+    };
+    const fakeDoc = {
+        getElementById: (id) => {
+            if (id === "fv_test") return hostEl;
+            if (id === "fv_test_C5_CLIENTE_fb") return fbEl;
+            return null;
+        },
+        querySelector: (sel) => (sel === "#fv_test_collapse" ? collapseTarget : null)
+    };
+    const ctx = { window: { document: fakeDoc }, document: fakeDoc, console };
+    vm.runInNewContext(jsMatch[1], ctx);
+    assert.strictEqual(ctx.window.FWWebEx.FormView.bind("fv_test"), true);
+
+    // Firing input (like F3 fill) clears is-invalid and error feedback text
+    assert.ok(typeof listeners["inp:input"] === "function");
+    listeners["inp:input"]();
+    assert.strictEqual(fieldClassSet.has("is-invalid"), false);
+    assert.strictEqual(fbEl.textContent, "");
+
+    // Collapse events toggle '-' <-> '+'
+    listeners["col:hidden.bs.collapse"]({ target: collapseTarget });
+    assert.strictEqual(collapseBtn.textContent, "+");
+    assert.strictEqual(collapseBtn.attrs["aria-expanded"], "false");
+    listeners["col:shown.bs.collapse"]({ target: collapseTarget });
+    assert.strictEqual(collapseBtn.textContent, "-");
+    assert.strictEqual(collapseBtn.attrs["aria-expanded"], "true");
+});
+
+// 85) CommitToModel respeita CanSetValue(), HandleValidRequest retorna fieldStates e applyFieldStates formata mascara numerica
+test("FormView CommitToModel respects CanSetValue and applyFieldStates formats trigger numeric values", async () => {
+    const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+    assert.ok(fvSrc.includes("oSubModel:CanSetValue(cFieldID)"), "CommitToModel must check CanSetValue()");
+    assert.ok(fvSrc.includes('jResult["fieldStates"] := xRet["fieldStates"]'), "HandleValidRequest must forward fieldStates");
+
+    const jsMatch = fvSrc.match(/beginContent var cJS([\s\S]*?)endContent/);
+    assert.ok(jsMatch);
+    const valClassSet = new Set(["is-invalid"]);
+    const totalInput = {
+        value: "0,00",
+        type: "text",
+        classList: {
+            remove: (c) => valClassSet.delete(c),
+            add: (c) => valClassSet.add(c)
+        },
+        getAttribute: (a) => {
+            if (a === "data-fwwebex-fv-type") return "N";
+            if (a === "data-fwwebex-fv-picture") return "@E 999,999,999.99";
+            if (a === "data-fwwebex-fv-decimals") return "2";
+            return "";
+        }
+    };
+    const hostEl = {
+        querySelector: (sel) => (sel === '[data-fwwebex-fv-field="C6_VALOR"]' ? totalInput : null)
+    };
+    const fakeDoc = { getElementById: (id) => (id === "fv_trig" ? hostEl : null) };
+    const ctx = { window: { document: fakeDoc }, document: fakeDoc, console };
+    vm.runInNewContext(jsMatch[1], ctx);
+    ctx.window.FWWebEx.FormView.applyFieldStates("fv_trig", { C6_VALOR: { value: 150000 } });
+    assert.strictEqual(totalInput.value, "150.000,00");
+    assert.strictEqual(valClassSet.has("is-invalid"), false);
+});
+
+// 86) FormView e Browse desabilitam autocomplete do browser e validam campo tanto no change quanto no blur
+test("FormView and Browse editable cells disable browser autocomplete and validate on change and blur", async () => {
+    const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+    const brwSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.browse.tlpp"), "utf8");
+    assert.ok(fvSrc.includes('oInput:SetAttr("autocomplete","off")'), "FormView must disable autocomplete");
+    assert.ok(!fvSrc.includes('oInput:SetAttr("name",cFieldID)'), "FormView must not expose static name for browser autofill history");
+    assert.ok(brwSrc.includes('autocomplete="off" spellcheck="false" data-lpignore="true" data-form-type="other" class="form-control form-control-sm fwwebex-grid-input'), "Browse editable cells must disable autocomplete");
+    assert.ok(fvSrc.includes("el.addEventListener('change', function () { runValid(true); });"), "FormView must trigger validation on change");
+});
+
+// 87) Edicao inline de celula (__CELL_EDIT__) recarrega a propria tabela via table.ajax.reload (sem dt indefinido)
+test("Browse __CELL_EDIT__ reloads grid via table.ajax.reload without undefined dt reference", async () => {
+    const brwSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.browse.tlpp"), "utf8");
+    assert.ok(!brwSrc.includes("dt.ajax.reload"), "Must not reference undefined dt variable");
+    assert.ok(brwSrc.includes("table.ajax.reload(null, false);"), "Must reload current DataTable via table.ajax.reload(null, false)");
+});

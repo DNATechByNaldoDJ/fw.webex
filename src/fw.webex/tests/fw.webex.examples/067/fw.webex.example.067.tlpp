@@ -1,0 +1,564 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 067 - MVC Padrao Protheus (Browse Principal + Modal Transacional Master/Detail/Sub-Detail)
+Tela principal limpa com WebExFormBrowse de Clientes (SA1).
+Ao acessar Incluir, Alterar ou Visualizar, abre o WebExModal (arrastavel e expansivel)
+contendo o WebExFormView do Cliente (Master) com seus grids embutidos de Pedidos (Detail 1)
+e Itens do Pedido (Detail 2 / Sub-Detail) em buffer temporario.
+Tudo e gravado atomicamente apenas ao Confirmar o modelo principal (ou descartado ao Cancelar).
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_067()
+    local bExecute := {|| FWMsgRun(nil,{|| FWWebExExample067Run() },"MVC Padrao Protheus (067)","Carregando cadastro MVC...") } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 067 - MVC Padrao Protheus (Master + Details no Modal)",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure FWWebExExample067Run()
+    local aClientes := { ;
+        {"CLI001","DNATech Engenharia Ltda",   "contato@dnatech.com.br",    450000.00,"ATIVO"}, ;
+        {"CLI002","Metalurgica Capixaba SA",   "compras@capixaba.com.br",    82500.00,"ATIVO"}, ;
+        {"CLI003","Comercial Serra Logistica", "financeiro@serralog.com.br", 12000.00,"PENDENTE"} ;
+    } as array
+    local aPedidos := { ;
+        {"PV0101","CLI001",SToD("20261118"),"APROVADO", 42500.00}, ;
+        {"PV0102","CLI001",SToD("20261124"),"PENDENTE", 18000.00}, ;
+        {"PV0201","CLI002",SToD("20261119"),"FATURADO", 38200.00}, ;
+        {"PV0301","CLI003",SToD("20261120"),"PENDENTE", 19400.00} ;
+    } as array
+    local aItens := { ;
+        {"PV0101","01","SRV-001","Consultoria Arquitetura TL++",  50,  450.00, 22500.00}, ;
+        {"PV0101","02","SRV-002","Implementacao FWWebEx MVC",     40,  500.00, 20000.00}, ;
+        {"PV0102","01","TRN-005","Workshop Protheus WebEngine",   20,  900.00, 18000.00}, ;
+        {"PV0201","01","EQP-104","Controlador Industrial IoT",    20, 1910.00, 38200.00}, ;
+        {"PV0301","01","LOG-012","Modulo Rastreamento Frota",     10, 1940.00, 19400.00} ;
+    } as array
+    local bPrevious as codeblock
+    local cFile     := "" as character
+    local cHTML     := "" as character
+    local cModID    := "fwwebex_067_modal" as character
+    local cTitle    := "FWWebEx :: Example 067 - MVC Padrao Protheus (Gravacao Atomica)" as character
+    local jState    := JSONObject():New() as json
+    local oAdapter  as object
+    local oBrwCli   as object
+    local oBrwItm   as object
+    local oBrwPed   as object
+    local oChannel  as object
+    local oError    as object
+    local oFormView as object
+    local oModal    as object
+    local oPage     as object
+    local oStruct   as object
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (!oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        FWFreeArray(@aClientes)
+        FWFreeArray(@aPedidos)
+        FWFreeArray(@aItens)
+        FreeObj(@jState)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        oAdapter := WebExMVCAdapter():New("")
+
+        jState["clientes"]     := aClientes
+        jState["pedidos"]      := aPedidos
+        jState["itens"]        := aItens
+        jState["draftPedidos"] := Array(0)
+        jState["draftItens"]   := Array(0)
+        jState["op"]           := FWWEBEX_OP_INSERT
+        jState["cliKey"]       := ""
+        jState["selPed"]       := ""
+
+        // 1. Browse Principal Unico (Padrao Protheus - somente o Master na tela principal)
+        oBrwCli := WebExFormBrowse():New("Clientes (SA1) - Clique em Alterar para editar Master + Pedidos + Itens")
+        oBrwCli:SetDataArray()
+        oBrwCli:SetArray(aClientes)
+        oBrwCli:SetPageLength(5)
+        oBrwCli:SetServerSide(.T.)
+        oBrwCli:AddLegend({|oB,aR| aR[5] == "ATIVO"    },"#198754","Ativo",    "STA","Status")
+        oBrwCli:AddLegend({|oB,aR| aR[5] == "PENDENTE" },"#ffc107","Pendente", "STA","Status")
+        oBrwCli:AddLegend({|oB,aR| aR[5] == "BLOQ"     },"#dc3545","Bloqueado","STA","Status")
+        oBrwCli:AddColumn({"Codigo",       {|oB,aR| aR[1] },"C","@!",                 FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
+        oBrwCli:AddColumn({"Razao Social", {|oB,aR| aR[2] },"C","@!",                 FWWEBEX_BROWSE_ALIGN_LEFT,  32,0})
+        oBrwCli:AddColumn({"E-mail",       {|oB,aR| aR[3] },"C","",                   FWWEBEX_BROWSE_ALIGN_LEFT,  28,0})
+        oBrwCli:AddColumn({"Limite Cred.", {|oB,aR| aR[4] },"N","@E 999,999,999.99",  FWWEBEX_BROWSE_ALIGN_RIGHT, 14,2})
+        oBrwCli:AddColumn({"Status",       {|oB,aR| aR[5] },"C","@!",                 FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
+        oBrwCli:AddSeekOrder("Por Razao Social","col_2",1)
+        oBrwCli:AddSeekOrder("Por Codigo",      "col_1",2)
+        oBrwCli:AddFilter("Somente Ativos",     {|oB,aR| aR[5] == "ATIVO" },    .F.)
+        oBrwCli:AddFilter("Pendentes",          {|oB,aR| aR[5] == "PENDENTE" }, .F.)
+        oBrwCli:AddFilter("Bloqueados",         {|oB,aR| aR[5] == "BLOQ" },     .F.)
+
+        // 2. Estrutura Master (SA1) dentro do Modal
+        oStruct := WebExFormViewStruct():New("SA1")
+        oStruct:AddGroup("GRP_CLI","Dados do Cliente (Master - SA1)","",12)
+        oStruct:AddField("A1_COD",   "01","Codigo",       "Codigo Cliente", {},"C","@!",                 NIL,"",.T.,"","GRP_CLI",{},0,"",.T.,2)
+        oStruct:AddField("A1_NOME",  "02","Razao Social", "Razao Social",   {},"C","@!",                 NIL,"",.T.,"","GRP_CLI",{},0,"",.T.,5)
+        oStruct:AddField("A1_STATUS","03","Status",       "Status",         {},"C","",                   NIL,"",.T.,"","GRP_CLI",{"ATIVO=Ativo","PENDENTE=Pendente","BLOQ=Bloqueado"},0,"",.T.,2)
+        oStruct:AddField("A1_LC",    "04","Limite Cred.", "Limite Credito", {},"N","@E 999,999,999.99",  NIL,"",.T.,"","GRP_CLI",{},0,"",.T.,3)
+        oStruct:AddField("A1_EMAIL", "05","E-mail",       "E-mail",         {},"C","",                   NIL,"",.T.,"","GRP_CLI",{},0,"",.T.,12)
+
+        // 3. Grids Detail 1 (SC5) e Detail 2 (SC6) embutidos no mesmo WebExFormView (buffer transacional)
+        oBrwPed := WebExBrowse():New("Detail 1 - Pedidos do Cliente (SC5) [Buffer ate Confirmar]")
+        oBrwPed:SetDataArray()
+        oBrwPed:SetArray(Array(0))
+        oBrwPed:SetPageLength(5)
+        oBrwPed:SetServerSide(.T.)
+        oBrwPed:AddColumn({"Pedido",  {|oB,aR| aR[1] },"C","@!",                FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
+        oBrwPed:AddColumn({"Emissao", {|oB,aR| aR[3] },"D","",                  FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
+        oBrwPed:AddColumn({"Status",  {|oB,aR| aR[4] },"C","@!",                FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
+        oBrwPed:AddColumn({"Total",   {|oB,aR| aR[5] },"N","@E 999,999,999.99", FWWEBEX_BROWSE_ALIGN_RIGHT, 14,2})
+
+        oBrwItm := WebExBrowse():New("Detail 2 (Sub-Detail) - Itens do Pedido Selecionado (SC6)")
+        oBrwItm:SetDataArray()
+        oBrwItm:SetArray(Array(0))
+        oBrwItm:SetPageLength(5)
+        oBrwItm:SetServerSide(.T.)
+        oBrwItm:AddColumn({"Item",      {|oB,aR| aR[2] },"C","@!",               FWWEBEX_BROWSE_ALIGN_CENTER, 6,0})
+        oBrwItm:AddColumn({"Produto",   {|oB,aR| aR[3] },"C","@!",               FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
+        oBrwItm:AddColumn({"Descricao", {|oB,aR| aR[4] },"C","@!",               FWWEBEX_BROWSE_ALIGN_LEFT,  28,0})
+        oBrwItm:AddColumn({"Qtd.",      {|oB,aR| aR[5] },"N","@E 999,999",       FWWEBEX_BROWSE_ALIGN_RIGHT,  8,0})
+        oBrwItm:AddColumn({"Vl. Unit.", {|oB,aR| aR[6] },"N","@E 999,999,999.99",FWWEBEX_BROWSE_ALIGN_RIGHT, 12,2})
+        oBrwItm:AddColumn({"Total",     {|oB,aR| aR[7] },"N","@E 999,999,999.99",FWWEBEX_BROWSE_ALIGN_RIGHT, 12,2})
+
+        oBrwPed:AddButton("+ Pedido (Buffer)",{|oB| On067AddDraftPed(jState,oBrwPed,oBrwItm) },"","btn btn-sm btn-outline-success")
+        oBrwPed:AddRowAction("Ver Itens",    {|oB,nK,aR| On067SelDraftPed(aR[1],jState,oBrwItm) },"","btn btn-sm btn-outline-info")
+        oBrwPed:AddRowAction("Remover",      {|oB,nK,aR| On067DelDraftPed(aR[1],jState,oBrwPed,oBrwItm) },"","btn btn-sm btn-outline-danger")
+        oBrwPed:SetDoubleClick({|oB,nK,aR| On067SelDraftPed(aR[1],jState,oBrwItm) })
+
+        oBrwItm:AddButton("+ Item (Buffer)",{|oB| On067AddDraftItm(jState,oBrwPed,oBrwItm) },"","btn btn-sm btn-outline-success")
+        oBrwItm:AddRowAction("+1 Qtd",      {|oB,nK,aR| On067IncDraftItm(aR[2],jState,oBrwPed,oBrwItm) },"","btn btn-sm btn-outline-primary")
+        oBrwItm:AddRowAction("Remover",     {|oB,nK,aR| On067DelDraftItm(aR[2],jState,oBrwPed,oBrwItm) },"","btn btn-sm btn-outline-danger")
+
+        // 4. WebExFormView unico unindo Master + Detail 1 + Detail 2 (Gravacao Atomica)
+        oFormView := WebExFormView():New("Cadastro MVC Completo (SA1 + SC5 + SC6)")
+        oFormView:SetOperation(FWWEBEX_OP_INSERT)
+        oFormView:SetModalDismiss(.T.)
+        oFormView:SetFeedbackMode("HEADER")
+        oFormView:AddField("VIEW_SA1",oStruct,"SA1MASTER")
+        oFormView:AddGrid("VIEW_SC5",oBrwPed,"Pedidos do Cliente (SC5)")
+        oFormView:AddGrid("VIEW_SC6",oBrwItm,"Itens do Pedido Selecionado (SC6)")
+        oFormView:SetCommitAction({|oFV,jVals,nOp| On067CommitAll(jVals,jState,oBrwCli) })
+        oFormView:SetCancelAction({|oFV,nOp| On067CancelDraft(jState) })
+        oFormView:Activate()
+
+        // 5. Acoes do Browse Principal
+        oBrwCli:AddButton("Incluir Cliente",{|oB| On067Open("",FWWEBEX_OP_INSERT,jState,oFormView,oBrwPed,oBrwItm,cModID,oAdapter) },"","btn btn-sm btn-success")
+        oBrwCli:AddRowAction("Visualizar",  {|oB,nK,aR| On067Open(aR[1],FWWEBEX_OP_VIEW,jState,oFormView,oBrwPed,oBrwItm,cModID,oAdapter) },"","btn btn-sm btn-outline-secondary")
+        oBrwCli:AddRowAction("Alterar",     {|oB,nK,aR| On067Open(aR[1],FWWEBEX_OP_UPDATE,jState,oFormView,oBrwPed,oBrwItm,cModID,oAdapter) },"","btn btn-sm btn-outline-primary")
+        oBrwCli:AddRowAction("Excluir",     {|oB,nK,aR| On067DeleteCli(aR[1],jState,oBrwCli) },"","btn btn-sm btn-outline-danger")
+        oBrwCli:SetDoubleClick({|oB,nK,aR| On067Open(aR[1],FWWEBEX_OP_UPDATE,jState,oFormView,oBrwPed,oBrwItm,cModID,oAdapter) })
+        oBrwCli:Activate()
+
+        // Modal unico XL (arrastavel e expansivel para tela cheia!)
+        oModal := WebExModal():New(cModID,"Manutencao MVC (Master + Details)","xl",.T.,.T.)
+        oModal:GetBody():AddClass("p-2")
+        oModal:AddBodyChild(oFormView)
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oBrwCli)
+                        .:AddChild(oModal)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Exemplo 067: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+
+    if (ValType(oAdapter) == "O")
+        oAdapter:Clean()
+        FreeObj(@oAdapter)
+    endif
+    if (ValType(oBrwCli) == "O")
+        oBrwCli:Clean()
+        FreeObj(@oBrwCli)
+    endif
+    if (ValType(oFormView) == "O")
+        oFormView:Clean()
+        FreeObj(@oFormView)
+    endif
+    if (ValType(oModal) == "O")
+        oModal:Clean()
+        FreeObj(@oModal)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+    if (!Empty(cFile) .and. File(cFile))
+        FErase(cFile)
+    endif
+    FreeObj(@jState)
+    FWFreeArray(@aClientes)
+    FWFreeArray(@aPedidos)
+    FWFreeArray(@aItens)
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+return
+
+static function __067FilterByCol(aSource as array,nCol as numeric,cKey as character) as array
+    local aOut := Array(0) as array
+    local nI   as numeric
+    for nI := 1 to Len(aSource)
+        if (aSource[nI][nCol] == cKey)
+            aAdd(aOut,aClone(aSource[nI]))
+        endif
+    next nI
+return(aOut)
+
+static procedure __067RecalcDraft(jState as json,cPed as character)
+    local aItms := jState["draftItens"] as array
+    local aPeds := jState["draftPedidos"] as array
+    local nI    as numeric
+    local nPos  as numeric
+    local nTot  := 0 as numeric
+    for nI := 1 to Len(aItms)
+        if (aItms[nI][1] == cPed)
+            nTot += aItms[nI][7]
+        endif
+    next nI
+    nPos := aScan(aPeds,{|aP| aP[1] == cPed })
+    if (nPos > 0)
+        aPeds[nPos][5] := nTot
+    endif
+return
+
+static function On067Open(cCod as character,nOp as numeric,jState as json,oFormView as object,oBrwPed as object,oBrwItm as object,cModID as character,oAdapter as object) as json
+    local aDraftItms := Array(0) as array
+    local aDraftPeds := Array(0) as array
+    local aRows      := jState["clientes"] as array
+    local cPedSel    := "" as character
+    local cTitle     := "Incluir Cliente (Master + Details)" as character
+    local jRet       := JSONObject():New() as json
+    local jStates    := JSONObject():New() as json
+    local jVals      := JSONObject():New() as json
+    local nI         as numeric
+    local nPos       := 0 as numeric
+
+    jState["op"]     := nOp
+    jState["cliKey"] := cCod
+    if (!Empty(cCod))
+        nPos := aScan(aRows,{|aR| aR[1] == cCod })
+    endif
+
+    if (nPos > 0 .and. (nOp == FWWEBEX_OP_UPDATE .or. nOp == FWWEBEX_OP_VIEW))
+        cTitle := if(nOp == FWWEBEX_OP_VIEW,"Visualizar Cliente (","Alterar Cliente (") + cCod + ") - Master + Details"
+        jVals["A1_COD"]    := aRows[nPos][1]
+        jVals["A1_NOME"]   := aRows[nPos][2]
+        jVals["A1_EMAIL"]  := aRows[nPos][3]
+        jVals["A1_LC"]     := aRows[nPos][4]
+        jVals["A1_STATUS"] := aRows[nPos][5]
+        oAdapter:SetFieldState(@jStates,"A1_COD",.T.,.T.)
+
+        // Carrega copia de trabalho (buffer) dos Pedidos e Itens do cliente
+        aDraftPeds := __067FilterByCol(jState["pedidos"],2,cCod)
+        for nI := 1 to Len(aDraftPeds)
+            aEval(__067FilterByCol(jState["itens"],1,aDraftPeds[nI][1]),{|aIt| aAdd(aDraftItms,aIt) })
+        next nI
+        if (Len(aDraftPeds) > 0)
+            cPedSel := aDraftPeds[1][1]
+        endif
+    else
+        jVals["A1_COD"]    := "CLI" + StrZero(Len(aRows) + 1,3)
+        jVals["A1_NOME"]   := ""
+        jVals["A1_EMAIL"]  := ""
+        jVals["A1_LC"]     := 25000.00
+        jVals["A1_STATUS"] := "ATIVO"
+        oAdapter:SetFieldState(@jStates,"A1_COD",.T.,.F.)
+    endif
+
+    jState["draftPedidos"] := aDraftPeds
+    jState["draftItens"]   := aDraftItms
+    jState["selPed"]       := cPedSel
+
+    oBrwPed:SetArray(aDraftPeds)
+    oBrwItm:SetArray(__067FilterByCol(aDraftItms,1,cPedSel))
+
+    oFormView:SetOperation(nOp)
+    oFormView:SetValues(jVals)
+
+    jRet["ok"]            := .T.
+    jRet["openModal"]     := cModID
+    jRet["modalTitle"]    := cTitle
+    jRet["formId"]        := oFormView:GetFixedID()
+    jRet["formOperation"] := nOp
+    jRet["formValues"]    := jVals
+    jRet["fieldStates"]   := jStates
+    jRet["reloadTargets"] := {oBrwPed:GetFixedID(),oBrwItm:GetFixedID()}
+return(jRet)
+
+static function On067SelDraftPed(cPed as character,jState as json,oBrwItm as object) as json
+    local jRet := JSONObject():New() as json
+    jState["selPed"] := cPed
+    oBrwItm:SetArray(__067FilterByCol(jState["draftItens"],1,cPed))
+    jRet["ok"]            := .T.
+    jRet["reloadTargets"] := {oBrwItm:GetFixedID()}
+    jRet["message"]       := "Exibindo itens do pedido " + cPed + " (buffer)."
+return(jRet)
+
+static function On067AddDraftPed(jState as json,oBrwPed as object,oBrwItm as object) as json
+    local aPeds  := jState["draftPedidos"] as array
+    local cCli   := if(Empty(jState["cliKey"]),"NOVO",jState["cliKey"]) as character
+    local cNewPv := "PV" + StrZero(Len(jState["pedidos"]) + Len(aPeds) + 501,4) as character
+    local jRet   := JSONObject():New() as json
+
+    if (jState["op"] == FWWEBEX_OP_VIEW)
+        jRet["ok"]      := .F.
+        jRet["message"] := "Modo Visualizar nao permite alterar o buffer."
+        return(jRet)
+    endif
+    aAdd(aPeds,{cNewPv,cCli,Date(),"PENDENTE",0.00})
+    jState["selPed"] := cNewPv
+    oBrwPed:SetArray(aPeds)
+    oBrwItm:SetArray(Array(0))
+    jRet["ok"]            := .T.
+    jRet["refresh"]       := .T.
+    jRet["reloadTargets"] := {oBrwPed:GetFixedID(),oBrwItm:GetFixedID()}
+    jRet["message"]       := "Pedido " + cNewPv + " adicionado ao buffer (clique em Confirmar para gravar)."
+return(jRet)
+
+static function On067DelDraftPed(cPed as character,jState as json,oBrwPed as object,oBrwItm as object) as json
+    local aItms := jState["draftItens"] as array
+    local aPeds := jState["draftPedidos"] as array
+    local jRet  := JSONObject():New() as json
+    local nI    as numeric
+    local nPos  := aScan(aPeds,{|aP| aP[1] == cPed }) as numeric
+
+    if (jState["op"] == FWWEBEX_OP_VIEW)
+        jRet["ok"]      := .F.
+        jRet["message"] := "Modo Visualizar nao permite remover."
+        return(jRet)
+    endif
+    if (nPos > 0)
+        aDel(aPeds,nPos)
+        aSize(aPeds,Len(aPeds) - 1)
+        for nI := Len(aItms) to 1 step -1
+            if (aItms[nI][1] == cPed)
+                aDel(aItms,nI)
+                aSize(aItms,Len(aItms) - 1)
+            endif
+        next nI
+        jState["selPed"] := if(Len(aPeds) > 0,aPeds[1][1],"")
+        oBrwPed:SetArray(aPeds)
+        oBrwItm:SetArray(__067FilterByCol(aItms,1,jState["selPed"]))
+        jRet["ok"]            := .T.
+        jRet["refresh"]       := .T.
+        jRet["reloadTargets"] := {oBrwPed:GetFixedID(),oBrwItm:GetFixedID()}
+        jRet["message"]       := "Pedido " + cPed + " removido do buffer."
+    endif
+return(jRet)
+
+static function On067AddDraftItm(jState as json,oBrwPed as object,oBrwItm as object) as json
+    local aItms  := jState["draftItens"] as array
+    local aCur   as array
+    local cItem  as character
+    local cPed   := jState["selPed"] as character
+    local jRet   := JSONObject():New() as json
+
+    if (jState["op"] == FWWEBEX_OP_VIEW)
+        jRet["ok"]      := .F.
+        jRet["message"] := "Modo Visualizar nao permite adicionar itens."
+        return(jRet)
+    endif
+    if (Empty(cPed))
+        jRet["ok"]      := .F.
+        jRet["message"] := "Selecione ou inclua um Pedido antes de adicionar itens."
+        return(jRet)
+    endif
+    aCur  := __067FilterByCol(aItms,1,cPed)
+    cItem := StrZero(Len(aCur) + 1,2)
+    aAdd(aItms,{cPed,cItem,"PRD-" + cItem,"Item Servico/Produto " + cItem,1,1500.00,1500.00})
+    __067RecalcDraft(jState,cPed)
+    oBrwPed:SetArray(jState["draftPedidos"])
+    oBrwItm:SetArray(__067FilterByCol(aItms,1,cPed))
+    jRet["ok"]            := .T.
+    jRet["refresh"]       := .T.
+    jRet["reloadTargets"] := {oBrwPed:GetFixedID(),oBrwItm:GetFixedID()}
+    jRet["message"]       := "Item " + cItem + " adicionado ao buffer do pedido " + cPed + "."
+return(jRet)
+
+static function On067IncDraftItm(cItem as character,jState as json,oBrwPed as object,oBrwItm as object) as json
+    local aItms := jState["draftItens"] as array
+    local cPed  := jState["selPed"] as character
+    local jRet  := JSONObject():New() as json
+    local nPos  := aScan(aItms,{|aI| aI[1] == cPed .and. aI[2] == cItem }) as numeric
+
+    if (jState["op"] == FWWEBEX_OP_VIEW)
+        jRet["ok"]      := .F.
+        jRet["message"] := "Modo Visualizar nao permite alterar itens."
+        return(jRet)
+    endif
+    if (nPos > 0)
+        aItms[nPos][5] += 1
+        aItms[nPos][7] := Round(aItms[nPos][5] * aItms[nPos][6],2)
+        __067RecalcDraft(jState,cPed)
+        oBrwPed:SetArray(jState["draftPedidos"])
+        oBrwItm:SetArray(__067FilterByCol(aItms,1,cPed))
+        jRet["ok"]            := .T.
+        jRet["refresh"]       := .T.
+        jRet["reloadTargets"] := {oBrwPed:GetFixedID(),oBrwItm:GetFixedID()}
+        jRet["message"]       := "Qtd do item " + cItem + " atualizada no buffer."
+    endif
+return(jRet)
+
+static function On067DelDraftItm(cItem as character,jState as json,oBrwPed as object,oBrwItm as object) as json
+    local aItms := jState["draftItens"] as array
+    local cPed  := jState["selPed"] as character
+    local jRet  := JSONObject():New() as json
+    local nPos  := aScan(aItms,{|aI| aI[1] == cPed .and. aI[2] == cItem }) as numeric
+
+    if (jState["op"] == FWWEBEX_OP_VIEW)
+        jRet["ok"]      := .F.
+        jRet["message"] := "Modo Visualizar nao permite remover itens."
+        return(jRet)
+    endif
+    if (nPos > 0)
+        aDel(aItms,nPos)
+        aSize(aItms,Len(aItms) - 1)
+        __067RecalcDraft(jState,cPed)
+        oBrwPed:SetArray(jState["draftPedidos"])
+        oBrwItm:SetArray(__067FilterByCol(aItms,1,cPed))
+        jRet["ok"]            := .T.
+        jRet["refresh"]       := .T.
+        jRet["reloadTargets"] := {oBrwPed:GetFixedID(),oBrwItm:GetFixedID()}
+        jRet["message"]       := "Item " + cItem + " removido do buffer."
+    endif
+return(jRet)
+
+static function On067CommitAll(jVals as json,jState as json,oBrwCli as object) as json
+    local aClis      := jState["clientes"] as array
+    local aDraftItms := jState["draftItens"] as array
+    local aDraftPeds := jState["draftPedidos"] as array
+    local aItms      := jState["itens"] as array
+    local aOldPeds   := Array(0) as array
+    local aPeds      := jState["pedidos"] as array
+    local cCod       := AllTrim(cValToChar(jVals["A1_COD"])) as character
+    local cEmail     := AllTrim(cValToChar(jVals["A1_EMAIL"])) as character
+    local cNome      := AllTrim(cValToChar(jVals["A1_NOME"])) as character
+    local cStat      := AllTrim(cValToChar(jVals["A1_STATUS"])) as character
+    local jRet       := JSONObject():New() as json
+    local nI         as numeric
+    local nLim       := if(ValType(jVals["A1_LC"]) == "N",jVals["A1_LC"],Val(cValToChar(jVals["A1_LC"]))) as numeric
+    local nPos       := 0 as numeric
+
+    if (Len(cNome) < 3)
+        jRet["ok"]         := .F.
+        jRet["errorField"] := "A1_NOME"
+        jRet["message"]    := "Razao Social deve ter ao menos 3 caracteres."
+        return(jRet)
+    endif
+    if (!("@" $ cEmail))
+        jRet["ok"]         := .F.
+        jRet["errorField"] := "A1_EMAIL"
+        jRet["message"]    := "Informe um e-mail valido."
+        return(jRet)
+    endif
+
+    // 1. Persiste Master (SA1)
+    if (jState["op"] == FWWEBEX_OP_UPDATE)
+        nPos := aScan(aClis,{|aR| aR[1] == jState["cliKey"] })
+        if (nPos > 0)
+            aClis[nPos] := {cCod,cNome,cEmail,nLim,cStat}
+        endif
+    else
+        if (aScan(aClis,{|aR| Upper(AllTrim(aR[1])) == Upper(cCod) }) > 0)
+            jRet["ok"]         := .F.
+            jRet["errorField"] := "A1_COD"
+            jRet["message"]    := "Cliente " + cCod + " ja cadastrado."
+            return(jRet)
+        endif
+        aAdd(aClis,{cCod,cNome,cEmail,nLim,cStat})
+    endif
+
+    // 2. Persiste atomicamente Details (SC5 + SC6) do buffer substituindo os registros do cliente
+    for nI := Len(aPeds) to 1 step -1
+        if (aPeds[nI][2] == cCod)
+            aAdd(aOldPeds,aPeds[nI][1])
+            aDel(aPeds,nI)
+            aSize(aPeds,Len(aPeds) - 1)
+        endif
+    next nI
+    for nI := Len(aItms) to 1 step -1
+        if (aScan(aOldPeds,{|cP| cP == aItms[nI][1] }) > 0)
+            aDel(aItms,nI)
+            aSize(aItms,Len(aItms) - 1)
+        endif
+    next nI
+    for nI := 1 to Len(aDraftPeds)
+        aDraftPeds[nI][2] := cCod
+        aAdd(aPeds,aClone(aDraftPeds[nI]))
+    next nI
+    for nI := 1 to Len(aDraftItms)
+        aAdd(aItms,aClone(aDraftItms[nI]))
+    next nI
+
+    oBrwCli:SetArray(aClis)
+    jRet["ok"]            := .T.
+    jRet["closeModal"]    := .T.
+    jRet["lockSubmit"]    := .T.
+    jRet["feedbackType"]  := "success"
+    jRet["reloadTargets"] := {oBrwCli:GetFixedID()}
+    jRet["message"]       := "Cliente " + cCod + " + " + AllTrim(Str(Len(aDraftPeds))) + " pedido(s) + " + AllTrim(Str(Len(aDraftItms))) + " item(ns) gravados atomicamente."
+return(jRet)
+
+static function On067CancelDraft(jState as json) as json
+    local jRet := JSONObject():New() as json
+    jState["draftPedidos"] := Array(0)
+    jState["draftItens"]   := Array(0)
+    jRet["ok"]           := .T.
+    jRet["feedbackType"] := "info"
+    jRet["message"]      := "Alteracoes no buffer descartadas (base preservada)."
+return(jRet)
+
+static function On067DeleteCli(cCod as character,jState as json,oBrwCli as object) as json
+    local aClis := jState["clientes"] as array
+    local jRet  := JSONObject():New() as json
+    local nPos  := aScan(aClis,{|aR| aR[1] == cCod }) as numeric
+    if (nPos > 0)
+        aDel(aClis,nPos)
+        aSize(aClis,Len(aClis) - 1)
+        oBrwCli:SetArray(aClis)
+        jRet["ok"]            := .T.
+        jRet["refresh"]       := .T.
+        jRet["reloadTargets"] := {oBrwCli:GetFixedID()}
+        jRet["message"]       := "Cliente " + cCod + " excluido."
+    else
+        jRet["ok"]      := .F.
+        jRet["message"] := "Cliente nao localizado."
+    endif
+return(jRet)

@@ -61,3 +61,7 @@ Todo novo exemplo adicionado em `src/fw.webex/tests/fw.webex.examples/<NNN>/` de
 | `063` | Fase 11 | `WebExNotificationCenter` (Central de Notificacoes, severidade e toasts) + `WebExBrowse` | [README](./063/README.md) | [`fw.webex.example.063.tlpp`](./063/fw.webex.example.063.tlpp) |
 - [Exemplo 064](064/README.md) — Turnover Real (`hb.bridge` + `WebExLayer`, `WebExChart`, `WebExBrowse`, `WebExBrowseLegend` e `TWebChannel`, com protecao `FindClass()`).
 - [Exemplo 065](065/README.md) — Persistência Nativa MVC (`WebExMVCAdapter`, `MPFormModel`, `WebExFormView`, `errorField` e `WebExBrowse`).
+- [Exemplo 066](066/README.md) — MVC Hierárquico 3 Níveis: Master (`SA1`) -> Detail 1 (`SC5`) -> Detail 2 / Sub-Detail (`SC6`) com menu dropdown `Acoes` fixo à direita.
+- [Exemplo 067](067/README.md) — MVC Padrao Protheus (Browse principal `SA1` + Modal transacional unificado com Master `SA1` + Grids embutidos `SC5`/`SC6`, gravacao atomica ao confirmar).
+- [Exemplo 068](068/README.md) — Laboratorio de Pictures Protheus/Clipper (`@!`, `@!S20`, `@R`, `@R!`, `@K!`, `@E`, `@EZ`, tokens `9`/`#`/`A`/`N`/`X`/`!`) com auditoria em tempo real do valor cru e `ValType` no AppServer.
+- [Exemplo 069](069/README.md) — Pedidos de Venda (estilo `MATA410`) com buffer transacional real no `MPFormModel` (`SC5MASTER` + `SC6DETAIL`), consultas F3 (`WebExLookup`) e gravacao atomica via `WebExMVCAdapter`.
