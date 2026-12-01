@@ -1,0 +1,389 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExMVCAdapter
+Adaptador de persistencia nativa MVC (MPFormModel / FWLoadModel / FWFormGridModel)
+para WebExFormView e WebExBrowse, com captura de GetErrorMessage() por campo.
+*/
+
+#include "fw.webex.totvs.features.th"
+
+namespace FWWebEx
+
+class WebExMVCAdapter from ClassBase
+
+    public data cModelSource   as character
+    public data cMainAlias     as character
+    public data nOperation     as numeric
+    public data oModel         as object
+    public data aReloadTargets as array
+
+    public method New(cModelSource as character) as object
+    public method SetModelSource(cModelSource as character) as object
+    public method GetModelSource() as character
+    public method SetModel(oModel as object) as object
+    public method GetModel() as object
+    public method SetOperation(nOperation as numeric) as object
+    public method GetOperation() as numeric
+    public method AddReloadTarget(cTargetID as character) as object
+
+    public method LoadModel(nOperation as numeric,cAlias as character,nRecNo as numeric) as logical
+    public method ActivateModel(nOperation as numeric) as logical
+    public method SyncFromModel(oFormView as object) as logical
+    public method SyncGridFromModel(oBrowse as object,cGridModelID as character,aColumns as array) as logical
+    public method SyncGridToModel(aRows as array,cGridModelID as character,aColumns as array) as logical
+    public method CommitFromForm(oFormView as object,jValues as json,aGridPayloads as array) as json
+    public method ExtractError() as json
+    public method DeActivate() as object
+    public method Clean() as object
+
+endclass
+
+method New(cModelSource) class WebExMVCAdapter
+    paramtype 1 var cModelSource as character optional default ""
+
+    _Super:New()
+    ::cModelSource   := AllTrim(cModelSource)
+    ::cMainAlias     := ""
+    ::nOperation     := FWWEBEX_OP_VIEW
+    ::aReloadTargets := Array(0)
+return(self)
+
+method SetModelSource(cModelSource) class WebExMVCAdapter
+    paramtype 1 var cModelSource as character
+    ::cModelSource := AllTrim(cModelSource)
+return(self)
+
+method GetModelSource() class WebExMVCAdapter
+return(::cModelSource)
+
+method SetModel(oModel) class WebExMVCAdapter
+    paramtype 1 var oModel as object
+    ::oModel := oModel
+return(self)
+
+method GetModel() class WebExMVCAdapter
+return(::oModel)
+
+method SetOperation(nOperation) class WebExMVCAdapter
+    paramtype 1 var nOperation as numeric
+    ::nOperation := nOperation
+return(self)
+
+method GetOperation() class WebExMVCAdapter
+return(::nOperation)
+
+method AddReloadTarget(cTargetID) class WebExMVCAdapter
+    local cClean as character
+    paramtype 1 var cTargetID as character
+    cClean := AllTrim(cTargetID)
+    if (!Empty(cClean) .and. aScan(::aReloadTargets,{|cId| cId == cClean }) == 0)
+        aAdd(::aReloadTargets,cClean)
+    endif
+return(self)
+
+method LoadModel(nOperation,cAlias,nRecNo) class WebExMVCAdapter
+    local lLoaded  := .F. as logical
+    local nOp      as numeric
+    local oError   as object
+
+    paramtype 1 var nOperation as numeric   optional default ::nOperation
+    paramtype 2 var cAlias     as character optional default ""
+    paramtype 3 var nRecNo     as numeric   optional default 0
+
+    nOp := nOperation
+    ::nOperation := nOp
+    ::cMainAlias := AllTrim(cAlias)
+
+    if (Empty(::cModelSource) .or. !FindFunction("FWLoadModel"))
+        return(.F.)
+    endif
+
+    try
+        if (!Empty(::cMainAlias) .and. Select(::cMainAlias) > 0 .and. nRecNo > 0)
+            (::cMainAlias)->(MsGoTo(nRecNo))
+        endif
+        ::DeActivate()
+        ::oModel := FWLoadModel(::cModelSource)
+        if (ValType(::oModel) == "O")
+            lLoaded := ::ActivateModel(nOp)
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        lLoaded := .F.
+        FreeObj(@oError)
+    endtry
+return(lLoaded)
+
+method ActivateModel(nOperation) class WebExMVCAdapter
+    local lActive := .F. as logical
+    local oError  as object
+
+    paramtype 1 var nOperation as numeric optional default ::nOperation
+    ::nOperation := nOperation
+
+    if (ValType(::oModel) != "O")
+        return(.F.)
+    endif
+
+    try
+        if (::oModel:IsActive())
+            ::oModel:DeActivate()
+        endif
+        ::oModel:SetOperation(::nOperation)
+        lActive := ::oModel:Activate()
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        lActive := .F.
+        FreeObj(@oError)
+    endtry
+return(lActive)
+
+method SyncFromModel(oFormView) class WebExMVCAdapter
+    local lOk := .F. as logical
+    paramtype 1 var oFormView as object
+
+    if (ValType(::oModel) != "O")
+        return(.F.)
+    endif
+
+    oFormView:SetOperation(::nOperation)
+    oFormView:SetModel(::oModel)
+    lOk := .T.
+return(lOk)
+
+method SyncGridFromModel(oBrowse,cGridModelID,aColumns) class WebExMVCAdapter
+    local aLine      as array
+    local aRows      := Array(0) as array
+    local cField     as character
+    local nCol       as numeric
+    local nCols      := 0 as numeric
+    local nLen       := 0 as numeric
+    local nLine      as numeric
+    local oError     as object
+    local oGridModel as object
+
+    paramtype 1 var oBrowse      as object
+    paramtype 2 var cGridModelID as character
+    paramtype 3 var aColumns     as array
+
+    if (ValType(::oModel) != "O")
+        return(.F.)
+    endif
+
+    try
+        oGridModel := ::oModel:GetModel(cGridModelID)
+        if (ValType(oGridModel) != "O")
+            return(.F.)
+        endif
+        nLen  := oGridModel:Length()
+        nCols := Len(aColumns)
+        for nLine := 1 to nLen
+            oGridModel:GoLine(nLine)
+            if (!oGridModel:IsDeleted())
+                aLine := Array(nCols)
+                for nCol := 1 to nCols
+                    cField := AllTrim(aColumns[nCol])
+                    aLine[nCol] := oGridModel:GetValue(cField)
+                next nCol
+                aAdd(aRows,aLine)
+            endif
+        next nLine
+        oBrowse:SetArray(aRows)
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        FreeObj(@oError)
+        return(.F.)
+    endtry
+return(.T.)
+
+method SyncGridToModel(aRows,cGridModelID,aColumns) class WebExMVCAdapter
+    local cField     as character
+    local lOk        := .T. as logical
+    local nCol       as numeric
+    local nCols      := 0 as numeric
+    local nLen       := 0 as numeric
+    local nLine      as numeric
+    local nRowCount  := 0 as numeric
+    local oError     as object
+    local oGridModel as object
+
+    paramtype 1 var aRows        as array
+    paramtype 2 var cGridModelID as character
+    paramtype 3 var aColumns     as array
+
+    if (ValType(::oModel) != "O")
+        return(.F.)
+    endif
+
+    try
+        oGridModel := ::oModel:GetModel(cGridModelID)
+        if (ValType(oGridModel) != "O")
+            return(.F.)
+        endif
+
+        nRowCount := Len(aRows)
+        nCols     := Len(aColumns)
+        nLen      := oGridModel:Length()
+
+        for nLine := 1 to nRowCount
+            if (nLine <= nLen)
+                oGridModel:GoLine(nLine)
+                if (oGridModel:IsDeleted())
+                    oGridModel:UnDeleteLine()
+                endif
+            else
+                if (oGridModel:AddLine() < nLine)
+                    lOk := .F.
+                    exit
+                endif
+            endif
+            for nCol := 1 to nCols
+                cField := AllTrim(aColumns[nCol])
+                if (!oGridModel:SetValue(cField,aRows[nLine][nCol]))
+                    lOk := .F.
+                    exit
+                endif
+            next nCol
+            if (!lOk)
+                exit
+            endif
+        next nLine
+
+        if (lOk .and. nLen > nRowCount)
+            for nLine := (nRowCount + 1) to nLen
+                oGridModel:GoLine(nLine)
+                if (!oGridModel:IsDeleted())
+                    oGridModel:DeleteLine()
+                endif
+            next nLine
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        lOk := .F.
+        FreeObj(@oError)
+    endtry
+return(lOk)
+
+method CommitFromForm(oFormView,jValues,aGridPayloads) class WebExMVCAdapter
+    local aGridItem  as array
+    local jRes       := JSONObject():New() as json
+    local lCommitted := .F. as logical
+    local nG         as numeric
+    local oError     as object
+
+    paramtype 1 var oFormView     as object
+    paramtype 2 var jValues       as json  optional
+    paramtype 3 var aGridPayloads as array optional default Array(0)
+
+    if (ValType(::oModel) != "O")
+        jRes["ok"]           := .F.
+        jRes["feedbackType"] := "danger"
+        jRes["message"]      := "Nenhum MPFormModel ativo para persistencia."
+        return(jRes)
+    endif
+
+    if (ValType(jValues) == "J")
+        oFormView:SetValues(jValues)
+    endif
+
+    try
+        for nG := 1 to Len(aGridPayloads)
+            aGridItem := aGridPayloads[nG]
+            if (ValType(aGridItem) == "A" .and. Len(aGridItem) >= 3)
+                if (!::SyncGridToModel(aGridItem[1],aGridItem[2],aGridItem[3]))
+                    FreeObj(@jRes)
+                    jRes := ::ExtractError()
+                    return(jRes)
+                endif
+            endif
+        next nG
+
+        oFormView:SetModel(::oModel)
+        FreeObj(@jRes)
+        jRes := oFormView:CommitToModel()
+        lCommitted := (ValType(jRes) == "J" .and. jRes:HasProperty("ok") .and. jRes["ok"])
+        if (lCommitted .and. Len(::aReloadTargets) > 0)
+            jRes["reloadTargets"] := aClone(::aReloadTargets)
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        jRes["ok"]           := .F.
+        jRes["feedbackType"] := "danger"
+        jRes["message"]      := "Erro ao gravar modelo MVC: " + oError:Description
+        FreeObj(@oError)
+    endtry
+return(jRes)
+
+method ExtractError() class WebExMVCAdapter
+    local aErr       as array
+    local cCode      := "" as character
+    local cField     := "" as character
+    local cForm      := "" as character
+    local cMsg       := "Validacao do modelo MVC recusada." as character
+    local cSolution  := "" as character
+    local jRes       := JSONObject():New() as json
+
+    jRes["ok"]           := .F.
+    jRes["feedbackType"] := "warning"
+
+    if (ValType(::oModel) == "O")
+        aErr := ::oModel:GetErrorMessage()
+        if (ValType(aErr) == "A")
+            if (Len(aErr) >= 1)
+                cForm := AllTrim(cValToChar(aErr[1]))
+            endif
+            if (Len(aErr) >= 2)
+                cField := AllTrim(cValToChar(aErr[2]))
+            endif
+            if (Empty(cField) .and. Len(aErr) >= 4)
+                cField := AllTrim(cValToChar(aErr[4]))
+            endif
+            if (Len(aErr) >= 5)
+                cCode := AllTrim(cValToChar(aErr[5]))
+            endif
+            if (Len(aErr) >= 6 .and. !Empty(AllTrim(cValToChar(aErr[6]))))
+                cMsg := AllTrim(cValToChar(aErr[6]))
+            endif
+            if (Len(aErr) >= 7 .and. !Empty(AllTrim(cValToChar(aErr[7]))))
+                cSolution := AllTrim(cValToChar(aErr[7]))
+                cMsg += " (" + cSolution + ")"
+            endif
+        endif
+    endif
+
+    jRes["message"]       := cMsg
+    jRes["errorForm"]     := cForm
+    jRes["errorField"]    := cField
+    jRes["errorCode"]     := cCode
+    jRes["errorSolution"] := cSolution
+return(jRes)
+
+method DeActivate() class WebExMVCAdapter
+    local oError as object
+    if (ValType(::oModel) == "O")
+        try
+            if (::oModel:IsActive())
+                ::oModel:DeActivate()
+            endif
+            ::oModel:Destroy()
+        catch oError
+            if (ValType(oError) == "O")
+                FreeObj(@oError)
+            endif
+        endtry
+        FreeObj(@::oModel)
+    endif
+return(self)
+
+method Clean() class WebExMVCAdapter
+    ::DeActivate()
+    FWFreeArray(@::aReloadTargets)
+    _Super:Clean()
+return(self)

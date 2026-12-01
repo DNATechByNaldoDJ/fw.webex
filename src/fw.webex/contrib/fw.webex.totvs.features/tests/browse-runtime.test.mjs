@@ -2312,3 +2312,96 @@ test("Notifications.triggerAction envia FWWEBEX_NOTIFY_ACTION e atualiza nao lid
     assert.equal(badgeEl.textContent, "0");
     assert.deepEqual(reloaded, ["brw_ntf"]);
 });
+
+test("FormView.submit destaca errorField com is-invalid e limpa erro quando ok=true", async () => {
+    const classListMap = new Map();
+    function makeClassList() {
+        const set = new Set();
+        return {
+            add: (c) => set.add(c),
+            remove: (c) => set.delete(c),
+            contains: (c) => set.has(c)
+        };
+    }
+    const fbEmail = { textContent: "" };
+    const emailInput = {
+        id: "fv65_A1_EMAIL",
+        value: "invalido",
+        focused: false,
+        classList: makeClassList(),
+        getAttribute: (k) => (k === "data-fwwebex-fv-field" ? "A1_EMAIL" : (k === "data-fwwebex-fv-type" ? "C" : "")),
+        focus: () => { emailInput.focused = true; }
+    };
+    const fbDiv = { innerHTML: "" };
+    let clickHandler = null;
+    const submitBtn = {
+        addEventListener: (ev, fn) => { if (ev === "click") clickHandler = fn; }
+    };
+    const hostEl = {
+        id: "fv65",
+        __fwwebexFvBound: false,
+        querySelectorAll: (sel) => {
+            if (sel === "[data-fwwebex-fv-valid=\"true\"]" || sel === "[data-fwwebex-fv-field][required]") return [];
+            if (sel === "[data-fwwebex-fv-field]") return [emailInput];
+            if (sel === "[data-fwwebex-fv-field].is-invalid") return emailInput.classList.contains("is-invalid") ? [emailInput] : [];
+            return [];
+        },
+        querySelector: (sel) => {
+            if (sel === '[data-fwwebex-fv-submit="fv65"]') return submitBtn;
+            if (sel === '[data-fwwebex-fv-field="A1_EMAIL"]') return emailInput;
+            return null;
+        }
+    };
+    let nextReply = {
+        ok: false,
+        errorField: "A1_EMAIL",
+        feedbackType: "warning",
+        message: "Informe um e-mail valido."
+    };
+    const listeners = new Set();
+    const docMock = {
+        getElementById: (id) => {
+            if (id === "fv65") return hostEl;
+            if (id === "fv65_A1_EMAIL_fb") return fbEmail;
+            if (id === "fv65_feedback") return fbDiv;
+            return null;
+        }
+    };
+    const windowObj = {
+        document: docMock,
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs: (fn) => {
+                    listeners.add(fn);
+                    return () => listeners.delete(fn);
+                },
+                send: (evt, raw) => {
+                    const req = JSON.parse(raw);
+                    const payload = Object.assign({ id: req.id }, nextReply);
+                    queueMicrotask(() => {
+                        for (const fn of [...listeners]) fn("FWWEBEX_FORMVIEW_SUBMIT_RESULT", JSON.stringify(payload));
+                    });
+                    return Promise.resolve();
+                }
+            }
+        }
+    };
+    vm.runInNewContext(formViewRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: docMock, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON
+    });
+    assert.equal(windowObj.FWWebEx.FormView.bind("fv65"), true);
+    assert.equal(typeof clickHandler, "function");
+
+    await clickHandler();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(emailInput.classList.contains("is-invalid"), true);
+    assert.equal(emailInput.focused, true);
+    assert.equal(fbEmail.textContent, "Informe um e-mail valido.");
+
+    nextReply = { ok: true, feedbackType: "success", message: "Gravado com sucesso." };
+    await clickHandler();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(emailInput.classList.contains("is-invalid"), false);
+    assert.equal(fbEmail.textContent, "");
+});

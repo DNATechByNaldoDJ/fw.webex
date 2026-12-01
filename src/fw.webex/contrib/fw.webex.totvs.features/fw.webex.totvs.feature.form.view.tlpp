@@ -353,6 +353,10 @@ return(.T.)
 method CommitToModel() class WebExFormView
     local aErr as array
     local aFields as array
+    local cErrCode := "" as character
+    local cErrField := "" as character
+    local cErrForm := "" as character
+    local cErrSol := "" as character
     local cFieldID as character
     local cLinkID as character
     local cMsg := "" as character
@@ -394,7 +398,30 @@ method CommitToModel() class WebExFormView
         else
             lOk  := .F.
             aErr := ::oModel:GetErrorMessage()
-            cMsg := if(ValType(aErr) == "A" .and. Len(aErr) >= 6,AllTrim(cValToChar(aErr[6])),"Validacao do modelo MVC recusada.")
+            if (ValType(aErr) == "A")
+                if (Len(aErr) >= 1)
+                    cErrForm := AllTrim(cValToChar(aErr[1]))
+                endif
+                if (Len(aErr) >= 2)
+                    cErrField := AllTrim(cValToChar(aErr[2]))
+                endif
+                if (Empty(cErrField) .and. Len(aErr) >= 4)
+                    cErrField := AllTrim(cValToChar(aErr[4]))
+                endif
+                if (Len(aErr) >= 5)
+                    cErrCode := AllTrim(cValToChar(aErr[5]))
+                endif
+                if (Len(aErr) >= 6 .and. !Empty(AllTrim(cValToChar(aErr[6]))))
+                    cMsg := AllTrim(cValToChar(aErr[6]))
+                endif
+                if (Len(aErr) >= 7 .and. !Empty(AllTrim(cValToChar(aErr[7]))))
+                    cErrSol := AllTrim(cValToChar(aErr[7]))
+                    cMsg += " (" + cErrSol + ")"
+                endif
+            endif
+            if (Empty(cMsg))
+                cMsg := "Validacao do modelo MVC recusada."
+            endif
         endif
     catch oError
         WebExBrowseDispatcher():LogError(ProcName(0),oError)
@@ -408,6 +435,12 @@ method CommitToModel() class WebExFormView
     jRes["ok"]           := lOk
     jRes["feedbackType"] := if(lOk,"success","warning")
     jRes["message"]      := cMsg
+    if (!lOk .and. !Empty(cErrField))
+        jRes["errorField"]    := cErrField
+        jRes["errorForm"]     := cErrForm
+        jRes["errorCode"]     := cErrCode
+        jRes["errorSolution"] := cErrSol
+    endif
 return(jRes)
 
 method SetOperation(nOperation) class WebExFormView
@@ -1389,6 +1422,19 @@ method __RuntimeScript() class WebExFormView
                     values: values
                 }).then(function (res) {
                     const msg = res && (res.message || res.error);
+                    if (res && res.ok) {
+                        host.querySelectorAll('[data-fwwebex-fv-field].is-invalid').forEach(function (badEl) {
+                            badEl.classList.remove('is-invalid');
+                            const fb = root.document && root.document.getElementById ? root.document.getElementById(badEl.id + '_fb') : null;
+                            if (fb) fb.textContent = '';
+                        });
+                    } else if (res && res.errorField) {
+                        const targetEl = host.querySelector('[data-fwwebex-fv-field="' + String(res.errorField) + '"]');
+                        if (targetEl) {
+                            applyFieldValidation(targetEl, false, msg || 'Valor invalido.');
+                            if (typeof targetEl.focus === 'function') targetEl.focus();
+                        }
+                    }
                     if (msg) {
                         showFeedback(formId, msg, res.feedbackType || (res.ok ? 'success' : (res.error ? 'danger' : 'warning')));
                     }
