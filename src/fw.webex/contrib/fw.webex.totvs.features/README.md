@@ -32,7 +32,7 @@ Portabilidade Web das classes de visualização e BI do TOTVS Protheus (`FWBrows
   - `WebExSignature` (`../../core/component/fw.webex.signature.tlpp`): quadro `<canvas>` HTML5 100% offline (mouse/caneta/toque), validação contra envio vazio e envio de PNG Base64 via `TWebChannel` — [Exemplo 060](../../tests/fw.webex.examples/060/README.md).
 
 - **Fase 12 — Persistência Nativa MVC:**
-  - `WebExMVCAdapter` (`fw.webex.totvs.feature.mvc.adapter.tlpp`) e `WebExFormView` (`fw.webex.totvs.feature.form.view.tlpp`): carga via `FWLoadModel`, sincronização Master + `FWFormGridModel`, captura estruturada de `GetErrorMessage()` com destaque automático de `errorField` (`is-invalid`) e recarga via `TWebChannel` — [Exemplo 065](../../tests/fw.webex.examples/065/README.md).
+  - `WebExMVCAdapter` (`fw.webex.totvs.feature.mvc.adapter.tlpp`) e `WebExFormView` (`fw.webex.totvs.feature.form.view.tlpp`): carga via `FWLoadModel`, sincronização Master + `FWFormGridModel`, captura estruturada de `GetErrorMessage()` com destaque automático de `errorField` (`is-invalid`) e recarga via `TWebChannel` — [Exemplo 065](../../tests/fw.webex.examples/065/README.md) e [Exemplo 066 (Master -> Detail -> Sub-Detail)](../../tests/fw.webex.examples/066/README.md), [Exemplo 067 (Padrao Protheus: Browse Principal + Modal Transacional Master/Details)](../../tests/fw.webex.examples/067/README.md) e [Exemplo 068 (Laboratorio de Pictures Protheus/Clipper)](../../tests/fw.webex.examples/068/README.md) e [Exemplo 069 (Pedidos de Venda MATA410 com Buffer Real no MPFormModel)](../../tests/fw.webex.examples/069/README.md).
 - **Fase 11 — Produtividade & Comunicação Corporativa (`core/component/`):**
   - `WebExCommandPalette` (`../../core/component/fw.webex.commandpalette.tlpp`): paleta de comandos global (`Ctrl+K`) com filtro *fuzzy*, navegação por teclado, histórico recente e execução via `TWebChannel` — [Exemplo 061](../../tests/fw.webex.examples/061/README.md).
   - `WebExRichEditor` (`../../core/component/fw.webex.richeditor.tlpp`): editor HTML/Rich Text offline (`TSimpleEditor`/`TMultiGet` Web) com variáveis dinâmicas `{{campo}}`, modelos prontos e sanitização HTML — [Exemplo 062](../../tests/fw.webex.examples/062/README.md).
@@ -40,7 +40,7 @@ Portabilidade Web das classes de visualização e BI do TOTVS Protheus (`FWBrows
 
 ## Auditoria & Testes Automatizados (Node.js)
 
-Execute o validador completo do repositório (checagens estáticas + 83 testes de contrato):
+Execute o validador completo do repositório (checagens estáticas + 103 testes de contrato):
 
 ```bash
 node scripts/check-fwwebex.mjs

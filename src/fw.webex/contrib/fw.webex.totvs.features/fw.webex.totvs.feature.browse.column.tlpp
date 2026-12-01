@@ -22,6 +22,7 @@ class WebExBrowseColumn from ClassBase
     public data bValid       as codeblock
 
     public data cField       as character
+    public data cLookUp      as character
     public data cTitle       as character
     public data cType        as character
     public data cOrderField  as character
@@ -80,6 +81,9 @@ class WebExBrowseColumn from ClassBase
     public method SetEdit(lEdit as logical) as object
     public method GetEdit() as logical
 
+    public method SetLookUp(cLookUp as character) as object
+    public method GetLookUp() as character
+
     public method SetImage(lImage as logical) as object
     public method IsImage() as logical
 
@@ -119,6 +123,7 @@ method New(cTitle,xData,cType,xPicture,nAlign,nSize,nDecimal) class WebExBrowseC
     ::nSize        := nSize
     ::nDecimal     := nDecimal
     ::cField       := ""
+    ::cLookUp      := ""
     ::cOrderField  := ""
 
     ::lEdit        := .F.
@@ -277,6 +282,14 @@ return(self)
 method GetEdit() class WebExBrowseColumn
 return(::lEdit)
 
+method SetLookUp(cLookUp) class WebExBrowseColumn
+    paramtype 1 var cLookUp as character
+    ::cLookUp := Upper(AllTrim(cLookUp))
+return(self)
+
+method GetLookUp() class WebExBrowseColumn
+return(::cLookUp)
+
 method SetImage(lImage) class WebExBrowseColumn
     paramtype 1 var lImage as logical
     ::lImage := lImage
@@ -345,6 +358,16 @@ method FormatValue(xRawValue) class WebExBrowseColumn
 
     if (!Empty(cPicture))
         xFormatted := AllTrim(Transform(xRawValue,cPicture))
+        if (cType == "N" .and. ("*" $ xFormatted))
+            if (::nDecimal > 0)
+                xFormatted := AllTrim(Transform(xRawValue,"@E 999,999,999,999,999." + Replicate("9",::nDecimal)))
+            else
+                xFormatted := AllTrim(Transform(xRawValue,"@E 999,999,999,999,999"))
+            endif
+            if ("*" $ xFormatted)
+                xFormatted := AllTrim(Str(xRawValue,24,::nDecimal))
+            endif
+        endif
     else
         do case
             case (cType == "C")

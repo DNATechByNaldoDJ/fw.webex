@@ -85,11 +85,11 @@ static procedure FWWebExExample065Run()
         oStruct:AddField("A1_COD",    "01","Codigo",       "Codigo do Cliente",  {},"C","@!",            NIL,"",.T.,"CADASTRO","GRP_ID", {},0,"",.F.,3)
         oStruct:AddField("A1_NOME",   "02","Razao Social", "Nome / Razao Social",{},"C","@!",            NIL,"",.T.,"CADASTRO","GRP_ID", {},0,"",.F.,6)
         oStruct:AddField("A1_STATUS", "03","Status",       "Situacao Cadastral", {},"C","",              NIL,"",.T.,"CADASTRO","GRP_ID", {"ATIVO=Ativo","PENDENTE=Pendente","BLOQ=Bloqueado"},0,"",.F.,3)
-        oStruct:AddField("A1_EMAIL",  "04","E-mail",       "E-mail Corporativo", {},"C","",              NIL,"",.T.,"CADASTRO","GRP_ID", {},0,"",.F.,6)
-        oStruct:AddField("A1_LC",     "05","Limite Cred.", "Limite de Credito",  {},"N","@E 999,999.99", NIL,"",.T.,"CREDITO", "GRP_FIN",{},0,"",.F.,4)
-        oStruct:AddField("A1_OBS",    "06","Observacoes",  "Observacoes MVC",    {},"M","",              NIL,"",.F.,"CREDITO", "GRP_FIN",{},0,"",.F.,12)
+        oStruct:AddField("A1_EMAIL",  "04","E-mail",       "E-mail Corporativo", {},"C","",              NIL,"",.T.,"CADASTRO","GRP_ID", {},0,"",.F.,7)
+        oStruct:AddField("A1_LC",     "05","Limite Cred.", "Limite de Credito",  {},"N","@E 999,999,999,999.99", NIL,"",.T.,"CADASTRO","GRP_ID", {},0,"",.F.,5)
+        oStruct:AddField("A1_OBS",    "06","Observacoes",  "Observacoes MVC",    {},"M","",              NIL,"",.T.,"CREDITO", "GRP_FIN",{},0,"",.F.,12)
 
-        oBrowse := WebExBrowse():New("Clientes MVC (Simulacao Fiel + Ponte WebExMVCAdapter)")
+        oBrowse := WebExFormBrowse():New("Clientes MVC (Simulacao Fiel + Ponte WebExMVCAdapter)")
         oBrowse:SetDataArray()
         oBrowse:SetArray(aRegistros)
         oBrowse:SetPageLength(5)
@@ -100,8 +100,15 @@ static procedure FWWebExExample065Run()
         oBrowse:AddColumn({"Codigo",       {|oB,aR| aR[1] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
         oBrowse:AddColumn({"Razao Social", {|oB,aR| aR[2] },"C","@!",            FWWEBEX_BROWSE_ALIGN_LEFT,  32,0})
         oBrowse:AddColumn({"E-mail",       {|oB,aR| aR[3] },"C","",              FWWEBEX_BROWSE_ALIGN_LEFT,  28,0})
-        oBrowse:AddColumn({"Limite Cred.", {|oB,aR| aR[4] },"N","@E 999,999.99", FWWEBEX_BROWSE_ALIGN_RIGHT, 14,2})
+        oBrowse:AddColumn({"Limite Cred.", {|oB,aR| aR[4] },"N","@E 999,999,999,999.99", FWWEBEX_BROWSE_ALIGN_RIGHT, 14,2})
         oBrowse:AddColumn({"Status",       {|oB,aR| aR[5] },"C","@!",            FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
+        oBrowse:AddSeekOrder("Por Razao Social","col_2",1)
+        oBrowse:AddSeekOrder("Por Codigo",      "col_1",2)
+        oBrowse:AddSeekOrder("Por E-mail",      "col_3",3)
+        oBrowse:AddFilter("Somente Ativos",     {|oB,aR| aR[5] == "ATIVO" },    .F.)
+        oBrowse:AddFilter("Pendentes",          {|oB,aR| aR[5] == "PENDENTE" }, .F.)
+        oBrowse:AddFilter("Bloqueados",         {|oB,aR| aR[5] == "BLOQ" },     .F.)
+        oBrowse:AddFilter("Limite > R$ 50.000", {|oB,aR| aR[4] > 50000 },       .F.)
 
         oAdapter:AddReloadTarget(oBrowse:GetFixedID())
 
@@ -110,13 +117,15 @@ static procedure FWWebExExample065Run()
         oFormView:SetModalDismiss(.T.)
         oFormView:SetFeedbackMode("HEADER")
         oFormView:AddField("VIEW_SA1",oStruct,"SA1MASTER")
+        oFormView:SetFieldValid("A1_STATUS",{|oFV,cFld,xVal| OnMvc065StatusValid(xVal,oAdapter) })
         oFormView:SetCommitAction({|oFV,jVals,nOp| OnMvc065Commit(oFV,jVals,jState,oBrowse,oAdapter) })
         oFormView:Activate()
 
-        oBrowse:AddButton("Incluir (MVC)",{|oB| OnMvc065Open(0,FWWEBEX_OP_INSERT,jState,oFormView,cModalID) },"","btn btn-sm btn-success")
-        oBrowse:AddRowAction("Alterar",{|oB,nKey,aRow| OnMvc065Open(nKey,FWWEBEX_OP_UPDATE,jState,oFormView,cModalID) },"","btn btn-sm btn-outline-primary")
+        oBrowse:AddButton("Incluir (MVC)",{|oB| OnMvc065Open(0,FWWEBEX_OP_INSERT,jState,oFormView,cModalID,oAdapter) },"","btn btn-sm btn-success")
+        oBrowse:AddRowAction("Visualizar",{|oB,nKey,aRow| OnMvc065Open(nKey,FWWEBEX_OP_VIEW,jState,oFormView,cModalID,oAdapter) },"","btn btn-sm btn-outline-secondary")
+        oBrowse:AddRowAction("Alterar",{|oB,nKey,aRow| OnMvc065Open(nKey,FWWEBEX_OP_UPDATE,jState,oFormView,cModalID,oAdapter) },"","btn btn-sm btn-outline-primary")
         oBrowse:AddRowAction("Excluir",{|oB,nKey,aRow| OnMvc065Delete(nKey,aRow,jState,oBrowse) },"","btn btn-sm btn-outline-danger")
-        oBrowse:SetDoubleClick({|oB,nKey,aRow| OnMvc065Open(nKey,FWWEBEX_OP_UPDATE,jState,oFormView,cModalID) })
+        oBrowse:SetDoubleClick({|oB,nKey,aRow| OnMvc065Open(nKey,FWWEBEX_OP_UPDATE,jState,oFormView,cModalID,oAdapter) })
         oBrowse:Activate()
 
         oModal := WebExModal():New(cModalID,"Cadastro MVC (WebExFormView + WebExMVCAdapter)","lg",.T.,.T.)
@@ -176,25 +185,29 @@ static procedure FWWebExExample065Run()
     WebFileTools():ObliterateFWWebExTmpFiles(.T.)
 return
 
-static function OnMvc065Open(nKey as numeric,nOp as numeric,jState as json,oFormView as object,cModalID as character) as json
-    local aRow   as array
-    local aRows  := jState["rows"] as array
-    local jRet   := JSONObject():New() as json
-    local jVals  := JSONObject():New() as json
-    local cTitle := "Incluir Registro (MVC)" as character
+static function OnMvc065Open(nKey as numeric,nOp as numeric,jState as json,oFormView as object,cModalID as character,oAdapter as object) as json
+    local aRow    as array
+    local aRows   := jState["rows"] as array
+    local cTitle  := "Incluir Registro (MVC)" as character
+    local jRet    := JSONObject():New() as json
+    local jStates := JSONObject():New() as json
+    local jVals   := JSONObject():New() as json
 
     jState["op"]        := nOp
     jState["editIndex"] := nKey
 
-    if (nOp == FWWEBEX_OP_UPDATE .and. nKey >= 1 .and. nKey <= Len(aRows))
+    if ((nOp == FWWEBEX_OP_UPDATE .or. nOp == FWWEBEX_OP_VIEW) .and. nKey >= 1 .and. nKey <= Len(aRows))
         aRow   := aRows[nKey]
-        cTitle := "Alterar Registro (" + aRow[1] + ")"
+        cTitle := if(nOp == FWWEBEX_OP_VIEW,"Visualizar Registro (","Alterar Registro (") + aRow[1] + ")"
         jVals["A1_COD"]    := aRow[1]
         jVals["A1_NOME"]   := aRow[2]
         jVals["A1_EMAIL"]  := aRow[3]
         jVals["A1_LC"]     := aRow[4]
         jVals["A1_STATUS"] := aRow[5]
         jVals["A1_OBS"]    := aRow[6]
+        // Controller: protege chave primaria na alteracao e respeita bloqueio de limite
+        oAdapter:SetFieldState(@jStates,"A1_COD",.T.,.T.)
+        oAdapter:SetFieldState(@jStates,"A1_LC",.T.,(nOp == FWWEBEX_OP_VIEW .or. aRow[5] == "BLOQ"))
     else
         jVals["A1_COD"]    := "CLI" + StrZero(Len(aRows) + 1,3)
         jVals["A1_NOME"]   := ""
@@ -202,16 +215,37 @@ static function OnMvc065Open(nKey as numeric,nOp as numeric,jState as json,oForm
         jVals["A1_LC"]     := 10000.00
         jVals["A1_STATUS"] := "ATIVO"
         jVals["A1_OBS"]    := ""
+        oAdapter:SetFieldState(@jStates,"A1_COD",.T.,.F.)
+        oAdapter:SetFieldState(@jStates,"A1_LC",.T.,.F.)
     endif
 
     oFormView:SetOperation(nOp)
     oFormView:SetValues(jVals)
 
-    jRet["ok"]         := .T.
-    jRet["openModal"]  := cModalID
-    jRet["modalTitle"] := cTitle
-    jRet["formId"]     := oFormView:GetFixedID()
-    jRet["formValues"] := jVals
+    jRet["ok"]            := .T.
+    jRet["openModal"]     := cModalID
+    jRet["modalTitle"]    := cTitle
+    jRet["formId"]        := oFormView:GetFixedID()
+    jRet["formOperation"] := nOp
+    jRet["formValues"]    := jVals
+    jRet["fieldStates"]   := jStates
+return(jRet)
+
+static function OnMvc065StatusValid(xVal as variant,oAdapter as object) as json
+    local cStatus := Upper(AllTrim(cValToChar(xVal))) as character
+    local jRet    := JSONObject():New() as json
+    local jStates := JSONObject():New() as json
+
+    jRet["valid"] := .T.
+    if (cStatus == "BLOQ")
+        oAdapter:SetFieldState(@jStates,"A1_LC",.T.,.T.)
+        oAdapter:SetFieldState(@jStates,"A1_OBS",.T.,.F.,.T.)
+        jRet["message"] := "Cliente bloqueado: limite travado e observacao obrigatoria."
+    else
+        oAdapter:SetFieldState(@jStates,"A1_LC",.T.,.F.)
+        oAdapter:SetFieldState(@jStates,"A1_OBS",.T.,.F.,.F.)
+    endif
+    jRet["fieldStates"] := jStates
 return(jRet)
 
 static function OnMvc065Commit(oFormView as object,jVals as json,jState as json,oBrowse as object,oAdapter as object) as json
@@ -269,8 +303,20 @@ static function OnMvc065Commit(oFormView as object,jVals as json,jState as json,
         aRows[nIdx] := {cCod,cNome,cEmail,nLim,cStat,cObs}
         jRet["message"] := "Registro " + cCod + " alterado via contrato MVC com sucesso."
     else
+        if (aScan(aRows,{|aR| Upper(AllTrim(aR[1])) == Upper(cCod) }) > 0)
+            jRet["ok"]           := .F.
+            jRet["feedbackType"] := "warning"
+            jRet["errorField"]   := "A1_COD"
+            jRet["errorCode"]    := "MVC_CHAVE_DUPLICADA"
+            jRet["message"]      := "Codigo " + cCod + " ja cadastrado. Use Alterar ou Excluir."
+            return(jRet)
+        endif
         aAdd(aRows,{cCod,cNome,cEmail,nLim,cStat,cObs})
-        jRet["message"] := "Registro " + cCod + " incluido via contrato MVC com sucesso."
+        jState["op"]        := FWWEBEX_OP_UPDATE
+        jState["editIndex"] := Len(aRows)
+        jRet["closeModal"]  := .T.
+        jRet["lockSubmit"]  := .T.
+        jRet["message"]     := "Registro " + cCod + " incluido via contrato MVC com sucesso."
     endif
 
     oBrowse:SetArray(aRows)

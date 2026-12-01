@@ -39,8 +39,9 @@ class WebExMVCAdapter from ClassBase
     public method SyncGridFromModel(oBrowse as object,cGridModelID as character,aColumns as array) as logical
     public method SyncGridToModel(aRows as array,cGridModelID as character,aColumns as array) as logical
     public method CommitFromForm(oFormView as object,jValues as json,aGridPayloads as array) as json
+    public method SetFieldState(jStates as json,cFieldID as character,lVisible as logical,lReadOnly as logical,lRequired as logical,xValue as variant) as json
     public method ExtractError() as json
-    public method DeActivate() as object
+    public method DeActivate(lDestroy as logical) as object
     public method Clean() as object
 
 endclass
@@ -289,6 +290,8 @@ method CommitFromForm(oFormView,jValues,aGridPayloads) class WebExMVCAdapter
         return(jRes)
     endif
 
+    // Associa o MPFormModel SEM sobrescrever os valores recebidos do formulario
+    oFormView:SetModel(::oModel,.F.)
     if (ValType(jValues) == "J")
         oFormView:SetValues(jValues)
     endif
@@ -305,7 +308,6 @@ method CommitFromForm(oFormView,jValues,aGridPayloads) class WebExMVCAdapter
             endif
         next nG
 
-        oFormView:SetModel(::oModel)
         FreeObj(@jRes)
         jRes := oFormView:CommitToModel()
         lCommitted := (ValType(jRes) == "J" .and. jRes:HasProperty("ok") .and. jRes["ok"])
@@ -320,6 +322,34 @@ method CommitFromForm(oFormView,jValues,aGridPayloads) class WebExMVCAdapter
         FreeObj(@oError)
     endtry
 return(jRes)
+
+method SetFieldState(jStates,cFieldID,lVisible,lReadOnly,lRequired,xValue) class WebExMVCAdapter
+    local cKey   as character
+    local jItem  := JSONObject():New() as json
+    local jOut   as json
+
+    paramtype 1 var jStates   as json      optional
+    paramtype 2 var cFieldID  as character
+    paramtype 3 var lVisible  as logical   optional
+    paramtype 4 var lReadOnly as logical   optional
+    paramtype 5 var lRequired as logical   optional
+
+    jOut := if(ValType(jStates) == "J",jStates,JSONObject():New())
+    cKey := Upper(AllTrim(cFieldID))
+    if (ValType(lVisible) == "L")
+        jItem["visible"] := lVisible
+    endif
+    if (ValType(lReadOnly) == "L")
+        jItem["readonly"] := lReadOnly
+    endif
+    if (ValType(lRequired) == "L")
+        jItem["required"] := lRequired
+    endif
+    if (ValType(xValue) != "U")
+        jItem["value"] := xValue
+    endif
+    jOut[cKey] := jItem
+return(jOut)
 
 method ExtractError() class WebExMVCAdapter
     local aErr       as array
@@ -365,25 +395,29 @@ method ExtractError() class WebExMVCAdapter
     jRes["errorSolution"] := cSolution
 return(jRes)
 
-method DeActivate() class WebExMVCAdapter
+method DeActivate(lDestroy) class WebExMVCAdapter
     local oError as object
+    paramtype 1 var lDestroy as logical optional default .F.
     if (ValType(::oModel) == "O")
         try
             if (::oModel:IsActive())
                 ::oModel:DeActivate()
             endif
-            ::oModel:Destroy()
+            if (lDestroy)
+                ::oModel:Destroy()
+            endif
         catch oError
             if (ValType(oError) == "O")
                 FreeObj(@oError)
             endif
         endtry
-        FreeObj(@::oModel)
+        if (lDestroy)
+            FreeObj(@::oModel)
+        endif
     endif
 return(self)
 
 method Clean() class WebExMVCAdapter
-    ::DeActivate()
+    ::DeActivate(.T.)
     FWFreeArray(@::aReloadTargets)
-    _Super:Clean()
 return(self)

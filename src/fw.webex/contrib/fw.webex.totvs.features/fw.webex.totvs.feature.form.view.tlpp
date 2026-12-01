@@ -208,6 +208,7 @@ class WebExFormView from WebExControl
     public data aFieldViews   as array
     public data aFolders      as array
     public data aGrids        as array
+    public data aIncrementFields as array
     public data aUserButtons  as array
 
     public data bCancelAction as codeblock
@@ -219,6 +220,7 @@ class WebExFormView from WebExControl
     public data jFieldValids  as json
     public data jValues       as json
 
+    public data lCollapsible  as logical
     public data lModalDismiss as logical
     public data nOperation    as numeric
     public data oModel        as object
@@ -238,7 +240,7 @@ class WebExFormView from WebExControl
 
     public method SetDescription(cDescription as character) as object
     public method GetDescription() as character
-    public method SetModel(oModel as object) as object
+    public method SetModel(oModel as object,lSync as logical) as object
     public method GetModel() as object
     public method SyncFromModel() as logical
     public method CommitToModel() as json
@@ -246,10 +248,14 @@ class WebExFormView from WebExControl
     public method GetOperation() as numeric
     public method SetFeedbackMode(cMode as character) as object
     public method SetModalDismiss(lDismiss as logical) as object
+    public method SetCollapsible(lCollapsible as logical) as object
+    public method IsCollapsible() as logical
 
     // API compativel com FWFormView
     public method AddField(cViewID as character,oStruct as object,cLinkID as character,bValid as codeblock) as object
     public method AddGrid(cViewID as character,oBrowse as object,cTitle as character) as object
+    public method AddIncrementField(cViewID as character,cFieldID as character) as object
+    public method GetIncrementField(cViewID as character) as character
     public method CreateFolder(cIdFolder as character,cIDOwner as character) as object
     public method AddSheet(cIdFolder as character,cIDSheet as character,cTitulo as character) as object
     public method CreateHorizontalBox(cID as character,nPercHeight as numeric,cIDOwner as character) as object
@@ -282,12 +288,14 @@ method New(cDescription) class WebExFormView
 
     ::aFieldViews   := Array(0)
     ::aFolders      := Array(0)
-    ::aGrids        := Array(0)
+    ::aGrids           := Array(0)
+    ::aIncrementFields := Array(0)
     ::aUserButtons  := Array(0)
     ::cDescription  := cDescription
     ::cFeedbackMode := "HEADER"
     ::jFieldValids  := JSONObject():New()
     ::jValues       := JSONObject():New()
+    ::lCollapsible  := .T.
     ::lModalDismiss := .F.
     ::nOperation    := FWWEBEX_OP_UPDATE
 
@@ -304,10 +312,13 @@ method GetDescription() class WebExFormView
 return(::cDescription)
 
 
-method SetModel(oModel) class WebExFormView
+method SetModel(oModel,lSync) class WebExFormView
     paramtype 1 var oModel as object
+    paramtype 2 var lSync  as logical optional default .T.
     ::oModel := oModel
-    ::SyncFromModel()
+    if (lSync)
+        ::SyncFromModel()
+    endif
 return(self)
 
 method GetModel() class WebExFormView
@@ -363,11 +374,15 @@ method CommitToModel() class WebExFormView
     local jFld as json
     local jRes := JSONObject():New() as json
     local lOk := .T. as logical
+    local lCanSet as logical
+    local lChanged as logical
     local nI as numeric
     local nJ as numeric
     local oError as object
     local oStruct as object
     local oSubModel as object
+    local xCurVal as variant
+    local xNewVal as variant
 
     if (ValType(::oModel) != "O")
         jRes["ok"] := .F.
@@ -386,13 +401,40 @@ method CommitToModel() class WebExFormView
                     jFld     := ::__NormalizeField(aFields[nJ])
                     cFieldID := jFld["id"]
                     if (::jValues:HasProperty(cFieldID) .and. jFld["canChange"])
-                        oSubModel:SetValue(cFieldID,::jValues[cFieldID])
+                        lCanSet := .T.
+                        try
+                            lCanSet := oSubModel:CanSetValue(cFieldID)
+                        catch oError
+                            lCanSet := .T.
+                            if (ValType(oError) == "O")
+                                FreeObj(@oError)
+                            endif
+                        endtry
+                        if (!lCanSet)
+                            loop
+                        endif
+                        xNewVal := ::jValues[cFieldID]
+                        xCurVal := oSubModel:GetValue(cFieldID)
+                        if (ValType(xCurVal) == "C" .and. ValType(xNewVal) == "C")
+                            lChanged := (AllTrim(xCurVal) != AllTrim(xNewVal))
+                        else
+                            lChanged := (xCurVal != xNewVal)
+                        endif
+                        if (lChanged)
+                            if (!oSubModel:SetValue(cFieldID,xNewVal))
+                                lOk := .F.
+                                exit
+                            endif
+                        endif
                     endif
                 next nJ
             endif
+            if (!lOk)
+                exit
+            endif
         next nI
 
-        if (::oModel:VldData())
+        if (lOk .and. ::oModel:VldData())
             lOk := ::oModel:CommitData()
             cMsg := if(lOk,"Modelo MVC gravado com sucesso.","Falha ao gravar o modelo MVC.")
         else
@@ -456,6 +498,14 @@ method SetModalDismiss(lDismiss) class WebExFormView
     ::lModalDismiss := lDismiss
 return(self)
 
+method SetCollapsible(lCollapsible) class WebExFormView
+    paramtype 1 var lCollapsible as logical
+    ::lCollapsible := lCollapsible
+return(self)
+
+method IsCollapsible() class WebExFormView
+return(::lCollapsible)
+
 method SetFeedbackMode(cMode) class WebExFormView
     local cNorm as character
     paramtype 1 var cMode as character
@@ -479,6 +529,20 @@ method AddGrid(cViewID,oBrowse,cTitle) class WebExFormView
     paramtype 3 var cTitle  as character optional default ""
     aAdd(::aGrids,{Upper(AllTrim(cViewID)),oBrowse,cTitle})
 return(self)
+
+method AddIncrementField(cViewID,cFieldID) class WebExFormView
+    paramtype 1 var cViewID  as character
+    paramtype 2 var cFieldID as character
+    aAdd(::aIncrementFields,{Upper(AllTrim(cViewID)),Upper(AllTrim(cFieldID))})
+return(self)
+
+method GetIncrementField(cViewID) class WebExFormView
+    local cKey as character
+    local nPos as numeric
+    paramtype 1 var cViewID as character
+    cKey := Upper(AllTrim(cViewID))
+    nPos := aScan(::aIncrementFields,{|aI| aI[1] == cKey })
+return(if(nPos > 0,::aIncrementFields[nPos][2],""))
 
 method CreateFolder(cIdFolder,cIDOwner) class WebExFormView
     paramtype 1 var cIdFolder as character
@@ -672,10 +736,14 @@ method __BuildFieldControl(jField) class WebExFormView
     local cLookUp := "" as character
     local cOptLabel as character
     local cOptVal as character
+    local cPicture := AllTrim(if(jField:HasProperty("picture") .and. ValType(jField["picture"]) == "C",jField["picture"],"")) as character
     local cType := Upper(AllTrim(if(jField:HasProperty("type"),jField["type"],"C"))) as character
     local cValStr := "" as character
     local lCanChange := if(jField:HasProperty("canChange"),jField["canChange"],.T.) as logical
     local lFoundCombo := .F. as logical
+    local lNumMask := .F. as logical
+    local nDecPos := 0 as numeric
+    local nDecimals := 0 as numeric
     local lHasServerValid := ::jFieldValids:HasProperty(cFieldID) as logical
     local lReadOnly := (::nOperation == FWWEBEX_OP_VIEW .or. ::nOperation == FWWEBEX_OP_DELETE .or. !lCanChange) as logical
     local lRequired := if(jField:HasProperty("required"),jField["required"],.F.) as logical
@@ -697,15 +765,33 @@ method __BuildFieldControl(jField) class WebExFormView
     elseif (ValType(xVal) == "L")
         cValStr := if(xVal,"true","false")
     elseif (ValType(xVal) == "N")
-        cValStr := AllTrim(Str(xVal))
+        lNumMask := (cType == "N" .and. ("@E" $ Upper(cPicture) .or. "@Z" $ Upper(cPicture) .or. "@C" $ Upper(cPicture) .or. "@X" $ Upper(cPicture) .or. "@B" $ Upper(cPicture) .or. "@(" $ cPicture .or. "@)" $ cPicture .or. "E@" $ Upper(cPicture) .or. "," $ cPicture .or. "." $ cPicture .or. "9" $ cPicture .or. "$" $ cPicture .or. "*" $ cPicture))
+        if (lNumMask)
+            nDecPos := RAt(".",cPicture)
+            if (nDecPos > 0)
+                nDecimals := 0
+                for nI := (nDecPos + 1) to Len(cPicture)
+                    if (SubStr(cPicture,nI,1) $ "9#")
+                        nDecimals++
+                    endif
+                next nI
+            endif
+            cValStr := AllTrim(Transform(xVal,cPicture))
+            if ("*" $ cValStr)
+                cValStr := AllTrim(Transform(xVal,"@E 999,999,999,999,999" + if(nDecimals > 0,"." + Replicate("9",nDecimals),"")))
+            endif
+        else
+            cValStr := AllTrim(Str(xVal))
+        endif
     else
         cValStr := AllTrim(cValToChar(xVal))
     endif
 
     oCol := WebExDiv():New()
     oCol:AddClass("col-12 col-md-" + AllTrim(Str(Max(2,Min(12,nColSize)))))
+    oCol:SetAttr("data-fwwebex-fv-field-wrap",cFieldID)
 
-    oLabel := WebExLabel():New(cInputID,jField["title"] + if(lRequired," *",""))
+    oLabel := WebExLabel():New(cInputID,jField["title"] + if(lRequired,' <span class="fwwebex-fv-req" aria-hidden="true">*</span>',""))
     oLabel:AddClass("small fw-semibold mb-1")
     oCol:AddChild(oLabel)
 
@@ -776,10 +862,34 @@ method __BuildFieldControl(jField) class WebExFormView
                 case (cType == "D")
                     oInput:SetAttr("type","date")
                 case (cType == "N")
-                    oInput:SetAttr("type","number")
-                    oInput:SetAttr("step","any")
+                    lNumMask := ("@E" $ Upper(cPicture) .or. "@Z" $ Upper(cPicture) .or. "@C" $ Upper(cPicture) .or. "@X" $ Upper(cPicture) .or. "@B" $ Upper(cPicture) .or. "@(" $ cPicture .or. "@)" $ cPicture .or. "E@" $ Upper(cPicture) .or. "," $ cPicture .or. "." $ cPicture .or. "9" $ cPicture .or. "$" $ cPicture .or. "*" $ cPicture)
+                    if (lNumMask)
+                        nDecPos := RAt(".",cPicture)
+                        if (nDecPos > 0)
+                            nDecimals := 0
+                            for nI := (nDecPos + 1) to Len(cPicture)
+                                if (SubStr(cPicture,nI,1) $ "9#")
+                                    nDecimals++
+                                endif
+                            next nI
+                        endif
+                        oInput:SetAttr("type","text")
+                        oInput:SetAttr("inputmode","decimal")
+                        oInput:AddClass(if("@B" $ Upper(cPicture),"text-start","text-end"))
+                        oInput:SetAttr("data-fwwebex-fv-picture",cPicture)
+                        oInput:SetAttr("data-fwwebex-fv-decimals",AllTrim(Str(nDecimals)))
+                    else
+                        oInput:SetAttr("type","number")
+                        oInput:SetAttr("step","any")
+                    endif
                 otherwise
                     oInput:SetAttr("type","text")
+                    if (!Empty(cPicture))
+                        oInput:SetAttr("data-fwwebex-fv-picture",cPicture)
+                        if ("@!" $ Upper(cPicture))
+                            oInput:SetAttr("style","text-transform:uppercase;")
+                        endif
+                    endif
             end case
             oInput:SetAttr("value",cValStr)
             if (lReadOnly)
@@ -788,9 +898,14 @@ method __BuildFieldControl(jField) class WebExFormView
     end case
 
     oInput:SetFixedID(cInputID)
-    oInput:SetAttr("name",cFieldID)
+    oInput:SetAttr("autocomplete","off")
+    oInput:SetAttr("autocorrect","off")
+    oInput:SetAttr("spellcheck","false")
+    oInput:SetAttr("data-lpignore","true")
+    oInput:SetAttr("data-form-type","other")
     oInput:SetAttr("data-fwwebex-fv-field",cFieldID)
     oInput:SetAttr("data-fwwebex-fv-type",cType)
+    oInput:SetAttr("data-fwwebex-fv-canchange",if(jField["canChange"],"true","false"))
     if (lRequired .and. !lReadOnly)
         oInput:SetAttr("required","required")
     endif
@@ -828,6 +943,8 @@ return(oCol)
 method __BuildFieldsGrid(aFields,aGroups,cFolderID) class WebExFormView
     local aFolderGroups := Array(0) as array
     local aLoose := Array(0) as array
+    local cFormID := ::GetFixedID() as character
+    local cGrpBodyID as character
     local jFld as json
     local jGrp as json
     local nI as numeric
@@ -835,7 +952,10 @@ method __BuildFieldsGrid(aFields,aGroups,cFolderID) class WebExFormView
     local oCard as object
     local oCardBody as object
     local oCardHdr as object
+    local oCollapse as object
+    local oGrpTitle as object
     local oRow as object
+    local oToggle as object
     local oWrap := WebExDiv():New() as object
 
     for nG := 1 to Len(aGroups)
@@ -850,12 +970,32 @@ method __BuildFieldsGrid(aFields,aGroups,cFolderID) class WebExFormView
     if (Len(aFolderGroups) > 0)
         for nG := 1 to Len(aFolderGroups)
             jGrp := aFolderGroups[nG]
+            cGrpBodyID := cFormID + "_grp_" + AllTrim(Str(nG)) + if(!Empty(cFolderID),"_" + AllTrim(cFolderID),"") + "_collapse"
             oCard := WebExDiv():New()
-            oCard:AddClass("card mb-3 border")
+            oCard:AddClass("card mb-3 border fwwebex-fv-group-card")
             oCardHdr := WebExDiv():New()
-            oCardHdr:AddClass("card-header py-2 px-3 fw-semibold small")
-            oCardHdr:SetContent(jGrp["title"])
+            oCardHdr:AddClass("card-header d-flex justify-content-between align-items-center py-2 px-3 fw-semibold small fwwebex-fv-group-hdr")
+            oGrpTitle := WebExControl():New("span")
+            oGrpTitle:SetContent(jGrp["title"])
+            oCardHdr:AddChild(oGrpTitle)
+            if (::lCollapsible)
+                oToggle := WebExControl():New("button")
+                oToggle:SetAttr("type","button")
+                oToggle:SetAttr("data-bs-toggle","collapse")
+                oToggle:SetAttr("data-bs-target","#" + cGrpBodyID)
+                oToggle:SetAttr("aria-expanded","true")
+                oToggle:SetAttr("aria-controls",cGrpBodyID)
+                oToggle:SetAttr("data-fwwebex-fv-collapse-btn","true")
+                oToggle:SetAttr("title","Minimizar / Expandir secao")
+                oToggle:AddClass("btn btn-sm btn-outline-secondary py-0 px-2 fwwebex-fv-collapse-btn")
+                oToggle:SetContent("-")
+                oCardHdr:AddChild(oToggle)
+            endif
             oCard:AddChild(oCardHdr)
+
+            oCollapse := WebExDiv():New()
+            oCollapse:SetFixedID(cGrpBodyID)
+            oCollapse:AddClass("collapse show")
 
             oCardBody := WebExDiv():New()
             oCardBody:AddClass("card-body py-2 px-3")
@@ -871,7 +1011,8 @@ method __BuildFieldsGrid(aFields,aGroups,cFolderID) class WebExFormView
                 endif
             next nI
             oCardBody:AddChild(oRow)
-            oCard:AddChild(oCardBody)
+            oCollapse:AddChild(oCardBody)
+            oCard:AddChild(oCollapse)
             oWrap:AddChild(oCard)
         next nG
     endif
@@ -907,12 +1048,16 @@ method __BuildFormBody() class WebExFormView
     local aFld as array
     local aGrp as array
     local cFormID := ::GetFixedID() as character
+    local cGridBodyID as character
     local nI as numeric
     local nJ as numeric
     local oBody := WebExDiv():New() as object
-    local oGridCard as object
-    local oGridHdr as object
     local oGridBody as object
+    local oGridCard as object
+    local oGridCollapse as object
+    local oGridHdr as object
+    local oGridTitle as object
+    local oGridToggle as object
     local oStruct as object
     local oTabs as object
 
@@ -960,18 +1105,38 @@ method __BuildFormBody() class WebExFormView
 
     // Grids filhos (WebExBrowse integrados)
     for nI := 1 to Len(::aGrids)
+        cGridBodyID := cFormID + "_grid_" + AllTrim(Str(nI)) + "_collapse"
         oGridCard := WebExDiv():New()
-        oGridCard:AddClass("card mt-3 border")
+        oGridCard:AddClass("card mt-3 border fwwebex-fv-grid-card")
         if (!Empty(::aGrids[nI][3]))
             oGridHdr := WebExDiv():New()
-            oGridHdr:AddClass("card-header py-2 px-3 fw-semibold small")
-            oGridHdr:SetContent(::aGrids[nI][3])
+            oGridHdr:AddClass("card-header d-flex justify-content-between align-items-center py-2 px-3 fw-semibold small fwwebex-fv-grid-hdr")
+            oGridTitle := WebExControl():New("span")
+            oGridTitle:SetContent(::aGrids[nI][3])
+            oGridHdr:AddChild(oGridTitle)
+            if (::lCollapsible)
+                oGridToggle := WebExControl():New("button")
+                oGridToggle:SetAttr("type","button")
+                oGridToggle:SetAttr("data-bs-toggle","collapse")
+                oGridToggle:SetAttr("data-bs-target","#" + cGridBodyID)
+                oGridToggle:SetAttr("aria-expanded","true")
+                oGridToggle:SetAttr("aria-controls",cGridBodyID)
+                oGridToggle:SetAttr("data-fwwebex-fv-collapse-btn","true")
+                oGridToggle:SetAttr("title","Minimizar / Expandir grade")
+                oGridToggle:AddClass("btn btn-sm btn-outline-secondary py-0 px-2 fwwebex-fv-collapse-btn")
+                oGridToggle:SetContent("-")
+                oGridHdr:AddChild(oGridToggle)
+            endif
             oGridCard:AddChild(oGridHdr)
         endif
+        oGridCollapse := WebExDiv():New()
+        oGridCollapse:SetFixedID(cGridBodyID)
+        oGridCollapse:AddClass("collapse show")
         oGridBody := WebExDiv():New()
         oGridBody:AddClass("card-body p-2")
         oGridBody:AddChild(::aGrids[nI][2])
-        oGridCard:AddChild(oGridBody)
+        oGridCollapse:AddChild(oGridBody)
+        oGridCard:AddChild(oGridCollapse)
         oBody:AddChild(oGridCard)
     next nI
 
@@ -1063,10 +1228,94 @@ method __StyleTag() class WebExFormView
             box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--fwwebex-browse-accent) 25%, transparent) !important;
         }
         .fwwebex-formview .fwwebex-fv-badge {
-            background-color: color-mix(in srgb, var(--fwwebex-browse-accent) 18%, transparent);
+            font-size: 0.78rem;
+            font-weight: 600;
+            padding: 0.35em 0.8em;
+            border-radius: 999px;
+            letter-spacing: 0.02em;
+            background-color: color-mix(in srgb, var(--fwwebex-browse-accent) 16%, transparent);
             color: var(--fwwebex-browse-accent);
             border: 1px solid color-mix(in srgb, var(--fwwebex-browse-accent) 45%, transparent);
         }
+        .fwwebex-formview .fwwebex-fv-badge.fwwebex-fv-badge--view {
+            background-color: rgba(108, 117, 125, 0.16) !important;
+            color: var(--bs-secondary-color, #adb5bd) !important;
+            border: 1px solid rgba(108, 117, 125, 0.42) !important;
+        }
+        .fwwebex-formview .fwwebex-fv-badge.fwwebex-fv-badge--insert {
+            background-color: rgba(25, 135, 84, 0.16) !important;
+            color: #34d399 !important;
+            border: 1px solid rgba(25, 135, 84, 0.48) !important;
+        }
+        .fwwebex-formview .fwwebex-fv-badge.fwwebex-fv-badge--update {
+            background-color: rgba(13, 110, 253, 0.16) !important;
+            color: #60a5fa !important;
+            border: 1px solid rgba(13, 110, 253, 0.48) !important;
+        }
+        .fwwebex-formview .fwwebex-fv-badge.fwwebex-fv-badge--delete {
+            background-color: rgba(220, 53, 69, 0.16) !important;
+            color: #f87171 !important;
+            border: 1px solid rgba(220, 53, 69, 0.48) !important;
+        }
+        [data-bs-theme="light"] .fwwebex-formview .fwwebex-fv-badge.fwwebex-fv-badge--insert { color: #146c43 !important; }
+        [data-bs-theme="light"] .fwwebex-formview .fwwebex-fv-badge.fwwebex-fv-badge--update { color: #0a58ca !important; }
+        [data-bs-theme="light"] .fwwebex-formview .fwwebex-fv-badge.fwwebex-fv-badge--delete { color: #b02a37 !important; }
+        .fwwebex-formview .fwwebex-fv-main-hdr {
+            background: linear-gradient(90deg, rgba(14, 165, 233, 0.14) 0%, rgba(14, 165, 233, 0.03) 100%) !important;
+            border-bottom: 1px solid rgba(56, 189, 248, 0.35) !important;
+        }
+        .fwwebex-formview .fwwebex-fv-main-title {
+            color: #38bdf8 !important;
+            letter-spacing: 0.01em;
+        }
+        .fwwebex-formview .fwwebex-fv-group-card {
+            border-color: rgba(56, 189, 248, 0.28) !important;
+            background-color: rgba(15, 23, 42, 0.22);
+        }
+        .fwwebex-formview .fwwebex-fv-group-hdr {
+            background: rgba(14, 165, 233, 0.14) !important;
+            border-left: 4px solid #38bdf8 !important;
+            border-bottom: 1px solid rgba(56, 189, 248, 0.25) !important;
+            color: #7dd3fc !important;
+            text-transform: uppercase;
+            font-size: 0.76rem !important;
+            letter-spacing: 0.04em;
+        }
+        .fwwebex-formview .fwwebex-fv-grid-card {
+            border-color: rgba(16, 185, 129, 0.32) !important;
+            background-color: rgba(6, 78, 59, 0.08);
+        }
+        .fwwebex-formview .fwwebex-fv-grid-hdr {
+            background: rgba(16, 185, 129, 0.15) !important;
+            border-left: 4px solid #10b981 !important;
+            border-bottom: 1px solid rgba(16, 185, 129, 0.28) !important;
+            color: #6ee7b7 !important;
+            text-transform: uppercase;
+            font-size: 0.76rem !important;
+            letter-spacing: 0.04em;
+        }
+        .fwwebex-formview .form-label {
+            color: rgba(226, 232, 240, 0.82) !important;
+            font-size: 0.78rem !important;
+        }
+        .fwwebex-formview .fwwebex-fv-req {
+            color: #f87171 !important;
+            font-weight: 700;
+            margin-left: 2px;
+        }
+        .fwwebex-formview .form-control[readonly],
+        .fwwebex-formview .form-select:disabled {
+            background-color: rgba(148, 163, 184, 0.09) !important;
+            border-style: dashed;
+            opacity: 0.82;
+        }
+        [data-bs-theme="light"] .fwwebex-formview .fwwebex-fv-main-title { color: #0369a1 !important; }
+        [data-bs-theme="light"] .fwwebex-formview .fwwebex-fv-group-card { background-color: #f8fafc; border-color: #bae6fd !important; }
+        [data-bs-theme="light"] .fwwebex-formview .fwwebex-fv-group-hdr { background: #e0f2fe !important; color: #0369a1 !important; border-left-color: #0284c7 !important; }
+        [data-bs-theme="light"] .fwwebex-formview .fwwebex-fv-grid-card { background-color: #f8fafc; border-color: #a7f3d0 !important; }
+        [data-bs-theme="light"] .fwwebex-formview .fwwebex-fv-grid-hdr { background: #d1fae5 !important; color: #047857 !important; border-left-color: #059669 !important; }
+        [data-bs-theme="light"] .fwwebex-formview .form-label { color: #334155 !important; }
+        [data-bs-theme="light"] .fwwebex-formview .fwwebex-fv-req { color: #dc2626 !important; }
     endContent
 
     oStyle := WebExStyle():New()
@@ -1075,16 +1324,28 @@ method __StyleTag() class WebExFormView
 return(oStyle)
 
 method HandleValidRequest(jRequest) class WebExFormView
+    local aNames as array
     local bValid as codeblock
     local cFieldID := "" as character
     local cMsg := "" as character
+    local jIncoming as json
     local jResult := JSONObject():New() as json
     local lValid := .T. as logical
+    local nI as numeric
     local oError as object
     local xRet as variant
     local xVal as variant
 
     paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("values") .and. ValType(jRequest["values"]) == "J")
+        jIncoming := jRequest["values"]
+        aNames := jIncoming:GetNames()
+        for nI := 1 to Len(aNames)
+            ::SetValue(aNames[nI],jIncoming[aNames[nI]])
+        next nI
+        FWFreeArray(@aNames)
+    endif
 
     if (jRequest:HasProperty("field") .and. ValType(jRequest["field"]) == "C")
         cFieldID := Upper(AllTrim(jRequest["field"]))
@@ -1099,15 +1360,26 @@ method HandleValidRequest(jRequest) class WebExFormView
         if (ValType(bValid) == "B")
             try
                 xRet := Eval(bValid,self,cFieldID,xVal)
-                if (ValType(xRet) == "C")
-                    lValid := Empty(xRet)
-                    cMsg   := xRet
-                elseif (ValType(xRet) == "L")
-                    lValid := xRet
-                    if (!lValid)
-                        cMsg := "Valor invalido para o campo " + cFieldID + "."
-                    endif
-                endif
+                do case
+                    case (ValType(xRet) == "J")
+                        if (xRet:HasProperty("valid") .and. ValType(xRet["valid"]) == "L")
+                            lValid := xRet["valid"]
+                        endif
+                        if (xRet:HasProperty("message") .and. ValType(xRet["message"]) == "C")
+                            cMsg := xRet["message"]
+                        endif
+                        if (xRet:HasProperty("fieldStates") .and. ValType(xRet["fieldStates"]) == "J")
+                            jResult["fieldStates"] := xRet["fieldStates"]
+                        endif
+                    case (ValType(xRet) == "C")
+                        lValid := Empty(xRet)
+                        cMsg   := xRet
+                    case (ValType(xRet) == "L")
+                        lValid := xRet
+                        if (!lValid)
+                            cMsg := "Valor invalido para o campo " + cFieldID + "."
+                        endif
+                end case
             catch oError
                 WebExBrowseDispatcher():LogError(ProcName(0),oError)
                 lValid := .F.
@@ -1324,6 +1596,396 @@ method __RuntimeScript() class WebExFormView
         });
     }
 
+    function sanitizePictureString(picture) {
+        let s = String(picture == null ? '' : picture).replace(/\u00A0/g, ' ').trim();
+        if (!s) return '';
+        if ((s.charAt(0) === "'" && s.charAt(s.length - 1) === "'") ||
+            (s.charAt(0) === '"' && s.charAt(s.length - 1) === '"')) {
+            s = s.slice(1, -1).trim();
+        }
+        if (/^E@/i.test(s)) {
+            s = '@E' + s.slice(2);
+        } else if (s === '!@') {
+            s = '@!';
+        } else if (/^@\s+E([9#.,\s]|$)/i.test(s)) {
+            s = '@E ' + s.replace(/^@\s+E\s*/i, '');
+        }
+        return s;
+    }
+
+    function isNonPictureExpression(raw) {
+        if (!raw) return true;
+        if (/^(PesqPict|Pertence|NaoVazio)\s*\(/i.test(raw)) return true;
+        if (/M->/i.test(raw)) return true;
+        if (/^@(BMP|BMPS\d*|M|H|&|\*|")$/i.test(raw)) return true;
+        if (/^[A-Za-z0-9]{2,}_[0-9]+$/.test(raw)) return true;
+        if (/^(0|12|21|l|ZZ)$/.test(raw)) return true;
+        if (raw.charAt(0) !== '@' && /[a-z]{2,}/.test(raw)) {
+            if (!/[9#]/.test(raw)) return true;
+        }
+        return false;
+    }
+
+    function parsePicture(picture) {
+        const raw = sanitizePictureString(picture);
+        const res = {
+            raw: raw,
+            ignore: false,
+            upper: false,
+            rawStore: false,
+            european: false,
+            zeroBlank: false,
+            clearOnKey: false,
+            dateMask: false,
+            leftJustify: false,
+            parensPadded: false,
+            parensCompact: false,
+            creditSuffix: false,
+            debitSuffix: false,
+            onlyDigits: false,
+            alphaOnly: false,
+            alnumOnly: false,
+            scrollWidth: 0,
+            numSuffix: '',
+            template: ''
+        };
+        if (!raw || isNonPictureExpression(raw)) {
+            res.ignore = true;
+            return res;
+        }
+
+        let rest = raw;
+        if (rest.charAt(0) === '@') {
+            while (rest.charAt(0) === '@') {
+                rest = rest.slice(1);
+            }
+            if (!rest) {
+                res.ignore = true;
+                return res;
+            }
+            if (rest.charAt(0) === ' ') {
+                rest = rest.trim();
+            } else if (/^9(\s+|$)/.test(rest)) {
+                res.onlyDigits = true;
+                rest = rest.slice(1).trim();
+            } else if (/^[0-9]/.test(rest)) {
+                if (/^[0-9]+$/.test(rest) && rest.indexOf('9') < 0) {
+                    res.ignore = true;
+                    return res;
+                }
+                rest = rest.trim();
+            } else if (/^X{2,}$/i.test(rest)) {
+                rest = rest.toUpperCase();
+            } else {
+                let idx = 0;
+                const len = rest.length;
+                while (idx < len) {
+                    const ch = rest.charAt(idx);
+                    const up = ch.toUpperCase();
+                    if (ch === ' ') {
+                        while (idx < len && rest.charAt(idx) === ' ') idx++;
+                        break;
+                    }
+                    if (up === '!') {
+                        const nxt = idx + 1 < len ? rest.charAt(idx + 1) : '';
+                        if (res.rawStore && (nxt === '.' || nxt === '/' || nxt === '-' || nxt === ':' || nxt === '!')) {
+                            break;
+                        }
+                        if (res.upper && (nxt === '!' || nxt === '.' || nxt === '/' || nxt === '-' || nxt === ':')) {
+                            break;
+                        }
+                        res.upper = true;
+                        idx++;
+                    } else if (up === 'R') {
+                        res.rawStore = true;
+                        idx++;
+                    } else if (up === 'E') {
+                        res.european = true;
+                        idx++;
+                    } else if (up === 'Z') {
+                        res.zeroBlank = true;
+                        idx++;
+                    } else if (up === 'K') {
+                        res.clearOnKey = true;
+                        idx++;
+                    } else if (up === 'D') {
+                        res.dateMask = true;
+                        idx++;
+                        const dm = rest.slice(idx).match(/^(\d+)/);
+                        if (dm) idx += dm[1].length;
+                    } else if (up === 'B') {
+                        res.leftJustify = true;
+                        idx++;
+                    } else if (ch === '(') {
+                        res.parensPadded = true;
+                        idx++;
+                    } else if (ch === ')') {
+                        res.parensCompact = true;
+                        idx++;
+                    } else if (up === 'C') {
+                        res.creditSuffix = true;
+                        idx++;
+                    } else if (up === 'X') {
+                        const restAfter = rest.slice(idx + 1);
+                        if (/^X/i.test(restAfter)) {
+                            break;
+                        }
+                        res.debitSuffix = true;
+                        idx++;
+                    } else if (up === 'A') {
+                        const restAfter = rest.slice(idx + 1);
+                        if (/^[AN9\-.\/]/i.test(restAfter)) {
+                            break;
+                        }
+                        res.alphaOnly = true;
+                        idx++;
+                    } else if (up === 'N') {
+                        const restAfter = rest.slice(idx + 1);
+                        if (/^[AN9\-.\/]/i.test(restAfter)) {
+                            break;
+                        }
+                        res.alnumOnly = true;
+                        idx++;
+                    } else if (up === 'S') {
+                        idx++;
+                        if (idx < len && rest.charAt(idx) === '!') {
+                            res.upper = true;
+                            idx++;
+                        }
+                        const sm = rest.slice(idx).match(/^(\d+)/);
+                        if (sm) {
+                            res.scrollWidth = Number(sm[1]) || 0;
+                            idx += sm[1].length;
+                        }
+                        if (idx < len && rest.charAt(idx) === '!') {
+                            res.upper = true;
+                            idx++;
+                        }
+                    } else if (up === 'I') {
+                        idx++;
+                    } else if (ch === ']' || ch === "'") {
+                        idx++;
+                    } else if (/^[0-9]$/.test(ch) && res.upper && idx + 1 >= len) {
+                        idx++;
+                    } else {
+                        break;
+                    }
+                }
+                rest = rest.slice(idx).trim();
+            }
+        }
+
+        if (res.european && rest) {
+            const sufMatch = rest.match(/(\s*%\s*|\s+[a-zA-Z]{1,4})$/);
+            if (sufMatch) {
+                res.numSuffix = sufMatch[1];
+                rest = rest.slice(0, rest.length - sufMatch[1].length).trim();
+            }
+        }
+
+        res.template = rest;
+        return res;
+    }
+
+    function isLikelyPicture(rawPic, fieldName) {
+        if (!rawPic || rawPic === fieldName) return false;
+        const spec = parsePicture(rawPic);
+        return !spec.ignore;
+    }
+
+    function isMaskToken(ch) {
+        return ch === '9' || ch === '#' || ch === 'A' || ch === 'N' || ch === 'X' || ch === '!' || ch === 'L' || ch === 'Y';
+    }
+
+    function matchMaskToken(ch, token) {
+        if (token === '9') return /^[0-9]$/.test(ch);
+        if (token === '#') return /^[0-9+\- ]$/.test(ch);
+        if (token === 'A') return /^[A-Za-z]$/.test(ch);
+        if (token === 'N') return /^[A-Za-z0-9]$/.test(ch);
+        if (token === 'L') return /^[TFYNtfyn]$/.test(ch);
+        if (token === 'Y') return /^[YNyn]$/.test(ch);
+        if (token === '!' || token === 'X') return true;
+        return false;
+    }
+
+    function applyTextTemplate(rawVal, spec) {
+        let src = String(rawVal == null ? '' : rawVal);
+        if (!spec || spec.ignore) return src;
+        if (spec.upper) src = src.toUpperCase();
+        let tpl = spec.template || '';
+        if (!tpl && spec.dateMask) {
+            tpl = '99/99/9999';
+        }
+        if (!tpl) {
+            if (spec.onlyDigits) return src.replace(/[^0-9]/g, '');
+            if (spec.alphaOnly) return src.replace(/[^A-Za-z ]/g, '');
+            if (spec.alnumOnly) return src.replace(/[^A-Za-z0-9 ]/g, '');
+            return src;
+        }
+
+        let out = '';
+        let si = 0;
+        for (let ti = 0; ti < tpl.length && si < src.length; ti++) {
+            const tk = tpl.charAt(ti);
+            if (isMaskToken(tk)) {
+                while (si < src.length && !matchMaskToken(src.charAt(si), tk)) {
+                    si++;
+                }
+                if (si < src.length) {
+                    let c = src.charAt(si++);
+                    if (tk === '!' || tk === 'L' || tk === 'Y' || spec.upper) c = c.toUpperCase();
+                    out += c;
+                }
+            } else {
+                out += tk;
+                if (src.charAt(si) === tk) {
+                    si++;
+                }
+            }
+        }
+        return out;
+    }
+
+    function stripTextTemplate(displayVal, spec) {
+        let str = String(displayVal == null ? '' : displayVal);
+        if (!spec || spec.ignore) return str;
+        if (spec.upper) str = str.toUpperCase();
+        const tpl = spec.template || '';
+        if (!spec.rawStore || !tpl) return str;
+        let out = '';
+        for (let i = 0; i < tpl.length && i < str.length; i++) {
+            const tk = tpl.charAt(i);
+            const ch = str.charAt(i);
+            if (isMaskToken(tk)) {
+                out += (tk === '!' || spec.upper) ? ch.toUpperCase() : ch;
+            }
+        }
+        return out;
+    }
+
+    function inferDecimalsFromTemplate(tpl, fallbackDec) {
+        if (tpl) {
+            const lastDot = tpl.lastIndexOf('.');
+            const lastComma = tpl.lastIndexOf(',');
+            const sepPos = Math.max(lastDot, lastComma);
+            if (sepPos >= 0) {
+                const after = tpl.slice(sepPos + 1).replace(/[^9#]/g, '');
+                if (after.length > 0 && !(lastComma > lastDot && after.length === 3 && lastDot < 0)) {
+                    return after.length;
+                }
+            }
+            if (/[9#]/.test(tpl) && lastDot < 0) {
+                return 0;
+            }
+        }
+        return Number.isFinite(Number(fallbackDec)) ? Math.max(0, Number(fallbackDec)) : 2;
+    }
+
+    function parseNumericInput(raw, picture) {
+        const str = String(raw == null ? '' : raw).trim();
+        if (str === '') return 0;
+        const spec = parsePicture(picture);
+        const isDb = /\bDB\s*$/i.test(str);
+        const isParenNeg = /^\(.*\)$/.test(str);
+        const clean = str.replace(/[^0-9,.-]/g, '');
+        if (!clean) return 0;
+        const useBR = spec.european || (spec.template && /\.[0-99#]{3},[9#]+$/.test(spec.template));
+        let num;
+        if (useBR) {
+            if (clean.indexOf(',') >= 0) {
+                num = Number(clean.replace(/\./g, '').replace(',', '.'));
+            } else {
+                const dotParts = clean.split('.');
+                if (dotParts.length > 2 || (dotParts.length === 2 && dotParts[1].length === 3)) {
+                    num = Number(clean.replace(/\./g, ''));
+                } else {
+                    num = Number(clean);
+                }
+            }
+        } else {
+            num = Number(clean.replace(/,/g, ''));
+        }
+        if (!Number.isFinite(num)) return 0;
+        if ((isDb || isParenNeg) && num > 0) num = -num;
+        return num;
+    }
+
+    function formatNumericInput(val, picture, decimals) {
+        const spec = parsePicture(picture);
+        const num = typeof val === 'number' ? val : parseNumericInput(val, picture);
+        if (spec.zeroBlank && num === 0) return '';
+        const dec = (decimals !== undefined && decimals !== null && decimals !== '')
+            ? Math.max(0, Number(decimals))
+            : inferDecimalsFromTemplate(spec.template, 2);
+        const useBR = spec.european || (spec.template && /\.[9#$*]{3},[9#]+$/.test(spec.template));
+        const useParens = (spec.parensPadded || spec.parensCompact) && num < 0;
+        const absNum = ((spec.debitSuffix || useParens) && num < 0) ? Math.abs(num) : num;
+        let formatted;
+        if (useBR) {
+            try {
+                formatted = new Intl.NumberFormat('pt-BR', {
+                    minimumFractionDigits: dec,
+                    maximumFractionDigits: dec
+                }).format(absNum);
+            } catch (e) {
+                const fixed = absNum.toFixed(dec);
+                const parts = fixed.split('.');
+                parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+                formatted = parts.length > 1 ? parts[0] + ',' + parts[1] : parts[0];
+            }
+        } else if (spec.template && (spec.template.indexOf(',') >= 0 || spec.template.indexOf('.') >= 0)) {
+            const fixed = absNum.toFixed(dec);
+            const parts = fixed.split('.');
+            if (spec.template.indexOf(',') >= 0) {
+                parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+            }
+            formatted = parts.length > 1 ? parts[0] + '.' + parts[1] : parts[0];
+        } else {
+            formatted = String(absNum);
+        }
+        if (spec.template && (spec.template.charAt(0) === '$' || spec.template.charAt(0) === '*')) {
+            const fillChar = spec.template.charAt(0);
+            const targetLen = spec.template.length;
+            if (formatted.length < targetLen) {
+                formatted = fillChar.repeat(targetLen - formatted.length) + formatted;
+            }
+        }
+        if (useParens) {
+            if (spec.parensPadded && spec.template && formatted.length < spec.template.length) {
+                formatted = '(' + ' '.repeat(spec.template.length - formatted.length) + formatted + ')';
+            } else {
+                formatted = '(' + formatted + ')';
+            }
+        }
+        if (spec.numSuffix) {
+            formatted += spec.numSuffix;
+        }
+        if (spec.creditSuffix && num > 0) {
+            formatted += ' CR';
+        } else if (spec.debitSuffix && num < 0) {
+            formatted += ' DB';
+        }
+        return formatted;
+    }
+
+    function formatByPicture(val, ftype, picture, decimals) {
+        const t = String(ftype || 'C').toUpperCase();
+        if (t === 'N') {
+            return formatNumericInput(val, picture, decimals);
+        }
+        const spec = parsePicture(picture);
+        return applyTextTemplate(val, spec);
+    }
+
+    function unformatByPicture(raw, ftype, picture) {
+        const t = String(ftype || 'C').toUpperCase();
+        if (t === 'N') {
+            return parseNumericInput(raw, picture);
+        }
+        const spec = parsePicture(picture);
+        return stripTextTemplate(raw, spec);
+    }
+
     function collectValues(formEl) {
         const values = {};
         if (!formEl || !formEl.querySelectorAll) {
@@ -1335,10 +1997,16 @@ method __RuntimeScript() class WebExFormView
             if (!name) return;
             if (el.type === 'checkbox') {
                 values[name] = !!el.checked;
-            } else if (ftype === 'N') {
-                values[name] = el.value === '' ? 0 : Number(el.value);
             } else {
-                values[name] = el.value;
+                const rawPic = el.getAttribute ? el.getAttribute('data-fwwebex-fv-picture') : '';
+                const pic = isLikelyPicture(rawPic, name) ? rawPic : '';
+                if (ftype === 'N') {
+                    values[name] = parseNumericInput(el.value, pic);
+                } else if (pic) {
+                    values[name] = unformatByPicture(el.value, ftype, pic);
+                } else {
+                    values[name] = el.value;
+                }
             }
         });
         return values;
@@ -1387,24 +2055,110 @@ method __RuntimeScript() class WebExFormView
         if (!host || host.__fwwebexFvBound) return false;
         host.__fwwebexFvBound = true;
 
-        host.querySelectorAll('[data-fwwebex-fv-valid="true"]').forEach(function (el) {
+        host.querySelectorAll('[data-fwwebex-fv-picture]').forEach(function (el) {
+            const pic = el.getAttribute('data-fwwebex-fv-picture') || '';
+            const ftype = (el.getAttribute('data-fwwebex-fv-type') || 'C').toUpperCase();
+            const dec = el.getAttribute('data-fwwebex-fv-decimals');
+            const spec = parsePicture(pic);
+            if (spec.ignore) return;
+            if (spec.scrollWidth > 0 && el.style) {
+                el.style.maxWidth = (spec.scrollWidth + 2) + 'ch';
+            }
+            if (spec.leftJustify && el.classList) {
+                el.classList.remove('text-end');
+                el.classList.add('text-start');
+            }
+            if (el.value != null && String(el.value).trim() !== '') {
+                el.value = formatByPicture(el.value, ftype, pic, dec);
+            }
+            if (spec.clearOnKey) {
+                el.addEventListener('focus', function () {
+                    if (typeof el.select === 'function') el.select();
+                });
+            }
+            const hasTextRule = (spec.upper || spec.template || spec.onlyDigits || spec.alphaOnly || spec.alnumOnly || spec.dateMask);
+            if (ftype !== 'N' && hasTextRule) {
+                el.addEventListener('input', function () {
+                    const formatted = applyTextTemplate(el.value, spec);
+                    if (el.value !== formatted) el.value = formatted;
+                });
+            }
             el.addEventListener('blur', function () {
+                if (ftype === 'N') {
+                    if (String(el.value || '').trim() !== '') {
+                        el.value = formatNumericInput(el.value, pic, dec);
+                    }
+                } else if (hasTextRule) {
+                    el.value = applyTextTemplate(el.value, spec);
+                }
+            });
+        });
+
+        host.querySelectorAll('[data-fwwebex-fv-field]').forEach(function (el) {
+            const clearInvalid = function () {
+                if (el.classList && el.classList.contains('is-invalid')) {
+                    el.classList.remove('is-invalid');
+                    const fb = doc && doc.getElementById ? doc.getElementById(el.id + '_fb') : null;
+                    if (fb) fb.textContent = '';
+                }
+            };
+            if (typeof el.addEventListener === 'function') {
+                el.addEventListener('input', clearInvalid);
+                el.addEventListener('change', clearInvalid);
+            }
+        });
+
+        host.querySelectorAll('[data-fwwebex-fv-collapse-btn="true"]').forEach(function (btn) {
+            const sel = btn.getAttribute('data-bs-target');
+            const target = sel && doc.querySelector ? doc.querySelector(sel) : null;
+            if (!target) return;
+            target.addEventListener('shown.bs.collapse', function (ev) {
+                if (ev && ev.target !== target) return;
+                btn.textContent = '-';
+                btn.setAttribute('aria-expanded', 'true');
+            });
+            target.addEventListener('hidden.bs.collapse', function (ev) {
+                if (ev && ev.target !== target) return;
+                btn.textContent = '+';
+                btn.setAttribute('aria-expanded', 'false');
+            });
+        });
+
+        host.querySelectorAll('[data-fwwebex-fv-valid="true"]').forEach(function (el) {
+            const runValid = function (force) {
                 const field = el.getAttribute('data-fwwebex-fv-field');
                 const ftype = (el.getAttribute('data-fwwebex-fv-type') || 'C').toUpperCase();
-                const val = el.type === 'checkbox' ? !!el.checked : (ftype === 'N' ? (el.value === '' ? 0 : Number(el.value)) : el.value);
+                const pic = el.getAttribute ? el.getAttribute('data-fwwebex-fv-picture') : '';
+                const val = el.type === 'checkbox' ? !!el.checked : (ftype === 'N' ? parseNumericInput(el.value, pic) : el.value);
+                const sig = String(val);
+                if (!force && el.__fwwebexLastValidSig === sig && el.__fwwebexLastValidOk === true) {
+                    return;
+                }
+                el.__fwwebexLastValidSig = sig;
                 sendEvent('FWWEBEX_FORMVIEW_VALID', 'FWWEBEX_FORMVIEW_VALID_RESULT', {
                     targetId: formId,
                     field: field,
-                    value: val
+                    value: val,
+                    values: collectValues(host)
                 }).then(function (res) {
-                    applyFieldValidation(el, !!(res && res.valid), res && res.message);
+                    const isValid = !!(res && res.valid);
+                    el.__fwwebexLastValidOk = isValid;
+                    applyFieldValidation(el, isValid, res && res.message);
+                    if (res && res.fieldStates) { applyFieldStates(formId, res.fieldStates); }
                 }).catch(function () {});
-            });
+            };
+            if (typeof el.addEventListener === 'function') {
+                el.addEventListener('change', function () { runValid(true); });
+                el.addEventListener('blur', function () { runValid(false); });
+            }
         });
 
         const submitBtn = host.querySelector('[data-fwwebex-fv-submit="' + formId + '"]');
         if (submitBtn) {
             submitBtn.addEventListener('click', function () {
+                if (submitBtn.disabled || host.__fwwebexFvSubmitting) {
+                    return;
+                }
                 const requiredMissing = [];
                 host.querySelectorAll('[data-fwwebex-fv-field][required]').forEach(function (el) {
                     if (!el.value || String(el.value).trim() === '') {
@@ -1416,18 +2170,29 @@ method __RuntimeScript() class WebExFormView
                     showFeedback(formId, 'Preencha os campos obrigatorios: ' + requiredMissing.join(', '), 'warning');
                     return;
                 }
+                const prevFb = doc.getElementById ? doc.getElementById(formId + '_feedback') : null;
+                if (prevFb) prevFb.innerHTML = '';
+                host.__fwwebexFvSubmitting = true;
+                submitBtn.disabled = true;
                 const values = collectValues(host);
                 sendEvent('FWWEBEX_FORMVIEW_SUBMIT', 'FWWEBEX_FORMVIEW_SUBMIT_RESULT', {
                     targetId: formId,
                     values: values
                 }).then(function (res) {
+                    host.__fwwebexFvSubmitting = false;
                     const msg = res && (res.message || res.error);
+                    let keepLocked = false;
                     if (res && res.ok) {
                         host.querySelectorAll('[data-fwwebex-fv-field].is-invalid').forEach(function (badEl) {
                             badEl.classList.remove('is-invalid');
                             const fb = root.document && root.document.getElementById ? root.document.getElementById(badEl.id + '_fb') : null;
                             if (fb) fb.textContent = '';
                         });
+                        if (res.formOperation != null) {
+                            setOperation(formId, res.formOperation);
+                        } else if (Number(host.__fwwebexFvOp) === 3 || res.lockSubmit === true) {
+                            keepLocked = true;
+                        }
                     } else if (res && res.errorField) {
                         const targetEl = host.querySelector('[data-fwwebex-fv-field="' + String(res.errorField) + '"]');
                         if (targetEl) {
@@ -1435,13 +2200,28 @@ method __RuntimeScript() class WebExFormView
                             if (typeof targetEl.focus === 'function') targetEl.focus();
                         }
                     }
+                    if (!keepLocked) {
+                        submitBtn.disabled = false;
+                    }
+                    if (res && res.fieldStates) {
+                        applyFieldStates(formId, res.fieldStates);
+                    }
                     if (msg) {
                         showFeedback(formId, msg, res.feedbackType || (res.ok ? 'success' : (res.error ? 'danger' : 'warning')));
                     }
                     if (res && Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
                         root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
                     }
+                    if (res && res.ok && res.closeModal) {
+                        const modalEl = host.closest ? host.closest('.modal') : null;
+                        if (modalEl && root.bootstrap && root.bootstrap.Modal) {
+                            const inst = root.bootstrap.Modal.getInstance(modalEl) || new root.bootstrap.Modal(modalEl);
+                            inst.hide();
+                        }
+                    }
                 }).catch(function (err) {
+                    host.__fwwebexFvSubmitting = false;
+                    submitBtn.disabled = false;
                     showFeedback(formId, err && err.message ? err.message : 'Erro ao enviar formulario.', 'danger');
                 });
             });
@@ -1500,7 +2280,15 @@ method __RuntimeScript() class WebExFormView
             if (el.type === 'checkbox') {
                 el.checked = !!v;
             } else {
-                el.value = v == null ? '' : String(v);
+                const ftype = (el.getAttribute && el.getAttribute('data-fwwebex-fv-type') || 'C').toUpperCase();
+                const rawPic = el.getAttribute ? el.getAttribute('data-fwwebex-fv-picture') : '';
+                const pic = isLikelyPicture(rawPic, name) ? rawPic : '';
+                const dec = el.getAttribute ? el.getAttribute('data-fwwebex-fv-decimals') : '';
+                if (pic) {
+                    el.value = v == null || v === '' ? '' : formatByPicture(v, ftype, pic, dec);
+                } else {
+                    el.value = v == null ? '' : String(v);
+                }
             }
             if (el.classList) {
                 el.classList.remove('is-invalid');
@@ -1510,9 +2298,121 @@ method __RuntimeScript() class WebExFormView
         return true;
     }
 
+    function setOperation(formId, operation) {
+        const doc = root.document;
+        if (!doc || !doc.getElementById) return false;
+        const host = doc.getElementById(formId);
+        if (!host) return false;
+        const opNum = Number(operation);
+        host.__fwwebexFvOp = opNum;
+        host.__fwwebexFvSubmitting = false;
+        let label = 'Edicao';
+        let badgeCls = 'fwwebex-fv-badge--update';
+        if (opNum === 1) { label = 'Visualizar'; badgeCls = 'fwwebex-fv-badge--view'; }
+        else if (opNum === 3) { label = 'Incluir'; badgeCls = 'fwwebex-fv-badge--insert'; }
+        else if (opNum === 4) { label = 'Alterar'; badgeCls = 'fwwebex-fv-badge--update'; }
+        else if (opNum === 5) { label = 'Excluir'; badgeCls = 'fwwebex-fv-badge--delete'; }
+
+        const fbSlot = doc.getElementById(formId + '_feedback');
+        if (fbSlot) fbSlot.innerHTML = '';
+
+        const badge = host.querySelector ? host.querySelector('[data-fwwebex-fv-op-badge="true"]') : null;
+        if (badge) {
+            badge.textContent = label;
+            if (badge.classList) {
+                badge.classList.remove('bg-secondary', 'bg-success', 'bg-primary', 'bg-danger',
+                    'fwwebex-fv-badge--view', 'fwwebex-fv-badge--insert', 'fwwebex-fv-badge--update', 'fwwebex-fv-badge--delete');
+                badge.classList.add(badgeCls);
+            }
+        }
+        const readOnlyOp = (opNum === 1 || opNum === 5);
+        if (host.querySelectorAll) {
+            host.querySelectorAll('[data-fwwebex-fv-field]').forEach(function (el) {
+                const canChange = el.getAttribute('data-fwwebex-fv-canchange') !== 'false';
+                const locked = readOnlyOp || !canChange;
+                if (el.type === 'checkbox' || (el.tagName && String(el.tagName).toUpperCase() === 'SELECT')) {
+                    el.disabled = locked;
+                } else {
+                    el.readOnly = locked;
+                }
+            });
+            host.querySelectorAll('[data-fwwebex-grid-edit="true"], [data-fwwebex-lookup-btn]').forEach(function (el) {
+                el.disabled = readOnlyOp;
+                if ('readOnly' in el) el.readOnly = readOnlyOp;
+            });
+        }
+        const submitBtn = host.querySelector ? host.querySelector('[data-fwwebex-fv-submit="' + formId + '"]') : null;
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            if (submitBtn.classList) {
+                if (opNum === 1) submitBtn.classList.add('d-none');
+                else submitBtn.classList.remove('d-none');
+            }
+        }
+        return true;
+    }
+
+    function applyFieldStates(formId, fieldStates) {
+        const doc = root.document;
+        if (!doc || !doc.getElementById || !fieldStates || typeof fieldStates !== 'object') return false;
+        const host = doc.getElementById(formId);
+        if (!host || !host.querySelector) return false;
+        Object.keys(fieldStates).forEach(function (fieldName) {
+            const st = fieldStates[fieldName];
+            if (!st || typeof st !== 'object') return;
+            const wrap = host.querySelector('[data-fwwebex-fv-field-wrap="' + fieldName + '"]');
+            if (wrap && wrap.classList && typeof st.visible === 'boolean') {
+                if (st.visible) wrap.classList.remove('d-none');
+                else wrap.classList.add('d-none');
+            }
+            const el = host.querySelector('[data-fwwebex-fv-field="' + fieldName + '"]');
+            if (!el) return;
+            if (typeof st.readonly === 'boolean') {
+                if (el.type === 'checkbox' || (el.tagName && String(el.tagName).toUpperCase() === 'SELECT')) {
+                    el.disabled = st.readonly;
+                } else {
+                    el.readOnly = st.readonly;
+                }
+            }
+            if (typeof st.required === 'boolean') {
+                if (st.required) {
+                    if (typeof el.setAttribute === 'function') el.setAttribute('required', 'required');
+                    el.required = true;
+                } else {
+                    if (typeof el.removeAttribute === 'function') el.removeAttribute('required');
+                    el.required = false;
+                }
+            }
+            if (Object.prototype.hasOwnProperty.call(st, 'value')) {
+                if (el.type === 'checkbox') {
+                    el.checked = !!st.value;
+                } else {
+                    const ftype = (el.getAttribute && el.getAttribute('data-fwwebex-fv-type') || 'C').toUpperCase();
+                    const rawPic = el.getAttribute ? el.getAttribute('data-fwwebex-fv-picture') : '';
+                    const pic = isLikelyPicture(rawPic, fieldName) ? rawPic : '';
+                    const dec = el.getAttribute ? el.getAttribute('data-fwwebex-fv-decimals') : '';
+                    if (pic && st.value != null && st.value !== '') {
+                        el.value = formatByPicture(st.value, ftype, pic, dec);
+                    } else {
+                        el.value = st.value == null ? '' : String(st.value);
+                    }
+                }
+                if (el.classList) {
+                    el.classList.remove('is-invalid');
+                }
+            }
+        });
+        return true;
+    }
+
     root.FWWebEx.FormView = {
+        parsePicture: parsePicture,
+        formatByPicture: formatByPicture,
+        unformatByPicture: unformatByPicture,
         collectValues: collectValues,
         loadValues: loadValues,
+        setOperation: setOperation,
+        applyFieldStates: applyFieldStates,
         showFeedback: showFeedback,
         applyFieldValidation: applyFieldValidation,
         sendEvent: sendEvent,
@@ -1523,31 +2423,59 @@ method __RuntimeScript() class WebExFormView
 return(cJS)
 
 method RenderHTML() class WebExFormView
+    local cBodyCollapseID := ::GetFixedID() + "_collapse" as character
     local cFormID := ::GetFixedID() as character
     local cHTML as character
     local oBadge as object
     local oBody as object
+    local oBodyCollapse as object
+    local oHdrRight as object
     local oHeader as object
     local oInitScript as object
     local oRuntimeScript as object
     local oTitle as object
+    local oToggle as object
 
     ::SetAttr("data-fwwebex-fv-feedback-mode",::cFeedbackMode)
     ::AddInHeader(::__StyleTag())
 
     oHeader := WebExDiv():New()
-    oHeader:AddClass("card-header d-flex justify-content-between align-items-center py-2 px-3")
+    oHeader:AddClass("card-header d-flex justify-content-between align-items-center py-2 px-3 fwwebex-fv-main-hdr")
 
     oTitle := WebExControl():New("span")
-    oTitle:AddClass("fw-bold")
+    oTitle:AddClass("fw-bold fwwebex-fv-main-title")
     oTitle:SetContent(::cDescription)
     oHeader:AddChild(oTitle)
 
+    oHdrRight := WebExDiv():New()
+    oHdrRight:AddClass("d-flex align-items-center gap-2")
+
     oBadge := WebExControl():New("span")
     oBadge:AddClass("badge fwwebex-fv-badge")
+    oBadge:SetAttr("data-fwwebex-fv-op-badge","true")
     oBadge:SetContent(::__OperationBadge())
-    oHeader:AddChild(oBadge)
+    oHdrRight:AddChild(oBadge)
+
+    if (::lCollapsible)
+        oToggle := WebExControl():New("button")
+        oToggle:SetAttr("type","button")
+        oToggle:SetAttr("data-bs-toggle","collapse")
+        oToggle:SetAttr("data-bs-target","#" + cBodyCollapseID)
+        oToggle:SetAttr("aria-expanded","true")
+        oToggle:SetAttr("aria-controls",cBodyCollapseID)
+        oToggle:SetAttr("data-fwwebex-fv-collapse-btn","true")
+        oToggle:SetAttr("title","Minimizar / Expandir formulario")
+        oToggle:AddClass("btn btn-sm btn-outline-secondary py-0 px-2 fwwebex-fv-collapse-btn")
+        oToggle:SetContent("-")
+        oHdrRight:AddChild(oToggle)
+    endif
+
+    oHeader:AddChild(oHdrRight)
     ::AddChild(oHeader)
+
+    oBodyCollapse := WebExDiv():New()
+    oBodyCollapse:SetFixedID(cBodyCollapseID)
+    oBodyCollapse:AddClass("collapse show")
 
     oBody := WebExDiv():New()
     oBody:AddClass("card-body p-3")
@@ -1563,7 +2491,8 @@ method RenderHTML() class WebExFormView
     endif
 
     oBody:AddChild(::__BuildActionBar())
-    ::AddChild(oBody)
+    oBodyCollapse:AddChild(oBody)
+    ::AddChild(oBodyCollapse)
 
     oRuntimeScript := WebExScript():New()
     oRuntimeScript:SetContent(::__RuntimeScript())
@@ -1587,6 +2516,7 @@ method Clean() class WebExFormView
     FWFreeArray(@::aFieldViews)
     FWFreeArray(@::aFolders)
     FWFreeArray(@::aGrids)
+    FWFreeArray(@::aIncrementFields)
     FWFreeArray(@::aUserButtons)
     FreeObj(@::jFieldValids)
     FreeObj(@::jValues)

@@ -2,8 +2,34 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Add native MVC form persistence adapter)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Expand MVC workflows and editable browse UI)"
  */
+
+2026-12-01 23:54 UTC naldodj (Expand MVC workflows and editable browse UI)
+  Expand MVC workflows and editable browse UI
+  Add inline browse editing, Protheus picture-mask handling, dynamic MVC field states, collapsible forms, and draggable/expandable modals.
+  Introduce examples 066–069 for hierarchical MVC, transactional forms, picture masks, and MPFormModel sales orders, with runtime contract tests and documentation.
+  + src/fw.webex/tests/fw.webex.examples/066/fw.webex.example.066.tlpp
+  + src/fw.webex/tests/fw.webex.examples/066/README.md
+  + src/fw.webex/tests/fw.webex.examples/067/fw.webex.example.067.tlpp
+  + src/fw.webex/tests/fw.webex.examples/067/README.md
+  + src/fw.webex/tests/fw.webex.examples/068/fw.webex.example.068.tlpp
+  + src/fw.webex/tests/fw.webex.examples/068/README.md
+  + src/fw.webex/tests/fw.webex.examples/069/fw.webex.example.069.tlpp
+  + src/fw.webex/tests/fw.webex.examples/069/README.md
+  * README.md
+  * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.column.tlpp
+  * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.tlpp
+  * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.form.view.tlpp
+  * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.mvc.adapter.tlpp
+  * src/fw.webex/contrib/fw.webex.totvs.features/README.md
+  * src/fw.webex/contrib/fw.webex.totvs.features/tests/browse-runtime.test.mjs
+  * src/fw.webex/core/component/fw.webex.lookup.tlpp
+  * src/fw.webex/core/component/fw.webex.modal.tlpp
+  * src/fw.webex/core/component/fw.webex.parambox.tlpp
+  * src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp
+  * src/fw.webex/tests/fw.webex.examples/065/fw.webex.example.065.tlpp
+  * src/fw.webex/tests/fw.webex.examples/README.md
 
 2026-12-01 12:06 UTC naldodj (Add native MVC form persistence adapter)
     Add native MVC form persistence adapter

@@ -1,0 +1,285 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 068 - Laboratorio Interativo de Pictures Protheus/Clipper (Padrao Real SX3)
+Valida todas as familias reais de X3_PICTURE encontradas no SX3 do TOTVS Protheus:
+  Aba 1 - Texto & Documentos:
+    - @!                         (Maiusculas automaticas)
+    - @!S20                      (Maiusculas + largura visual 20ch sem truncar)
+    - @R 999.999.999-99          (CPF: exibe formatado, grava apenas 11 digitos)
+    - @R 99.999.999/9999-99      (CNPJ numerico: grava apenas 14 digitos)
+    - @!R NN.NNN.NNN/NNNN-99     (CNPJ alfanumerico 2026: grava 14 chars crus)
+    - @R 99999-999               (CEP)
+    - @R (99) 99999-9999         (Celular)
+    - @R! AAA-9N99               (Placa Mercosul)
+    - @K!                        (Seleciona tudo ao focar + maiusculas)
+    - @A!                        (Somente letras maiusculas)
+  Aba 2 - Templates SX3 Reais (colados, UUID, cartao, sem @):
+    - @R99:99:99                 (Modificador colado sem espaco)
+    - @R 9999-99-99 99:99:99     (Timestamp ISO)
+    - @R NNNNNNNN-NNNN-NNNN-NNNN-NNNNNNNNNNNN (UUID 32 chars crus)
+    - @R****.****.****.9999      (Cartao mascarado com literais fixos *)
+    - AA.999.999999              (Template puro sem @: grava com literais)
+    - @R!.!!!                    (Modificador colado em token !)
+  Aba 3 - Numericas SX3 (@E, @EZ, coladas, sufixos e contabil):
+    - @E 999,999,999,999.99      (Monetario padrao pt-BR)
+    - @EZ 999,999.99             (Zero exibido em branco)
+    - @E 999.99%                 (Percentual com sufixo %)
+    - @E 99.99 m                 (Medida com sufixo literal m)
+    - @E999,999.99               (Modificador @E colado sem espaco)
+    - @EC 999,999.99             (Contabil: exibe CR em positivos, grava numero)
+Ao confirmar, o grid inferior exibe o ValType TL++ e o valor cru recebido no AppServer.
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_068()
+    local bExecute := {|| FWMsgRun(nil,{|| FWWebExExample068Run() },"Laboratorio de Pictures (068)","Montando formulario de validacao de Pictures SX3...") } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 068 - Laboratorio de Pictures Protheus/Clipper (SX3)",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure FWWebExExample068Run()
+    local aAudit    := Array(0) as array
+    local aCatalog  := { ;
+        {"P_UPPER",   "Razao Social",       "@!",                                        "C"}, ;
+        {"P_S20",     "Descricao (@!S20)",  "@!S20",                                     "C"}, ;
+        {"P_CPF",     "CPF",                "@R 999.999.999-99",                         "C"}, ;
+        {"P_CNPJ",    "CNPJ Numerico",      "@R 99.999.999/9999-99",                     "C"}, ;
+        {"P_CNPJALF", "CNPJ Alfanumerico",  "@!R NN.NNN.NNN/NNNN-99",                    "C"}, ;
+        {"P_CEP",     "CEP",                "@R 99999-999",                              "C"}, ;
+        {"P_FONE",    "Celular",            "@R (99) 99999-9999",                        "C"}, ;
+        {"P_PLACA",   "Placa Mercosul",     "@R! AAA-9N99",                              "C"}, ;
+        {"P_KEY",     "Codigo (@K!)",       "@K!",                                       "C"}, ;
+        {"P_UF",      "Sigla UF (@A!)",     "@A!",                                       "C"}, ;
+        {"P_HORA",    "Hora (@R99:99:99)",  "@R99:99:99",                                "C"}, ;
+        {"P_TS",      "Timestamp ISO",      "@R 9999-99-99 99:99:99",                    "C"}, ;
+        {"P_UUID",    "UUID 32 chars",      "@R NNNNNNNN-NNNN-NNNN-NNNN-NNNNNNNNNNNN",   "C"}, ;
+        {"P_CARD",    "Cartao Mascarado",   "@R****.****.****.9999",                     "C"}, ;
+        {"P_PURE",    "Template sem @",     "AA.999.999999",                             "C"}, ;
+        {"P_RCOL",    "Colado (@R!.!!!)",   "@R!.!!!",                                   "C"}, ;
+        {"P_VALOR",   "Valor Monetario",    "@E 999,999,999,999.99",                     "N"}, ;
+        {"P_ZERO",    "Desconto (@EZ)",     "@EZ 999,999.99",                            "N"}, ;
+        {"P_PERC",    "Aliquota (%)",       "@E 999.99%",                                "N"}, ;
+        {"P_METRO",   "Metragem (m)",       "@E 99.99 m",                                "N"}, ;
+        {"P_ECOL",    "Colado (@E999...)",  "@E999,999.99",                              "N"}, ;
+        {"P_CONTAB",  "Saldo (@EC)",        "@EC 999,999.99",                            "N"}, ;
+        {"P_DEBITO",  "Debito (@EX)",       "@EX 999,999.99",                            "N"}, ;
+        {"P_PAREN",   "Negativo (@E))",     "@E) 999,999.99",                            "N"}, ;
+        {"P_LEFT",    "Esquerda (@EB)",     "@EB 999,999.99",                            "N"}, ;
+        {"P_CHEQUE",  "Cheque (*)",         "@E ***,**9.99",                             "N"}, ;
+        {"P_DOLAR",   "Valor ($)",          "@E $$$,$$9.99",                             "N"}, ;
+        {"P_LOG_L",   "Logico (L)",         "L",                                         "C"}, ;
+        {"P_LOG_Y",   "Sim/Nao (Y)",        "Y",                                         "C"} ;
+    } as array
+    local bPrevious as codeblock
+    local cFile     := "" as character
+    local cHTML     := "" as character
+    local cTitle    := "FWWebEx :: Example 068 - Laboratorio de Pictures Protheus/Clipper (SX3)" as character
+    local jInit     := JSONObject():New() as json
+    local oBrowse   as object
+    local oChannel  as object
+    local oError    as object
+    local oFormView as object
+    local oLayer    as object
+    local oPage     as object
+    local oStruct   as object
+    local oWinForm  as object
+    local oWinGrid  as object
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (!oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        FWFreeArray(@aAudit)
+        FWFreeArray(@aCatalog)
+        FreeObj(@jInit)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        oStruct := WebExFormViewStruct():New("PIC")
+        oStruct:AddFolder("TEXTO","Texto & Documentos (@!, @R, @S, @K, @A)")
+        oStruct:AddFolder("SX3",  "Templates SX3 Reais (Colados, UUID, Cartao)")
+        oStruct:AddFolder("NUM",  "Numericas SX3 (@E, @EZ, Sufixos, @EC)")
+        oStruct:AddGroup("GRP_TXT","Modificadores de Texto e Documentos","TEXTO",12)
+        oStruct:AddGroup("GRP_SX3","Casos Reais do Dicionario SX3","SX3",12)
+        oStruct:AddGroup("GRP_NUM","Modificadores Numericos (Padrao pt-BR)","NUM",12)
+
+        // Aba 1: Texto & Documentos
+        oStruct:AddField("P_UPPER",  "01","Razao Social (@!)",              "Maiusculas automaticas",           {},"C","@!",                     NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.T.,6)
+        oStruct:AddField("P_S20",    "02","Descricao (@!S20)",              "Largura visual 20ch sem truncar",  {},"C","@!S20",                  NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,6)
+        oStruct:AddField("P_CPF",    "03","CPF (@R 999.999.999-99)",        "Grava somente 11 digitos",         {},"C","@R 999.999.999-99",      NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,4)
+        oStruct:AddField("P_CNPJ",   "04","CNPJ (@R 99.999.999/9999-99)",   "Grava somente 14 digitos",         {},"C","@R 99.999.999/9999-99",  NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,4)
+        oStruct:AddField("P_CNPJALF","05","CNPJ Alfanum (@!R NN.NNN...)",   "Novo padrao CNPJ 2026",            {},"C","@!R NN.NNN.NNN/NNNN-99", NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,4)
+        oStruct:AddField("P_CEP",    "06","CEP (@R 99999-999)",             "Grava somente 8 digitos",          {},"C","@R 99999-999",           NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,3)
+        oStruct:AddField("P_FONE",   "07","Celular (@R (99) 99999-9999)",   "Grava somente 11 digitos",         {},"C","@R (99) 99999-9999",     NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,3)
+        oStruct:AddField("P_PLACA",  "08","Placa Mercosul (@R! AAA-9N99)",  "A=letra 9=digito N=alfanum",       {},"C","@R! AAA-9N99",           NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,2)
+        oStruct:AddField("P_KEY",    "09","Codigo Rapido (@K!)",            "Seleciona tudo ao receber foco",   {},"C","@K!",                    NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,2)
+        oStruct:AddField("P_UF",     "10","UF (@A!)",                       "Somente letras maiusculas",        {},"C","@A!",                    NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,2)
+
+        // Aba 2: Templates SX3 Reais
+        oStruct:AddField("P_HORA",   "11","Hora Colada (@R99:99:99)",       "Sem espaco apos @R",               {},"C","@R99:99:99",             NIL,"",.T.,"SX3",  "GRP_SX3",{},0,"",.F.,3)
+        oStruct:AddField("P_TS",     "12","Timestamp (@R 9999-99-99 ...)",  "Data e hora compactas no banco",   {},"C","@R 9999-99-99 99:99:99", NIL,"",.T.,"SX3",  "GRP_SX3",{},0,"",.F.,4)
+        oStruct:AddField("P_UUID",   "13","UUID (@R NNNNNNNN-NNNN-...)",    "32 chars alfanumericos no banco",  {},"C","@R NNNNNNNN-NNNN-NNNN-NNNN-NNNNNNNNNNNN",NIL,"",.T.,"SX3","GRP_SX3",{},0,"",.F.,5)
+        oStruct:AddField("P_CARD",   "14","Cartao (@R****.****.****.9999)", "Literais fixos * + 4 digitos",     {},"C","@R****.****.****.9999",  NIL,"",.T.,"SX3",  "GRP_SX3",{},0,"",.F.,4)
+        oStruct:AddField("P_PURE",   "15","Sem @ (AA.999.999999)",          "Template puro grava literais",     {},"C","AA.999.999999",          NIL,"",.T.,"SX3",  "GRP_SX3",{},0,"",.F.,4)
+        oStruct:AddField("P_RCOL",   "16","Colado (@R!.!!!)",               "Token ! colado em @R",             {},"C","@R!.!!!",                NIL,"",.T.,"SX3",  "GRP_SX3",{},0,"",.F.,4)
+
+        // Aba 3: Numericas SX3
+        oStruct:AddField("P_VALOR",  "17","Valor Monetario (@E)",           "Separador milhar e 2 decimais",    {},"N","@E 999,999,999,999.99",  NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.T.,4)
+        oStruct:AddField("P_ZERO",   "18","Desconto (@EZ - zero branco)",   "Exibe vazio quando valor e 0",     {},"N","@EZ 999,999.99",         NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+        oStruct:AddField("P_PERC",   "19","Aliquota (@E 999.99%)",          "Sufixo % visual, grava numero",    {},"N","@E 999.99%",             NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+        oStruct:AddField("P_METRO",  "20","Metragem (@E 99.99 m)",          "Sufixo m visual, grava numero",    {},"N","@E 99.99 m",             NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+        oStruct:AddField("P_ECOL",   "21","Colado (@E999,999.99)",          "Sem espaco apos @E",               {},"N","@E999,999.99",           NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+        oStruct:AddField("P_CONTAB", "22","Saldo Contabil (@EC)",           "Exibe CR em positivo",             {},"N","@EC 999,999.99",         NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+        oStruct:AddField("P_DEBITO", "23","Debito Contabil (@EX)",          "Exibe DB em negativo",             {},"N","@EX 999,999.99",         NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+        oStruct:AddField("P_PAREN",  "24","Negativo Parenteses (@E))",      "Exibe (1.250,50) em negativo",     {},"N","@E) 999,999.99",         NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+        oStruct:AddField("P_LEFT",   "25","Alinhado Esquerda (@EB)",        "Numero alinhado a esquerda",       {},"N","@EB 999,999.99",         NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+        oStruct:AddField("P_CHEQUE", "26","Protecao Cheque (*)",            "Preenche espacos com *",           {},"N","@E ***,**9.99",          NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+        oStruct:AddField("P_DOLAR",  "27","Protecao Moeda ($)",             "Preenche espacos com $",           {},"N","@E $$$,$$9.99",          NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+        oStruct:AddField("P_LOG_L",  "28","Token Logico (L)",               "Aceita apenas T, F, Y ou N",       {},"C","L",                      NIL,"",.T.,"SX3",  "GRP_SX3",{},0,"",.F.,2)
+        oStruct:AddField("P_LOG_Y",  "29","Token Sim/Nao (Y)",              "Aceita apenas Y ou N",             {},"C","Y",                      NIL,"",.T.,"SX3",  "GRP_SX3",{},0,"",.F.,2)
+
+        jInit["P_UPPER"]   := "DNATECH ENGENHARIA LTDA"
+        jInit["P_S20"]     := "TEXTO LONGO MAIOR QUE VINTE CARACTERES PARA TESTAR SCROLL"
+        jInit["P_CPF"]     := "12345678901"
+        jInit["P_CNPJ"]    := "12345678000199"
+        jInit["P_CNPJALF"] := "12ABC345000199"
+        jInit["P_CEP"]     := "29165000"
+        jInit["P_FONE"]    := "27999887766"
+        jInit["P_PLACA"]   := "ABC1D23"
+        jInit["P_KEY"]     := "PROTHEUS01"
+        jInit["P_UF"]      := "ES"
+        jInit["P_HORA"]    := "143520"
+        jInit["P_TS"]      := "20261201160530"
+        jInit["P_UUID"]    := "550E8400E29B41D4A716446655440000"
+        jInit["P_CARD"]    := "4829"
+        jInit["P_PURE"]    := "SP123456789"
+        jInit["P_RCOL"]    := "A123"
+        jInit["P_VALOR"]   := 450000.00
+        jInit["P_ZERO"]    := 0
+        jInit["P_PERC"]    := 18.50
+        jInit["P_METRO"]   := 12.75
+        jInit["P_ECOL"]    := 98765.43
+        jInit["P_CONTAB"]  := 15400.00
+        jInit["P_DEBITO"]  := -2350.40
+        jInit["P_PAREN"]   := -1250.50
+        jInit["P_LEFT"]    := 3450.00
+        jInit["P_CHEQUE"]  := 125.50
+        jInit["P_DOLAR"]   := 89.90
+        jInit["P_LOG_L"]   := "T"
+        jInit["P_LOG_Y"]   := "Y"
+
+        oBrowse := WebExBrowse():New("Auditoria de Valores Recebidos no AppServer (TL++ ValType e Valor Cru)")
+        oBrowse:SetDataArray()
+        oBrowse:SetArray(aAudit)
+        oBrowse:SetPageLength(25)
+        oBrowse:SetServerSide(.T.)
+        oBrowse:AddColumn({"Campo",           {|oB,aR| aR[1] },"C","@!",FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
+        oBrowse:AddColumn({"Descricao",       {|oB,aR| aR[2] },"C","",  FWWEBEX_BROWSE_ALIGN_LEFT,  22,0})
+        oBrowse:AddColumn({"Picture SX3",     {|oB,aR| aR[3] },"C","",  FWWEBEX_BROWSE_ALIGN_LEFT,  32,0})
+        oBrowse:AddColumn({"ValType TL++",    {|oB,aR| aR[4] },"C","@!",FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
+        oBrowse:AddColumn({"Valor no Server", {|oB,aR| aR[5] },"C","",  FWWEBEX_BROWSE_ALIGN_LEFT,  40,0})
+
+        oFormView := WebExFormView():New("Validacao Interativa de Pictures SX3 (Edite e clique em Confirmar)")
+        oFormView:SetOperation(FWWEBEX_OP_UPDATE)
+        oFormView:SetFeedbackMode("HEADER")
+        oFormView:AddField("VIEW_PIC",oStruct,"PICMASTER")
+        oFormView:SetValues(jInit)
+        oFormView:SetCommitAction({|oFV,jVals,nOp| On068Inspect(jVals,aCatalog,oBrowse) })
+        oFormView:Activate()
+        oBrowse:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        WITH WEBEXOBJECT oLayer CLASS WebExLayer
+                            .:AddLine("LIN_FORM",55,.F.)
+                            .:AddCollumn("COL_FORM",100,.F.,"LIN_FORM")
+                            oWinForm := .:AddWindow("COL_FORM","WIN_FORM","Formulario de Teste de Pictures Protheus / Clipper (SX3)",100,.T.,.T.,"LIN_FORM")
+                            oWinForm:AddChild(oFormView)
+
+                            .:AddLine("LIN_AUD",45,.F.)
+                            .:AddCollumn("COL_AUD",100,.F.,"LIN_AUD")
+                            oWinGrid := .:AddWindow("COL_AUD","WIN_AUD","Valores Recebidos no AppServer apos Confirmar",100,.T.,.T.,"LIN_AUD")
+                            oWinGrid:AddChild(oBrowse)
+                        END WEBEXOBJECT
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Exemplo 068: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+
+    if (ValType(oBrowse) == "O")
+        oBrowse:Clean()
+        FreeObj(@oBrowse)
+    endif
+    if (ValType(oFormView) == "O")
+        oFormView:Clean()
+        FreeObj(@oFormView)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+    if (!Empty(cFile) .and. File(cFile))
+        FErase(cFile)
+    endif
+    FreeObj(@jInit)
+    FWFreeArray(@aAudit)
+    FWFreeArray(@aCatalog)
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+return
+
+static function On068Inspect(jVals as json,aCatalog as array,oBrowse as object) as json
+    local aRows  := Array(0) as array
+    local cField as character
+    local cType  as character
+    local cVal   as character
+    local jRet   := JSONObject():New() as json
+    local nI     as numeric
+    local xVal   as variant
+
+    for nI := 1 to Len(aCatalog)
+        cField := aCatalog[nI][1]
+        xVal   := if(jVals:HasProperty(cField),jVals[cField],Nil)
+        cType  := ValType(xVal)
+        cVal   := if(cType == "N",AllTrim(Str(xVal,18,2)),AllTrim(cValToChar(xVal)))
+        aAdd(aRows,{cField,aCatalog[nI][2],aCatalog[nI][3],cType,cVal})
+    next nI
+
+    oBrowse:SetArray(aRows)
+    jRet["ok"]            := .T.
+    jRet["feedbackType"]  := "success"
+    jRet["reloadTargets"] := {oBrowse:GetFixedID()}
+    jRet["message"]       := "Pictures SX3 validadas! Confira abaixo o ValType e o valor cru recebido no AppServer."
+return(jRet)

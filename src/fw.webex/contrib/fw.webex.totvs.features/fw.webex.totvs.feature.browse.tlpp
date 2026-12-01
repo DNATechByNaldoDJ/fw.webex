@@ -32,6 +32,8 @@ class WebExBrowse from WebExControl
     public data cFilterDefault as character
     public data cQuery         as character
 
+    public data bCellEdit      as codeblock
+    public data lReadOnly      as logical
     public data lServerSide    as logical
 
     public data nOrder         as numeric
@@ -78,6 +80,9 @@ class WebExBrowse from WebExControl
     public method AddRowAction(cTitle as character,bAction as codeblock,cIcon as character,cClass as character) as character
 
     public method SetChange(bChange as codeblock) as object
+    public method SetCellEdit(bCellEdit as codeblock) as object
+    public method SetReadOnly(lReadOnly as logical) as object
+    public method IsReadOnly() as logical
     public method SetDoubleClick(bLDblClick as codeblock) as object
     public method SetServerSide(lEnable as logical) as object
     public method SetPageLength(nPageLength as numeric) as object
@@ -125,6 +130,7 @@ method New(cDescription) class WebExBrowse
     ::cFilterDefault := ""
     ::cQuery         := ""
 
+    ::lReadOnly      := .F.
     ::lServerSide    := .T.
     ::nOrder         := 1
     ::nPageLength    := 10
@@ -314,6 +320,19 @@ method SetChange(bChange) class WebExBrowse
     paramtype 1 var bChange as block
     ::bChange := bChange
 return(self)
+
+method SetCellEdit(bCellEdit) class WebExBrowse
+    paramtype 1 var bCellEdit as block optional
+    ::bCellEdit := bCellEdit
+return(self)
+
+method SetReadOnly(lReadOnly) class WebExBrowse
+    paramtype 1 var lReadOnly as logical
+    ::lReadOnly := lReadOnly
+return(self)
+
+method IsReadOnly() class WebExBrowse
+return(::lReadOnly)
 
 method SetDoubleClick(bLDblClick) class WebExBrowse
     paramtype 1 var bLDblClick as block
@@ -535,8 +554,14 @@ method HandleDblClickRequest(jRequest) class WebExBrowse
                 if (xRet:HasProperty("formId"))
                     jResult["formId"] := xRet["formId"]
                 endif
+                if (xRet:HasProperty("formOperation"))
+                    jResult["formOperation"] := xRet["formOperation"]
+                endif
                 if (xRet:HasProperty("formValues"))
                     jResult["formValues"] := xRet["formValues"]
+                endif
+                if (xRet:HasProperty("fieldStates"))
+                    jResult["fieldStates"] := xRet["fieldStates"]
                 endif
                 //Avoid freeing `xRet` after copying its `formValues` property, which could invalidate the returned data; release the local reference instead.
                 xRet:=nil
@@ -564,6 +589,48 @@ method HandleActionRequest(jRequest) class WebExBrowse
 
     if (jRequest:HasProperty("actionId") .and. ValType(jRequest["actionId"]) == "C")
         cActionID := jRequest["actionId"]
+    endif
+
+    if (cActionID == "__CELL_EDIT__")
+        if (::lReadOnly .or. ValType(::bCellEdit) != "B")
+            jResult["ok"]      := .F.
+            jResult["message"] := "Grade em modo somente leitura."
+            return(jResult)
+        endif
+        if (ValType(::oProvider) == "O" .and. jRequest:HasProperty("key") .and. ValType(jRequest["key"]) != "U")
+            xKey := jRequest["key"]
+            ::oProvider:SeekKey(xKey)
+        endif
+        jResult["ok"]      := .T.
+        jResult["refresh"] := .F.
+        try
+            xRet := Eval(::bCellEdit,self,xKey,if(jRequest:HasProperty("field"),AllTrim(cValToChar(jRequest["field"])),""),if(jRequest:HasProperty("value"),jRequest["value"],Nil),if(ValType(::oProvider)=="O",::oProvider:GetCurrentRow(),NIL))
+            if (ValType(xRet) == "L")
+                jResult["refresh"] := xRet
+            elseif (ValType(xRet) == "C")
+                jResult["message"] := xRet
+            elseif (ValType(xRet) == "J")
+                if (xRet:HasProperty("ok"))
+                    jResult["ok"] := xRet["ok"]
+                endif
+                if (xRet:HasProperty("refresh"))
+                    jResult["refresh"] := xRet["refresh"]
+                endif
+                if (xRet:HasProperty("message"))
+                    jResult["message"] := xRet["message"]
+                endif
+                if (xRet:HasProperty("reloadTargets"))
+                    jResult["reloadTargets"] := xRet["reloadTargets"]
+                endif
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            jResult["ok"]    := .F.
+            jResult["error"] := "Erro ao editar celula: " + oError:Description
+            FreeObj(@oError)
+        endtry
+        xRet := Nil
+        return(jResult)
     endif
 
     nPos := aScan(::aButtons,{|aBtn| aBtn[1] == cActionID })
@@ -615,10 +682,16 @@ method HandleActionRequest(jRequest) class WebExBrowse
             if (xRet:HasProperty("formId"))
                 jResult["formId"] := xRet["formId"]
             endif
+            if (xRet:HasProperty("formOperation"))
+                jResult["formOperation"] := xRet["formOperation"]
+            endif
             if (xRet:HasProperty("formValues"))
                 jResult["formValues"] := xRet["formValues"]
             endif
-            FreeObj(@xRet)
+            if (xRet:HasProperty("fieldStates"))
+                jResult["fieldStates"] := xRet["fieldStates"]
+            endif
+            xRet := Nil
         endif
     catch oError
         WebExBrowseDispatcher():LogError(ProcName(0),oError)
@@ -756,7 +829,11 @@ method __BuildDataTableConfig() class WebExBrowse
     nCols := Len(::aColumns)
     for nCol := 1 to nCols
         oCol := ::aColumns[nCol]
-        aAdd(aFields,oCol:ToDataTableColumn("col_" + AllTrim(cValToChar(nCol))))
+        jCol := oCol:ToDataTableColumn("col_" + AllTrim(cValToChar(nCol)))
+        if (oCol:GetEdit())
+            jCol["bRender"] := &( "{|| 'function(data,type,row){ return window.FWWebEx.Browse.renderEditableCell(' + chr(39) + '" + ::GetFixedID() + "' + chr(39) + ', row.__key, ' + chr(39) + '" + if(Empty(oCol:GetField()),"col_" + AllTrim(cValToChar(nCol)),oCol:GetField()) + "' + chr(39) + ', ' + chr(39) + '" + oCol:GetType() + "' + chr(39) + ', ' + chr(39) + '" + StrTran(if(ValType(oCol:GetPicture())=="C",oCol:GetPicture(),""),"'","") + "' + chr(39) + ', ' + chr(39) + '" + oCol:GetLookUp() + "' + chr(39) + ', data); }' }" )
+        endif
+        aAdd(aFields,jCol)
     next nCol
 
     if (!Empty(::aRowActions))
@@ -765,7 +842,7 @@ method __BuildDataTableConfig() class WebExBrowse
         jCol["title"]      := "Acoes"
         jCol["orderable"]  := .F.
         jCol["searchable"] := .F.
-        jCol["className"]  := "text-center text-nowrap"
+        jCol["className"]  := "text-center text-nowrap fwwebex-actions-col"
         jCol["bRender"]    := {|| "function(data,type,row){ return window.FWWebEx.Browse.renderRowActions('" + ::GetFixedID() + "', row.__key); }" }
         aAdd(aFields,jCol)
     endif
@@ -903,6 +980,49 @@ method __RuntimeScript() class WebExBrowse
         }
     }
 
+    function mapActionTone(cls) {
+        const lower = String(cls || '').toLowerCase();
+        if (lower.indexOf('danger') >= 0) return 'text-danger';
+        if (lower.indexOf('success') >= 0) return 'text-success';
+        if (lower.indexOf('warning') >= 0) return 'text-warning';
+        if (lower.indexOf('info') >= 0) return 'text-info';
+        if (lower.indexOf('primary') >= 0) return 'text-primary';
+        return '';
+    }
+
+    function renderEditableCell(browseId, rowKey, fieldName, colType, picture, lookupCode, val) {
+        const keyStr = String(rowKey == null ? '' : rowKey);
+        const safeKey = escapeHtml(keyStr);
+        const safeField = escapeHtml(String(fieldName || ''));
+        const safeType = escapeHtml(String(colType || 'C').toUpperCase());
+        const safePic = escapeHtml(String(picture || ''));
+        const safeLkp = escapeHtml(String(lookupCode || ''));
+        const inputId = escapeHtml(String(browseId || 'brw') + '_cell_' + keyStr.replace(/[^a-zA-Z0-9_]/g, '_') + '_' + String(fieldName || '').toLowerCase());
+        let strVal = val == null ? '' : String(val).trim();
+        let inputType = 'text';
+        let extraCls = '';
+        if (safeType === 'D') {
+            inputType = 'date';
+            const dm = strVal.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+            if (dm) strVal = dm[3] + '-' + dm[2] + '-' + dm[1];
+        } else if (safeType === 'N') {
+            extraCls = ' text-end';
+        }
+        const hostEl = root.document && root.document.getElementById ? root.document.getElementById(browseId) : null;
+        const formHost = hostEl && hostEl.closest ? hostEl.closest('.fwwebex-formview') : null;
+        const isLocked = (hostEl && hostEl.getAttribute && hostEl.getAttribute('data-fwwebex-browse-readonly') === 'true') ||
+            (formHost && (Number(formHost.__fwwebexFvOp) === 1 || Number(formHost.__fwwebexFvOp) === 5));
+        const roAttr = isLocked ? ' readonly="readonly" disabled="disabled"' : '';
+        const inputHtml = '<input id="' + inputId + '" type="' + inputType + '" autocomplete="off" spellcheck="false" data-lpignore="true" data-form-type="other" class="form-control form-control-sm fwwebex-grid-input' + extraCls + '" value="' + escapeHtml(strVal) + '" data-fwwebex-grid-edit="true" data-browse="' + escapeHtml(String(browseId || '')) + '" data-key="' + safeKey + '" data-field="' + safeField + '" data-type="' + safeType + '" data-picture="' + safePic + '"' + roAttr + ' />';
+        if (safeLkp) {
+            const disAttr = isLocked ? ' disabled="disabled"' : '';
+            return '<div class="input-group input-group-sm fwwebex-grid-lkp-grp">' + inputHtml +
+                '<button type="button" class="btn btn-outline-secondary btn-sm px-1" data-fwwebex-lookup-btn="' + safeLkp + '" data-fwwebex-lookup-target="' + inputId + '" title="Consulta Padrao (F3)"' + disAttr + '>' +
+                '<svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85zm-5.242.656a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg></button></div>';
+        }
+        return inputHtml;
+    }
+
     function renderRowActions(browseId, key) {
         const items = getRowActions(browseId);
         if (!items.length) {
@@ -910,12 +1030,23 @@ method __RuntimeScript() class WebExBrowse
         }
         const safeId = escapeHtml(browseId);
         const safeKey = escapeHtml(key);
-        return items.map(function (item) {
+        if (items.length === 1) {
+            const item = items[0];
             const cls = escapeHtml(item.cls || 'btn btn-sm btn-outline-primary');
             const actId = escapeHtml(item.id || '');
             const label = escapeHtml(item.label || '');
-            return '<button type="button" class="' + cls + ' me-1" data-fwwebex-browse-row-action="' + actId + '" data-fwwebex-browse-id="' + safeId + '" data-key="' + safeKey + '">' + label + '</button>';
+            return '<button type="button" class="' + cls + '" data-fwwebex-browse-row-action="' + actId + '" data-fwwebex-browse-id="' + safeId + '" data-key="' + safeKey + '">' + label + '</button>';
+        }
+        const menuItems = items.map(function (item) {
+            const actId = escapeHtml(item.id || '');
+            const label = escapeHtml(item.label || '');
+            const tone = mapActionTone(item.cls);
+            return '<li><button type="button" class="dropdown-item py-1 px-3 small fw-medium ' + tone + '" data-fwwebex-browse-row-action="' + actId + '" data-fwwebex-browse-id="' + safeId + '" data-key="' + safeKey + '">' + label + '</button></li>';
         }).join('');
+        return '<div class="dropdown d-inline-block fwwebex-row-actions-dd">' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle fwwebex-row-actions-btn" data-bs-toggle="dropdown" data-bs-auto-close="true" aria-expanded="false">Acoes</button>' +
+            '<ul class="dropdown-menu dropdown-menu-end shadow-sm fwwebex-row-actions-menu">' + menuItems + '</ul>' +
+            '</div>';
     }
 
     function renderMark(browseId, key, checked) {
@@ -1210,6 +1341,49 @@ method __RuntimeScript() class WebExBrowse
         const tbody = tableEl && tableEl.querySelector ? tableEl.querySelector('tbody') : null;
         if (tbody) {
             tbody.addEventListener('change', function (ev) {
+                const cellInp = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-grid-edit="true"]') : null;
+                if (cellInp) {
+                    const keyAttr = cellInp.getAttribute('data-key');
+                    const key = /^\d+$/.test(keyAttr) ? Number(keyAttr) : keyAttr;
+                    const fld = cellInp.getAttribute('data-field') || '';
+                    const ftype = (cellInp.getAttribute('data-type') || 'C').toUpperCase();
+                    const pic = cellInp.getAttribute('data-picture') || '';
+                    let val = cellInp.value;
+                    if (root.FWWebEx && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.unformatByPicture === 'function') {
+                        if (ftype === 'N') {
+                            val = root.FWWebEx.FormView.unformatByPicture(val, 'N', pic);
+                        } else if (pic) {
+                            val = root.FWWebEx.FormView.unformatByPicture(val, ftype, pic);
+                        }
+                    } else if (ftype === 'N') {
+                        val = Number(String(val || '0').replace(/\./g, '').replace(',', '.')) || 0;
+                    }
+                    sendEvent('FWWEBEX_BROWSE_ACTION', 'FWWEBEX_BROWSE_ACTION_RESULT', {
+                        targetId: browseId,
+                        actionId: '__CELL_EDIT__',
+                        key: key,
+                        field: fld,
+                        value: val
+                    }).then(function (res) {
+                        if (res && res.message) {
+                            setStatus(res.message, res.ok === false);
+                        }
+                        let reloadedSelf = false;
+                        if (res && res.refresh && table && table.ajax && typeof table.ajax.reload === 'function') {
+                            table.ajax.reload(null, false);
+                            reloadedSelf = true;
+                        }
+                        if (res && Array.isArray(res.reloadTargets)) {
+                            const targets = reloadedSelf ? res.reloadTargets.filter(function (id) { return id !== browseId; }) : res.reloadTargets;
+                            if (targets.length > 0) {
+                                reloadTargets(targets);
+                            }
+                        }
+                    }).catch(function (err) {
+                        setStatus(err && err.message ? err.message : 'Erro ao atualizar celula.', true);
+                    });
+                    return;
+                }
                 const chk = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-browse-mark="' + browseId + '"]') : null;
                 if (!chk) {
                     return;
@@ -1219,13 +1393,48 @@ method __RuntimeScript() class WebExBrowse
                 toggleMark(browseId, { all: false, key: key, checked: !!chk.checked }, setStatus);
             });
 
+            tbody.addEventListener('show.bs.dropdown', function (ev) {
+                const td = ev.target && ev.target.closest ? ev.target.closest('td.fwwebex-actions-col') : null;
+                if (td && td.classList) {
+                    td.classList.add('fwwebex-actions-open');
+                }
+                const dd = ev.target && ev.target.closest ? ev.target.closest('.fwwebex-row-actions-dd') : null;
+                const firstItem = dd && dd.querySelector ? dd.querySelector('.dropdown-item') : null;
+                if (firstItem && typeof firstItem.focus === 'function') {
+                    setTimeout(function () { firstItem.focus(); }, 0);
+                }
+            });
+            tbody.addEventListener('hide.bs.dropdown', function (ev) {
+                const td = ev.target && ev.target.closest ? ev.target.closest('td.fwwebex-actions-col') : null;
+                if (td && td.classList) {
+                    td.classList.remove('fwwebex-actions-open');
+                }
+            });
+
             tbody.addEventListener('click', function (ev) {
+                if (ev.target && ev.target.closest && ev.target.closest('[data-fwwebex-grid-edit="true"], [data-fwwebex-lookup-btn]')) {
+                    return;
+                }
+                if (ev.target && ev.target.closest && ev.target.closest('.fwwebex-row-actions-btn')) {
+                    ev.stopPropagation();
+                    return;
+                }
                 if (ev.target && ev.target.closest && ev.target.closest('[data-fwwebex-browse-mark]')) {
                     return;
                 }
                 const rowBtn = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-browse-row-action][data-fwwebex-browse-id="' + browseId + '"]') : null;
                 if (rowBtn) {
                     ev.stopPropagation();
+                    const openDd = rowBtn.closest ? rowBtn.closest('.fwwebex-row-actions-dd') : null;
+                    if (openDd) {
+                        const toggleBtn = openDd.querySelector('[data-bs-toggle="dropdown"]');
+                        if (toggleBtn && root.bootstrap && root.bootstrap.Dropdown) {
+                            const ddInst = root.bootstrap.Dropdown.getInstance(toggleBtn);
+                            if (ddInst && typeof ddInst.hide === 'function') ddInst.hide();
+                        }
+                        const openTd = openDd.closest('td.fwwebex-actions-col');
+                        if (openTd && openTd.classList) openTd.classList.remove('fwwebex-actions-open');
+                    }
                     const actionId = rowBtn.getAttribute('data-fwwebex-browse-row-action');
                     const keyAttr = rowBtn.getAttribute('data-key');
                     const key = /^\d+$/.test(keyAttr) ? Number(keyAttr) : keyAttr;
@@ -1247,8 +1456,14 @@ method __RuntimeScript() class WebExBrowse
                         if (res && Array.isArray(res.reloadTargets)) {
                             reloadTargets(res.reloadTargets);
                         }
+                        if (res && res.formId && res.formOperation != null && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.setOperation === 'function') {
+                            root.FWWebEx.FormView.setOperation(res.formId, res.formOperation);
+                        }
                         if (res && res.formId && res.formValues && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.loadValues === 'function') {
                             root.FWWebEx.FormView.loadValues(res.formId, res.formValues);
+                        }
+                        if (res && res.formId && res.fieldStates && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.applyFieldStates === 'function') {
+                            root.FWWebEx.FormView.applyFieldStates(res.formId, res.fieldStates);
                         }
                         if (res && res.openModal) {
                             openModal(res.openModal, res.modalTitle);
@@ -1322,8 +1537,14 @@ method __RuntimeScript() class WebExBrowse
                     if (res && Array.isArray(res.reloadTargets)) {
                         reloadTargets(res.reloadTargets);
                     }
+                    if (res && res.formId && res.formOperation != null && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.setOperation === 'function') {
+                        root.FWWebEx.FormView.setOperation(res.formId, res.formOperation);
+                    }
                     if (res && res.formId && res.formValues && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.loadValues === 'function') {
                         root.FWWebEx.FormView.loadValues(res.formId, res.formValues);
+                    }
+                    if (res && res.formId && res.fieldStates && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.applyFieldStates === 'function') {
+                        root.FWWebEx.FormView.applyFieldStates(res.formId, res.fieldStates);
                     }
                     if (res && res.openModal) {
                         openModal(res.openModal, res.modalTitle);
@@ -1357,8 +1578,14 @@ method __RuntimeScript() class WebExBrowse
                         if (res && Array.isArray(res.reloadTargets)) {
                             reloadTargets(res.reloadTargets);
                         }
+                        if (res && res.formId && res.formOperation != null && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.setOperation === 'function') {
+                            root.FWWebEx.FormView.setOperation(res.formId, res.formOperation);
+                        }
                         if (res && res.formId && res.formValues && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.loadValues === 'function') {
                             root.FWWebEx.FormView.loadValues(res.formId, res.formValues);
+                        }
+                        if (res && res.formId && res.fieldStates && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.applyFieldStates === 'function') {
+                            root.FWWebEx.FormView.applyFieldStates(res.formId, res.fieldStates);
                         }
                         if (res && res.openModal) {
                             openModal(res.openModal, res.modalTitle);
@@ -1521,6 +1748,7 @@ method __RuntimeScript() class WebExBrowse
         __initialized: true,
         renderLegend: renderLegend,
         renderMark: renderMark,
+        renderEditableCell: renderEditableCell,
         renderRowActions: renderRowActions,
         toggleMark: toggleMark,
         showFeedback: showFeedback,
@@ -1629,6 +1857,76 @@ method __SelectionStyle() class WebExBrowse
             border-top: 3px solid var(--fwwebex-browse-accent) !important;
             color: var(--fwwebex-browse-accent) !important;
             font-weight: 600;
+        }
+        table.dataTable thead th {
+            background-color: #182334 !important;
+            color: #93c5fd !important;
+            font-size: 0.74rem !important;
+            font-weight: 600 !important;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            white-space: nowrap;
+            border-bottom: 2px solid rgba(56, 189, 248, 0.38) !important;
+            padding-top: 0.5rem !important;
+            padding-bottom: 0.5rem !important;
+        }
+        [data-bs-theme="light"] table.dataTable thead th {
+            background-color: #e8f1fb !important;
+            color: #0f172a !important;
+            border-bottom: 2px solid #93c5fd !important;
+        }
+        table.dataTable td.fwwebex-actions-col,
+        table.dataTable th.fwwebex-actions-col {
+            position: sticky;
+            right: 0;
+            z-index: 4;
+            background-color: var(--bs-body-bg, #212529) !important;
+            border-left: 1px solid rgba(148, 163, 184, 0.25) !important;
+            box-shadow: -8px 0 12px -6px rgba(0, 0, 0, 0.45);
+        }
+        table.dataTable tbody tr.fwwebex-row-selected td.fwwebex-actions-col {
+            background-color: #163a70 !important;
+        }
+        [data-bs-theme="light"] table.dataTable tbody tr.fwwebex-row-selected td.fwwebex-actions-col {
+            background-color: #cfe2ff !important;
+        }
+        table.dataTable thead th.fwwebex-actions-col {
+            z-index: 5;
+            background-color: #182334 !important;
+        }
+        [data-bs-theme="light"] table.dataTable thead th.fwwebex-actions-col {
+            background-color: #e8f1fb !important;
+        }
+        .fwwebex-grid-input {
+            min-width: 72px;
+            padding: 0.15rem 0.4rem !important;
+            font-size: 0.78rem !important;
+            height: 1.7rem !important;
+        }
+        .fwwebex-grid-lkp-grp {
+            min-width: 112px;
+            flex-wrap: nowrap !important;
+        }
+        .fwwebex-grid-lkp-grp .btn {
+            height: 1.7rem !important;
+            line-height: 1 !important;
+        }
+        .fwwebex-row-actions-btn {
+            padding: 0.2rem 0.65rem;
+            font-size: 0.78rem;
+            border-radius: 6px;
+        }
+        table.dataTable td.fwwebex-actions-col:has(.dropdown-menu.show),
+        table.dataTable td.fwwebex-actions-col.fwwebex-actions-open {
+            z-index: 1020 !important;
+        }
+        .fwwebex-row-actions-menu {
+            z-index: 1025 !important;
+            min-width: 160px;
+            border-radius: 8px;
+            background-color: var(--bs-body-bg, #212529) !important;
+            border: 1px solid var(--bs-border-color, rgba(255,255,255,0.18)) !important;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48) !important;
         }
     endContent
 

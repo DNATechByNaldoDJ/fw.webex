@@ -982,7 +982,9 @@ method Activate() class WebExParamBox
 
         oModal := WebExDiv():New()
         oModal:SetFixedID(cID + "_modal")
-        oModal:AddClass("modal fade")
+        oModal:AddClass("modal fade fwwebex-modal")
+        oModal:SetAttr("data-fwwebex-draggable","true")
+        oModal:SetAttr("data-fwwebex-expandable","true")
         oModal:SetAttr("tabindex","-1")
         oModal:SetAttr("aria-hidden","true")
 

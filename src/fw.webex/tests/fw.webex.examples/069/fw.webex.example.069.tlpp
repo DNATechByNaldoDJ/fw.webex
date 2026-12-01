@@ -1,0 +1,1400 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 069 - Pedidos de Venda (MATA410) com Buffer Real no MPFormModel e Grid Editavel
+  - Browse Principal (WebExFormBrowse) com legendas (Aberto/Liberado/Faturado),
+    pesquisa por ordem e filtros rapidos.
+  - Modal XL (WebExModal arrastavel e expansivel) ao Incluir/Alterar/Visualizar/Excluir.
+  - Buffer Transacional REAL no proprio MPFormModel (EX069PV):
+      * SC5MASTER (FWFormFieldsModel) + SC6DETAIL (FWFormGridModel) + SetRelation()
+      * Auto-incremento de linha declarado na View via oFormView:AddIncrementField("VIEW_SC6","C6_ITEM")
+      * Na Inclusao e no "+ Novo Item", cria linha EM BRANCO apenas com a sequencia automatica (01, 02...)
+      * Todas as colunas editaveis da grade SC6DETAIL sao editaveis inline, com Consultas F3
+        (WebExLookup) para Produto (SB1), TES (SF4) e Cod. Fiscal (CFOP), atualizando direto
+        o oModel:GetModel("SC6DETAIL") e recalculando Unidade, CFOP, Desconto e Vlr. Total.
+      * Validacao (oModel:VldData + SetErrorMessage com errorField) e gravacao atomica
+        (oModel:CommitData) executadas via WebExMVCAdapter ao clicar em Confirmar.
+      * Cancelar chama oAdapter:DeActivate(), descartando todo o buffer do MPFormModel.
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fwmvcdef.ch"
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_069()
+    local bExecute := {|| FWMsgRun(nil,{|| Ex069Run() },"Pedidos de Venda MVC (069)","Carregando Pedidos de Venda (MPFormModel)...") } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 069 - Pedidos de Venda (MATA410 / MPFormModel Buffer)",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure Ex069Run()
+    local aCFOP := { ;
+        {"5102","VENDA DE MERCADORIA ADQUIRIDA (INTERNA)"}, ;
+        {"5101","VENDA DE PRODUCAO DO ESTABELECIMENTO"}, ;
+        {"5202","DEVOLUCAO DE COMPRA PARA COMERCIALIZACAO"}, ;
+        {"6102","VENDA DE MERCADORIA (INTERESTADUAL)"}, ;
+        {"6108","VENDA A NAO CONTRIBUINTE (INTERESTADUAL)"} ;
+    } as array
+    local aClientes := { ;
+        {"EST001","01","FORNECEDOR SQUAD ENTRADAS",    "F","001"}, ;
+        {"CLIE01","01","DNATECH ENGENHARIA LTDA",      "R","002"}, ;
+        {"000015","01","METALURGICA CAPIXABA SA",      "R","003"}, ;
+        {"000033","01","COMERCIAL SERRA LOGISTICA",    "F","001"}, ;
+        {"000001","01","AGROINDUSTRIAL PARANA LTDA",   "L","002"} ;
+    } as array
+    local aCondPag := { ;
+        {"001","A VISTA"}, ;
+        {"002","30 DIAS"}, ;
+        {"003","30/60/90 DIAS"}, ;
+        {"100","CONDICAO PADRAO 28 DDL"} ;
+    } as array
+    local aGridCols := { ;
+        "C6_ITEM","C6_PRODUTO","C6_UM","C6_QTDVEN","C6_PRCVEN","C6_VALOR", ;
+        "C6_QTDLIB","C6_TES","C6_LOCAL","C6_CF","C6_DESCONT","C6_VALDESC","C6_ENTREG" ;
+    } as array
+    local aItens := { ;
+        {"000001","01","ESTSE000000000000000000000118","UN",20,   1.00,   20.00, 0,"547","01","5202",0.00,  0.00,SToD("20261210")}, ;
+        {"000006","01","SRV-001",                      "HR",50, 450.00,22500.00,50,"501","01","5102",0.00,  0.00,SToD("20261215")}, ;
+        {"000006","02","SRV-002",                      "HR",40, 500.00,20000.00,40,"501","01","5102",0.00,  0.00,SToD("20261215")}, ;
+        {"000007","01","TRN-005",                      "UN",20, 900.00,17100.00, 0,"501","01","5102",5.00,900.00,SToD("20261220")}, ;
+        {"000018","01","LOG-012",                      "UN",10,1940.00,19400.00,10,"502","01","5102",0.00,  0.00,SToD("20261218")} ;
+    } as array
+    local aPedidos := { ;
+        {"D MG 01","000001","D","EST001","01","EST001","01","","F","100","",   "",0.00,0.00,20.00,   "FATURADO"}, ;
+        {"D MG 01","000006","N","CLIE01","01","CLIE01","01","","R","002","T01","V01",2.50,0.00,42500.00,"ABERTO"}, ;
+        {"D MG 01","000007","N","CLIE01","01","CLIE01","01","","R","003","T01","V01",2.50,5.00,17100.00,"ABERTO"}, ;
+        {"D MG 01","000018","N","000033","01","000033","01","","F","001","T02","V02",1.50,0.00,19400.00,"LIBERADO"} ;
+    } as array
+    local aProdutos := { ;
+        {"SRV-001","CONSULTORIA ARQUITETURA TL++",  "HR", 450.00,"01"}, ;
+        {"SRV-002","IMPLEMENTACAO FWWEBEX MVC",     "HR", 500.00,"01"}, ;
+        {"TRN-005","WORKSHOP PROTHEUS WEBENGINE",   "UN", 900.00,"01"}, ;
+        {"EQP-104","CONTROLADOR INDUSTRIAL IOT",    "UN",1910.00,"02"}, ;
+        {"LOG-012","MODULO RASTREAMENTO FROTA",     "UN",1940.00,"01"} ;
+    } as array
+    local aTES := { ;
+        {"501","VENDA DE MERCADORIA / SERVICO",  "5102"}, ;
+        {"502","VENDA PRODUCAO PROPRIA",         "5101"}, ;
+        {"547","DEVOLUCAO DE COMPRAS",           "5202"}, ;
+        {"591","REMESSA INTERESTADUAL",          "6102"} ;
+    } as array
+    local bPrevious as codeblock
+    local cFile     := "" as character
+    local cHTML     := "" as character
+    local cModID    := "fwwebex_069_modal" as character
+    local cModItm   := "fwwebex_069_item_modal" as character
+    local cTitle    := "FWWebEx :: Example 069 - Pedidos de Venda (MPFormModel Buffer)" as character
+    local jFillCli  := JSONObject():New() as json
+    local jStore    := JSONObject():New() as json
+    local oAdapter  as object
+    local oBrwItm   as object
+    local oBrwPed   as object
+    local oChannel  as object
+    local oError    as object
+    local oFormItem as object
+    local oFormView as object
+    local oLkpCFOP  as object
+    local oLkpCli   as object
+    local oLkpCond  as object
+    local oLkpPrd   as object
+    local oLkpTES   as object
+    local oModal    as object
+    local oModalItm as object
+    local oModel    as object
+    local oPage     as object
+    local oStrItm   as object
+    local oStruct   as object
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (!oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        FWFreeArray(@aCFOP)
+        FWFreeArray(@aClientes)
+        FWFreeArray(@aCondPag)
+        FWFreeArray(@aGridCols)
+        FWFreeArray(@aItens)
+        FWFreeArray(@aPedidos)
+        FWFreeArray(@aProdutos)
+        FWFreeArray(@aTES)
+        FreeObj(@jFillCli)
+        FreeObj(@jStore)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        jStore["pedidos"]  := aPedidos
+        jStore["itens"]    := aItens
+        jStore["clientes"] := aClientes
+        jStore["condpag"]  := aCondPag
+        jStore["produtos"] := aProdutos
+        jStore["tes"]      := aTES
+        jStore["cfop"]     := aCFOP
+        jStore["curNum"]   := ""
+        jStore["op"]       := MODEL_OPERATION_INSERT
+
+        // 1. Modelo MVC REAL (MPFormModel) atuando como buffer transacional em memoria
+        oModel   := B69Model(jStore)
+        oAdapter := WebExMVCAdapter():New("EX069PV")
+        oAdapter:SetModel(oModel)
+
+        // 2. Consultas F3 (WebExLookup): Cliente (SA1), Cond. Pagto (SE4), Produto (SB1), TES (SF4), CFOP
+        jFillCli["C5_LOJACLI"] := "A1_LOJA"
+        jFillCli["C5_CLIENT"]  := "A1_COD"
+        jFillCli["C5_LOJAENT"] := "A1_LOJA"
+        jFillCli["C5_TIPOCLI"] := "A1_TIPO"
+
+        oLkpCli := WebExLookup():New("Consulta Padrao - Clientes (SA1)","SA1_069")
+        oLkpCli:SetFixedID("lkp_069_sa1")
+        oLkpCli:SetPageSize(5)
+        oLkpCli:AddOrder("Codigo","A1_COD")
+        oLkpCli:AddOrder("Razao Social","A1_NOME")
+        oLkpCli:AddColumn("Codigo",      "A1_COD", "C","left")
+        oLkpCli:AddColumn("Loja",        "A1_LOJA","C","center")
+        oLkpCli:AddColumn("Razao Social","A1_NOME","C","left")
+        oLkpCli:AddColumn("Tipo",        "A1_TIPO","C","center")
+        oLkpCli:SetReturnField("A1_COD")
+        oLkpCli:SetFillMap(jFillCli)
+        oLkpCli:SetData(B69Rows(aClientes,{"A1_COD","A1_LOJA","A1_NOME","A1_TIPO"}))
+        oLkpCli:Activate()
+
+        oLkpCond := WebExLookup():New("Consulta Padrao - Condicao de Pagamento (SE4)","SE4_069")
+        oLkpCond:SetFixedID("lkp_069_se4")
+        oLkpCond:SetPageSize(5)
+        oLkpCond:AddOrder("Codigo","E4_CODIGO")
+        oLkpCond:AddOrder("Descricao","E4_DESCRI")
+        oLkpCond:AddColumn("Codigo",   "E4_CODIGO","C","center")
+        oLkpCond:AddColumn("Descricao","E4_DESCRI","C","left")
+        oLkpCond:SetReturnField("E4_CODIGO")
+        oLkpCond:SetData(B69Rows(aCondPag,{"E4_CODIGO","E4_DESCRI"}))
+        oLkpCond:Activate()
+
+        oLkpPrd := WebExLookup():New("Consulta Padrao - Produtos (SB1)","SB1_069")
+        oLkpPrd:SetFixedID("lkp_069_sb1")
+        oLkpPrd:SetPageSize(5)
+        oLkpPrd:AddOrder("Codigo","B1_COD")
+        oLkpPrd:AddOrder("Descricao","B1_DESC")
+        oLkpPrd:AddColumn("Codigo",   "B1_COD",  "C","left")
+        oLkpPrd:AddColumn("Descricao","B1_DESC", "C","left")
+        oLkpPrd:AddColumn("UM",       "B1_UM",   "C","center")
+        oLkpPrd:AddColumn("Preco",    "B1_PRV1", "N","right")
+        oLkpPrd:SetReturnField("B1_COD")
+        oLkpPrd:SetData(B69Rows(aProdutos,{"B1_COD","B1_DESC","B1_UM","B1_PRV1"}))
+        oLkpPrd:Activate()
+
+        oLkpTES := WebExLookup():New("Consulta Padrao - Tipos de Saida (SF4)","SF4_069")
+        oLkpTES:SetFixedID("lkp_069_sf4")
+        oLkpTES:SetPageSize(5)
+        oLkpTES:AddOrder("TES","F4_CODIGO")
+        oLkpTES:AddOrder("Finalidade","F4_TEXTO")
+        oLkpTES:AddColumn("TES",       "F4_CODIGO","C","center")
+        oLkpTES:AddColumn("Finalidade","F4_TEXTO", "C","left")
+        oLkpTES:AddColumn("CFOP",      "F4_CF",    "C","center")
+        oLkpTES:SetReturnField("F4_CODIGO")
+        oLkpTES:SetData(B69Rows(aTES,{"F4_CODIGO","F4_TEXTO","F4_CF"}))
+        oLkpTES:Activate()
+
+        oLkpCFOP := WebExLookup():New("Consulta Padrao - Codigo Fiscal (CFOP)","CFOP_069")
+        oLkpCFOP:SetFixedID("lkp_069_cfop")
+        oLkpCFOP:SetPageSize(5)
+        oLkpCFOP:AddOrder("CFOP","X5_CHAVE")
+        oLkpCFOP:AddOrder("Descricao","X5_DESCRI")
+        oLkpCFOP:AddColumn("CFOP",     "X5_CHAVE", "C","center")
+        oLkpCFOP:AddColumn("Descricao","X5_DESCRI","C","left")
+        oLkpCFOP:SetReturnField("X5_CHAVE")
+        oLkpCFOP:SetData(B69Rows(aCFOP,{"X5_CHAVE","X5_DESCRI"}))
+        oLkpCFOP:Activate()
+
+        // 3. Browse Principal (Tela Pedidos de Venda - MATA410)
+        oBrwPed := WebExFormBrowse():New("Pedidos de Venda (SC5) - Buffer Transacional Real via MPFormModel")
+        oBrwPed:SetDataArray()
+        oBrwPed:SetArray(aPedidos)
+        oBrwPed:SetPageLength(8)
+        oBrwPed:SetServerSide(.T.)
+        oBrwPed:AddLegend({|oB,aR| aR[16] == "ABERTO"   },"#198754","Pedido em Aberto", "STA","Status")
+        oBrwPed:AddLegend({|oB,aR| aR[16] == "LIBERADO" },"#ffc107","Pedido Liberado",  "STA","Status")
+        oBrwPed:AddLegend({|oB,aR| aR[16] == "FATURADO" },"#dc3545","Pedido Faturado",  "STA","Status")
+        oBrwPed:AddColumn({"Filial",       {|oB,aR| aR[1]  },"C","@!",                 FWWEBEX_BROWSE_ALIGN_LEFT,  10,0})
+        oBrwPed:AddColumn({"Numero",       {|oB,aR| aR[2]  },"C","@!",                 FWWEBEX_BROWSE_ALIGN_CENTER, 8,0})
+        oBrwPed:AddColumn({"Tipo",         {|oB,aR| aR[3]  },"C","@!",                 FWWEBEX_BROWSE_ALIGN_CENTER, 6,0})
+        oBrwPed:AddColumn({"Cliente",      {|oB,aR| aR[4]  },"C","@!",                 FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
+        oBrwPed:AddColumn({"Loja",         {|oB,aR| aR[5]  },"C","@!",                 FWWEBEX_BROWSE_ALIGN_CENTER, 6,0})
+        oBrwPed:AddColumn({"Loja Entrega", {|oB,aR| aR[7]  },"C","@!",                 FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
+        oBrwPed:AddColumn({"Cond. Pagto",  {|oB,aR| aR[10] },"C","@!",                 FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
+        oBrwPed:AddColumn({"Total",        {|oB,aR| aR[15] },"N","@E 999,999,999.99",  FWWEBEX_BROWSE_ALIGN_RIGHT, 14,2})
+        oBrwPed:AddSeekOrder("Por Numero",  "col_2",1)
+        oBrwPed:AddSeekOrder("Por Cliente", "col_4",2)
+        oBrwPed:AddFilter("Em Aberto",  {|oB,aR| aR[16] == "ABERTO"   },.F.)
+        oBrwPed:AddFilter("Liberados",  {|oB,aR| aR[16] == "LIBERADO" },.F.)
+        oBrwPed:AddFilter("Faturados",  {|oB,aR| aR[16] == "FATURADO" },.F.)
+        oAdapter:AddReloadTarget(oBrwPed:GetFixedID())
+
+        // 4. Cabecalho do Pedido (SC5MASTER) espelhando MATA410
+        oStruct := WebExFormViewStruct():New("SC5")
+        oStruct:AddGroup("GRP_CAB","Cabecalho do Pedido de Venda (SC5MASTER - Buffer MPFormModel)","",12)
+        oStruct:AddField("C5_NUM",    "01","Numero",       "Numero Pedido",   {},"C","@!",       NIL,"",       .T.,"","GRP_CAB",{},0,"",.T.,2)
+        oStruct:AddField("C5_TIPO",   "02","Tipo Pedido",  "Tipo Pedido",     {},"C","",         NIL,"",       .T.,"","GRP_CAB",{"N=N - Normal","C=C - Compl. Precos","I=I - Compl. ICMS","P=P - Compl. IPI","D=D - Dev. Compras","B=B - Util. Fornecedor"},0,"",.T.,3)
+        oStruct:AddField("C5_CLIENTE","03","Cliente",      "Codigo Cliente",  {},"C","@!",       NIL,"SA1_069",.T.,"","GRP_CAB",{},0,"",.T.,3)
+        oStruct:AddField("C5_LOJACLI","04","Loja",         "Loja Cliente",    {},"C","@!",       NIL,"",       .T.,"","GRP_CAB",{},0,"",.T.,2)
+        oStruct:AddField("C5_CLIENT", "05","Cli. Entrega", "Cliente Entrega", {},"C","@!",       NIL,"",       .T.,"","GRP_CAB",{},0,"",.F.,2)
+        oStruct:AddField("C5_LOJAENT","06","Loja Entrega", "Loja Entrega",    {},"C","@!",       NIL,"",       .T.,"","GRP_CAB",{},0,"",.F.,2)
+        oStruct:AddField("C5_TRANSP", "07","Transp.",      "Transportadora",  {},"C","@!",       NIL,"",       .T.,"","GRP_CAB",{},0,"",.F.,2)
+        oStruct:AddField("C5_TIPOCLI","08","Tipo Cliente", "Tipo Cliente",    {},"C","",         NIL,"",       .T.,"","GRP_CAB",{"F=F - Cons.Final","L=L - Prod.Rural","R=R - Revendedor","S=S - Solidario","X=X - Exportacao"},0,"",.T.,3)
+        oStruct:AddField("C5_CONDPAG","09","Cond. Pagto",  "Cond. Pagamento", {},"C","@!",       NIL,"SE4_069",.T.,"","GRP_CAB",{},0,"",.T.,3)
+        oStruct:AddField("C5_TABELA", "10","Tabela",       "Tabela Preco",    {},"C","@!",       NIL,"",       .T.,"","GRP_CAB",{},0,"",.F.,2)
+        oStruct:AddField("C5_VEND1",  "11","Vendedor 1",   "Vendedor 1",      {},"C","@!",       NIL,"",       .T.,"","GRP_CAB",{},0,"",.F.,4)
+        oStruct:AddField("C5_COMIS1", "12","Comissao 1",   "Comissao %",      {},"N","@E 999.99",NIL,"",       .T.,"","GRP_CAB",{},0,"",.F.,4)
+        oStruct:AddField("C5_DESC1",  "13","Desconto 1 %", "Desconto Cabec.", {},"N","@E 999.99",NIL,"",       .T.,"","GRP_CAB",{},0,"",.F.,4)
+
+        // 5. Grid Editavel de Itens (SC6DETAIL) sincronizado direto com oModel:GetModel("SC6DETAIL")
+        oBrwItm := WebExBrowse():New("")
+        oBrwItm:SetDataArray()
+        oBrwItm:SetArray(Array(0))
+        oBrwItm:SetPageLength(5)
+        oBrwItm:SetServerSide(.T.)
+        oBrwItm:AddColumn(B69GridCol("Item",         "C6_ITEM",    {|oB,aR| aR[1]  },"C","@!",                FWWEBEX_BROWSE_ALIGN_CENTER, 5,0,.F.,""))
+        oBrwItm:AddColumn(B69GridCol("Produto",      "C6_PRODUTO", {|oB,aR| aR[2]  },"C","@!",                FWWEBEX_BROWSE_ALIGN_LEFT,  18,0,.T.,"SB1_069"))
+        oBrwItm:AddColumn(B69GridCol("Unidade",      "C6_UM",      {|oB,aR| aR[3]  },"C","@!",                FWWEBEX_BROWSE_ALIGN_CENTER, 6,0,.T.,""))
+        oBrwItm:AddColumn(B69GridCol("Quantidade",   "C6_QTDVEN",  {|oB,aR| aR[4]  },"N","@E 999,999.99",     FWWEBEX_BROWSE_ALIGN_RIGHT, 10,2,.T.,""))
+        oBrwItm:AddColumn(B69GridCol("Prc Unitario", "C6_PRCVEN",  {|oB,aR| aR[5]  },"N","@E 999,999.99",     FWWEBEX_BROWSE_ALIGN_RIGHT, 10,2,.T.,""))
+        oBrwItm:AddColumn(B69GridCol("Vlr. Total",   "C6_VALOR",   {|oB,aR| aR[6]  },"N","@E 999,999,999.99", FWWEBEX_BROWSE_ALIGN_RIGHT, 12,2,.F.,""))
+        oBrwItm:AddColumn(B69GridCol("Qtd.Liberada", "C6_QTDLIB",  {|oB,aR| aR[7]  },"N","@E 999,999.99",     FWWEBEX_BROWSE_ALIGN_RIGHT, 10,2,.T.,""))
+        oBrwItm:AddColumn(B69GridCol("Tipo Saida",   "C6_TES",     {|oB,aR| aR[8]  },"C","@!",                FWWEBEX_BROWSE_ALIGN_CENTER, 8,0,.T.,"SF4_069"))
+        oBrwItm:AddColumn(B69GridCol("Armazem",      "C6_LOCAL",   {|oB,aR| aR[9]  },"C","@!",                FWWEBEX_BROWSE_ALIGN_CENTER, 7,0,.T.,""))
+        oBrwItm:AddColumn(B69GridCol("Cod. Fiscal",  "C6_CF",      {|oB,aR| aR[10] },"C","@!",                FWWEBEX_BROWSE_ALIGN_CENTER, 8,0,.T.,"CFOP_069"))
+        oBrwItm:AddColumn(B69GridCol("% Desconto",   "C6_DESCONT", {|oB,aR| aR[11] },"N","@E 999.99",         FWWEBEX_BROWSE_ALIGN_RIGHT,  8,2,.T.,""))
+        oBrwItm:AddColumn(B69GridCol("Vlr Desconto", "C6_VALDESC", {|oB,aR| aR[12] },"N","@E 999,999.99",     FWWEBEX_BROWSE_ALIGN_RIGHT, 10,2,.F.,""))
+        oBrwItm:AddColumn(B69GridCol("Entrega",      "C6_ENTREG",  {|oB,aR| aR[13] },"D","",                  FWWEBEX_BROWSE_ALIGN_CENTER,10,0,.T.,""))
+
+        oBrwItm:SetCellEdit({|oB,nK,cFld,xVal,aR| I69Edit(aR[1],cFld,xVal,oAdapter,oBrwItm,aGridCols,jStore) })
+        oBrwItm:AddButton("+ Novo Item",   {|oB| I69Add(oAdapter,oFormView,oBrwItm,aGridCols) },"","btn btn-sm btn-outline-success")
+        oBrwItm:AddRowAction("Editar em Formulario",{|oB,nK,aR| F69Open(aR[1],oAdapter,oFormItem,cModItm) },"","btn btn-sm btn-outline-info")
+        oBrwItm:AddRowAction("+1 Qtd",     {|oB,nK,aR| I69IncQtd(aR[1],oAdapter,oBrwItm,aGridCols) },"","btn btn-sm btn-outline-primary")
+        oBrwItm:AddRowAction("Desc. 5%",   {|oB,nK,aR| I69Desc5(aR[1],oAdapter,oBrwItm,aGridCols) },"","btn btn-sm btn-outline-warning")
+        oBrwItm:AddRowAction("Excluir",    {|oB,nK,aR| I69Del(aR[1],oAdapter,oBrwItm,aGridCols) },"","btn btn-sm btn-outline-danger")
+
+        // 6. WebExFormView unindo Cabecalho + Grid + AddIncrementField (padrao FWFormView)
+        oFormView := WebExFormView():New("Pedidos de Venda - Manutencao MVC (MPFormModel)")
+        oFormView:SetOperation(MODEL_OPERATION_INSERT)
+        oFormView:SetModalDismiss(.T.)
+        oFormView:SetFeedbackMode("HEADER")
+        oFormView:AddField("VIEW_SC5",oStruct,"SC5MASTER")
+        oFormView:AddGrid("VIEW_SC6",oBrwItm,"Itens do Pedido (SC6DETAIL)")
+        oFormView:AddIncrementField("VIEW_SC6","C6_ITEM")
+        oFormView:SetFieldValid("C5_CLIENTE",{|oFV,cF,xV| FV69Cli(oFV,xV,jStore) })
+        oFormView:SetFieldValid("C5_CONDPAG",{|oFV,cF,xV| FV69Cond(oFV,xV,jStore) })
+        oFormView:AddUserButton("Simulacao / Totais","",{|oFV,jVals,nOp| S69Simul(oAdapter,jVals) },"outline-info")
+        oFormView:SetCommitAction({|oFV,jVals,nOp| S69Commit(oAdapter,oFV,jVals,jStore,oBrwPed) })
+        oFormView:SetCancelAction({|oFV,nOp| S69Cancel(oAdapter) })
+        oFormView:Activate()
+
+        // 7. Acoes do Browse Principal (Incluir / Visualizar / Alterar / Excluir)
+        oBrwPed:AddButton("+ Incluir",     {|oB| O69Open("",MODEL_OPERATION_INSERT,jStore,oAdapter,oFormView,oBrwItm,aGridCols,cModID) },"","btn btn-sm btn-primary")
+        oBrwPed:AddRowAction("Visualizar", {|oB,nK,aR| O69Open(aR[2],MODEL_OPERATION_VIEW,jStore,oAdapter,oFormView,oBrwItm,aGridCols,cModID) },"","btn btn-sm btn-outline-secondary")
+        oBrwPed:AddRowAction("Alterar",    {|oB,nK,aR| O69Open(aR[2],MODEL_OPERATION_UPDATE,jStore,oAdapter,oFormView,oBrwItm,aGridCols,cModID) },"","btn btn-sm btn-outline-primary")
+        oBrwPed:AddRowAction("Excluir",    {|oB,nK,aR| O69Open(aR[2],MODEL_OPERATION_DELETE,jStore,oAdapter,oFormView,oBrwItm,aGridCols,cModID) },"","btn btn-sm btn-outline-danger")
+        oBrwPed:SetDoubleClick({|oB,nK,aR| O69Open(aR[2],MODEL_OPERATION_UPDATE,jStore,oAdapter,oFormView,oBrwItm,aGridCols,cModID) })
+        oBrwPed:Activate()
+
+        // Formulario da Linha do Grid (Editar Item em Formulario - padrao Protheus MVC)
+        oStrItm := WebExFormViewStruct():New("SC6")
+        oStrItm:AddGroup("GRP_PRD","Produto & Logistica (Linha SC6DETAIL)","",12)
+        oStrItm:AddGroup("GRP_VAL","Valores & Tributacao (Linha SC6DETAIL)","",12)
+        oStrItm:AddField("C6_ITEM",   "01","Item",        "Sequencia",     {},"C","@!",                NIL,"",        .F.,"","GRP_PRD",{},0,"",.T.,2)
+        oStrItm:AddField("C6_PRODUTO","02","Produto",     "Codigo Produto",{},"C","@!",                NIL,"SB1_069", .T.,"","GRP_PRD",{},0,"",.T.,4)
+        oStrItm:AddField("C6_UM",     "03","Unidade",     "Unidade Medida",{},"C","@!",                NIL,"",        .T.,"","GRP_PRD",{},0,"",.F.,2)
+        oStrItm:AddField("C6_LOCAL",  "04","Armazem",     "Local Estoque", {},"C","@!",                NIL,"",        .T.,"","GRP_PRD",{},0,"",.F.,2)
+        oStrItm:AddField("C6_ENTREG", "05","Entrega",     "Data Entrega",  {},"D","",                  NIL,"",        .T.,"","GRP_PRD",{},0,"",.F.,2)
+        oStrItm:AddField("C6_QTDVEN", "06","Quantidade",  "Qtd Vendida",   {},"N","@E 999,999.99",     NIL,"",        .T.,"","GRP_VAL",{},0,"",.T.,3)
+        oStrItm:AddField("C6_PRCVEN", "07","Prc Unitario","Preco Unitario",{},"N","@E 999,999.99",     NIL,"",        .T.,"","GRP_VAL",{},0,"",.T.,3)
+        oStrItm:AddField("C6_DESCONT","08","% Desconto",  "Perc Desconto", {},"N","@E 999.99",         NIL,"",        .T.,"","GRP_VAL",{},0,"",.F.,3)
+        oStrItm:AddField("C6_QTDLIB", "09","Qtd.Liberada","Qtd Liberada",  {},"N","@E 999,999.99",     NIL,"",        .T.,"","GRP_VAL",{},0,"",.F.,3)
+        oStrItm:AddField("C6_TES",    "10","Tipo Saida",  "TES",           {},"C","@!",                NIL,"SF4_069", .T.,"","GRP_VAL",{},0,"",.F.,3)
+        oStrItm:AddField("C6_CF",     "11","Cod. Fiscal", "CFOP",          {},"C","@!",                NIL,"CFOP_069",.T.,"","GRP_VAL",{},0,"",.F.,3)
+        oStrItm:AddField("C6_VALDESC","12","Vlr Desconto","Valor Desconto",{},"N","@E 999,999.99",     NIL,"",        .F.,"","GRP_VAL",{},0,"",.F.,3)
+        oStrItm:AddField("C6_VALOR",  "13","Vlr. Total",  "Valor Total",   {},"N","@E 999,999,999.99", NIL,"",        .F.,"","GRP_VAL",{},0,"",.F.,3)
+
+        oFormItem := WebExFormView():New("Edicao da Linha do Grid em Formulario (SC6DETAIL)")
+        oFormItem:SetOperation(MODEL_OPERATION_UPDATE)
+        oFormItem:SetModalDismiss(.T.)
+        oFormItem:SetFeedbackMode("HEADER")
+        oFormItem:AddField("VIEW_SC6_FRM",oStrItm,"SC6DETAIL")
+        oFormItem:SetFieldValid("C6_PRODUTO",{|oFV,cF,xV| FV69Prd(oFV,xV,jStore) })
+        oFormItem:SetFieldValid("C6_TES",    {|oFV,cF,xV| FV69TES(oFV,xV,jStore) })
+        oFormItem:SetFieldValid("C6_CF",     {|oFV,cF,xV| FV69CFOP(oFV,xV,jStore) })
+        oFormItem:SetFieldValid("C6_QTDVEN", {|oFV,cF,xV| FV69Calc(oFV,"C6_QTDVEN",xV) })
+        oFormItem:SetFieldValid("C6_PRCVEN", {|oFV,cF,xV| FV69Calc(oFV,"C6_PRCVEN",xV) })
+        oFormItem:SetFieldValid("C6_DESCONT",{|oFV,cF,xV| FV69Calc(oFV,"C6_DESCONT",xV) })
+        oFormItem:SetCommitAction({|oFV,jVals,nOp| F69Save(jVals,oAdapter,oBrwItm,aGridCols,jStore) })
+        oFormItem:Activate()
+
+        // Modal XL unificado (arrastavel + expansivel para tela cheia)
+        oModal := WebExModal():New(cModID,"Pedidos de Venda - INCLUIR","xl",.T.,.T.)
+        oModal:GetBody():AddClass("p-2")
+        oModal:AddBodyChild(oFormView)
+
+        // Sub-Modal LG unificado para edicao da linha em formulario
+        oModalItm := WebExModal():New(cModItm,"Item do Pedido - Editar em Formulario","lg",.T.,.T.)
+        oModalItm:GetBody():AddClass("p-2")
+        oModalItm:AddBodyChild(oFormItem)
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oBrwPed)
+                        .:AddChild(oModal)
+                        .:AddChild(oModalItm)
+                        .:AddChild(oLkpCli)
+                        .:AddChild(oLkpCond)
+                        .:AddChild(oLkpPrd)
+                        .:AddChild(oLkpTES)
+                        .:AddChild(oLkpCFOP)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Exemplo 069: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+
+    if (ValType(oAdapter) == "O")
+        oAdapter:Clean()
+        FreeObj(@oAdapter)
+    endif
+    if (ValType(oLkpCli) == "O")
+        oLkpCli:Clean()
+        FreeObj(@oLkpCli)
+    endif
+    if (ValType(oLkpCond) == "O")
+        oLkpCond:Clean()
+        FreeObj(@oLkpCond)
+    endif
+    if (ValType(oLkpPrd) == "O")
+        oLkpPrd:Clean()
+        FreeObj(@oLkpPrd)
+    endif
+    if (ValType(oLkpTES) == "O")
+        oLkpTES:Clean()
+        FreeObj(@oLkpTES)
+    endif
+    if (ValType(oLkpCFOP) == "O")
+        oLkpCFOP:Clean()
+        FreeObj(@oLkpCFOP)
+    endif
+    if (ValType(oBrwPed) == "O")
+        oBrwPed:Clean()
+        FreeObj(@oBrwPed)
+    endif
+    if (ValType(oFormItem) == "O")
+        oFormItem:Clean()
+        FreeObj(@oFormItem)
+    endif
+    if (ValType(oFormView) == "O")
+        oFormView:Clean()
+        FreeObj(@oFormView)
+    endif
+    if (ValType(oModalItm) == "O")
+        oModalItm:Clean()
+        FreeObj(@oModalItm)
+    endif
+    if (ValType(oModal) == "O")
+        oModal:Clean()
+        FreeObj(@oModal)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+    if (!Empty(cFile) .and. File(cFile))
+        FErase(cFile)
+    endif
+    FreeObj(@jFillCli)
+    FreeObj(@jStore)
+    FWFreeArray(@aCFOP)
+    FWFreeArray(@aClientes)
+    FWFreeArray(@aCondPag)
+    FWFreeArray(@aGridCols)
+    FWFreeArray(@aItens)
+    FWFreeArray(@aPedidos)
+    FWFreeArray(@aProdutos)
+    FWFreeArray(@aTES)
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+return
+
+static function B69GridCol(cTitle as character,cField as character,bData as codeblock,cType as character,cPic as character,nAlign as numeric,nSize as numeric,nDec as numeric,lEdit as logical,cLookUp as character) as object
+    local oCol := WebExBrowseColumn():New(cTitle,bData,cType,cPic,nAlign,nSize,nDec) as object
+    oCol:SetField(cField)
+    oCol:SetEdit(lEdit)
+    if (!Empty(cLookUp))
+        oCol:SetLookUp(cLookUp)
+    endif
+return(oCol)
+
+static function B69Model(jStore as json) as object
+    local bCancel   := {|oM| .T. } as codeblock
+    local bCommit   := {|oM| C69Commit(oM,jStore) } as codeblock
+    local bLoadC5   := {|oSub,lCopy| L69SC5(jStore) } as codeblock
+    local bLoadC6   := {|oSub,lCopy| L69SC6(jStore) } as codeblock
+    local bPosValid := {|oM| V69PosVld(oM,jStore) } as codeblock
+    local oModel    as object
+    local oStrC5    as object
+    local oStrC6    as object
+
+    oStrC5 := FWFormModelStruct():New()
+    oStrC5:AddTable("SC5",{"C5_NUM"},"Pedidos de Venda")
+    oStrC5:AddField("Numero",       "Numero",       "C5_NUM",    "C", 6,0,Nil,Nil,{},.T.,Nil,.T.,.F.,.F.)
+    oStrC5:AddField("Tipo Pedido",  "Tipo Pedido",  "C5_TIPO",   "C", 1,0,Nil,Nil,{},.T.,{|| "N" },.F.,.F.,.F.)
+    oStrC5:AddField("Cliente",      "Cliente",      "C5_CLIENTE","C", 6,0,{|oSub| V69Cli(oSub,jStore) },Nil,{},.T.,Nil,.F.,.F.,.F.)
+    oStrC5:AddField("Loja",         "Loja",         "C5_LOJACLI","C", 2,0,Nil,Nil,{},.T.,{|| "01" },.F.,.F.,.F.)
+    oStrC5:AddField("Cli. Entrega", "Cli. Entrega", "C5_CLIENT", "C", 6,0,Nil,Nil,{},.F.,Nil,.F.,.F.,.F.)
+    oStrC5:AddField("Loja Entrega", "Loja Entrega", "C5_LOJAENT","C", 2,0,Nil,Nil,{},.F.,{|| "01" },.F.,.F.,.F.)
+    oStrC5:AddField("Transp.",      "Transp.",      "C5_TRANSP", "C", 6,0,Nil,Nil,{},.F.,Nil,.F.,.F.,.F.)
+    oStrC5:AddField("Tipo Cliente", "Tipo Cliente", "C5_TIPOCLI","C", 1,0,Nil,Nil,{},.T.,{|| "F" },.F.,.F.,.F.)
+    oStrC5:AddField("Cond. Pagto",  "Cond. Pagto",  "C5_CONDPAG","C", 3,0,{|oSub| V69Cond(oSub,jStore) },Nil,{},.T.,{|| "001" },.F.,.F.,.F.)
+    oStrC5:AddField("Tabela",       "Tabela",       "C5_TABELA", "C", 3,0,Nil,Nil,{},.F.,Nil,.F.,.F.,.F.)
+    oStrC5:AddField("Vendedor 1",   "Vendedor 1",   "C5_VEND1",  "C", 6,0,Nil,Nil,{},.F.,Nil,.F.,.F.,.F.)
+    oStrC5:AddField("Comissao 1",   "Comissao 1",   "C5_COMIS1", "N", 6,2,Nil,Nil,{},.F.,{|| 0 },.F.,.F.,.F.)
+    oStrC5:AddField("Desconto 1",   "Desconto 1",   "C5_DESC1",  "N", 6,2,Nil,Nil,{},.F.,{|| 0 },.F.,.F.,.F.)
+
+    oStrC6 := FWFormModelStruct():New()
+    oStrC6:AddTable("SC6",{"C6_NUM","C6_ITEM"},"Itens do Pedido")
+    oStrC6:AddField("Numero",       "Numero",       "C6_NUM",    "C", 6,0,Nil,Nil,{},.F.,Nil,.F.,.F.,.F.)
+    oStrC6:AddField("Item",         "Item",         "C6_ITEM",   "C", 2,0,Nil,Nil,{},.T.,Nil,.T.,.F.,.F.)
+    oStrC6:AddField("Produto",      "Produto",      "C6_PRODUTO","C",30,0,{|oSub| V69Prd(oSub,jStore) },Nil,{},.F.,{|| "" },.F.,.F.,.F.)
+    oStrC6:AddField("Unidade",      "Unidade",      "C6_UM",     "C", 2,0,Nil,Nil,{},.F.,{|| "" },.F.,.F.,.F.)
+    oStrC6:AddField("Quantidade",   "Quantidade",   "C6_QTDVEN", "N",12,2,{|oSub| V69Num(oSub,"C6_QTDVEN","Quantidade") },Nil,{},.F.,{|| 0 },.F.,.F.,.F.)
+    oStrC6:AddField("Prc Unitario", "Prc Unitario", "C6_PRCVEN", "N",12,2,{|oSub| V69Num(oSub,"C6_PRCVEN","Prc Unitario") },Nil,{},.F.,{|| 0 },.F.,.F.,.F.)
+    oStrC6:AddField("Vlr. Total",   "Vlr. Total",   "C6_VALOR",  "N",14,2,Nil,Nil,{},.F.,{|| 0 },.F.,.F.,.F.)
+    oStrC6:AddField("Qtd.Liberada", "Qtd.Liberada", "C6_QTDLIB", "N",12,2,Nil,Nil,{},.F.,{|| 0 },.F.,.F.,.F.)
+    oStrC6:AddField("Tipo Saida",   "Tipo Saida",   "C6_TES",    "C", 3,0,{|oSub| V69TES(oSub,jStore) },Nil,{},.F.,{|| "" },.F.,.F.,.F.)
+    oStrC6:AddField("Armazem",      "Armazem",      "C6_LOCAL",  "C", 2,0,Nil,Nil,{},.F.,{|| "" },.F.,.F.,.F.)
+    oStrC6:AddField("Cod. Fiscal",  "Cod. Fiscal",  "C6_CF",     "C", 4,0,{|oSub| V69CFOP(oSub,jStore) },Nil,{},.F.,{|| "" },.F.,.F.,.F.)
+    oStrC6:AddField("% Desconto",   "% Desconto",   "C6_DESCONT","N", 6,2,{|oSub| V69Desc(oSub) },Nil,{},.F.,{|| 0 },.F.,.F.,.F.)
+    oStrC6:AddField("Vlr Desconto", "Vlr Desconto", "C6_VALDESC","N",12,2,Nil,Nil,{},.F.,{|| 0 },.F.,.F.,.F.)
+    oStrC6:AddField("Entrega",      "Entrega",      "C6_ENTREG", "D", 8,0,Nil,Nil,{},.F.,{|| Date() },.F.,.F.,.F.)
+
+    // Gatilhos nativos MVC (FWFormModelStruct:AddTrigger - equivalente SX7)
+    oStrC6:AddTrigger("C6_PRODUTO","C6_UM",      {|| .T. },{|oG| T69Prd(oG,jStore,3) })
+    oStrC6:AddTrigger("C6_PRODUTO","C6_PRCVEN",  {|| .T. },{|oG| T69Prd(oG,jStore,4) })
+    oStrC6:AddTrigger("C6_PRODUTO","C6_LOCAL",   {|| .T. },{|oG| T69Prd(oG,jStore,5) })
+    oStrC6:AddTrigger("C6_TES",    "C6_CF",      {|| .T. },{|oG| T69TES(oG,jStore) })
+    oStrC6:AddTrigger("C6_QTDVEN", "C6_VALDESC", {|| .T. },{|oG| T69VDesc(oG) })
+    oStrC6:AddTrigger("C6_QTDVEN", "C6_VALOR",   {|| .T. },{|oG| T69Valor(oG) })
+    oStrC6:AddTrigger("C6_PRCVEN", "C6_VALDESC", {|| .T. },{|oG| T69VDesc(oG) })
+    oStrC6:AddTrigger("C6_PRCVEN", "C6_VALOR",   {|| .T. },{|oG| T69Valor(oG) })
+    oStrC6:AddTrigger("C6_DESCONT","C6_VALDESC", {|| .T. },{|oG| T69VDesc(oG) })
+    oStrC6:AddTrigger("C6_DESCONT","C6_VALOR",   {|| .T. },{|oG| T69Valor(oG) })
+
+    oModel := MPFormModel():New("EX069PV",Nil,bPosValid,bCommit,bCancel)
+    oModel:SetDescription("Pedido de Venda (MPFormModel)")
+    oModel:AddFields("SC5MASTER",Nil,oStrC5,Nil,Nil,bLoadC5)
+    oModel:AddGrid("SC6DETAIL","SC5MASTER",oStrC6,Nil,Nil,Nil,Nil,bLoadC6)
+    oModel:SetRelation("SC6DETAIL",{{"C6_NUM","C5_NUM"}},"C6_NUM+C6_ITEM")
+    oModel:SetPrimaryKey({"C5_NUM"})
+    oModel:GetModel("SC5MASTER"):SetDescription("Cabecalho do Pedido")
+    oModel:GetModel("SC6DETAIL"):SetDescription("Itens do Pedido")
+    oModel:GetModel("SC6DETAIL"):SetOptional(.T.)
+return(oModel)
+
+static function L69SC5(jStore as json) as array
+    local aPeds := jStore["pedidos"] as array
+    local aRow  := {"","N","","01","","01","","F","001","","",0,0} as array
+    local cNum  := jStore["curNum"] as character
+    local nPos  := aScan(aPeds,{|aR| aR[2] == cNum }) as numeric
+    if (nPos > 0)
+        aRow := { ;
+            aPeds[nPos][2],  aPeds[nPos][3],  aPeds[nPos][4],  aPeds[nPos][5], ;
+            aPeds[nPos][6],  aPeds[nPos][7],  aPeds[nPos][8],  aPeds[nPos][9], ;
+            aPeds[nPos][10], aPeds[nPos][11], aPeds[nPos][12], aPeds[nPos][13], ;
+            aPeds[nPos][14] ;
+        }
+    endif
+return({aRow,Max(1,nPos)})
+
+static function L69SC6(jStore as json) as array
+    local aItms := jStore["itens"] as array
+    local aOut  := Array(0) as array
+    local cNum  := jStore["curNum"] as character
+    local nI    as numeric
+    for nI := 1 to Len(aItms)
+        if (aItms[nI][1] == cNum)
+            aAdd(aOut,{nI,aClone(aItms[nI])})
+        endif
+    next nI
+return(aOut)
+
+static function V69PosVld(oModel as object,jStore as json) as logical
+    local aPeds  := jStore["pedidos"] as array
+    local cCli   := AllTrim(oModel:GetValue("SC5MASTER","C5_CLIENTE")) as character
+    local cCond  := AllTrim(oModel:GetValue("SC5MASTER","C5_CONDPAG")) as character
+    local cNum   := AllTrim(oModel:GetValue("SC5MASTER","C5_NUM")) as character
+    local nOp    := oModel:GetOperation() as numeric
+    local oGrid  := oModel:GetModel("SC6DETAIL") as object
+    local nI     as numeric
+    local nAtivo := 0 as numeric
+
+    if (nOp == MODEL_OPERATION_DELETE)
+        return(.T.)
+    endif
+    if (Empty(cNum))
+        oModel:SetErrorMessage("EX069PV","C5_NUM","EX069PV","C5_NUM","C5_NUM_REQ","Informe o Numero do Pedido.","Preencha o campo Numero (ex: 000025).")
+        return(.F.)
+    endif
+    if (nOp == MODEL_OPERATION_INSERT .and. aScan(aPeds,{|aR| Upper(AllTrim(aR[2])) == Upper(cNum) }) > 0)
+        oModel:SetErrorMessage("EX069PV","C5_NUM","EX069PV","C5_NUM","C5_NUM_DUP","Pedido " + cNum + " ja existe.","Informe um numero de pedido ainda nao utilizado.")
+        return(.F.)
+    endif
+    if (Empty(cCli))
+        oModel:SetErrorMessage("EX069PV","C5_CLIENTE","EX069PV","C5_CLIENTE","C5_CLI_REQ","Cliente e obrigatorio.","Informe o codigo ou use a consulta F3 de Clientes.")
+        return(.F.)
+    endif
+    if (Empty(cCond))
+        oModel:SetErrorMessage("EX069PV","C5_CONDPAG","EX069PV","C5_CONDPAG","C5_COND_REQ","Condicao de Pagamento e obrigatoria.","Informe o codigo ou use a consulta F3.")
+        return(.F.)
+    endif
+    for nI := 1 to oGrid:Length()
+        oGrid:GoLine(nI)
+        if (!oGrid:IsDeleted() .and. !Empty(AllTrim(cValToChar(oGrid:GetValue("C6_PRODUTO")))))
+            nAtivo++
+        endif
+    next nI
+    if (nAtivo == 0)
+        oModel:SetErrorMessage("EX069PV","SC6DETAIL","EX069PV","SC6DETAIL","C6_EMPTY","Informe ao menos 1 produto valido nos itens do pedido.","Escolha um produto (F3) na grade SC6DETAIL antes de confirmar.")
+        return(.F.)
+    endif
+return(.T.)
+
+static function C69Commit(oModel as object,jStore as json) as logical
+    local aItms  := jStore["itens"] as array
+    local aPeds  := jStore["pedidos"] as array
+    local cNum   := AllTrim(oModel:GetValue("SC5MASTER","C5_NUM")) as character
+    local cStat  := "ABERTO" as character
+    local nDesc1 := oModel:GetValue("SC5MASTER","C5_DESC1") as numeric
+    local nI     as numeric
+    local nOp    := oModel:GetOperation() as numeric
+    local nPos   := aScan(aPeds,{|aR| aR[2] == cNum }) as numeric
+    local nTotal := 0 as numeric
+    local oGrid  := oModel:GetModel("SC6DETAIL") as object
+    local oMst   := oModel:GetModel("SC5MASTER") as object
+
+    for nI := Len(aItms) to 1 step -1
+        if (aItms[nI][1] == cNum)
+            aDel(aItms,nI)
+            aSize(aItms,Len(aItms) - 1)
+        endif
+    next nI
+
+    if (nOp == MODEL_OPERATION_DELETE)
+        if (nPos > 0)
+            aDel(aPeds,nPos)
+            aSize(aPeds,Len(aPeds) - 1)
+        endif
+        return(.T.)
+    endif
+
+    for nI := 1 to oGrid:Length()
+        oGrid:GoLine(nI)
+        if (!oGrid:IsDeleted() .and. !Empty(AllTrim(cValToChar(oGrid:GetValue("C6_PRODUTO")))))
+            nTotal += oGrid:GetValue("C6_VALOR")
+            aAdd(aItms,{ ;
+                cNum, ;
+                oGrid:GetValue("C6_ITEM"), ;
+                oGrid:GetValue("C6_PRODUTO"), ;
+                oGrid:GetValue("C6_UM"), ;
+                oGrid:GetValue("C6_QTDVEN"), ;
+                oGrid:GetValue("C6_PRCVEN"), ;
+                oGrid:GetValue("C6_VALOR"), ;
+                oGrid:GetValue("C6_QTDLIB"), ;
+                oGrid:GetValue("C6_TES"), ;
+                oGrid:GetValue("C6_LOCAL"), ;
+                oGrid:GetValue("C6_CF"), ;
+                oGrid:GetValue("C6_DESCONT"), ;
+                oGrid:GetValue("C6_VALDESC"), ;
+                oGrid:GetValue("C6_ENTREG") ;
+            })
+        endif
+    next nI
+
+    if (nDesc1 > 0)
+        nTotal := Round(nTotal * (1 - (nDesc1 / 100)),2)
+    endif
+    if (nPos > 0)
+        cStat := aPeds[nPos][16]
+        aPeds[nPos] := { ;
+            aPeds[nPos][1], cNum, oMst:GetValue("C5_TIPO"), oMst:GetValue("C5_CLIENTE"), ;
+            oMst:GetValue("C5_LOJACLI"), oMst:GetValue("C5_CLIENT"), oMst:GetValue("C5_LOJAENT"), ;
+            oMst:GetValue("C5_TRANSP"), oMst:GetValue("C5_TIPOCLI"), oMst:GetValue("C5_CONDPAG"), ;
+            oMst:GetValue("C5_TABELA"), oMst:GetValue("C5_VEND1"), oMst:GetValue("C5_COMIS1"), ;
+            nDesc1, nTotal, cStat ;
+        }
+    else
+        aAdd(aPeds,{ ;
+            "D MG 01", cNum, oMst:GetValue("C5_TIPO"), oMst:GetValue("C5_CLIENTE"), ;
+            oMst:GetValue("C5_LOJACLI"), oMst:GetValue("C5_CLIENT"), oMst:GetValue("C5_LOJAENT"), ;
+            oMst:GetValue("C5_TRANSP"), oMst:GetValue("C5_TIPOCLI"), oMst:GetValue("C5_CONDPAG"), ;
+            oMst:GetValue("C5_TABELA"), oMst:GetValue("C5_VEND1"), oMst:GetValue("C5_COMIS1"), ;
+            nDesc1, nTotal, "ABERTO" ;
+        })
+    endif
+return(.T.)
+
+static function O69Open(cNum as character,nOp as numeric,jStore as json,oAdapter as object,oFormView as object,oBrwItm as object,aGridCols as array,cModID as character) as json
+    local cIncFld  as character
+    local cNextNum as character
+    local cTitle   := "Pedidos de Venda - INCLUIR" as character
+    local jRet     := JSONObject():New() as json
+    local jStates  := JSONObject():New() as json
+    local jVals    := JSONObject():New() as json
+    local oGrid    as object
+    local oModel   as object
+
+    jStore["curNum"] := cNum
+    jStore["op"]     := nOp
+
+    if (!oAdapter:ActivateModel(nOp))
+        return(oAdapter:ExtractError())
+    endif
+    oModel := oAdapter:GetModel()
+    oBrwItm:SetReadOnly(nOp == MODEL_OPERATION_VIEW .or. nOp == MODEL_OPERATION_DELETE)
+
+    if (nOp == MODEL_OPERATION_INSERT)
+        cNextNum := StrZero(Len(jStore["pedidos"]) + 25,6)
+        oModel:SetValue("SC5MASTER","C5_NUM",cNextNum)
+        oModel:SetValue("SC5MASTER","C5_TIPO","N")
+        oModel:SetValue("SC5MASTER","C5_LOJACLI","01")
+        oModel:SetValue("SC5MASTER","C5_LOJAENT","01")
+        oModel:SetValue("SC5MASTER","C5_TIPOCLI","F")
+        oModel:SetValue("SC5MASTER","C5_CONDPAG","001")
+        // Linha 01 em branco apenas com a sequencia automatica (AddIncrementField / padrao MATA410)
+        oGrid   := oModel:GetModel("SC6DETAIL")
+        cIncFld := oFormView:GetIncrementField("VIEW_SC6")
+        oGrid:GoLine(1)
+        oGrid:SetValue("C6_NUM",cNextNum)
+        if (!Empty(cIncFld))
+            oGrid:SetValue(cIncFld,"01")
+        endif
+        oAdapter:SetFieldState(@jStates,"C5_NUM",.T.,.F.)
+    else
+        do case
+            case (nOp == MODEL_OPERATION_VIEW)
+                cTitle := "Pedidos de Venda - VISUALIZAR (" + cNum + ")"
+            case (nOp == MODEL_OPERATION_UPDATE)
+                cTitle := "Pedidos de Venda - ALTERAR (" + cNum + ")"
+            case (nOp == MODEL_OPERATION_DELETE)
+                cTitle := "Pedidos de Venda - EXCLUIR (" + cNum + ")"
+        end case
+        oAdapter:SetFieldState(@jStates,"C5_NUM",.T.,.T.)
+    endif
+
+    oAdapter:SyncFromModel(oFormView)
+    oAdapter:SyncGridFromModel(oBrwItm,"SC6DETAIL",aGridCols)
+    jVals := JSONObjectClone():CloneJSON(oFormView:GetValues())
+
+    jRet["ok"]            := .T.
+    jRet["openModal"]     := cModID
+    jRet["modalTitle"]    := cTitle
+    jRet["formId"]        := oFormView:GetFixedID()
+    jRet["formOperation"] := nOp
+    jRet["formValues"]    := jVals
+    jRet["fieldStates"]   := jStates
+    jRet["reloadTargets"] := {oBrwItm:GetFixedID()}
+return(jRet)
+
+static function I69Add(oAdapter as object,oFormView as object,oBrwItm as object,aGridCols as array) as json
+    local cIncFld as character
+    local cItem   as character
+    local cNum    as character
+    local jRet    := JSONObject():New() as json
+    local nLine   as numeric
+    local oGrid   as object
+    local oModel  := oAdapter:GetModel() as object
+
+    if (ValType(oModel) != "O" .or. !oModel:IsActive() .or. oModel:GetOperation() == MODEL_OPERATION_VIEW .or. oModel:GetOperation() == MODEL_OPERATION_DELETE)
+        jRet["ok"]      := .F.
+        jRet["message"] := "Operacao atual nao permite incluir itens no MPFormModel."
+        return(jRet)
+    endif
+    // Nova linha EM BRANCO apenas com o incremento automatico definido em AddIncrementField()
+    oGrid   := oModel:GetModel("SC6DETAIL")
+    cIncFld := oFormView:GetIncrementField("VIEW_SC6")
+    cNum    := oModel:GetValue("SC5MASTER","C5_NUM")
+    nLine   := oGrid:AddLine()
+    cItem   := StrZero(nLine,2)
+    oGrid:SetValue("C6_NUM",cNum)
+    if (!Empty(cIncFld))
+        oGrid:SetValue(cIncFld,cItem)
+    endif
+
+    oAdapter:SyncGridFromModel(oBrwItm,"SC6DETAIL",aGridCols)
+    jRet["ok"]            := .T.
+    jRet["refresh"]       := .T.
+    jRet["reloadTargets"] := {oBrwItm:GetFixedID()}
+    jRet["message"]       := "Linha " + cItem + " adicionada em branco no buffer do MPFormModel."
+return(jRet)
+
+static function I69Edit(cItem as character,cField as character,xVal as variant,oAdapter as object,oBrwItm as object,aGridCols as array,jStore as json) as json
+    local cFld   := Upper(AllTrim(cField)) as character
+    local cVal   as character
+    local dVal   as date
+    local jErr   as json
+    local jRet   := JSONObject():New() as json
+    local lSetOk := .T. as logical
+    local nI     as numeric
+    local nNum   as numeric
+    local oGrid  as object
+    local oModel := oAdapter:GetModel() as object
+
+    if (ValType(oModel) != "O" .or. !oModel:IsActive() .or. oModel:GetOperation() == MODEL_OPERATION_VIEW .or. oModel:GetOperation() == MODEL_OPERATION_DELETE)
+        jRet["ok"]      := .F.
+        jRet["message"] := "Operacao atual nao permite editar itens."
+        return(jRet)
+    endif
+
+    oGrid := oModel:GetModel("SC6DETAIL")
+    for nI := 1 to oGrid:Length()
+        oGrid:GoLine(nI)
+        if (!oGrid:IsDeleted() .and. AllTrim(oGrid:GetValue("C6_ITEM")) == AllTrim(cItem))
+            do case
+                case (cFld == "C6_QTDVEN" .or. cFld == "C6_PRCVEN" .or. cFld == "C6_QTDLIB" .or. cFld == "C6_DESCONT")
+                    nNum   := if(ValType(xVal) == "N",xVal,Val(StrTran(StrTran(AllTrim(cValToChar(xVal)),".",""),",",".")))
+                    lSetOk := oGrid:SetValue(cFld,nNum)
+                case (cFld == "C6_ENTREG")
+                    cVal := AllTrim(cValToChar(xVal))
+                    dVal := if("-" $ cVal,SToD(StrTran(cVal,"-","")),CToD(cVal))
+                    if (!Empty(dVal))
+                        lSetOk := oGrid:SetValue("C6_ENTREG",dVal)
+                    endif
+                otherwise
+                    cVal   := Upper(AllTrim(cValToChar(xVal)))
+                    lSetOk := oGrid:SetValue(cFld,cVal)
+                    if (lSetOk .and. cFld == "C6_PRODUTO" .and. !Empty(cVal) .and. oGrid:GetValue("C6_QTDVEN") <= 0)
+                        oGrid:SetValue("C6_QTDVEN",1)
+                    endif
+            end case
+            exit
+        endif
+    next nI
+
+    // Sincroniza a grade com o MPFormModel (reverte visualmente se bValid recusou)
+    oAdapter:SyncGridFromModel(oBrwItm,"SC6DETAIL",aGridCols)
+    if (!lSetOk)
+        jErr := oAdapter:ExtractError()
+        FreeObj(@jRet)
+        jRet := jErr
+        jRet["refresh"]       := .T.
+        jRet["reloadTargets"] := {oBrwItm:GetFixedID()}
+        return(jRet)
+    endif
+
+    jRet["ok"]            := .T.
+    jRet["refresh"]       := .T.
+    jRet["reloadTargets"] := {oBrwItm:GetFixedID()}
+    jRet["message"]       := "Campo " + cFld + " da linha " + cItem + " atualizado no MPFormModel (bValid + AddTrigger)."
+return(jRet)
+
+static function I69IncQtd(cItem as character,oAdapter as object,oBrwItm as object,aGridCols as array) as json
+    local jRet   := JSONObject():New() as json
+    local nDesc  as numeric
+    local nI     as numeric
+    local nPrc   as numeric
+    local nQtd   as numeric
+    local nVDesc as numeric
+    local oGrid  as object
+    local oModel := oAdapter:GetModel() as object
+
+    if (ValType(oModel) != "O" .or. !oModel:IsActive() .or. oModel:GetOperation() == MODEL_OPERATION_VIEW .or. oModel:GetOperation() == MODEL_OPERATION_DELETE)
+        jRet["ok"]      := .F.
+        jRet["message"] := "Operacao atual nao permite alterar itens."
+        return(jRet)
+    endif
+    oGrid := oModel:GetModel("SC6DETAIL")
+    for nI := 1 to oGrid:Length()
+        oGrid:GoLine(nI)
+        if (!oGrid:IsDeleted() .and. AllTrim(oGrid:GetValue("C6_ITEM")) == AllTrim(cItem))
+            nQtd   := oGrid:GetValue("C6_QTDVEN") + 1
+            nPrc   := oGrid:GetValue("C6_PRCVEN")
+            nDesc  := oGrid:GetValue("C6_DESCONT")
+            nVDesc := Round((nQtd * nPrc) * (nDesc / 100),2)
+            oGrid:SetValue("C6_QTDVEN",nQtd)
+            oGrid:SetValue("C6_VALDESC",nVDesc)
+            oGrid:SetValue("C6_VALOR",Round((nQtd * nPrc) - nVDesc,2))
+            exit
+        endif
+    next nI
+    oAdapter:SyncGridFromModel(oBrwItm,"SC6DETAIL",aGridCols)
+    jRet["ok"]            := .T.
+    jRet["refresh"]       := .T.
+    jRet["reloadTargets"] := {oBrwItm:GetFixedID()}
+    jRet["message"]       := "Quantidade do item " + cItem + " atualizada no buffer do MPFormModel."
+return(jRet)
+
+static function I69Desc5(cItem as character,oAdapter as object,oBrwItm as object,aGridCols as array) as json
+    local jRet   := JSONObject():New() as json
+    local nI     as numeric
+    local nPrc   as numeric
+    local nQtd   as numeric
+    local nVDesc as numeric
+    local oGrid  as object
+    local oModel := oAdapter:GetModel() as object
+
+    if (ValType(oModel) != "O" .or. !oModel:IsActive() .or. oModel:GetOperation() == MODEL_OPERATION_VIEW .or. oModel:GetOperation() == MODEL_OPERATION_DELETE)
+        jRet["ok"]      := .F.
+        jRet["message"] := "Operacao atual nao permite alterar desconto."
+        return(jRet)
+    endif
+    oGrid := oModel:GetModel("SC6DETAIL")
+    for nI := 1 to oGrid:Length()
+        oGrid:GoLine(nI)
+        if (!oGrid:IsDeleted() .and. AllTrim(oGrid:GetValue("C6_ITEM")) == AllTrim(cItem))
+            nQtd   := oGrid:GetValue("C6_QTDVEN")
+            nPrc   := oGrid:GetValue("C6_PRCVEN")
+            nVDesc := Round((nQtd * nPrc) * 0.05,2)
+            oGrid:SetValue("C6_DESCONT",5.00)
+            oGrid:SetValue("C6_VALDESC",nVDesc)
+            oGrid:SetValue("C6_VALOR",Round((nQtd * nPrc) - nVDesc,2))
+            exit
+        endif
+    next nI
+    oAdapter:SyncGridFromModel(oBrwItm,"SC6DETAIL",aGridCols)
+    jRet["ok"]            := .T.
+    jRet["refresh"]       := .T.
+    jRet["reloadTargets"] := {oBrwItm:GetFixedID()}
+    jRet["message"]       := "Desconto de 5% aplicado no item " + cItem + " (buffer MPFormModel)."
+return(jRet)
+
+static function I69Del(cItem as character,oAdapter as object,oBrwItm as object,aGridCols as array) as json
+    local jRet   := JSONObject():New() as json
+    local nI     as numeric
+    local oGrid  as object
+    local oModel := oAdapter:GetModel() as object
+
+    if (ValType(oModel) != "O" .or. !oModel:IsActive() .or. oModel:GetOperation() == MODEL_OPERATION_VIEW .or. oModel:GetOperation() == MODEL_OPERATION_DELETE)
+        jRet["ok"]      := .F.
+        jRet["message"] := "Operacao atual nao permite excluir itens."
+        return(jRet)
+    endif
+    oGrid := oModel:GetModel("SC6DETAIL")
+    for nI := 1 to oGrid:Length()
+        oGrid:GoLine(nI)
+        if (!oGrid:IsDeleted() .and. AllTrim(oGrid:GetValue("C6_ITEM")) == AllTrim(cItem))
+            oGrid:DeleteLine()
+            exit
+        endif
+    next nI
+    oAdapter:SyncGridFromModel(oBrwItm,"SC6DETAIL",aGridCols)
+    jRet["ok"]            := .T.
+    jRet["refresh"]       := .T.
+    jRet["reloadTargets"] := {oBrwItm:GetFixedID()}
+    jRet["message"]       := "Item " + cItem + " marcado como deletado no buffer do MPFormModel (DeleteLine)."
+return(jRet)
+
+static function S69Simul(oAdapter as object,jVals as json) as json
+    local jRet    := JSONObject():New() as json
+    local nBruto  := 0 as numeric
+    local nDesc   := 0 as numeric
+    local nDesc1  := if(jVals:HasProperty("C5_DESC1") .and. ValType(jVals["C5_DESC1"]) == "N",jVals["C5_DESC1"],0) as numeric
+    local nI      as numeric
+    local nLiq    := 0 as numeric
+    local oGrid   as object
+    local oModel  := oAdapter:GetModel() as object
+
+    if (ValType(oModel) == "O" .and. oModel:IsActive())
+        oGrid := oModel:GetModel("SC6DETAIL")
+        for nI := 1 to oGrid:Length()
+            oGrid:GoLine(nI)
+            if (!oGrid:IsDeleted())
+                nBruto += Round(oGrid:GetValue("C6_QTDVEN") * oGrid:GetValue("C6_PRCVEN"),2)
+                nDesc  += oGrid:GetValue("C6_VALDESC")
+                nLiq   += oGrid:GetValue("C6_VALOR")
+            endif
+        next nI
+        if (nDesc1 > 0)
+            nDesc += Round(nLiq * (nDesc1 / 100),2)
+            nLiq  := Round(nLiq * (1 - (nDesc1 / 100)),2)
+        endif
+    endif
+
+    jRet["ok"]           := .T.
+    jRet["feedbackType"] := "info"
+    jRet["message"]      := "Resumo MPFormModel -> Total Bruto: R$ " + AllTrim(Transform(nBruto,"@E 999,999,999.99")) + ;
+                            " | Desc./Acres.: R$ " + AllTrim(Transform(nDesc,"@E 999,999,999.99")) + ;
+                            " | Total Liquido: R$ " + AllTrim(Transform(nLiq,"@E 999,999,999.99"))
+return(jRet)
+
+static function S69Commit(oAdapter as object,oFormView as object,jVals as json,jStore as json,oBrwPed as object) as json
+    local jRet := oAdapter:CommitFromForm(oFormView,jVals) as json
+    if (jRet["ok"])
+        oBrwPed:SetArray(jStore["pedidos"])
+        jRet["closeModal"]    := .T.
+        jRet["lockSubmit"]    := .T.
+        jRet["reloadTargets"] := {oBrwPed:GetFixedID()}
+        jRet["message"]       := "Pedido gravado atomicamente via MPFormModel:CommitData()!"
+    endif
+return(jRet)
+
+static function S69Cancel(oAdapter as object) as json
+    local jRet := JSONObject():New() as json
+    oAdapter:DeActivate()
+    jRet["ok"]           := .T.
+    jRet["feedbackType"] := "info"
+    jRet["message"]      := "MPFormModel:DeActivate() executado - buffer transacional descartado."
+return(jRet)
+
+static function B69Rows(aSrc as array,aKeys as array) as array
+    local aOut := Array(0) as array
+    local jRow as json
+    local nC   as numeric
+    local nI   as numeric
+    for nI := 1 to Len(aSrc)
+        jRow := JSONObject():New()
+        for nC := 1 to Len(aKeys)
+            jRow[aKeys[nC]] := aSrc[nI][nC]
+        next nC
+        aAdd(aOut,jRow)
+    next nI
+return(aOut)
+
+static function F69Open(cItem as character,oAdapter as object,oFormItem as object,cModItm as character) as json
+    local dEnt   as date
+    local jRet   := JSONObject():New() as json
+    local jVals  := JSONObject():New() as json
+    local nI     as numeric
+    local nOp    := MODEL_OPERATION_UPDATE as numeric
+    local oGrid  as object
+    local oModel := oAdapter:GetModel() as object
+
+    if (ValType(oModel) != "O" .or. !oModel:IsActive())
+        jRet["ok"]      := .F.
+        jRet["message"] := "Modelo nao esta ativo."
+        return(jRet)
+    endif
+    if (oModel:GetOperation() == MODEL_OPERATION_VIEW .or. oModel:GetOperation() == MODEL_OPERATION_DELETE)
+        nOp := MODEL_OPERATION_VIEW
+    endif
+
+    oGrid := oModel:GetModel("SC6DETAIL")
+    for nI := 1 to oGrid:Length()
+        oGrid:GoLine(nI)
+        if (!oGrid:IsDeleted() .and. AllTrim(oGrid:GetValue("C6_ITEM")) == AllTrim(cItem))
+            dEnt := oGrid:GetValue("C6_ENTREG")
+            jVals["C6_ITEM"]    := AllTrim(oGrid:GetValue("C6_ITEM"))
+            jVals["C6_PRODUTO"] := AllTrim(oGrid:GetValue("C6_PRODUTO"))
+            jVals["C6_UM"]      := AllTrim(oGrid:GetValue("C6_UM"))
+            jVals["C6_LOCAL"]   := AllTrim(oGrid:GetValue("C6_LOCAL"))
+            jVals["C6_ENTREG"]  := if(Empty(dEnt),"",StrZero(Year(dEnt),4) + "-" + StrZero(Month(dEnt),2) + "-" + StrZero(Day(dEnt),2))
+            jVals["C6_QTDVEN"]  := oGrid:GetValue("C6_QTDVEN")
+            jVals["C6_PRCVEN"]  := oGrid:GetValue("C6_PRCVEN")
+            jVals["C6_DESCONT"] := oGrid:GetValue("C6_DESCONT")
+            jVals["C6_QTDLIB"]  := oGrid:GetValue("C6_QTDLIB")
+            jVals["C6_TES"]     := AllTrim(oGrid:GetValue("C6_TES"))
+            jVals["C6_CF"]      := AllTrim(oGrid:GetValue("C6_CF"))
+            jVals["C6_VALDESC"] := oGrid:GetValue("C6_VALDESC")
+            jVals["C6_VALOR"]   := oGrid:GetValue("C6_VALOR")
+            exit
+        endif
+    next nI
+
+    oFormItem:SetOperation(nOp)
+    oFormItem:SetValues(jVals)
+
+    jRet["ok"]            := .T.
+    jRet["openModal"]     := cModItm
+    jRet["modalTitle"]    := if(nOp == MODEL_OPERATION_VIEW,"Visualizar Item ","Editar Item ") + AllTrim(cItem) + " em Formulario (SC6DETAIL)"
+    jRet["formId"]        := oFormItem:GetFixedID()
+    jRet["formOperation"] := nOp
+    jRet["formValues"]    := jVals
+return(jRet)
+
+static function F69Save(jVals as json,oAdapter as object,oBrwItm as object,aGridCols as array,jStore as json) as json
+    local aPrds  := jStore["produtos"] as array
+    local aTES   := jStore["tes"] as array
+    local cCF    as character
+    local cEnt   as character
+    local cItem  := AllTrim(cValToChar(jVals["C6_ITEM"])) as character
+    local cLoc   as character
+    local cPrd   as character
+    local cTES   as character
+    local cUM    as character
+    local dEnt   as date
+    local jRet   := JSONObject():New() as json
+    local nDesc  as numeric
+    local nI     as numeric
+    local nPos   as numeric
+    local nPrc   as numeric
+    local nQtd   as numeric
+    local nQtdL  as numeric
+    local nVDesc as numeric
+    local oGrid  as object
+    local oModel := oAdapter:GetModel() as object
+
+    if (ValType(oModel) != "O" .or. !oModel:IsActive() .or. oModel:GetOperation() == MODEL_OPERATION_VIEW .or. oModel:GetOperation() == MODEL_OPERATION_DELETE)
+        jRet["ok"]      := .F.
+        jRet["message"] := "Operacao atual nao permite gravar a linha."
+        return(jRet)
+    endif
+
+    cPrd  := Upper(AllTrim(cValToChar(jVals["C6_PRODUTO"])))
+    cUM   := Upper(AllTrim(cValToChar(jVals["C6_UM"])))
+    cLoc  := Upper(AllTrim(cValToChar(jVals["C6_LOCAL"])))
+    cTES  := Upper(AllTrim(cValToChar(jVals["C6_TES"])))
+    cCF   := Upper(AllTrim(cValToChar(jVals["C6_CF"])))
+    cEnt  := AllTrim(cValToChar(jVals["C6_ENTREG"]))
+    nQtd  := if(ValType(jVals["C6_QTDVEN"]) == "N",jVals["C6_QTDVEN"],Val(cValToChar(jVals["C6_QTDVEN"])))
+    nPrc  := if(ValType(jVals["C6_PRCVEN"]) == "N",jVals["C6_PRCVEN"],Val(cValToChar(jVals["C6_PRCVEN"])))
+    nDesc := if(ValType(jVals["C6_DESCONT"]) == "N",jVals["C6_DESCONT"],Val(cValToChar(jVals["C6_DESCONT"])))
+    nQtdL := if(ValType(jVals["C6_QTDLIB"]) == "N",jVals["C6_QTDLIB"],Val(cValToChar(jVals["C6_QTDLIB"])))
+
+    // Gatilhos de Produto e TES caso campos dependentes estejam vazios
+    if (!Empty(cPrd))
+        nPos := aScan(aPrds,{|aP| Upper(AllTrim(aP[1])) == cPrd })
+        if (nPos > 0)
+            if (Empty(cUM))
+                cUM := aPrds[nPos][3]
+            endif
+            if (nPrc <= 0)
+                nPrc := aPrds[nPos][4]
+            endif
+            if (Empty(cLoc))
+                cLoc := aPrds[nPos][5]
+            endif
+        endif
+    endif
+    if (!Empty(cTES) .and. Empty(cCF))
+        nPos := aScan(aTES,{|aT| Upper(AllTrim(aT[1])) == cTES })
+        if (nPos > 0)
+            cCF := aTES[nPos][3]
+        endif
+    endif
+
+    nVDesc := Round((nQtd * nPrc) * (nDesc / 100),2)
+    dEnt   := if("-" $ cEnt,SToD(StrTran(cEnt,"-","")),CToD(cEnt))
+
+    oGrid := oModel:GetModel("SC6DETAIL")
+    for nI := 1 to oGrid:Length()
+        oGrid:GoLine(nI)
+        if (!oGrid:IsDeleted() .and. AllTrim(oGrid:GetValue("C6_ITEM")) == cItem)
+            if (!oGrid:SetValue("C6_PRODUTO",cPrd) .or. ;
+                !oGrid:SetValue("C6_UM",cUM) .or. ;
+                !oGrid:SetValue("C6_LOCAL",cLoc) .or. ;
+                !oGrid:SetValue("C6_QTDVEN",nQtd) .or. ;
+                !oGrid:SetValue("C6_PRCVEN",nPrc) .or. ;
+                !oGrid:SetValue("C6_DESCONT",nDesc) .or. ;
+                !oGrid:SetValue("C6_QTDLIB",nQtdL) .or. ;
+                !oGrid:SetValue("C6_TES",cTES) .or. ;
+                !oGrid:SetValue("C6_CF",cCF))
+                FreeObj(@jRet)
+                jRet := oAdapter:ExtractError()
+                return(jRet)
+            endif
+            if (!Empty(dEnt))
+                oGrid:SetValue("C6_ENTREG",dEnt)
+            endif
+            exit
+        endif
+    next nI
+
+    oAdapter:SyncGridFromModel(oBrwItm,"SC6DETAIL",aGridCols)
+    jRet["ok"]            := .T.
+    jRet["closeModal"]    := .T.
+    jRet["feedbackType"]  := "success"
+    jRet["reloadTargets"] := {oBrwItm:GetFixedID()}
+    jRet["message"]       := "Item " + cItem + " atualizado no buffer do MPFormModel!"
+return(jRet)
+
+// ============================================================================
+// Validacoes de Campo no MPFormModel (bValid em FWFormModelStruct:AddField)
+// ============================================================================
+
+static function V69Cli(oSub as object,jStore as json) as logical
+    local aCli := jStore["clientes"] as array
+    local cCli := Upper(AllTrim(cValToChar(oSub:GetValue("C5_CLIENTE")))) as character
+    if (Empty(cCli))
+        return(.T.)
+    endif
+    if (aScan(aCli,{|aC| Upper(AllTrim(aC[1])) == cCli }) == 0)
+        oSub:GetModel():SetErrorMessage("EX069PV","C5_CLIENTE","EX069PV","C5_CLIENTE","C5_CLI_INV","Cliente '" + cCli + "' nao encontrado no cadastro (SA1).","Informe um cliente valido ou use a consulta F3.")
+        return(.F.)
+    endif
+return(.T.)
+
+static function V69Cond(oSub as object,jStore as json) as logical
+    local aCond := jStore["condpag"] as array
+    local cCond := Upper(AllTrim(cValToChar(oSub:GetValue("C5_CONDPAG")))) as character
+    if (Empty(cCond))
+        return(.T.)
+    endif
+    if (aScan(aCond,{|aC| Upper(AllTrim(aC[1])) == cCond }) == 0)
+        oSub:GetModel():SetErrorMessage("EX069PV","C5_CONDPAG","EX069PV","C5_CONDPAG","C5_CND_INV","Condicao de Pagamento '" + cCond + "' nao encontrada (SE4).","Informe uma condicao valida ou use a consulta F3.")
+        return(.F.)
+    endif
+return(.T.)
+
+static function V69Prd(oSub as object,jStore as json) as logical
+    local aPrd := jStore["produtos"] as array
+    local cPrd := Upper(AllTrim(cValToChar(oSub:GetValue("C6_PRODUTO")))) as character
+    if (Empty(cPrd))
+        return(.T.)
+    endif
+    if (aScan(aPrd,{|aP| Upper(AllTrim(aP[1])) == cPrd }) == 0)
+        oSub:GetModel():SetErrorMessage("EX069PV","C6_PRODUTO","EX069PV","C6_PRODUTO","C6_PRD_INV","Produto '" + cPrd + "' nao encontrado no cadastro (SB1).","Informe um produto valido ou use a consulta F3.")
+        return(.F.)
+    endif
+return(.T.)
+
+static function V69TES(oSub as object,jStore as json) as logical
+    local aTES := jStore["tes"] as array
+    local cTES := Upper(AllTrim(cValToChar(oSub:GetValue("C6_TES")))) as character
+    if (Empty(cTES))
+        return(.T.)
+    endif
+    if (aScan(aTES,{|aT| Upper(AllTrim(aT[1])) == cTES }) == 0)
+        oSub:GetModel():SetErrorMessage("EX069PV","C6_TES","EX069PV","C6_TES","C6_TES_INV","TES '" + cTES + "' nao existe no cadastro (SF4).","Informe uma TES valida (ex: 501, 502, 547, 591) ou use F3.")
+        return(.F.)
+    endif
+return(.T.)
+
+static function V69CFOP(oSub as object,jStore as json) as logical
+    local aCF := jStore["cfop"] as array
+    local cCF := Upper(AllTrim(cValToChar(oSub:GetValue("C6_CF")))) as character
+    if (Empty(cCF))
+        return(.T.)
+    endif
+    if (aScan(aCF,{|aC| Upper(AllTrim(aC[1])) == cCF }) == 0)
+        oSub:GetModel():SetErrorMessage("EX069PV","C6_CF","EX069PV","C6_CF","C6_CF_INV","CFOP '" + cCF + "' nao encontrado na tabela fiscal.","Informe um CFOP valido (ex: 5101, 5102, 5202, 6102, 6108) ou use F3.")
+        return(.F.)
+    endif
+return(.T.)
+
+static function V69Num(oSub as object,cField as character,cLabel as character) as logical
+    local nVal := oSub:GetValue(cField) as numeric
+    if (nVal < 0)
+        oSub:GetModel():SetErrorMessage("EX069PV",cField,"EX069PV",cField,"C6_NEG",cLabel + " nao pode ser negativo.","Informe um valor maior ou igual a zero.")
+        return(.F.)
+    endif
+return(.T.)
+
+static function V69Desc(oSub as object) as logical
+    local nVal := oSub:GetValue("C6_DESCONT") as numeric
+    if (nVal < 0 .or. nVal > 100)
+        oSub:GetModel():SetErrorMessage("EX069PV","C6_DESCONT","EX069PV","C6_DESCONT","C6_DSC_INV","% Desconto deve estar entre 0 e 100.","Informe um percentual valido.")
+        return(.F.)
+    endif
+return(.T.)
+
+// ============================================================================
+// Gatilhos Nativos MVC (FWFormModelStruct:AddTrigger)
+// ============================================================================
+
+static function T69Prd(oGrid as object,jStore as json,nCol as numeric) as variant
+    local aPrd := jStore["produtos"] as array
+    local cPrd := Upper(AllTrim(cValToChar(oGrid:GetValue("C6_PRODUTO")))) as character
+    local nPos := aScan(aPrd,{|aP| Upper(AllTrim(aP[1])) == cPrd }) as numeric
+    local xRet as variant
+    if (nPos > 0)
+        xRet := aPrd[nPos][nCol]
+    elseif (nCol == 4)
+        xRet := 0
+    else
+        xRet := ""
+    endif
+return(xRet)
+
+static function T69TES(oGrid as object,jStore as json) as character
+    local aTES := jStore["tes"] as array
+    local cTES := Upper(AllTrim(cValToChar(oGrid:GetValue("C6_TES")))) as character
+    local nPos := aScan(aTES,{|aT| Upper(AllTrim(aT[1])) == cTES }) as numeric
+    if (nPos > 0)
+        return(aTES[nPos][3])
+    endif
+return("")
+
+static function T69VDesc(oGrid as object) as numeric
+    local nDesc := oGrid:GetValue("C6_DESCONT") as numeric
+    local nPrc  := oGrid:GetValue("C6_PRCVEN") as numeric
+    local nQtd  := oGrid:GetValue("C6_QTDVEN") as numeric
+return(Round((nQtd * nPrc) * (nDesc / 100),2))
+
+static function T69Valor(oGrid as object) as numeric
+    local nDesc  := oGrid:GetValue("C6_DESCONT") as numeric
+    local nPrc   := oGrid:GetValue("C6_PRCVEN") as numeric
+    local nQtd   := oGrid:GetValue("C6_QTDVEN") as numeric
+    local nVDesc := Round((nQtd * nPrc) * (nDesc / 100),2) as numeric
+return(Round((nQtd * nPrc) - nVDesc,2))
+
+// ============================================================================
+// Validacao + Gatilhos em Tempo Real nos Formularios (WebExFormView:SetFieldValid)
+// ============================================================================
+
+static function FV69Cli(oFV as object,xVal as variant,jStore as json) as json
+    local aCli  := jStore["clientes"] as array
+    local cCli  := Upper(AllTrim(cValToChar(xVal))) as character
+    local jRes  := JSONObject():New() as json
+    local jSt   := JSONObject():New() as json
+    local nPos  as numeric
+
+    jRes["valid"] := .T.
+    if (Empty(cCli))
+        return(jRes)
+    endif
+    nPos := aScan(aCli,{|aC| Upper(AllTrim(aC[1])) == cCli })
+    if (nPos == 0)
+        jRes["valid"]   := .F.
+        jRes["message"] := "Cliente '" + cCli + "' nao encontrado no cadastro (SA1)."
+        return(jRes)
+    endif
+    jSt["C5_LOJACLI"] := JSONObject():New()
+    jSt["C5_LOJACLI"]["value"] := aCli[nPos][2]
+    jSt["C5_CLIENT"]  := JSONObject():New()
+    jSt["C5_CLIENT"]["value"]  := aCli[nPos][1]
+    jSt["C5_LOJAENT"] := JSONObject():New()
+    jSt["C5_LOJAENT"]["value"] := aCli[nPos][2]
+    jSt["C5_TIPOCLI"] := JSONObject():New()
+    jSt["C5_TIPOCLI"]["value"] := aCli[nPos][4]
+    jRes["fieldStates"] := jSt
+return(jRes)
+
+static function FV69Cond(oFV as object,xVal as variant,jStore as json) as json
+    local aCond := jStore["condpag"] as array
+    local cCond := Upper(AllTrim(cValToChar(xVal))) as character
+    local jRes  := JSONObject():New() as json
+    jRes["valid"] := .T.
+    if (!Empty(cCond) .and. aScan(aCond,{|aC| Upper(AllTrim(aC[1])) == cCond }) == 0)
+        jRes["valid"]   := .F.
+        jRes["message"] := "Condicao '" + cCond + "' nao encontrada (SE4)."
+    endif
+return(jRes)
+
+static function FV69Prd(oFV as object,xVal as variant,jStore as json) as json
+    local aPrd   := jStore["produtos"] as array
+    local cPrd   := Upper(AllTrim(cValToChar(xVal))) as character
+    local jRes   := JSONObject():New() as json
+    local jSt    := JSONObject():New() as json
+    local nDesc  as numeric
+    local nPos   as numeric
+    local nPrc   as numeric
+    local nQtd   as numeric
+    local nVDesc as numeric
+
+    jRes["valid"] := .T.
+    if (Empty(cPrd))
+        return(jRes)
+    endif
+    nPos := aScan(aPrd,{|aP| Upper(AllTrim(aP[1])) == cPrd })
+    if (nPos == 0)
+        jRes["valid"]   := .F.
+        jRes["message"] := "Produto '" + cPrd + "' nao encontrado no cadastro (SB1)."
+        return(jRes)
+    endif
+
+    nQtd  := if(ValType(oFV:GetValue("C6_QTDVEN")) == "N",oFV:GetValue("C6_QTDVEN"),Val(cValToChar(oFV:GetValue("C6_QTDVEN"))))
+    nDesc := if(ValType(oFV:GetValue("C6_DESCONT")) == "N",oFV:GetValue("C6_DESCONT"),Val(cValToChar(oFV:GetValue("C6_DESCONT"))))
+    if (nQtd <= 0)
+        nQtd := 1
+    endif
+    nPrc   := aPrd[nPos][4]
+    nVDesc := Round((nQtd * nPrc) * (nDesc / 100),2)
+
+    jSt["C6_UM"]      := JSONObject():New()
+    jSt["C6_UM"]["value"]      := aPrd[nPos][3]
+    jSt["C6_LOCAL"]   := JSONObject():New()
+    jSt["C6_LOCAL"]["value"]   := aPrd[nPos][5]
+    jSt["C6_QTDVEN"]  := JSONObject():New()
+    jSt["C6_QTDVEN"]["value"]  := nQtd
+    jSt["C6_PRCVEN"]  := JSONObject():New()
+    jSt["C6_PRCVEN"]["value"]  := nPrc
+    jSt["C6_VALDESC"] := JSONObject():New()
+    jSt["C6_VALDESC"]["value"] := nVDesc
+    jSt["C6_VALOR"]   := JSONObject():New()
+    jSt["C6_VALOR"]["value"]   := Round((nQtd * nPrc) - nVDesc,2)
+    jRes["fieldStates"] := jSt
+return(jRes)
+
+static function FV69TES(oFV as object,xVal as variant,jStore as json) as json
+    local aTES := jStore["tes"] as array
+    local cTES := Upper(AllTrim(cValToChar(xVal))) as character
+    local jRes := JSONObject():New() as json
+    local jSt  := JSONObject():New() as json
+    local nPos as numeric
+
+    jRes["valid"] := .T.
+    if (Empty(cTES))
+        return(jRes)
+    endif
+    nPos := aScan(aTES,{|aT| Upper(AllTrim(aT[1])) == cTES })
+    if (nPos == 0)
+        jRes["valid"]   := .F.
+        jRes["message"] := "TES '" + cTES + "' nao existe no cadastro (SF4)."
+        return(jRes)
+    endif
+    jSt["C6_CF"] := JSONObject():New()
+    jSt["C6_CF"]["value"] := aTES[nPos][3]
+    jRes["fieldStates"] := jSt
+return(jRes)
+
+static function FV69CFOP(oFV as object,xVal as variant,jStore as json) as json
+    local aCF := jStore["cfop"] as array
+    local cCF := Upper(AllTrim(cValToChar(xVal))) as character
+    local jRes := JSONObject():New() as json
+    jRes["valid"] := .T.
+    if (!Empty(cCF) .and. aScan(aCF,{|aC| Upper(AllTrim(aC[1])) == cCF }) == 0)
+        jRes["valid"]   := .F.
+        jRes["message"] := "CFOP '" + cCF + "' nao encontrado na tabela fiscal."
+    endif
+return(jRes)
+
+static function FV69Calc(oFV as object,cField as character,xVal as variant) as json
+    local jRes   := JSONObject():New() as json
+    local jSt    := JSONObject():New() as json
+    local nDesc  as numeric
+    local nPrc   as numeric
+    local nQtd   as numeric
+    local nVal   := if(ValType(xVal) == "N",xVal,Val(cValToChar(xVal))) as numeric
+    local nVDesc as numeric
+
+    jRes["valid"] := .T.
+    if (cField == "C6_DESCONT" .and. (nVal < 0 .or. nVal > 100))
+        jRes["valid"]   := .F.
+        jRes["message"] := "% Desconto deve estar entre 0 e 100."
+        return(jRes)
+    elseif (nVal < 0)
+        jRes["valid"]   := .F.
+        jRes["message"] := "Valor nao pode ser negativo."
+        return(jRes)
+    endif
+
+    nQtd   := if(cField == "C6_QTDVEN", nVal, if(ValType(oFV:GetValue("C6_QTDVEN")) == "N", oFV:GetValue("C6_QTDVEN"), Val(cValToChar(oFV:GetValue("C6_QTDVEN")))))
+    nPrc   := if(cField == "C6_PRCVEN", nVal, if(ValType(oFV:GetValue("C6_PRCVEN")) == "N", oFV:GetValue("C6_PRCVEN"), Val(cValToChar(oFV:GetValue("C6_PRCVEN")))))
+    nDesc  := if(cField == "C6_DESCONT",nVal, if(ValType(oFV:GetValue("C6_DESCONT")) == "N",oFV:GetValue("C6_DESCONT"),Val(cValToChar(oFV:GetValue("C6_DESCONT")))))
+    nVDesc := Round((nQtd * nPrc) * (nDesc / 100),2)
+
+    jSt["C6_VALDESC"] := JSONObject():New()
+    jSt["C6_VALDESC"]["value"] := nVDesc
+    jSt["C6_VALOR"]   := JSONObject():New()
+    jSt["C6_VALOR"]["value"]   := Round((nQtd * nPrc) - nVDesc,2)
+    jRes["fieldStates"] := jSt
+return(jRes)
