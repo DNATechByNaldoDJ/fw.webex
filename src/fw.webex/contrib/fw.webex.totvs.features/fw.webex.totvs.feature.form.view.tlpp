@@ -247,6 +247,7 @@ class WebExFormView from WebExControl
     public method SetOperation(nOperation as numeric) as object
     public method GetOperation() as numeric
     public method SetFeedbackMode(cMode as character) as object
+    public method SetToastOptions(cPosition as character,nDurationMs as numeric,lEnabled as logical) as object
     public method SetModalDismiss(lDismiss as logical) as object
     public method SetCollapsible(lCollapsible as logical) as object
     public method IsCollapsible() as logical
@@ -513,6 +514,17 @@ method SetFeedbackMode(cMode) class WebExFormView
     if (cNorm $ "HEADER|FOOTER|POPUP|TOAST|NONE")
         ::cFeedbackMode := cNorm
     endif
+return(self)
+
+method SetToastOptions(cPosition,nDurationMs,lEnabled) class WebExFormView
+    local cPos as character
+    paramtype 1 var cPosition   as character optional default "top-center"
+    paramtype 2 var nDurationMs as numeric   optional default 5000
+    paramtype 3 var lEnabled    as logical   optional default .T.
+    cPos := Lower(AllTrim(cPosition))
+    ::SetAttr("data-fwwebex-toast-pos",cPos)
+    ::SetAttr("data-fwwebex-toast-duration",AllTrim(Str(Max(0,nDurationMs))))
+    ::SetAttr("data-fwwebex-toast-enabled",if(lEnabled,"true","false"))
 return(self)
 
 method AddField(cViewID,oStruct,cLinkID,bValid) class WebExFormView
@@ -2012,16 +2024,129 @@ method __RuntimeScript() class WebExFormView
         return values;
     }
 
-    function showFeedback(formId, message, type) {
+    function ensureToastEngine() {
+        root.FWWebEx = root.FWWebEx || {};
+        if (root.FWWebEx.Toast && typeof root.FWWebEx.Toast.show === 'function') {
+            return root.FWWebEx.Toast;
+        }
+        const cfg = { position: 'top-center', duration: 5000, enabled: true };
+        const posStyles = {
+            'top-center':    'top:14px;left:50%;transform:translateX(-50%);align-items:center;',
+            'top-right':     'top:14px;right:16px;align-items:flex-end;',
+            'top-left':      'top:14px;left:16px;align-items:flex-start;',
+            'bottom-center': 'bottom:16px;left:50%;transform:translateX(-50%);align-items:center;',
+            'bottom-right':  'bottom:16px;right:16px;align-items:flex-end;',
+            'bottom-left':   'bottom:16px;left:16px;align-items:flex-start;',
+            'center':        'top:50%;left:50%;transform:translate(-50%,-50%);align-items:center;'
+        };
+        const palettes = {
+            info:    { accent: '#2563eb', bg: '#0f1f3d', border: '#1d4ed8', text: '#eff6ff', icon: 'i' },
+            success: { accent: '#059669', bg: '#0b2e22', border: '#10b981', text: '#ecfdf5', icon: '&#10003;' },
+            warning: { accent: '#d97706', bg: '#332208', border: '#f59e0b', text: '#fffbeb', icon: '!' },
+            danger:  { accent: '#dc2626', bg: '#3b0f14', border: '#ef4444', text: '#fef2f2', icon: '&#10005;' }
+        };
+        function getContainer(doc, position) {
+            const pos = posStyles[position] ? position : 'top-center';
+            const id = 'fwwebex-toast-container-' + pos;
+            let el = doc.getElementById ? doc.getElementById(id) : null;
+            if (!el && doc.createElement && doc.body) {
+                el = doc.createElement('div');
+                el.id = id;
+                el.setAttribute('data-fwwebex-toast-container', pos);
+                el.setAttribute('style', 'position:fixed;z-index:2050;display:flex;flex-direction:column;gap:8px;max-width:min(560px,92vw);pointer-events:none;' + posStyles[pos]);
+                doc.body.appendChild(el);
+            }
+            return el;
+        }
+        function show(message, opts) {
+            const doc = root.document;
+            if (!doc || !doc.createElement || !doc.body || !message) return null;
+            const o = opts || {};
+            if (o.enabled === false || (o.enabled !== true && cfg.enabled === false)) return null;
+            const type = palettes[o.type] ? o.type : 'info';
+            const pal = palettes[type];
+            const pos = posStyles[o.position] ? o.position : cfg.position;
+            const duration = Number(o.duration != null ? o.duration : cfg.duration);
+            const container = getContainer(doc, pos);
+            if (!container) return null;
+
+            const safeMsg = String(message).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const toast = doc.createElement('div');
+            toast.setAttribute('role', 'status');
+            toast.setAttribute('data-fwwebex-toast-item', type);
+            toast.setAttribute('style', 'pointer-events:auto;position:relative;display:flex;align-items:stretch;min-width:280px;max-width:560px;background:' + pal.bg + ';color:' + pal.text + ';border:1px solid ' + pal.border + ';border-radius:6px;box-shadow:0 12px 30px rgba(0,0,0,0.45);overflow:hidden;font-size:0.86rem;line-height:1.38;');
+            toast.innerHTML = '<div style="width:36px;flex:0 0 36px;background:' + pal.accent + ';color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.95rem;">' + pal.icon + '</div>'
+                + '<div style="padding:10px 12px;flex:1 1 auto;word-break:break-word;">' + safeMsg + '</div>'
+                + '<button type="button" data-fwwebex-toast-close="true" aria-label="Fechar" style="background:transparent;border:0;color:' + pal.text + ';opacity:0.82;padding:6px 12px;font-size:1.05rem;line-height:1;cursor:pointer;flex:0 0 auto;">&times;</button>'
+                + (duration > 0 ? '<div data-fwwebex-toast-bar="true" style="position:absolute;left:0;bottom:0;height:3px;width:100%;background:' + pal.border + ';opacity:0.9;transition:width ' + duration + 'ms linear;"></div>' : '');
+
+            let timerId = null;
+            const dismiss = function () {
+                if (timerId) { clearTimeout(timerId); timerId = null; }
+                if (toast.parentNode) toast.parentNode.removeChild(toast);
+            };
+            const closeBtn = toast.querySelector ? toast.querySelector('[data-fwwebex-toast-close="true"]') : null;
+            if (closeBtn && typeof closeBtn.addEventListener === 'function') {
+                closeBtn.addEventListener('click', dismiss);
+            }
+            container.appendChild(toast);
+            if (duration > 0) {
+                const bar = toast.querySelector ? toast.querySelector('[data-fwwebex-toast-bar="true"]') : null;
+                if (bar) {
+                    setTimeout(function () { if (bar.style) bar.style.width = '0%'; }, 25);
+                }
+                timerId = setTimeout(dismiss, duration);
+                if (typeof toast.addEventListener === 'function') {
+                    toast.addEventListener('mouseenter', function () {
+                        if (timerId) { clearTimeout(timerId); timerId = null; }
+                    });
+                    toast.addEventListener('mouseleave', function () {
+                        if (!timerId && toast.parentNode) { timerId = setTimeout(dismiss, Math.max(1500, Math.round(duration / 2))); }
+                    });
+                }
+            }
+            return { el: toast, dismiss: dismiss };
+        }
+        function configure(nextCfg) {
+            if (!nextCfg || typeof nextCfg !== 'object') return cfg;
+            if (nextCfg.position && posStyles[nextCfg.position]) cfg.position = nextCfg.position;
+            if (nextCfg.duration != null && Number(nextCfg.duration) >= 0) cfg.duration = Number(nextCfg.duration);
+            if (typeof nextCfg.enabled === 'boolean') cfg.enabled = nextCfg.enabled;
+            return cfg;
+        }
+        root.FWWebEx.Toast = { show: show, configure: configure };
+        return root.FWWebEx.Toast;
+    }
+
+    function showFeedback(formId, message, type, opts) {
         const doc = root.document;
         if (!doc || !message) return false;
+        const o = opts || {};
         const host = doc.getElementById ? doc.getElementById(formId) : null;
-        const mode = (host && host.getAttribute ? (host.getAttribute('data-fwwebex-fv-feedback-mode') || 'HEADER') : 'HEADER').toUpperCase();
+        const mode = String(o.feedbackMode || (host && host.getAttribute ? (host.getAttribute('data-fwwebex-fv-feedback-mode') || 'HEADER') : 'HEADER')).toUpperCase();
         const bsType = (type === 'danger' || type === 'warning' || type === 'success' || type === 'info') ? type : 'info';
         if (mode === 'NONE') return false;
-        if (mode === 'POPUP' && typeof root.FWWebExAlert === 'function') {
-            root.FWWebExAlert(message, bsType === 'danger' ? 'Erro' : 'Aviso', bsType, { dismissible: true });
-            return true;
+        if (mode === 'POPUP') {
+            if (typeof root.FWWebExAlert === 'function') {
+                root.FWWebExAlert(message, bsType === 'danger' ? 'Erro' : (bsType === 'success' ? 'Sucesso' : 'Aviso'), bsType, { dismissible: true });
+                return true;
+            }
+            if (typeof root.alert === 'function') {
+                root.alert(message);
+                return true;
+            }
+        }
+        const toastEnabledAttr = host && host.getAttribute ? host.getAttribute('data-fwwebex-toast-enabled') : null;
+        const toastAllowed = (o.toastEnabled !== undefined) ? !!o.toastEnabled : (toastEnabledAttr !== 'false');
+        if (mode === 'TOAST' || toastAllowed) {
+            const toastApi = ensureToastEngine();
+            const toastPos = o.toastPosition || (host && host.getAttribute && host.getAttribute('data-fwwebex-toast-pos')) || 'top-center';
+            const toastDurAttr = host && host.getAttribute ? host.getAttribute('data-fwwebex-toast-duration') : null;
+            const toastDur = (o.toastDuration !== undefined && o.toastDuration !== null && o.toastDuration !== '')
+                ? Number(o.toastDuration)
+                : ((toastDurAttr !== null && toastDurAttr !== '') ? Number(toastDurAttr) : 5000);
+            toastApi.show(message, { type: bsType, position: toastPos, duration: toastDur });
+            if (mode === 'TOAST') return true;
         }
         const slot = doc.getElementById ? doc.getElementById(formId + '_feedback') : null;
         if (slot) {
@@ -2030,7 +2155,7 @@ method __RuntimeScript() class WebExFormView
                 + '<button type="button" class="btn-close flex-shrink-0" style="width:0.65em;height:0.65em;padding:0.25rem;" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
             return true;
         }
-        return false;
+        return toastAllowed;
     }
 
     function applyFieldValidation(inputEl, valid, message) {
@@ -2207,7 +2332,12 @@ method __RuntimeScript() class WebExFormView
                         applyFieldStates(formId, res.fieldStates);
                     }
                     if (msg) {
-                        showFeedback(formId, msg, res.feedbackType || (res.ok ? 'success' : (res.error ? 'danger' : 'warning')));
+                        showFeedback(formId, msg, res.feedbackType || (res.ok ? 'success' : (res.error ? 'danger' : 'warning')), {
+                            feedbackMode: res && res.feedbackMode,
+                            toastPosition: res && res.toastPosition,
+                            toastDuration: res && res.toastDuration,
+                            toastEnabled: res && res.toastEnabled
+                        });
                     }
                     if (res && Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
                         root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
@@ -2254,7 +2384,12 @@ method __RuntimeScript() class WebExFormView
                 }).then(function (res) {
                     const msg = res && (res.message || res.error);
                     if (msg) {
-                        showFeedback(formId, msg, res.feedbackType || (res.ok ? 'info' : (res.error ? 'danger' : 'warning')));
+                        showFeedback(formId, msg, res.feedbackType || (res.ok ? 'info' : (res.error ? 'danger' : 'warning')), {
+                            feedbackMode: res && res.feedbackMode,
+                            toastPosition: res && res.toastPosition,
+                            toastDuration: res && res.toastDuration,
+                            toastEnabled: res && res.toastEnabled
+                        });
                     }
                     if (res && Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
                         root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
