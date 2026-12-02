@@ -99,7 +99,7 @@ No TOTVS Protheus com **FWWebEx**, essa diversidade de UI deixa de ser um proble
 
 ## 💡 Exemplo de uso (1)
 
-```
+```xBase
 #include "fw.webex.th"
 
 using namespace FWWebEx
@@ -149,7 +149,7 @@ return(cHTMLFile)
 
 ## 💡 Exemplo de uso (3)
 
-```
+```xBase
 #include "fw.webex.th"
 
 using namespace FWWebEx
@@ -290,7 +290,7 @@ jsPDF é fornecido pela feature genérica `WebExFeatureJsPDF`; contrato, layout,
 
 A partir da nova geração, o runtime possui inicialização configurável:
 
-```
+```js
 window.FWWebEx.config = {
     hooks: {
         beforeInit: function(config, state, FWWebEx) {},
@@ -325,7 +325,7 @@ O FWWebEx não depende nem injeta `totvstec.js` ou `fwprotheus.js`. Eventual uso
 
 Para uma instalação sem acesso ao CDN, indique uma cópia confiável do script antes da primeira conexão:
 
-```
+```js
 FWWebEx.config = FWWebEx.config || {};
 FWWebEx.config.twebchannel = {
     src: '/webapp/meus-assets/twebchannel.js',
@@ -339,7 +339,7 @@ FWWebEx.config.twebchannel = {
 
 Uso recomendado:
 
-```
+```js
 FWWebEx.TWebChannel.onAdvplToJs(function (codeType, codeContent) {
     if (codeType !== 'CALLBACK_RESPONSE') {
         return false; // delega a mensagem ao receptor anterior da plataforma
@@ -359,7 +359,7 @@ O retorno do receptor faz parte do contrato: retorne `true` somente quando a men
 
 Para chamadas com resposta, prefira `FWWebEx.RequestHandler`:
 
-```
+```js
 FWWebEx.RequestHandler.execute({
     requestData: { action: 'teste' },
     execEvent: 'CALLBACK_EXEC',
@@ -388,7 +388,7 @@ Sem essa opção, o bridge preserva a conexão existente ou aguarda o transporte
 
 Para diagnóstico no console do frame FWWebEx:
 
-```
+```js
 window.twebchannel                         // provider efetivamente visível
 FWWebEx.TWebChannel.getState()             // load, conexão e último erro
 document.querySelectorAll(
@@ -406,7 +406,7 @@ O [exemplo 023](https://www.google.com/search?q=src/fw.webex/tests/fw.webex.exam
 
 Fluxo básico:
 
-```
+```xBase
 oForm:=WebExDataTableForm():New("Editar usuario",jTableFields,"edit",{"ID"})
 oForm:SetFormConfig(jFormConfig)
 oForm:SetDataTableID("minha-tabela")
