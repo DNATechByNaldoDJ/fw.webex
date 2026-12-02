@@ -2914,3 +2914,158 @@ test("Browse __CELL_EDIT__ reloads grid via table.ajax.reload without undefined 
     assert.ok(!brwSrc.includes("dt.ajax.reload"), "Must not reference undefined dt variable");
     assert.ok(brwSrc.includes("table.ajax.reload(null, false);"), "Must reload current DataTable via table.ajax.reload(null, false)");
 });
+
+// 89) Toast flutuante com temporizador e posicao configuravel (FWWebEx.Toast) integrado ao FormView e Browse
+test("FWWebEx.Toast displays timed floating banner at configurable position alongside fixed slot", async () => {
+    const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+    const brwSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.browse.tlpp"), "utf8");
+    assert.ok(fvSrc.includes("method SetToastOptions(cPosition,nDurationMs,lEnabled) class WebExFormView"));
+    assert.ok(brwSrc.includes("method SetToastOptions(cPosition,nDurationMs,lEnabled) class WebExBrowse"));
+
+    const jsMatch = fvSrc.match(/beginContent var cJS([\s\S]*?)endContent/);
+    assert.ok(jsMatch);
+
+    const containers = {};
+    const makeEl = (tag) => {
+        const attrs = {};
+        const children = [];
+        return {
+            tagName: tag.toUpperCase(),
+            id: "",
+            innerHTML: "",
+            style: {},
+            children,
+            parentNode: null,
+            setAttribute(k, v) { attrs[k] = String(v); },
+            getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+            appendChild(child) {
+                child.parentNode = this;
+                children.push(child);
+                if (this === fakeDoc.body && child.id) containers[child.id] = child;
+                return child;
+            },
+            removeChild(child) {
+                const idx = children.indexOf(child);
+                if (idx >= 0) children.splice(idx, 1);
+                child.parentNode = null;
+            },
+            querySelector() { return null; },
+            addEventListener() {}
+        };
+    };
+    const slotEl = { innerHTML: "" };
+    const hostEl = {
+        getAttribute(k) {
+            if (k === "data-fwwebex-fv-feedback-mode") return "HEADER";
+            if (k === "data-fwwebex-toast-pos") return "bottom-right";
+            if (k === "data-fwwebex-toast-duration") return "4000";
+            return null;
+        }
+    };
+    const fakeDoc = {
+        body: {
+            appendChild(el) {
+                el.parentNode = this;
+                if (el.id) containers[el.id] = el;
+                return el;
+            }
+        },
+        createElement: makeEl,
+        getElementById(id) {
+            if (id === "fv_toast") return hostEl;
+            if (id === "fv_toast_feedback") return slotEl;
+            return containers[id] || null;
+        }
+    };
+    const scheduled = [];
+    const ctx = {
+        window: { document: fakeDoc },
+        document: fakeDoc,
+        console,
+        setTimeout: (fn, ms) => { scheduled.push({ fn, ms }); return scheduled.length; },
+        clearTimeout: () => {}
+    };
+    vm.runInNewContext(jsMatch[1], ctx);
+
+    const ok = ctx.window.FWWebEx.FormView.showFeedback("fv_toast", "Pedido gravado com sucesso!", "success");
+    assert.strictEqual(ok, true);
+    assert.ok(slotEl.innerHTML.includes("Pedido gravado com sucesso!"), "Fixed HEADER slot must remain populated");
+    const container = containers["fwwebex-toast-container-bottom-right"];
+    assert.ok(container, "Floating toast container must be created at configured bottom-right position");
+    assert.strictEqual(container.children.length, 1);
+    assert.ok(container.children[0].innerHTML.includes("Pedido gravado com sucesso!"));
+    assert.ok(scheduled.some((t) => t.ms === 4000), "Auto-dismiss timer must respect configured 4000ms duration");
+});
+
+// 89) Celula editavel da grade expoe data-fwwebex-lookup (habilita tecla F3) e toast so dispara em erro ou showToast=true
+test("Browse editable cell exposes data-fwwebex-lookup for F3 and avoids toast spam on normal cell edits", async () => {
+    const brwSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.browse.tlpp"), "utf8");
+    assert.ok(brwSrc.includes('data-fwwebex-lookup="'), "Editable grid input must include data-fwwebex-lookup for F3");
+    assert.ok(brwSrc.includes("if (res.ok === false || res.showToast === true)"), "Inline cell edit must only toast on error or explicit showToast");
+});
+
+// 90) FormView.showFeedback suporta override por resposta (toastPosition, toastDuration, feedbackMode) usado no Exemplo 070
+test("FormView.showFeedback supports per-response toastPosition, toastDuration and feedbackMode overrides", async () => {
+    const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+    const jsMatch = fvSrc.match(/beginContent var cJS([\s\S]*?)endContent/);
+    assert.ok(jsMatch);
+
+    const containers = {};
+    const makeEl = (tag) => {
+        const attrs = {};
+        const children = [];
+        return {
+            tagName: tag.toUpperCase(),
+            id: "",
+            innerHTML: "",
+            style: {},
+            children,
+            parentNode: null,
+            setAttribute(k, v) { attrs[k] = String(v); },
+            getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+            appendChild(child) {
+                child.parentNode = this;
+                children.push(child);
+                if (this === fakeDoc.body && child.id) containers[child.id] = child;
+                return child;
+            },
+            removeChild(child) {
+                const idx = children.indexOf(child);
+                if (idx >= 0) children.splice(idx, 1);
+            },
+            querySelector() { return null; },
+            addEventListener() {}
+        };
+    };
+    const slotEl = { innerHTML: "" };
+    const hostEl = { getAttribute: () => null };
+    const fakeDoc = {
+        body: { appendChild(el) { if (el.id) containers[el.id] = el; return el; } },
+        createElement: makeEl,
+        getElementById(id) {
+            if (id === "fv_070") return hostEl;
+            if (id === "fv_070_feedback") return slotEl;
+            return containers[id] || null;
+        }
+    };
+    const scheduled = [];
+    const ctx = {
+        window: { document: fakeDoc },
+        document: fakeDoc,
+        console,
+        setTimeout: (fn, ms) => { scheduled.push({ fn, ms }); return scheduled.length; },
+        clearTimeout: () => {}
+    };
+    vm.runInNewContext(jsMatch[1], ctx);
+
+    const ok = ctx.window.FWWebEx.FormView.showFeedback("fv_070", "Alerta centralizado!", "warning", {
+        feedbackMode: "TOAST",
+        toastPosition: "center",
+        toastDuration: 2000,
+        toastEnabled: true
+    });
+    assert.strictEqual(ok, true);
+    assert.strictEqual(slotEl.innerHTML, "", "TOAST-only mode must not write to HEADER slot");
+    assert.ok(containers["fwwebex-toast-container-center"], "Must create center toast container");
+    assert.ok(scheduled.some((t) => t.ms === 2000), "Must use overridden 2000ms timer");
+});
