@@ -23,3 +23,10 @@ Para rodar de forma 100% autocontida (sem depender de tabelas fisicas `SA1`/`SC5
 - Ao clicar em **Cancelar**, `On067CancelDraft()` descarta os arrays de rascunho preservando a base original.
 
 > **Uso com `MPFormModel` real como buffer:** em producao (e no **[Exemplo 069 — Pedidos de Venda MATA410](../069/README.md)**), o proprio objeto `oModel` (`MPFormModel`) atua diretamente como buffer transacional via `WebExMVCAdapter` (`ActivateModel`, `GetModel("SC6DETAIL")`, `VldData`, `CommitData` e `DeActivate`).
+
+---
+
+<img width="1357" height="722" alt="image" src="https://github.com/user-attachments/assets/66f83014-cf73-4136-9e97-fc44fb0dc0e4" />
+<img width="1359" height="718" alt="image" src="https://github.com/user-attachments/assets/f2c0e0bf-26a8-4a59-ad3b-3d196324bc9e" />
+<img width="1359" height="716" alt="image" src="https://github.com/user-attachments/assets/e380a474-5cad-4001-a4f7-2590bb7e4a4e" />
+<img width="1359" height="716" alt="image" src="https://github.com/user-attachments/assets/d58d2ac3-255e-4a9d-b273-8a380bcb093d" />
