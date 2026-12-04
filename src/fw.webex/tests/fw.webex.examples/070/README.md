@@ -1,9 +1,13 @@
-# Example 070 - Laboratorio de Mensagens, Feedback & Toasts Temporizados
+# Example 070 - Laboratorio de Mensagens, Feedback, Toasts & Mensageria
 
-Laboratorio interativo dedicado a demonstracao de todos os modos de feedback e notificacao do **FWWebEx** (`WebExFormView`, `WebExBrowse` e `window.FWWebEx.Toast`):
+Laboratorio interativo dedicado a demonstracao de todos os modos de feedback, notificacao e mensageria do **FWWebEx** (`WebExFormView`, `WebExBrowse`, `window.FWWebEx.Toast` e `window.FWWebEx.MessageCenter`):
 
 - **Toast Flutuante Temporizado (`SetToastOptions` / `FWWebEx.Toast`):** teste ao vivo das 7 posicoes (`top-center`, `top-right`, `top-left`, `bottom-center`, `bottom-right`, `bottom-left`, `center`), 4 severidades (`success`, `info`, `warning`, `danger`), duracao configuravel (`2s`, `5s`, `8s` ou `0` persistente) e pausa automatica no hover.
 - **Comparativo de Modos (`SetFeedbackMode`):** alternancia imediata entre `HEADER + Toast`, `Somente Toast`, `Somente Slot Fixo`, `Alerta Modal (POPUP)` e `Silencioso (NONE)`.
+- **Central de Mensageria (`FWWebEx.MessageCenter`):**
+  - Botao **Simular Log ExecAuto** dispara uma mensagem com log completo no formato `GetAutoGRLog()` (`AJUDA:A410NATCLI` + cabecalho `SC5` + itens `SC6`), exibindo o botao **Ver detalhes** no alerta e alimentando o pill flutuante **Mensagens [N]**.
+  - Botao **Abrir Mensageria** abre o drawer lateral com filtros por severidade, `<pre>` expansivel, **Copiar log** em 1 clique e o toggle opt-in **Alertas OS: ON / OFF** (Central de Acoes do Windows via `Notification API`).
+  - Seletor **Alerta OS/Windows** permite testar tanto o modo padrao (`AUTO` — dispara apenas quando a janela esta em segundo plano) quanto `FORCE` (forca o envio imediato para testar na hora).
 - **Auditoria em Tempo Real:** cada disparo e registrado no `WebExBrowse` inferior com legenda semaforo, hora, posicao, duracao e modo utilizado.
 
 ## Como executar
@@ -12,7 +16,7 @@ Laboratorio interativo dedicado a demonstracao de todos os modos de feedback e n
 u_FWWebExExample_070()
 ```
 
---- 
+---
 
 <img width="1358" height="676" alt="image" src="https://github.com/user-attachments/assets/ec2ef4ce-0206-4cd4-a634-5f24a3f16edb" />
 <img width="1356" height="708" alt="image" src="https://github.com/user-attachments/assets/f740423b-06fc-46c4-853b-cd8aaf4290fe" />

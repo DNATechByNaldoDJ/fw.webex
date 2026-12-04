@@ -1,5 +1,7 @@
 # TODO - Reescrita do FWWebEx Labels e evolução dos exemplos 031/032
 
+> **Roadmap Geral do Projeto:** este plano detalha apenas este módulo. Consulte o planejamento consolidado em [`ROADMAP.md`](../../../ROADMAP.md).
+
 Este documento deve orientar na reescrita de `fw.webex.labels.tlpp` e na
 evolução dos exemplos `fw.webex.example.031.tlpp` e
 `fw.webex.example.032.tlpp`.

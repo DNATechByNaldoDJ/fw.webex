@@ -1,0 +1,511 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExDictHelper - Motor Nativo de Dicionario Protheus (SX3 / SXA / SX7)
+Recursos:
+- X3_CONTEXT ("V" = Campo Virtual / "R" = Real)
+- X3_VISUAL  ("V" = Somente Leitura / "A" = Alteravel)
+- X3_RELACAO (Inicializador Padrao via EvalRelacao / InitPad)
+- X3_INIBRW  (Inicializador Padrao do Browse para virtuais ou vazios)
+- X3_FOLDER  + SXA (Agrupamento automatico em Folders/Abas)
+- X3_TRIGGER + SX7 (Disparo de gatilhos com X7_SEEK, X7_CONDIC, X7_REGRA e cascata segura)
+
+Compativel com o dicionario de dados padrao do Protheus (SX3, SXA e SX7).
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.browse.th"
+
+class WebExDictHelper
+
+    static method IsVirtualField(cField as character) as logical
+    static method IsVisualOnly(cField as character) as logical
+    static method HasTrigger(cField as character) as logical
+    static method GetFieldDictMeta(cField as character) as json
+    static method LoadFoldersFromSXA(cAlias as character) as array
+    static method EvalRelacao(cField as character,cRelacao as character,nOp as numeric,jMemValues as json,cType as character,nSize as numeric) as variant
+    static method EvalIniBrw(cField as character,cIniBrw as character,cAlias as character,jRowMem as json) as variant
+    static method RunSX7Triggers(cField as character,jMemValues as json,nMaxDepth as numeric) as json
+
+endclass
+
+static method IsVirtualField(cField) class WebExDictHelper
+    local cKey := Upper(AllTrim(cField)) as character
+    local lRet := .F. as logical
+    local oError as object
+    local xVal as variant
+
+    paramtype 1 var cField as character
+
+    if (!Empty(cKey))
+        try
+            xVal := GetSX3Cache(cKey,"X3_CONTEXT")
+            if (ValType(xVal) == "C" .and. Upper(AllTrim(xVal)) == "V")
+                lRet := .T.
+            endif
+        catch oError
+            FreeObj(@oError)
+        endtry
+    endif
+return(lRet)
+
+static method IsVisualOnly(cField) class WebExDictHelper
+    local cKey := Upper(AllTrim(cField)) as character
+    local lRet := .F. as logical
+    local oError as object
+    local xVal as variant
+
+    paramtype 1 var cField as character
+
+    if (!Empty(cKey))
+        try
+            xVal := GetSX3Cache(cKey,"X3_VISUAL")
+            if (ValType(xVal) == "C" .and. Upper(AllTrim(xVal)) == "V")
+                lRet := .T.
+            endif
+        catch oError
+            FreeObj(@oError)
+        endtry
+    endif
+return(lRet)
+
+static method HasTrigger(cField) class WebExDictHelper
+    local cKey := Upper(AllTrim(cField)) as character
+    local lRet := .F. as logical
+    local oError as object
+    local xVal as variant
+
+    paramtype 1 var cField as character
+
+    if (!Empty(cKey))
+        try
+            xVal := GetSX3Cache(cKey,"X3_TRIGGER")
+            if (ValType(xVal) == "C" .and. Upper(AllTrim(xVal)) == "S")
+                lRet := .T.
+            endif
+        catch oError
+            FreeObj(@oError)
+        endtry
+    endif
+return(lRet)
+
+static method GetFieldDictMeta(cField) class WebExDictHelper
+    local cKey := Upper(AllTrim(cField)) as character
+    local jMeta := JSONObject():New() as json
+    local lInSX3 := .F. as logical
+    local oError as object
+    local xTmp as variant
+
+    paramtype 1 var cField as character
+
+    jMeta["field"]       := cKey
+    jMeta["type"]        := "C"
+    jMeta["size"]        := 0
+    jMeta["decimal"]     := 0
+    jMeta["title"]       := cKey
+    jMeta["description"] := ""
+    jMeta["picture"]     := ""
+    jMeta["lookup"]      := ""
+    jMeta["cbox"]        := ""
+    jMeta["folder"]      := ""
+    jMeta["context"]     := "R"
+    jMeta["visual"]      := "A"
+    jMeta["virtual"]     := .F.
+    jMeta["visualOnly"]  := .F.
+    jMeta["relacao"]     := ""
+    jMeta["iniBrw"]      := ""
+    jMeta["trigger"]     := .F.
+    jMeta["required"]    := .F.
+    jMeta["inSX3"]       := .F.
+
+    if (Empty(cKey))
+        return(jMeta)
+    endif
+
+    try
+        xTmp := GetSX3Cache(cKey,"X3_TIPO")
+        if (ValType(xTmp) == "C" .and. !Empty(AllTrim(xTmp)))
+            jMeta["type"] := Upper(AllTrim(xTmp))
+            lInSX3 := .T.
+        endif
+        xTmp := GetSX3Cache(cKey,"X3_TAMANHO")
+        if (ValType(xTmp) == "N" .and. xTmp > 0)
+            jMeta["size"] := xTmp
+            lInSX3 := .T.
+        endif
+        xTmp := GetSX3Cache(cKey,"X3_DECIMAL")
+        if (ValType(xTmp) == "N" .and. xTmp >= 0)
+            jMeta["decimal"] := xTmp
+        endif
+        xTmp := GetSX3Cache(cKey,"X3_TITULO")
+        if (ValType(xTmp) == "C" .and. !Empty(AllTrim(xTmp)))
+            jMeta["title"] := AllTrim(xTmp)
+        endif
+        xTmp := GetSX3Cache(cKey,"X3_DESCRIC")
+        if (ValType(xTmp) == "C" .and. !Empty(AllTrim(xTmp)))
+            jMeta["description"] := AllTrim(xTmp)
+        endif
+        xTmp := GetSX3Cache(cKey,"X3_PICTURE")
+        if (ValType(xTmp) == "C")
+            jMeta["picture"] := AllTrim(xTmp)
+        endif
+        xTmp := GetSX3Cache(cKey,"X3_F3")
+        if (ValType(xTmp) == "C")
+            jMeta["lookup"] := AllTrim(xTmp)
+        endif
+        xTmp := GetSX3Cache(cKey,"X3_CBOX")
+        if (ValType(xTmp) == "C")
+            jMeta["cbox"] := AllTrim(xTmp)
+        endif
+        xTmp := GetSX3Cache(cKey,"X3_FOLDER")
+        if (ValType(xTmp) == "C")
+            jMeta["folder"] := AllTrim(xTmp)
+        endif
+        xTmp := GetSX3Cache(cKey,"X3_CONTEXT")
+        if (ValType(xTmp) == "C" .and. !Empty(AllTrim(xTmp)))
+            jMeta["context"] := Upper(AllTrim(xTmp))
+            jMeta["virtual"] := (jMeta["context"] == "V")
+        endif
+        xTmp := GetSX3Cache(cKey,"X3_VISUAL")
+        if (ValType(xTmp) == "C" .and. !Empty(AllTrim(xTmp)))
+            jMeta["visual"]     := Upper(AllTrim(xTmp))
+            jMeta["visualOnly"] := (jMeta["visual"] == "V")
+        endif
+        xTmp := GetSX3Cache(cKey,"X3_RELACAO")
+        if (ValType(xTmp) == "C")
+            jMeta["relacao"] := AllTrim(xTmp)
+        endif
+        xTmp := GetSX3Cache(cKey,"X3_INIBRW")
+        if (ValType(xTmp) == "C")
+            jMeta["iniBrw"] := AllTrim(xTmp)
+        endif
+        xTmp := GetSX3Cache(cKey,"X3_TRIGGER")
+        if (ValType(xTmp) == "C")
+            jMeta["trigger"] := (Upper(AllTrim(xTmp)) == "S")
+        endif
+        if (lInSX3)
+            jMeta["required"] := X3Obrigat(cKey)
+        endif
+        jMeta["inSX3"] := lInSX3
+    catch oError
+        FreeObj(@oError)
+    endtry
+return(jMeta)
+
+static method LoadFoldersFromSXA(cAlias) class WebExDictHelper
+    local aArea as array
+    local aAreaSXA as array
+    local aFolders := Array(0) as array
+    local cKey := Upper(AllTrim(cAlias)) as character
+    local cOrd as character
+    local cTit as character
+    local jFld as json
+    local oError as object
+
+    paramtype 1 var cAlias as character
+
+    if (Empty(cKey))
+        return(aFolders)
+    endif
+
+    try
+        aArea := GetArea()
+        dbSelectArea("SXA")
+        aAreaSXA := SXA->(GetArea())
+        SXA->(dbSetOrder(1))
+        if (SXA->(dbSeek(cKey)))
+            while (!SXA->(Eof()) .and. Upper(AllTrim(SXA->XA_ALIAS)) == cKey)
+                cOrd := AllTrim(SXA->XA_ORDEM)
+                cTit := ""
+                try
+                    cTit := AllTrim(XADescric())
+                catch oError
+                    FreeObj(@oError)
+                endtry
+                if (Empty(cTit))
+                    cTit := AllTrim(SXA->XA_DESCRIC)
+                endif
+                if (!Empty(cOrd))
+                    jFld := JSONObject():New()
+                    jFld["id"]    := cOrd
+                    jFld["title"] := if(Empty(cTit),"Pasta " + cOrd,cTit)
+                    aAdd(aFolders,jFld)
+                endif
+                SXA->(dbSkip())
+            enddo
+        endif
+        if (ValType(aAreaSXA) == "A")
+            RestArea(aAreaSXA)
+        endif
+        if (ValType(aArea) == "A")
+            RestArea(aArea)
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        FreeObj(@oError)
+    endtry
+return(aFolders)
+
+static method EvalRelacao(cField,cRelacao,nOp,jMemValues,cType,nSize) class WebExDictHelper
+    local aArea as array
+    local aNames as array
+    local cExpr := AllTrim(cRelacao) as character
+    local cKey := Upper(AllTrim(cField)) as character
+    local cMemKey as character
+    local nI as numeric
+    local oError as object
+    local xRet as variant
+    local xTmp as variant
+
+    private INCLUI := (nOp == FWWEBEX_OP_INSERT) as logical
+    private ALTERA := (nOp == FWWEBEX_OP_UPDATE) as logical
+
+    paramtype 1 var cField     as character
+    paramtype 2 var cRelacao   as character optional default ""
+    paramtype 3 var nOp        as numeric   optional default FWWEBEX_OP_INSERT
+    paramtype 4 var jMemValues as json      optional
+    paramtype 5 var cType      as character optional default ""
+    paramtype 6 var nSize      as numeric   optional default 0
+
+    if (Empty(cExpr) .and. !Empty(cKey))
+        try
+            xTmp := GetSX3Cache(cKey,"X3_RELACAO")
+            if (ValType(xTmp) == "C")
+                cExpr := AllTrim(xTmp)
+            endif
+        catch oError
+            FreeObj(@oError)
+        endtry
+    endif
+
+    if (Empty(cExpr))
+        return(NIL)
+    endif
+
+    try
+        aArea := GetArea()
+        if (ValType(jMemValues) == "J")
+            aNames := jMemValues:GetNames()
+            for nI := 1 to Len(aNames)
+                cMemKey := Upper(AllTrim(aNames[nI]))
+                if (!Empty(cMemKey))
+                    _SetNamedPrvt(cMemKey,jMemValues[aNames[nI]],ProcName(0))
+                endif
+            next nI
+            FWFreeArray(@aNames)
+        endif
+        xRet := Eval(&("{|| " + cExpr + " }"))
+        if (ValType(aArea) == "A")
+            RestArea(aArea)
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0) + "(" + cKey + ")",oError)
+        xRet := NIL
+        FreeObj(@oError)
+        if (ValType(aArea) == "A")
+            RestArea(aArea)
+        endif
+    endtry
+return(xRet)
+
+static method EvalIniBrw(cField,cIniBrw,cAlias,jRowMem) class WebExDictHelper
+    local aArea as array
+    local aAreaAls as array
+    local aNames as array
+    local cAls := Upper(AllTrim(cAlias)) as character
+    local cExpr := AllTrim(cIniBrw) as character
+    local cKey := Upper(AllTrim(cField)) as character
+    local cMemKey as character
+    local nI as numeric
+    local oError as object
+    local xRet as variant
+    local xTmp as variant
+
+    private INCLUI := .F. as logical
+    private ALTERA := .F. as logical
+
+    paramtype 1 var cField  as character
+    paramtype 2 var cIniBrw as character optional default ""
+    paramtype 3 var cAlias  as character optional default ""
+    paramtype 4 var jRowMem as json      optional
+
+    if (Empty(cExpr) .and. !Empty(cKey))
+        try
+            xTmp := GetSX3Cache(cKey,"X3_INIBRW")
+            if (ValType(xTmp) == "C")
+                cExpr := AllTrim(xTmp)
+            endif
+        catch oError
+            FreeObj(@oError)
+        endtry
+    endif
+
+    if (Empty(cExpr))
+        return(NIL)
+    endif
+
+    try
+        aArea := GetArea()
+        if (!Empty(cAls) .and. Select(cAls) > 0)
+            aAreaAls := (cAls)->(GetArea())
+        endif
+        if (ValType(jRowMem) == "J")
+            aNames := jRowMem:GetNames()
+            for nI := 1 to Len(aNames)
+                cMemKey := Upper(AllTrim(aNames[nI]))
+                if (!Empty(cMemKey))
+                    _SetNamedPrvt(cMemKey,jRowMem[aNames[nI]],ProcName(0))
+                endif
+            next nI
+            FWFreeArray(@aNames)
+        endif
+        xRet := Eval(&("{|| " + cExpr + " }"))
+        if (ValType(aAreaAls) == "A")
+            RestArea(aAreaAls)
+        endif
+        if (ValType(aArea) == "A")
+            RestArea(aArea)
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0) + "(" + cKey + ")",oError)
+        xRet := NIL
+        FreeObj(@oError)
+        if (ValType(aAreaAls) == "A")
+            RestArea(aAreaAls)
+        endif
+        if (ValType(aArea) == "A")
+            RestArea(aArea)
+        endif
+    endtry
+return(xRet)
+
+static method RunSX7Triggers(cField,jMemValues,nMaxDepth) class WebExDictHelper
+    local aVisited := Array(0) as array
+    local jChanged := JSONObject():New() as json
+    local jMemWork as json
+
+    paramtype 1 var cField     as character
+    paramtype 2 var jMemValues as json      optional
+    paramtype 3 var nMaxDepth  as numeric   optional default 8
+
+    jMemWork := if(ValType(jMemValues) == "J",jMemValues,JSONObject():New())
+    DHRunSX7(Upper(AllTrim(cField)),jMemWork,jChanged,@aVisited,0,nMaxDepth)
+    FWFreeArray(@aVisited)
+return(jChanged)
+
+static procedure DHRunSX7(cField as character,jMem as json,jChanged as json,aVisited as array,nDepth as numeric,nMaxDepth as numeric)
+    local aArea as array
+    local aAreaAls as array
+    local aAreaSX7 as array
+    local aCascade := Array(0) as array
+    local aNames as array
+    local cAls as character
+    local cChave as character
+    local cCond as character
+    local cDomin as character
+    local cMemKey as character
+    local cRegra as character
+    local cSeek as character
+    local lCondOK as logical
+    local nI as numeric
+    local nOrd as numeric
+    local oError as object
+    local xVal as variant
+
+    if (Empty(cField) .or. nDepth >= nMaxDepth .or. aScan(aVisited,{|cV| cV == cField }) > 0)
+        return
+    endif
+    aAdd(aVisited,cField)
+
+    try
+        aArea := GetArea()
+        dbSelectArea("SX7")
+        aAreaSX7 := SX7->(GetArea())
+        SX7->(dbSetOrder(1))
+
+        // Carrega variaveis M-> em memoria com os valores atuais do formulario
+        aNames := jMem:GetNames()
+        for nI := 1 to Len(aNames)
+            cMemKey := Upper(AllTrim(aNames[nI]))
+            if (!Empty(cMemKey))
+                _SetNamedPrvt(cMemKey,jMem[aNames[nI]],ProcName(0))
+            endif
+        next nI
+        FWFreeArray(@aNames)
+
+        if (SX7->(dbSeek(PadR(cField,Len(SX7->X7_CAMPO)))))
+            while (!SX7->(Eof()) .and. Upper(AllTrim(SX7->X7_CAMPO)) == cField)
+                cDomin := Upper(AllTrim(SX7->X7_CDOMIN))
+                cRegra := AllTrim(SX7->X7_REGRA)
+                cCond  := AllTrim(SX7->X7_CONDIC)
+                cSeek  := Upper(AllTrim(SX7->X7_SEEK))
+                cAls   := Upper(AllTrim(SX7->X7_ALIAS))
+                nOrd   := SX7->X7_ORDEM
+                cChave := AllTrim(SX7->X7_CHAVE)
+
+                if (!Empty(cDomin) .and. !Empty(cRegra))
+                    aAreaAls := NIL
+                    lCondOK  := .T.
+                    try
+                        if (cSeek == "S" .and. !Empty(cAls) .and. !Empty(cChave))
+                            dbSelectArea(cAls)
+                            aAreaAls := (cAls)->(GetArea())
+                            if (nOrd > 0)
+                                (cAls)->(dbSetOrder(nOrd))
+                            endif
+                            (cAls)->(MsSeek(Eval(&("{|| " + cChave + " }"))))
+                        endif
+                        if (!Empty(cCond))
+                            lCondOK := Eval(&("{|| " + cCond + " }"))
+                            if (ValType(lCondOK) != "L")
+                                lCondOK := .F.
+                            endif
+                        endif
+                        if (lCondOK)
+                            xVal := Eval(&("{|| " + cRegra + " }"))
+                            if (ValType(xVal) != "U")
+                                jChanged[cDomin] := xVal
+                                jMem[cDomin]     := xVal
+                                _SetNamedPrvt(cDomin,xVal,ProcName(0))
+                                if (WebExDictHelper():HasTrigger(cDomin) .and. aScan(aCascade,{|cD| cD == cDomin }) == 0)
+                                    aAdd(aCascade,cDomin)
+                                endif
+                            endif
+                        endif
+                    catch oError
+                        WebExBrowseDispatcher():LogError(ProcName(0) + "(" + cField + "->" + cDomin + ")",oError)
+                        FreeObj(@oError)
+                    endtry
+                    if (ValType(aAreaAls) == "A")
+                        RestArea(aAreaAls)
+                    endif
+                endif
+
+                SX7->(dbSkip())
+            enddo
+        endif
+
+        if (ValType(aAreaSX7) == "A")
+            RestArea(aAreaSX7)
+        endif
+        if (ValType(aArea) == "A")
+            RestArea(aArea)
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0) + "(" + cField + ")",oError)
+        FreeObj(@oError)
+    endtry
+
+    // Gatilhos em cascata (com protecao contra loop infinito via aVisited e nMaxDepth)
+    for nI := 1 to Len(aCascade)
+        DHRunSX7(aCascade[nI],jMem,jChanged,@aVisited,nDepth + 1,nMaxDepth)
+    next nI
+    FWFreeArray(@aCascade)
+return

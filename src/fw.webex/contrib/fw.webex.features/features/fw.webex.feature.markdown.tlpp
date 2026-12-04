@@ -102,12 +102,12 @@ method Load(oControl) class WebExFeatureMarkDown
             .:SetContent("https://cdn.jsdelivr.net/npm/markdown-it-multimd-table/dist/markdown-it-multimd-table.min.js")
             .:AddInHeader(.this)
         END WEBEXOBJECT NOADDCHILD
-        // TODO: Plugin markdown-it-blockquote-cite
+        // TODO [ROADMAP.md#NX-003]: Plugin markdown-it-blockquote-cite
         /*WITH WEBEXOBJECT CLASS WebExScript ARGS .F.
             .:SetContent("")
             .:AddInHeader(.this)
         END WEBEXOBJECT NOADDCHILD*/
-        // TODO: markdown-it-front-matter
+        // TODO [ROADMAP.md#NX-003]: markdown-it-front-matter
         /*WITH WEBEXOBJECT CLASS WebExScript ARGS .F.
             .:SetContent("")
             .:AddInHeader(.this)
@@ -378,7 +378,7 @@ method Load(oControl) class WebExFeatureMarkDown
                 tempWrapper.find('table').each(function () {
                     var $table = jQuery(this);
                     $table.removeAttr('style'); // Remove inline styles
-                    //TODO: Remove inline styles from cells?
+                    //TODO [ROADMAP.md#NX-003]: Remove inline styles from cells?
                     $table.find('th, td').removeAttr('style'); // Remove inline styles from cells
                     $table.wrap('<div class="table-responsive mt-4"></div>');
                     $table.addClass('table table-bordered table-sm table-striped');

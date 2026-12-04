@@ -1,5 +1,7 @@
 # TODO.md — `fw.webex.feature.chat`
 
+> **Roadmap Geral do Projeto:** este plano detalha apenas este módulo. Consulte o planejamento consolidado em [`ROADMAP.md`](../../../../../ROADMAP.md).
+
 > **Status:** proposta / arquitetura inicial
 > **Componente:** `fw.webex.feature.chat`
 > **Projeto:** `fw.webex`

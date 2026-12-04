@@ -142,7 +142,7 @@ static method SetTWebEngine(oTWebEngine) class WebApp
     __oTWebEngine:=oTWebEngine
 return(.T.)
 
-//TODO: Utilizar a funcao padrao para retornar esta informacao
+//TODO [ROADMAP.md#NX-011]: Utilizar a funcao padrao para retornar esta informacao
 static method GetRemoteOrigin() class WebApp
 
     local cHost as character
@@ -421,7 +421,7 @@ static method GetAPPRoot() class WebApp
     local cSRVIniName:=GetSrvIniName() as character
     local cAPPRootURI  as character
 
-    //TODO: Rever a forma de Obter app-root
+    //TODO [ROADMAP.md#NX-011]: Rever a forma de Obter app-root
     cAPPRootURI:=AllTrim(GetPvProfString("FWWEBEX_"+cEnvServer,"AppRootURI","",cSRVIniName))
     if (Right(cAPPRootURI,1)!="/")
         cAPPRootURI+="/"

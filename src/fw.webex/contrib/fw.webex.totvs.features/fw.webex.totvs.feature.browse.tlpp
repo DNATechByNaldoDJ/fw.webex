@@ -906,7 +906,7 @@ method __BuildDataTableConfig() class WebExBrowse
     if (!Empty(::aRowActions))
         jCol := JSONObject():New()
         jCol["data"]       := "__key"
-        jCol["title"]      := "Acoes"
+        jCol["title"]      := "A&ccedil;&otilde;es"
         jCol["orderable"]  := .F.
         jCol["searchable"] := .F.
         jCol["className"]  := "text-center text-nowrap fwwebex-actions-col"
@@ -1087,7 +1087,7 @@ method __RuntimeScript() class WebExBrowse
         if (safeLkp) {
             const disAttr = isLocked ? ' disabled="disabled"' : '';
             return '<div class="input-group input-group-sm fwwebex-grid-lkp-grp">' + inputHtml +
-                '<button type="button" class="btn btn-outline-secondary btn-sm px-1" data-fwwebex-lookup-btn="' + safeLkp + '" data-fwwebex-lookup-target="' + inputId + '" title="Consulta Padrao (F3)"' + disAttr + '>' +
+                '<button type="button" class="btn btn-outline-secondary btn-sm px-1" data-fwwebex-lookup-btn="' + safeLkp + '" data-fwwebex-lookup-target="' + inputId + '" title="Consulta Padr&atilde;o (F3)"' + disAttr + '>' +
                 '<svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85zm-5.242.656a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg></button></div>';
         }
         return inputHtml;
@@ -1114,7 +1114,7 @@ method __RuntimeScript() class WebExBrowse
             return '<li><button type="button" class="dropdown-item py-1 px-3 small fw-medium ' + tone + '" data-fwwebex-browse-row-action="' + actId + '" data-fwwebex-browse-id="' + safeId + '" data-key="' + safeKey + '">' + label + '</button></li>';
         }).join('');
         return '<div class="dropdown d-inline-block fwwebex-row-actions-dd">' +
-            '<button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle fwwebex-row-actions-btn" data-bs-toggle="dropdown" data-bs-auto-close="true" aria-expanded="false">Acoes</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle fwwebex-row-actions-btn" data-bs-toggle="dropdown" data-bs-auto-close="true" aria-expanded="false">A&ccedil;&otilde;es</button>' +
             '<ul class="dropdown-menu dropdown-menu-end shadow-sm fwwebex-row-actions-menu">' + menuItems + '</ul>' +
             '</div>';
     }
@@ -1498,6 +1498,32 @@ method __RuntimeScript() class WebExBrowse
 
         const tbody = tableEl && tableEl.querySelector ? tableEl.querySelector('tbody') : null;
         if (tbody) {
+            tbody.addEventListener('keydown', function (ev) {
+                const cellInp = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-grid-edit="true"]') : null;
+                if (!cellInp) return;
+                if (ev.key === 'F3' || ev.keyCode === 114) {
+                    const grp = cellInp.closest ? cellInp.closest('.fwwebex-grid-lkp-grp') : null;
+                    const lkpBtn = grp && grp.querySelector ? grp.querySelector('[data-fwwebex-lookup-btn]') : null;
+                    if (lkpBtn && !lkpBtn.disabled) {
+                        if (ev.preventDefault) ev.preventDefault();
+                        if (ev.stopPropagation) ev.stopPropagation();
+                        if (typeof lkpBtn.click === 'function') lkpBtn.click();
+                    }
+                    return;
+                }
+                if (ev.key === 'Enter') {
+                    const allCells = tbody.querySelectorAll ? Array.prototype.slice.call(tbody.querySelectorAll('[data-fwwebex-grid-edit="true"]')).filter(function (el) {
+                        return !el.disabled && !el.readOnly;
+                    }) : [];
+                    const idx = allCells.indexOf(cellInp);
+                    const nextIdx = ev.shiftKey ? (idx - 1) : (idx + 1);
+                    if (idx >= 0 && nextIdx >= 0 && nextIdx < allCells.length) {
+                        if (ev.preventDefault) ev.preventDefault();
+                        if (typeof allCells[nextIdx].focus === 'function') allCells[nextIdx].focus();
+                        if (typeof allCells[nextIdx].select === 'function') allCells[nextIdx].select();
+                    }
+                }
+            });
             tbody.addEventListener('change', function (ev) {
                 const cellInp = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-grid-edit="true"]') : null;
                 if (cellInp) {
@@ -2056,14 +2082,42 @@ method __SelectionStyle() class WebExBrowse
         table.dataTable thead th {
             background-color: #182334 !important;
             color: #93c5fd !important;
-            font-size: 0.74rem !important;
+            font-size: 0.78rem !important;
             font-weight: 600 !important;
-            text-transform: uppercase;
-            letter-spacing: 0.03em;
+            letter-spacing: 0.01em;
             white-space: nowrap;
             border-bottom: 2px solid rgba(56, 189, 248, 0.38) !important;
-            padding-top: 0.5rem !important;
-            padding-bottom: 0.5rem !important;
+            padding-top: 0.48rem !important;
+            padding-bottom: 0.48rem !important;
+        }
+        .fwwebex-browse .fwwebex-dt-topbar .dt-buttons,
+        .fwwebex-browse .fwwebex-dt-topbar .dataTables_length,
+        .fwwebex-browse .fwwebex-dt-topbar .dataTables_filter {
+            margin: 0 !important;
+        }
+        .fwwebex-browse .dataTables_scrollBody,
+        .fwwebex-browse .table-responsive {
+            scrollbar-width: thin;
+            scrollbar-color: #475569 #0f172a;
+        }
+        .fwwebex-browse .dataTables_scrollBody::-webkit-scrollbar,
+        .fwwebex-browse .table-responsive::-webkit-scrollbar {
+            height: 7px;
+            width: 7px;
+        }
+        .fwwebex-browse .dataTables_scrollBody::-webkit-scrollbar-track,
+        .fwwebex-browse .table-responsive::-webkit-scrollbar-track {
+            background: #0f172a;
+            border-radius: 4px;
+        }
+        .fwwebex-browse .dataTables_scrollBody::-webkit-scrollbar-thumb,
+        .fwwebex-browse .table-responsive::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+        .fwwebex-browse .dataTables_scrollBody::-webkit-scrollbar-thumb:hover,
+        .fwwebex-browse .table-responsive::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
         }
         [data-bs-theme="light"] table.dataTable thead th {
             background-color: #e8f1fb !important;
@@ -2156,6 +2210,7 @@ method __ConfigureDataTable() class WebExBrowse
     local cAjaxFn as character
     local cBrowseID := ::GetFixedID() as character
     local cStatusID := cBrowseID + "_status" as character
+    local jExport := JSONObject():New() as json
     local jFields as json
     local jOptions := JSONObject():New() as json
 
@@ -2171,7 +2226,12 @@ method __ConfigureDataTable() class WebExBrowse
 
     jOptions["pageLength"] := ::nPageLength
     jOptions["processing"] := .T.
-    jOptions["dom"]        := "Blfrtip"
+    jExport["extend"]      := "collection"
+    jExport["text"]        := "Exportar"
+    jExport["className"]   := "btn btn-sm btn-outline-secondary"
+    jExport["buttons"]     := {"copy","excel","csv","pdf","print"}
+    jOptions["buttons"]    := {jExport}
+    jOptions["dom"]        := "<'d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2 fwwebex-dt-topbar'<'d-flex flex-wrap align-items-center gap-2'lB>f>rt<'d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2'ip>"
     ::oDataTable:SetDataTableOptions(jOptions)
 
     cAjaxFn := 'window.FWWebEx.Browse.createAjaxAdapter("' + cBrowseID + '", function(msg){ const el = document.getElementById("' + cStatusID + '"); if (el) el.textContent = msg || ""; })'

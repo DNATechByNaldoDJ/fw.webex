@@ -113,7 +113,7 @@ static method GetUserAllowedBranches(cGrpEmp,cUserID) class WebExBranchHelper
     cGrp := AllTrim(if(Empty(cGrpEmp),if(Type("cEmpAnt") == "C",cEmpAnt,""),cGrpEmp))
     cUsr := AllTrim(if(Empty(cUserID),WebExBranchHelper():GetUserID(),cUserID))
 
-    // Validacao explicita de acessos de filiais do usuario via PswSeek/PswRet (padrao FWFilial.PRW)
+    // Validacao explicita de acessos de filiais do usuario via PswSeek/PswRet
     if (!Empty(cUsr) .and. cUsr != "000000" .and. FindFunction("PswOrder") .and. FindFunction("PswSeek") .and. FindFunction("PswRet"))
         try
             PswOrder(1)
