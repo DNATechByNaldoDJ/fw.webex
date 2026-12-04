@@ -22,7 +22,7 @@ WebExBrowse:
   - Metodo proprio PutFileInEof(cAlias) para posicionamento seguro na inclusao.
   - Transacao atomica balanceada (Begin Transaction / End Transaction / DisarmTransaction)
     com private lMsErroAuto, lMsHelpAuto e lAutoErrNoFile=.T.
-  - Parser oficial do log de GetAutoGRLog() baseado no PROTHEUS/msautopr.prw
+  - Parser estruturado do log de GetAutoGRLog() no padrao MSExecAuto
     (" < -- Invalido", "Erro no Item", "Erro -->"), retornando errorField para
     destaque automatico (is-invalid) no WebExFormView.
 */
@@ -491,7 +491,7 @@ method BuildHeaderArray(jValues,aAllowedFields,lSkipEmpty) class WebExExecAutoAd
 
     for nI := 1 to Len(aFields)
         cField := Upper(AllTrim(cValToChar(aFields[nI])))
-        if (Empty(cField) .or. Left(cField,1) == "_")
+        if (Empty(cField) .or. Left(cField,1) == "_" .or. WebExDictHelper():IsVirtualField(cField))
             loop
         endif
         if (!jValues:HasProperty(cField))
@@ -563,7 +563,7 @@ method BuildItemsArray(aRows,aColumns,nOperation,cLinPosKey) class WebExExecAuto
 
             for nC := 1 to Len(aFields)
                 cField := Upper(AllTrim(cValToChar(aFields[nC])))
-                if (Empty(cField) .or. Left(cField,1) == "_" .or. cField == "LINPOS" .or. cField == "AUTDELETA")
+                if (Empty(cField) .or. Left(cField,1) == "_" .or. cField == "LINPOS" .or. cField == "AUTDELETA" .or. WebExDictHelper():IsVirtualField(cField))
                     loop
                 endif
                 if (!xRow:HasProperty(cField))
@@ -590,7 +590,7 @@ method BuildItemsArray(aRows,aColumns,nOperation,cLinPosKey) class WebExExecAuto
         elseif (ValType(xRow) == "A" .and. Len(aColumns) > 0)
             for nC := 1 to Min(Len(aColumns),Len(xRow))
                 cField := Upper(AllTrim(cValToChar(aColumns[nC])))
-                if (Empty(cField) .or. Left(cField,1) == "_")
+                if (Empty(cField) .or. Left(cField,1) == "_" .or. WebExDictHelper():IsVirtualField(cField))
                     loop
                 endif
                 if (cField == "AUTDELETA")
@@ -655,6 +655,7 @@ method ParseAutoGRLog(aLog) class WebExExecAutoAdapter
     local cCandidate := "" as character
     local cErrField  := "" as character
     local cErrMsg    := "" as character
+    local cHelpSum   := "" as character
     local cLeft      := "" as character
     local cLine      := "" as character
     local cRaw       := "" as character
@@ -682,13 +683,13 @@ method ParseAutoGRLog(aLog) class WebExExecAutoAdapter
             loop
         endif
 
-        // Padrao oficial msautopr.prw (MsLogGetD linha 936): "Erro no Item " + Str(nItem,3)
+        // Padrao de log GetAutoGRLog() para itens: "Erro no Item " + Str(nItem,3)
         if (nErrItem == 0 .and. Left(cUpTrim,13) == "ERRO NO ITEM ")
             nErrItem := Val(AllTrim(SubStr(cTrim,14)))
             loop
         endif
 
-        // Padrao oficial msautopr.prw (MsLogEnch linha 379 / MsLogGetD linha 955): " < -- Invalido"
+        // Padrao de log GetAutoGRLog() para campo invalido: " < -- Invalido"
         if (At("< -- Invalido",cLine) > 0 .or. At("<-- Invalido",cLine) > 0 .or. At("< -- INVALIDO",Upper(cLine)) > 0)
             nAtAssign := At(":=",cLine)
             if (nAtAssign > 0)
@@ -711,7 +712,7 @@ method ParseAutoGRLog(aLog) class WebExExecAutoAdapter
             loop
         endif
 
-        // Padrao oficial msautopr.prw (MsLogEnch linha 388 / MsLogGetD linha 964): "Erro -->  " + cMsg
+        // Padrao de log GetAutoGRLog() para mensagem de erro: "Erro -->  " + cMsg
         if (Left(cUpTrim,8) == "ERRO -->")
             cErrMsg := AllTrim(SubStr(cTrim,9))
             loop
@@ -728,13 +729,21 @@ method ParseAutoGRLog(aLog) class WebExExecAutoAdapter
         endif
     next nI
 
-    if (Empty(cErrMsg) .and. Len(aMsgParts) > 0)
+    if (Len(aMsgParts) > 0)
         for nI := 1 to Len(aMsgParts)
-            if (!Empty(cErrMsg))
-                cErrMsg += " | "
+            if (!Empty(cHelpSum))
+                cHelpSum += " | "
             endif
-            cErrMsg += aMsgParts[nI]
+            cHelpSum += AllTrim(StrTran(StrTran(aMsgParts[nI],Chr(13)," "),Chr(10)," "))
         next nI
+        // Prioriza a mensagem real de AJUDA/HELP sobre o resumo generico "Erro --> Inconsistencia..."
+        if (!Empty(cHelpSum))
+            if (Empty(cErrMsg) .or. At(Upper(cErrMsg),Upper(cHelpSum)) > 0)
+                cErrMsg := cHelpSum
+            else
+                cErrMsg := cHelpSum + " (" + cErrMsg + ")"
+            endif
+        endif
     endif
 
     if (Empty(cErrMsg))
@@ -883,6 +892,8 @@ method ExecuteCore(nOp,nRecNo) class WebExExecAutoAdapter
             jRes["errorField"]   := ::cLastErrorField
             jRes["errorItem"]    := ::nLastErrorItem
             jRes["autoLog"]      := jParsed["rawLog"]
+            jRes["details"]      := jParsed["rawLog"]
+            jRes["source"]       := ::cRoutine
             jRes["routine"]      := ::cRoutine
             jRes["operation"]    := nOp
         else

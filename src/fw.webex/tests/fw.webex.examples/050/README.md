@@ -9,7 +9,7 @@ Demonstra o componente reutilizável `WebExLookup` (`src/fw.webex/core/component
 * **Filtro fixo** (`SetFilter`, equivalente ao `SXB` Tipo 6) ocultando produtos inativos na consulta `SB1`.
 * **Preenchimento automático de campos irmãos** (`SetFillMap`, equivalente ao `SXB` Tipo 5): selecionar um Cliente (`SA1`) preenche Código, Loja, Razão Social e Cidade; selecionar um Produto (`SB1`) preenche Código, Descrição e Preço Unitário.
 * Navegação por teclado dentro do modal (`ArrowUp`, `ArrowDown`, `Enter`, duplo clique).
-* Suporte nativo a `X3_CBOX` em string (`"C=CIF;F=FOB;..."`) ou expressão `#Funcao()` (`Ap5Translate.prw`), respeitando a precedência F3 x Combo do `msmgetpr.prw` (campo `C5_TPFRETE`).
+* Suporte nativo a `X3_CBOX` em string (`"C=CIF;F=FOB;..."`) ou expressão `#Funcao()` (padrão `X3CBox`), respeitando a precedência F3 x Combo do Protheus (campo `C5_TPFRETE`).
 
 ## Exemplo de uso (TL++)
 

@@ -7,12 +7,12 @@
 
 Released to Public Domain.
 --------------------------------------------------------------------------------------
-Example 070 - Laboratorio de Mensagens, Feedback & Toasts Temporizados (FWWebEx)
+Example 070 - Laboratorio de Mensagens, Feedback, Toasts & Mensageria (FWWebEx)
 Demonstra todos os modos de mensagem do FWWebEx (HEADER/FOOTER + Toast Temporizado,
 Somente Toast, Alerta Modal POPUP e Silencioso), as 7 posicoes configuraveis do
-FWWebEx.Toast (top-center, top-right, top-left, bottom-center, bottom-right,
-bottom-left e center), duracoes customizadas (incluindo persistente = 0) e auditoria
-ao vivo em WebExBrowse.
+FWWebEx.Toast, duracoes customizadas (incluindo persistente = 0), o servico
+FWWebEx.MessageCenter (pill flutuante, drawer de logs completos com Ver detalhes,
+Copiar log e Alertas OS/Windows via Notification API) e auditoria ao vivo em WebExBrowse.
 */
 
 using namespace FWWebEx
@@ -22,9 +22,9 @@ using namespace FWWebEx.Tools
 #include "fw.webex.object.context.th"
 
 procedure U_FWWebExExample_070()
-    local bExecute := {|| FWMsgRun(Nil,{|| Ex070Run() },"Mensagens & Toasts (070)","Abrindo Laboratorio de Mensagens FWWebEx...") } as codeblock
+    local bExecute := {|| FWMsgRun(Nil,{|| Ex070Run() },"Mensagens & Mensageria (070)","Abrindo Laboratorio de Mensagens FWWebEx...") } as codeblock
     if (!FWIsInCallStack("Execute"))
-        FWExampleTools():Execute(bExecute,"Example 070 - Laboratorio de Mensagens & Toasts",.T.)
+        FWExampleTools():Execute(bExecute,"Example 070 - Laboratorio de Mensagens, Toasts & Mensageria",.T.)
     else
         Eval(bExecute)
     endif
@@ -35,7 +35,7 @@ static procedure Ex070Run()
     local bPrevious as codeblock
     local cFile    := "" as character
     local cHTML    := "" as character
-    local cTitle   := "FWWebEx :: Example 070 - Laboratorio de Mensagens & Toasts" as character
+    local cTitle   := "FWWebEx :: Example 070 - Laboratorio de Mensagens, Toasts & Mensageria" as character
     local jInit    := JSONObject():New() as json
     local jStore   := JSONObject():New() as json
     local oBrowse  as object
@@ -63,53 +63,60 @@ static procedure Ex070Run()
         jStore["seq"] := 0
         jStore["log"] := aLog
 
-        // 1. Struct do Laboratorio Interativo de Mensagens
+        // 1. Struct do Laboratorio Interativo de Mensagens & Mensageria
         oStruct := WebExFormViewStruct():New("MSG")
-        oStruct:AddGroup("GRP_CFG","Configuracao da Mensagem, Posicao e Temporizador","",12)
-        oStruct:AddField("MSG_TIPO", "01","Severidade",  "Tipo Visual",     {},"C","",NIL,"",.T.,"","GRP_CFG",{"success=Sucesso (Verde)","info=Informacao (Azul)","warning=Aviso / Validacao (Ambar)","danger=Erro Critico (Vermelho)"},0,"",.T.,3)
-        oStruct:AddField("MSG_POS",  "02","Posicao Toast","Posicao na Tela",{},"C","",NIL,"",.T.,"","GRP_CFG",{"top-center=Topo Centro (Padrao Protheus)","top-right=Topo Direita","top-left=Topo Esquerda","bottom-center=Rodape Centro","bottom-right=Rodape Direita","bottom-left=Rodape Esquerda","center=Centro da Tela"},0,"",.T.,3)
-        oStruct:AddField("MSG_DUR",  "03","Temporizador","Duracao em ms",   {},"C","",NIL,"",.T.,"","GRP_CFG",{"2000=Rapido (2 segundos)","5000=Padrao (5 segundos)","8000=Longo (8 segundos)","0=Persistente (fecha no X)"},0,"",.T.,3)
-        oStruct:AddField("MSG_MODO", "04","Modo Exibicao","FeedbackMode",   {},"C","",NIL,"",.T.,"","GRP_CFG",{"HEADER_TOAST=Slot Fixo (HEADER) + Toast","TOAST_ONLY=Somente Toast Flutuante","HEADER_ONLY=Somente Slot Fixo (Sem Toast)","POPUP=Alerta Modal (FWWebExAlert)","SILENT=Silencioso (Apenas Auditoria)"},0,"",.T.,3)
-        oStruct:AddField("MSG_TEXTO","05","Texto da Mensagem","Conteudo",   {},"C","",NIL,"",.T.,"","GRP_CFG",{},0,"",.T.,12)
+        oStruct:AddGroup("GRP_CFG","Configura&ccedil;&atilde;o da Mensagem, Posi&ccedil;&atilde;o, Temporizador e Mensageria","",12)
+        oStruct:AddField("MSG_TIPO", "01","Severidade",  "Tipo Visual",     {},"C","",NIL,"",.T.,"","GRP_CFG",{"success=Sucesso (Verde)","info=Informa&ccedil;&atilde;o (Azul)","warning=Aviso / Valida&ccedil;&atilde;o (&Acirc;mbar)","danger=Erro Cr&iacute;tico (Vermelho)"},0,"",.T.,3)
+        oStruct:AddField("MSG_POS",  "02","Posi&ccedil;&atilde;o Toast","Posi&ccedil;&atilde;o na Tela",{},"C","",NIL,"",.T.,"","GRP_CFG",{"top-center=Topo Centro (Padr&atilde;o Protheus)","top-right=Topo Direita","top-left=Topo Esquerda","bottom-center=Rodap&eacute; Centro","bottom-right=Rodap&eacute; Direita","bottom-left=Rodap&eacute; Esquerda","center=Centro da Tela"},0,"",.T.,3)
+        oStruct:AddField("MSG_DUR",  "03","Temporizador","Dura&ccedil;&atilde;o em ms",   {},"C","",NIL,"",.T.,"","GRP_CFG",{"2000=R&aacute;pido (2 segundos)","5000=Padr&atilde;o (5 segundos)","8000=Longo (8 segundos)","0=Persistente (fecha no X)"},0,"",.T.,3)
+        oStruct:AddField("MSG_MODO", "04","Modo Exibi&ccedil;&atilde;o","FeedbackMode",   {},"C","",NIL,"",.T.,"","GRP_CFG",{"HEADER_TOAST=Slot Fixo (HEADER) + Toast","TOAST_ONLY=Somente Toast Flutuante","HEADER_ONLY=Somente Slot Fixo (Sem Toast)","POPUP=Alerta Modal (FWWebExAlert)","SILENT=Silencioso (Apenas Auditoria)"},0,"",.T.,3)
+        oStruct:AddField("MSG_TEXTO","05","Texto da Mensagem","Conte&uacute;do",   {},"C","",NIL,"",.T.,"","GRP_CFG",{},0,"",.T.,6)
+        oStruct:AddField("MSG_SRC",  "06","Origem / Rotina","Source",       {},"C","",NIL,"",.T.,"","GRP_CFG",{},0,"",.T.,3)
+        oStruct:AddField("MSG_OS",   "07","Alerta OS/Windows","Desktop",    {},"C","",NIL,"",.T.,"","GRP_CFG",{"AUTO=Somente em 2o Plano (Padr&atilde;o)","FORCE=For&ccedil;ar Alerta OS Agora"},0,"",.T.,3)
+        oStruct:AddField("MSG_DET",  "08","Detalhamento / Log (Mensageria)","Log completo opcional",{}, "C","",NIL,"",.T.,"","GRP_CFG",{},0,"",.T.,12)
 
         jInit["MSG_TIPO"]  := "success"
         jInit["MSG_POS"]   := "top-center"
         jInit["MSG_DUR"]   := "5000"
         jInit["MSG_MODO"]  := "HEADER_TOAST"
         jInit["MSG_TEXTO"] := "Pedido 000031 gravado atomicamente no MPFormModel com sucesso!"
+        jInit["MSG_SRC"]   := "EXAMPLE_070"
+        jInit["MSG_OS"]    := "AUTO"
+        jInit["MSG_DET"]   := ""
 
         // 2. Grade de Auditoria de Mensagens Disparadas
-        oBrowse := WebExBrowse():New("Auditoria de Mensagens Disparadas na Sessao")
+        oBrowse := WebExBrowse():New("Auditoria de Mensagens Disparadas na Sess&atilde;o")
         oBrowse:SetDataArray()
         oBrowse:SetArray(aLog)
         oBrowse:SetPageLength(8)
         oBrowse:SetServerSide(.T.)
         oBrowse:SetToastOptions("top-center",5000,.F.)
         oBrowse:AddLegend({|oB,aR| aR[3] == "success" },"#10b981","Sucesso",   "SEV","Severidade")
-        oBrowse:AddLegend({|oB,aR| aR[3] == "info"    },"#3b82f6","Informacao","SEV","Severidade")
+        oBrowse:AddLegend({|oB,aR| aR[3] == "info"    },"#3b82f6","Informa&ccedil;&atilde;o","SEV","Severidade")
         oBrowse:AddLegend({|oB,aR| aR[3] == "warning" },"#f59e0b","Aviso",     "SEV","Severidade")
         oBrowse:AddLegend({|oB,aR| aR[3] == "danger"  },"#ef4444","Erro",      "SEV","Severidade")
-        oBrowse:AddColumn({"Seq",       {|oB,aR| aR[1] },"C","@!",FWWEBEX_BROWSE_ALIGN_CENTER, 6,0})
+        oBrowse:AddColumn({"Seq",       {|oB,aR| aR[1] },"C","",  FWWEBEX_BROWSE_ALIGN_CENTER, 6,0})
         oBrowse:AddColumn({"Hora",      {|oB,aR| aR[2] },"C","",  FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
-        oBrowse:AddColumn({"Severidade",{|oB,aR| Upper(aR[3]) },"C","@!",FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
-        oBrowse:AddColumn({"Posicao",   {|oB,aR| aR[4] },"C","",  FWWEBEX_BROWSE_ALIGN_CENTER,14,0})
-        oBrowse:AddColumn({"Duracao",   {|oB,aR| aR[5] },"C","",  FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
-        oBrowse:AddColumn({"Modo",      {|oB,aR| aR[6] },"C","",  FWWEBEX_BROWSE_ALIGN_LEFT,  24,0})
+        oBrowse:AddColumn({"Severidade",{|oB,aR| aR[3] },"C","",  FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
+        oBrowse:AddColumn({"Posi&ccedil;&atilde;o",   {|oB,aR| aR[4] },"C","",  FWWEBEX_BROWSE_ALIGN_CENTER,14,0})
+        oBrowse:AddColumn({"Dura&ccedil;&atilde;o",   {|oB,aR| aR[5] },"C","",  FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
+        oBrowse:AddColumn({"Modo",      {|oB,aR| aR[6] },"C","",  FWWEBEX_BROWSE_ALIGN_LEFT,  22,0})
         oBrowse:AddColumn({"Mensagem",  {|oB,aR| aR[7] },"C","",  FWWEBEX_BROWSE_ALIGN_LEFT,  46,0})
         oBrowse:Activate()
 
-        // 3. Formulario de Disparo de Mensagens
-        oForm := WebExFormView():New("Simulador Interativo de Mensagens, Feedback & Toasts (FWWebEx)")
+        // 3. Formulario de Disparo de Mensagens & Mensageria
+        oForm := WebExFormView():New("Simulador Interativo de Mensagens, Toasts & Central de Mensageria (FWWebEx)")
         oForm:SetOperation(FWWEBEX_OP_UPDATE)
         oForm:SetFeedbackMode("HEADER")
         oForm:SetToastOptions("top-center",5000,.T.)
         oForm:AddField("VIEW_MSG",oStruct,"MSGMASTER")
         oForm:SetValues(jInit)
-        oForm:AddUserButton("Sucesso Rapido","",{|oFV,jV,nOp| On070Quick("success","Registro validado e gravado com sucesso!",jV,jStore,oBrowse) },"outline-success")
-        oForm:AddUserButton("Aviso Validacao","",{|oFV,jV,nOp| On070Quick("warning","TES '500' nao encontrada na tabela SF4. Utilize a consulta F3.",jV,jStore,oBrowse) },"outline-warning")
-        oForm:AddUserButton("Erro Critico","",{|oFV,jV,nOp| On070Quick("danger","Falha na comunicacao com o DBAccess durante CommitData().",jV,jStore,oBrowse) },"outline-danger")
-        oForm:AddUserButton("Info Sessao","",{|oFV,jV,nOp| On070Quick("info","Usuario autenticado no Protheus WebApp via TWebChannel.",jV,jStore,oBrowse) },"outline-info")
-        oForm:AddUserButton("Limpar Historico","",{|oFV,jV,nOp| On070Clear(jStore,oBrowse) },"outline-secondary")
+        oForm:AddUserButton("Sucesso R&aacute;pido","",{|oFV,jV,nOp| On070Quick("success","Registro validado e gravado com sucesso!",jV,jStore,oBrowse) },"outline-success")
+        oForm:AddUserButton("Aviso Valida&ccedil;&atilde;o","",{|oFV,jV,nOp| On070Quick("warning","TES '500' nao encontrada na tabela SF4. Utilize a consulta F3.",jV,jStore,oBrowse) },"outline-warning")
+        oForm:AddUserButton("Erro Cr&iacute;tico","",{|oFV,jV,nOp| On070Quick("danger","Falha na comunicacao com o DBAccess durante CommitData().",jV,jStore,oBrowse) },"outline-danger")
+        oForm:AddUserButton("Simular Log ExecAuto","",{|oFV,jV,nOp| On070Auto(jV,jStore,oBrowse) },"outline-warning")
+        oForm:AddUserButton("Abrir Mensageria","",{|oFV,jV,nOp| On070Open() },"outline-primary")
+        oForm:AddUserButton("Limpar Hist&oacute;rico","",{|oFV,jV,nOp| On070Clear(jStore,oBrowse) },"outline-secondary")
         oForm:SetCommitAction({|oFV,jV,nOp| On070Send(jV,jStore,oBrowse) })
         oForm:Activate()
 
@@ -119,14 +126,14 @@ static procedure Ex070Run()
                     WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
                         .:AddClass("px-2 py-2")
                         WITH WEBEXOBJECT oLayer CLASS WebExLayer
-                            .:AddLine("LIN_FRM",48,.F.)
+                            .:AddLine("LIN_FRM",52,.F.)
                             .:AddCollumn("COL_FRM",100,.F.,"LIN_FRM")
-                            oWinFrm := .:AddWindow("COL_FRM","WIN_FRM","Painel de Teste de Mensagens & Temporizador",100,.T.,.T.,"LIN_FRM")
+                            oWinFrm := .:AddWindow("COL_FRM","WIN_FRM","Painel de Teste de Mensagens, Toasts & Mensageria",100,.T.,.T.,"LIN_FRM")
                             oWinFrm:AddChild(oForm)
 
-                            .:AddLine("LIN_LOG",52,.F.)
+                            .:AddLine("LIN_LOG",48,.F.)
                             .:AddCollumn("COL_LOG",100,.F.,"LIN_LOG")
-                            oWinLog := .:AddWindow("COL_LOG","WIN_LOG","Historico de Mensagens Disparadas",100,.T.,.T.,"LIN_LOG")
+                            oWinLog := .:AddWindow("COL_LOG","WIN_LOG","Hist&oacute;rico de Mensagens Disparadas",100,.T.,.T.,"LIN_LOG")
                             oWinLog:AddChild(oBrowse)
                         END WEBEXOBJECT
                     END WEBEXOBJECT
@@ -171,22 +178,28 @@ static procedure Ex070Run()
 return
 
 static function On070Send(jVals as json,jStore as json,oBrowse as object) as json
+    local cDet   := AllTrim(cValToChar(if(jVals:HasProperty("MSG_DET"),jVals["MSG_DET"],""))) as character
     local cDur   := AllTrim(cValToChar(jVals["MSG_DUR"])) as character
     local cModo  := Upper(AllTrim(cValToChar(jVals["MSG_MODO"]))) as character
+    local cOS    := Upper(AllTrim(cValToChar(if(jVals:HasProperty("MSG_OS"),jVals["MSG_OS"],"AUTO")))) as character
     local cPos   := Lower(AllTrim(cValToChar(jVals["MSG_POS"]))) as character
+    local cSrc   := AllTrim(cValToChar(if(jVals:HasProperty("MSG_SRC"),jVals["MSG_SRC"],"EXAMPLE_070"))) as character
     local cTexto := AllTrim(cValToChar(jVals["MSG_TEXTO"])) as character
     local cTipo  := Lower(AllTrim(cValToChar(jVals["MSG_TIPO"]))) as character
     local jRet   := JSONObject():New() as json
     local nDur   := Val(cDur) as numeric
 
     if (Empty(cTexto))
-        cTexto := "Mensagem de demonstracao do FWWebEx.Toast."
+        cTexto := "Mensagem de demonstracao do FWWebEx.Toast / MessageCenter."
     endif
     if (Empty(cPos))
         cPos := "top-center"
     endif
     if (Empty(cTipo))
         cTipo := "info"
+    endif
+    if (Empty(cSrc))
+        cSrc := "EXAMPLE_070"
     endif
 
     jStore["seq"] := jStore["seq"] + 1
@@ -204,9 +217,14 @@ static function On070Send(jVals as json,jStore as json,oBrowse as object) as jso
     jRet["ok"]            := .T.
     jRet["feedbackType"]  := cTipo
     jRet["message"]       := cTexto
+    jRet["source"]        := cSrc
     jRet["toastPosition"] := cPos
     jRet["toastDuration"] := nDur
+    jRet["forceDesktop"]  := (cOS == "FORCE")
     jRet["reloadTargets"] := {oBrowse:GetFixedID()}
+    if (!Empty(cDet))
+        jRet["details"] := cDet
+    endif
 
     do case
         case (cModo == "TOAST_ONLY")
@@ -234,7 +252,47 @@ static function On070Quick(cTipo as character,cTexto as character,jVals as json,
     jClone["MSG_DUR"]   := if(jVals:HasProperty("MSG_DUR"),jVals["MSG_DUR"],"5000")
     jClone["MSG_MODO"]  := if(jVals:HasProperty("MSG_MODO"),jVals["MSG_MODO"],"HEADER_TOAST")
     jClone["MSG_TEXTO"] := cTexto
+    jClone["MSG_SRC"]   := if(jVals:HasProperty("MSG_SRC"),jVals["MSG_SRC"],"EXAMPLE_070")
+    jClone["MSG_OS"]    := if(jVals:HasProperty("MSG_OS"),jVals["MSG_OS"],"AUTO")
+    jClone["MSG_DET"]   := if(jVals:HasProperty("MSG_DET"),jVals["MSG_DET"],"")
 return(On070Send(jClone,jStore,oBrowse))
+
+static function On070Auto(jVals as json,jStore as json,oBrowse as object) as json
+    local cCRLF  := Chr(13) + Chr(10) as character
+    local cLog   := "" as character
+    local jClone := JSONObject():New() as json
+
+    cLog := "AJUDA:A410NATCLI" + cCRLF
+    cLog += "O parametro MV_1DUPNAT esta configurado para gerar duplicatas com a natureza indicada no cliente deste pedido de venda (MV_1DUPNAT = SA1->A1_NATUREZ). Contudo, este campo nao foi informado no cadastro do cliente." + cCRLF
+    cLog += "Tabela SC5 " + DToC(Date()) + " " + Time() + cCRLF
+    cLog += "Filial               - C5_FILIAL    := 01" + cCRLF
+    cLog += "Numero               - C5_NUM       := WMS214" + cCRLF
+    cLog += "Cliente              - C5_CLIENTE   := SVTMK1" + cCRLF
+    cLog += "Loja                 - C5_LOJACLI   := 01" + cCRLF
+    cLog += "--------------------------------------------------------------------------------" + cCRLF
+    cLog += "Tabela SC6 " + DToC(Date()) + " " + Time() + cCRLF
+    cLog += "Erro no Item   1" + cCRLF
+    cLog += "                     - LINPOS       := C6_ITEM - 01" + cCRLF
+    cLog += "Produto              - C6_PRODUTO   := SVTMK01" + cCRLF
+    cLog += "Quantidade           - C6_QTDVEN    := 215" + cCRLF
+    cLog += "Tipo Saida           - C6_TES       := 501" + cCRLF
+    cLog += "Erro -->  Inconsistencia na Linha de Itens"
+
+    jClone["MSG_TIPO"]  := "warning"
+    jClone["MSG_POS"]   := if(jVals:HasProperty("MSG_POS"),jVals["MSG_POS"],"top-center")
+    jClone["MSG_DUR"]   := if(jVals:HasProperty("MSG_DUR"),jVals["MSG_DUR"],"5000")
+    jClone["MSG_MODO"]  := if(jVals:HasProperty("MSG_MODO"),jVals["MSG_MODO"],"HEADER_TOAST")
+    jClone["MSG_TEXTO"] := "AJUDA:A410NATCLI - Natureza financeira (A1_NATUREZ) nao informada no cadastro do cliente SVTMK1."
+    jClone["MSG_SRC"]   := "MATA410"
+    jClone["MSG_OS"]    := if(jVals:HasProperty("MSG_OS"),jVals["MSG_OS"],"AUTO")
+    jClone["MSG_DET"]   := cLog
+return(On070Send(jClone,jStore,oBrowse))
+
+static function On070Open() as json
+    local jRet := JSONObject():New() as json
+    jRet["ok"]                := .T.
+    jRet["openMessageCenter"] := .T.
+return(jRet)
 
 static function On070Clear(jStore as json,oBrowse as object) as json
     local jRet := JSONObject():New() as json

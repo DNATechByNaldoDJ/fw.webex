@@ -40,7 +40,7 @@ function u_TestaMD(lSave as logical,lAsciiToWebAccentuation as logical)
         };
     )
 
-    //TODO: Fix PageHeader and PageFooter
+    //TODO [ROADMAP.md#NX-004]: Fix PageHeader and PageFooter
     oMD:PageHeader(__Accentuation("Relat#1rio Gerado em ","oacute")+DToC(Date()))
     oMD:PageFooter(__Accentuation("DNATech. #1 Todos os direitos reservados","copy"))
 

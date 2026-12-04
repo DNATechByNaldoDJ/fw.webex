@@ -2497,7 +2497,7 @@ test("renderRowActions agrupa 2+ acoes em dropdown compacto Acoes preservando da
     });
     const html = windowObj.FWWebEx.Browse.renderRowActions("brw_066", 3);
     assert.match(html, /dropdown-toggle/);
-    assert.match(html, />Acoes</);
+    assert.match(html, />A(&ccedil;&otilde;|co)es</);
     assert.match(html, /dropdown-item[^>]*text-danger[^>]*data-fwwebex-browse-row-action="rowact_3"/);
     assert.match(html, /data-key="3"/);
 });
@@ -3070,7 +3070,7 @@ test("FormView.showFeedback supports per-response toastPosition, toastDuration a
     assert.ok(scheduled.some((t) => t.ms === 2000), "Must use overridden 2000ms timer");
 });
 
-test("WebExExecAutoAdapter: implements SX3 normalization, FWVetByDic preserving LINPOS/AUTDELETA, transaction safety and official msautopr.prw parser", async () => {
+test("WebExExecAutoAdapter: implements SX3 normalization, FWVetByDic preserving LINPOS/AUTDELETA, transaction safety and GetAutoGRLog parser", async () => {
     const src = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.execauto.adapter.tlpp"), "utf8");
     assert.match(src, /class WebExExecAutoAdapter from ClassBase/);
     assert.match(src, /public method PrepareHeader\(/);
@@ -3092,7 +3092,7 @@ test("WebExExecAutoAdapter: implements SX3 normalization, FWVetByDic preserving 
     assert.match(src, /public method ParseAutoGRLog\(/);
     assert.match(src, /public method Execute\(/);
     assert.match(src, /public method ExecuteFromForm\(/);
-    // Official TOTVS msautopr.prw & production MSExecAuto patterns
+    // Standard GetAutoGRLog & production MSExecAuto patterns
     assert.match(src, /FWVetByDic\(/);
     assert.match(src, /public method PutFileInEof\(/);
     assert.match(src, /::PutFileInEof\(/);
@@ -3191,7 +3191,7 @@ test('FormView and Browse enforce SX3 field size via maxlength attribute', async
     assert.ok(!htmlDate.includes('maxlength='), 'renderEditableCell should not emit maxlength on date inputs');
 });
 
-test('F1 Field Help and Validation: BuildFieldHelp uses GetHlpSoluc/SX3/SIGAHLP and JS toggles Ajuda/Validacao', async () => {
+test('F1 Field Help and Validation: BuildFieldHelp uses GetHlpSoluc/SX3 and JS toggles Ajuda/Validacao', async () => {
     const thSrc = await readFile(resolve(__dirname, "../../../../../include/fw.webex.totvs.features.th"), "utf8");
     const dispSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.dispatcher.tlpp"), "utf8");
     const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
@@ -3320,4 +3320,416 @@ test('WebExFormBrowse Ocultar Filiais hides LEFT column completely and expands C
     assert.equal(centerCol.classList.contains("col-md-10"), false);
     assert.equal(centerCol.classList.contains("col-md-7"), true);
     assert.equal(btn.textContent, "Ocultar Filiais");
+});
+
+test('WebExDictHelper: implements X3_CONTEXT, X3_VISUAL, X3_RELACAO, X3_INIBRW, X3_FOLDER/SXA and X3_TRIGGER/SX7', async () => {
+    const dhSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.dict.helper.tlpp"), "utf8");
+    const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+    const bcSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.browse.column.tlpp"), "utf8");
+    const eaSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.execauto.adapter.tlpp"), "utf8");
+
+    assert.match(dhSrc, /static method IsVirtualField\(/);
+    assert.match(dhSrc, /static method IsVisualOnly\(/);
+    assert.match(dhSrc, /static method HasTrigger\(/);
+    assert.match(dhSrc, /static method LoadFoldersFromSXA\(/);
+    assert.match(dhSrc, /static method EvalRelacao\(/);
+    assert.match(dhSrc, /static method EvalIniBrw\(/);
+    assert.match(dhSrc, /static method RunSX7Triggers\(/);
+    assert.ok(dhSrc.includes('"X3_CONTEXT"'), 'Should check X3_CONTEXT for virtual fields');
+    assert.ok(dhSrc.includes('"X3_VISUAL"'), 'Should check X3_VISUAL for visual-only fields');
+    assert.ok(dhSrc.includes('"X3_RELACAO"'), 'Should read X3_RELACAO');
+    assert.ok(dhSrc.includes('"X3_INIBRW"'), 'Should read X3_INIBRW');
+    assert.ok(dhSrc.includes('"X3_TRIGGER"'), 'Should check X3_TRIGGER');
+    assert.ok(dhSrc.includes('dbSelectArea("SXA")'), 'Should load folders from SXA');
+    assert.ok(dhSrc.includes('dbSelectArea("SX7")'), 'Should run triggers from SX7');
+
+    assert.match(fvSrc, /public method LoadFoldersFromSXA\(/);
+    assert.match(fvSrc, /public method EvalInitPad\(/);
+    assert.ok(fvSrc.includes('WebExDictHelper():RunSX7Triggers('), 'WebExFormView should execute SX7 triggers in HandleValidRequest');
+    assert.ok(fvSrc.includes('lVisualOnly'), 'WebExFormView should enforce X3_VISUAL == V as readonly');
+    assert.ok(bcSrc.includes('WebExDictHelper():EvalIniBrw('), 'WebExBrowseColumn should evaluate X3_INIBRW');
+    assert.ok(eaSrc.includes('WebExDictHelper():IsVirtualField('), 'WebExExecAutoAdapter should skip virtual fields');
+});
+
+test('FWWebEx.MessageCenter records messages, renders Ver detalhes button and shows full GetAutoGRLog drawer', async () => {
+    const eaSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.execauto.adapter.tlpp"), "utf8");
+    assert.ok(eaSrc.includes('jRes["details"]      := jParsed["rawLog"]'), 'ExecAutoAdapter should expose details in response');
+    assert.ok(eaSrc.includes('Prioriza a mensagem real de AJUDA/HELP'), 'ParseAutoGRLog should prioritize AJUDA/HELP lines');
+
+    const appended = [];
+    const fakeBody = {
+        appendChild(node) { appended.push(node); node.parentNode = fakeBody; },
+        removeChild(node) { const i = appended.indexOf(node); if (i >= 0) appended.splice(i, 1); node.parentNode = null; }
+    };
+    const slot = { innerHTML: '', querySelector() { return null; } };
+    const doc = {
+        body: fakeBody,
+        getElementById(id) {
+            if (id === 'fv071_feedback') return slot;
+            return appended.find(n => n.id === id) || null;
+        },
+        createElement(tag) {
+            return {
+                tagName: tag.toUpperCase(), id: '', type: '', style: {}, innerHTML: '',
+                setAttribute() {}, addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; }
+            };
+        }
+    };
+    const win = { document: doc, FWWebEx: {} };
+    const fvSrc2 = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+    const sIdx = fvSrc2.indexOf("beginContent var cJS");
+    const eIdx = fvSrc2.indexOf("endContent", sIdx);
+    const fvCode = fvSrc2.slice(sIdx + "beginContent var cJS".length, eIdx);
+    vm.runInNewContext(fvCode, {
+        window: win, globalThis: win, document: doc, setTimeout, clearTimeout,
+        Promise, Date, Map, Object, Array, String, Number, Error, JSON
+    });
+
+    const rawLog = 'AJUDA:A410NATCLI\nO parametro MV_1DUPNAT nao foi informado no cliente.\nErro --> Inconsistencia na Linha de Itens';
+    win.FWWebEx.FormView.showFeedback('fv071', 'AJUDA:A410NATCLI - MV_1DUPNAT', 'warning', {
+        details: rawLog,
+        source: 'MATA410',
+        toastEnabled: false
+    });
+    assert.ok(slot.innerHTML.includes('Ver detalhes'), 'Inline alert should render Ver detalhes button');
+    assert.equal(win.FWWebEx.MessageCenter.getMessages().length, 1);
+    const drawer = win.FWWebEx.MessageCenter.open(1);
+    assert.ok(drawer && drawer.innerHTML.includes('AJUDA:A410NATCLI'), 'Drawer should display full GetAutoGRLog details');
+    assert.ok(drawer.innerHTML.includes('Copiar log'), 'Drawer should provide Copiar log button');
+});
+
+test('FWWebEx.MessageCenter: supports opt-in OS/Windows Notification API when hidden and focuses window on click', async () => {
+    const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+    const sIdx = fvSrc.indexOf("beginContent var cJS");
+    const eIdx = fvSrc.indexOf("endContent", sIdx);
+    const fvCode = fvSrc.slice(sIdx + "beginContent var cJS".length, eIdx);
+
+    const appended = [];
+    const fakeBody = {
+        appendChild(node) { appended.push(node); node.parentNode = fakeBody; },
+        removeChild(node) { const i = appended.indexOf(node); if (i >= 0) appended.splice(i, 1); node.parentNode = null; }
+    };
+    const doc = {
+        hidden: false,
+        visibilityState: 'visible',
+        body: fakeBody,
+        getElementById(id) { return appended.find(n => n.id === id) || null; },
+        createElement(tag) {
+            return {
+                tagName: tag.toUpperCase(), id: '', type: '', style: {}, innerHTML: '',
+                setAttribute() {}, addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; }
+            };
+        }
+    };
+    const store = new Map();
+    const dispatched = [];
+    let focusCount = 0;
+    function FakeNotification(title, opts) {
+        this.title = title;
+        this.opts = opts || {};
+        this.closed = false;
+        this.close = () => { this.closed = true; };
+        dispatched.push(this);
+    }
+    FakeNotification.permission = 'default';
+    FakeNotification.requestPermission = async () => {
+        FakeNotification.permission = 'granted';
+        return 'granted';
+    };
+
+    const win = {
+        document: doc,
+        FWWebEx: {},
+        isSecureContext: true,
+        Notification: FakeNotification,
+        localStorage: {
+            getItem(k) { return store.has(k) ? store.get(k) : null; },
+            setItem(k, v) { store.set(k, String(v)); }
+        },
+        focus() { focusCount++; }
+    };
+
+    vm.runInNewContext(fvCode, {
+        window: win, globalThis: win, document: doc, setTimeout, clearTimeout,
+        Promise, Date, Map, Object, Array, String, Number, Error, JSON
+    });
+
+    // Trigger lazy init via showFeedback
+    win.FWWebEx.FormView.showFeedback('fv071', 'Inicial', 'info', { toastEnabled: false });
+    const mc = win.FWWebEx.MessageCenter;
+    assert.equal(mc.isDesktopSupported(), true);
+    assert.equal(mc.isDesktopEnabled(), false);
+
+    // Enable via opt-in toggle
+    const enabled = await mc.toggleDesktopNotifications();
+    assert.equal(enabled, true);
+    assert.equal(mc.isDesktopEnabled(), true);
+    assert.equal(store.get('fwwebex.msgcenter.desktop'), '1');
+    // Confirmation notification fired
+    assert.equal(dispatched.length, 1);
+
+    // While tab is visible (hidden = false), push should NOT fire OS notification
+    mc.push({ type: 'warning', message: 'Aviso em primeiro plano', source: 'MATA410' });
+    assert.equal(dispatched.length, 1);
+
+    // When tab is hidden (background), push MUST fire OS notification
+    doc.hidden = true;
+    doc.visibilityState = 'hidden';
+    const rec = mc.push({ type: 'danger', message: 'Erro no Pedido WMS214', details: 'AJUDA:A410NATCLI', source: 'MATA410' });
+    assert.equal(dispatched.length, 2);
+    assert.ok(dispatched[1].title.includes('MATA410'));
+    assert.ok(dispatched[1].opts.body.includes('WMS214'));
+
+    // Clicking notification focuses window and opens drawer on that record
+    dispatched[1].onclick();
+    assert.equal(focusCount, 1);
+    assert.equal(dispatched[1].closed, true);
+    const drawer = doc.getElementById('fwwebex-msgcenter-drawer');
+    assert.ok(drawer && drawer.innerHTML.includes('Alertas OS: ON'));
+    assert.ok(drawer.innerHTML.includes('AJUDA:A410NATCLI'));
+
+    // Disabling toggle turns it off
+    const disabled = await mc.toggleDesktopNotifications();
+    assert.equal(disabled, false);
+    assert.equal(mc.isDesktopEnabled(), false);
+    assert.equal(store.get('fwwebex.msgcenter.desktop'), '0');
+    assert.equal(rec.id > 0, true);
+});
+
+test('FWWebEx.MessageCenter: FAB pill is draggable, clamps to viewport, persists in localStorage and suppresses click after drag', async () => {
+    const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+    const sIdx = fvSrc.indexOf("beginContent var cJS");
+    const eIdx = fvSrc.indexOf("endContent", sIdx);
+    const fvCode = fvSrc.slice(sIdx + "beginContent var cJS".length, eIdx);
+
+    const appended = [];
+    const winListeners = {};
+    const store = new Map();
+    const fakeBody = {
+        appendChild(node) { appended.push(node); node.parentNode = fakeBody; },
+        removeChild(node) { const i = appended.indexOf(node); if (i >= 0) appended.splice(i, 1); node.parentNode = null; }
+    };
+    const doc = {
+        body: fakeBody,
+        getElementById(id) { return appended.find(n => n.id === id) || null; },
+        createElement(tag) {
+            const listeners = {};
+            return {
+                tagName: tag.toUpperCase(), id: '', type: '', style: {}, innerHTML: '',
+                setAttribute() {},
+                getBoundingClientRect() { return { left: 1000, top: 650, width: 140, height: 34 }; },
+                addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+                trigger(ev, payload) { (listeners[ev] || []).forEach(fn => fn(payload)); },
+                querySelector() { return null; }, querySelectorAll() { return []; }
+            };
+        }
+    };
+    const win = {
+        document: doc,
+        FWWebEx: {},
+        innerWidth: 1280,
+        innerHeight: 720,
+        addEventListener(ev, fn) { (winListeners[ev] = winListeners[ev] || []).push(fn); },
+        localStorage: {
+            getItem(k) { return store.has(k) ? store.get(k) : null; },
+            setItem(k, v) { store.set(k, String(v)); }
+        }
+    };
+
+    vm.runInNewContext(fvCode, {
+        window: win, globalThis: win, document: doc, setTimeout, clearTimeout,
+        Promise, Date, Map, Object, Array, String, Number, Math, Error, JSON
+    });
+
+    win.FWWebEx.FormView.showFeedback('fv071', 'Teste drag', 'info', { toastEnabled: false });
+    const fab = doc.getElementById('fwwebex-msgcenter-fab');
+    assert.ok(fab, 'FAB should be created');
+
+    // Simulate mouse drag from (1020, 660) -> (200, 120)
+    fab.trigger('mousedown', { type: 'mousedown', button: 0, clientX: 1020, clientY: 660 });
+    (winListeners.mousemove || []).forEach(fn => fn({ clientX: 200, clientY: 120, preventDefault() {} }));
+    (winListeners.mouseup || []).forEach(fn => fn({}));
+
+    assert.equal(fab.style.left, '180px');
+    assert.equal(fab.style.top, '110px');
+    assert.equal(fab.style.right, 'auto');
+    assert.equal(fab.style.bottom, 'auto');
+    const saved = JSON.parse(store.get('fwwebex.msgcenter.fabpos'));
+    assert.equal(saved.left, 180);
+    assert.equal(saved.top, 110);
+
+    // Click immediately after drag must NOT open drawer
+    fab.trigger('click', {});
+    assert.equal(doc.getElementById('fwwebex-msgcenter-drawer'), null);
+
+    // Next normal click MUST open drawer
+    fab.trigger('click', {});
+    assert.ok(doc.getElementById('fwwebex-msgcenter-drawer'));
+});
+
+test('WebExFormView: auto-docks action bar into modal header and groups >2 user buttons into Outras Acoes', async () => {
+    const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+    const sIdx = fvSrc.indexOf("beginContent var cJS");
+    const eIdx = fvSrc.indexOf("endContent", sIdx);
+    const fvCode = fvSrc.slice(sIdx + "beginContent var cJS".length, eIdx);
+
+    function makeClassList(initial = []) {
+        const set = new Set(initial);
+        return {
+            add(...cls) { cls.forEach(c => set.add(c)); },
+            remove(...cls) { cls.forEach(c => set.delete(c)); },
+            toggle(c) { if (set.has(c)) set.delete(c); else set.add(c); },
+            contains(c) { return set.has(c); }
+        };
+    }
+    function makeEl(tag, classes = [], attrs = {}) {
+        const children = [];
+        const listeners = {};
+        const el = {
+            tagName: tag.toUpperCase(),
+            classList: makeClassList(classes),
+            attrs: { ...attrs },
+            children,
+            parentNode: null,
+            style: {},
+            innerHTML: '',
+            setAttribute(k, v) { this.attrs[k] = String(v); },
+            getAttribute(k) { return this.attrs[k] ?? null; },
+            addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+            appendChild(ch) {
+                if (ch.parentNode && ch.parentNode.children) {
+                    const idx = ch.parentNode.children.indexOf(ch);
+                    if (idx >= 0) ch.parentNode.children.splice(idx, 1);
+                }
+                ch.parentNode = el;
+                children.push(ch);
+                return ch;
+            },
+            insertBefore(ch, ref) {
+                if (ch.parentNode && ch.parentNode.children) {
+                    const idx = ch.parentNode.children.indexOf(ch);
+                    if (idx >= 0) ch.parentNode.children.splice(idx, 1);
+                }
+                ch.parentNode = el;
+                const pos = children.indexOf(ref);
+                if (pos >= 0) children.splice(pos, 0, ch);
+                else children.push(ch);
+                return ch;
+            },
+            querySelector(sel) {
+                if (sel === '[data-fwwebex-fv-actionbar="fv99"]') return actionBar.parentNode === el ? actionBar : null;
+                if (sel === '[data-fwwebex-fv-cancel="fv99"]') return cancelBtn;
+                if (sel === '[data-fwwebex-fv-submit="fv99"]') return submitBtn;
+                if (sel === '[data-fwwebex-modal-expand]') return expBtn;
+                if (sel === '.modal-header') return modalHeader;
+                return null;
+            },
+            querySelectorAll(sel) {
+                if (sel === '[data-fwwebex-fv-userbtn]') return [uBtn1, uBtn2, uBtn3];
+                return [];
+            }
+        };
+        return el;
+    }
+
+    const modalEl = makeEl('div', ['modal']);
+    const modalHeader = makeEl('div', ['modal-header']);
+    const titleEl = makeEl('h5', ['modal-title']);
+    const ctrlGroup = makeEl('div', ['d-flex', 'ms-auto']);
+    const expBtn = makeEl('button', [], { 'data-fwwebex-modal-expand': 'true' });
+    ctrlGroup.appendChild(expBtn);
+    modalHeader.appendChild(titleEl);
+    modalHeader.appendChild(ctrlGroup);
+    modalEl.appendChild(modalHeader);
+
+    const host = makeEl('div', ['fwwebex-formview'], { id: 'fv99' });
+    host.closest = (sel) => (sel === '.modal' ? modalEl : null);
+    const actionBar = makeEl('div', ['d-flex', 'mt-3', 'pt-2', 'border-top'], { 'data-fwwebex-fv-actionbar': 'fv99' });
+    const uBtn1 = makeEl('button', ['btn'], { 'data-fwwebex-fv-userbtn': 'b1' });
+    const uBtn2 = makeEl('button', ['btn'], { 'data-fwwebex-fv-userbtn': 'b2' });
+    const uBtn3 = makeEl('button', ['btn'], { 'data-fwwebex-fv-userbtn': 'b3' });
+    const cancelBtn = makeEl('button', ['btn'], { 'data-fwwebex-fv-cancel': 'fv99' });
+    const submitBtn = makeEl('button', ['btn'], { 'data-fwwebex-fv-submit': 'fv99' });
+    [uBtn1, uBtn2, uBtn3, cancelBtn, submitBtn].forEach(b => actionBar.appendChild(b));
+    host.appendChild(actionBar);
+
+    const doc = {
+        getElementById(id) { return id === 'fv99' ? host : null; },
+        createElement(tag) { return makeEl(tag); },
+        addEventListener() {},
+        querySelector(sel) { return sel === '[data-fwwebex-fv-submit="fv99"]' ? submitBtn : null; }
+    };
+    const win = { document: doc, FWWebEx: {} };
+
+    vm.runInNewContext(fvCode, {
+        window: win, globalThis: win, document: doc, setTimeout, clearTimeout,
+        Promise, Date, Map, Object, Array, String, Number, Math, Error, JSON
+    });
+
+    assert.equal(win.FWWebEx.FormView.bind('fv99'), true);
+    assert.equal(actionBar.parentNode, modalHeader, 'Action bar should be docked into modal-header');
+    assert.equal(modalHeader.children.indexOf(actionBar) < modalHeader.children.indexOf(ctrlGroup), true, 'Action bar should sit before expand/close controls');
+    assert.equal(modalHeader.classList.contains('fwwebex-fv-has-actions'), true);
+    assert.equal(ctrlGroup.classList.contains('ms-auto'), false);
+    assert.equal(actionBar.classList.contains('fwwebex-fv-header-actions'), true);
+    assert.equal(actionBar.classList.contains('border-top'), false);
+    // 3rd user button should be moved into overflow menu
+    assert.equal(uBtn3.parentNode.className, 'fwwebex-fv-overflow-menu');
+
+    // setOperation(1) must still hide submitBtn even when docked in modal header
+    win.FWWebEx.FormView.setOperation('fv99', 1);
+    assert.equal(submitBtn.classList.contains('d-none'), true);
+});
+
+test('UX Excellence Standard: removes forced uppercase on headers, uses Exportar collection, dark scrollbar and accented Acoes', async () => {
+    const brSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.browse.tlpp"), "utf8");
+    const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+
+    assert.equal(brSrc.includes('text-transform: uppercase;'), false, 'Browse thead th must preserve dictionary/user casing');
+    const ghIdx = fvSrc.indexOf('.fwwebex-fv-group-hdr {');
+    assert.equal(fvSrc.slice(ghIdx, ghIdx + 350).includes('text-transform: uppercase;'), false, 'FormView group header must preserve natural casing');
+    assert.ok(brSrc.includes('jExport["extend"]      := "collection"'), 'Browse should group export buttons under Exportar collection');
+    assert.ok(brSrc.includes('scrollbar-color: #475569 #0f172a;'), 'Browse should include dark-mode scrollbar styling');
+    assert.ok(brSrc.includes('A&ccedil;&otilde;es'), 'Browse should use accented HTML entity for Acoes');
+    assert.ok(fvSrc.includes('Outras A&ccedil;&otilde;es'), 'FormView should use accented HTML entity for Outras Acoes');
+});
+
+test('UX Keyboard Ergonomics: Ctrl+S submits form, Enter advances focus, submit shows Gravando spinner', async () => {
+    const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+    const sIdx = fvSrc.indexOf("beginContent var cJS");
+    const eIdx = fvSrc.indexOf("endContent", sIdx);
+    const fvCode = fvSrc.slice(sIdx + "beginContent var cJS".length, eIdx);
+
+    const listeners = {};
+    let submitClicked = 0;
+    let f2Focused = 0;
+    const f1 = { tagName: 'INPUT', type: 'text', disabled: false, readOnly: false, getAttribute() { return null; } };
+    const f2 = { tagName: 'INPUT', type: 'text', disabled: false, readOnly: false, focus() { f2Focused++; }, select() {}, getAttribute() { return null; } };
+    const submitBtn = { disabled: false, innerHTML: 'Confirmar', click() { submitClicked++; }, addEventListener() {}, classList: { contains() { return false; } } };
+    const host = {
+        addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+        querySelector(sel) { return sel === '[data-fwwebex-fv-submit="fvKB"]' ? submitBtn : null; },
+        querySelectorAll(sel) { return sel === '[data-fwwebex-fv-field]' ? [f1, f2] : []; },
+        closest() { return null; }
+    };
+    const doc = { getElementById(id) { return id === 'fvKB' ? host : null; } };
+    const win = { document: doc, FWWebEx: {} };
+
+    vm.runInNewContext(fvCode, {
+        window: win, globalThis: win, document: doc, setTimeout, clearTimeout,
+        Promise, Date, Map, Object, Array, String, Number, Math, Error, JSON
+    });
+
+    assert.equal(win.FWWebEx.FormView.bind('fvKB'), true);
+    assert.ok(fvSrc.includes('Gravando...'), 'Submit button should show Gravando... spinner while saving');
+
+    let prevented = false;
+    (listeners.keydown || []).forEach(fn => fn({ key: 'Enter', target: f1, preventDefault() { prevented = true; } }));
+    assert.equal(prevented, true);
+    assert.equal(f2Focused, 1);
+
+    let savePrevented = false;
+    (listeners.keydown || []).forEach(fn => fn({ key: 's', ctrlKey: true, target: f2, preventDefault() { savePrevented = true; } }));
+    assert.equal(savePrevented, true);
+    assert.equal(submitClicked, 1);
 });

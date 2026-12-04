@@ -22,12 +22,14 @@ class WebExBrowseColumn from ClassBase
     public data bValid       as codeblock
 
     public data cField       as character
+    public data cIniBrw      as character
     public data cLookUp      as character
     public data cTitle       as character
     public data cType        as character
     public data cOrderField  as character
 
     public data lEdit        as logical
+    public data lVirtual     as logical
     public data lImage       as logical
     public data lOrderable   as logical
     public data lSearchable  as logical
@@ -84,6 +86,12 @@ class WebExBrowseColumn from ClassBase
     public method SetLookUp(cLookUp as character) as object
     public method GetLookUp() as character
 
+    public method SetIniBrw(cIniBrw as character) as object
+    public method GetIniBrw() as character
+
+    public method SetVirtual(lVirtual as logical) as object
+    public method IsVirtual() as logical
+
     public method SetImage(lImage as logical) as object
     public method IsImage() as logical
 
@@ -123,10 +131,12 @@ method New(cTitle,xData,cType,xPicture,nAlign,nSize,nDecimal) class WebExBrowseC
     ::nSize        := nSize
     ::nDecimal     := nDecimal
     ::cField       := ""
+    ::cIniBrw      := ""
     ::cLookUp      := ""
     ::cOrderField  := ""
 
     ::lEdit        := .F.
+    ::lVirtual     := .F.
     ::lImage       := .F.
     ::lOrderable   := .T.
     ::lSearchable  := .T.
@@ -172,12 +182,43 @@ method GetData() class WebExBrowseColumn
 return(::bData)
 
 method SetField(cField) class WebExBrowseColumn
+    local oError as object
+    local xTmp as variant
     paramtype 1 var cField as character
     ::cField := AllTrim(cField)
     if (Empty(::cOrderField))
         ::cOrderField := ::cField
     endif
+    if (!Empty(::cField))
+        ::lVirtual := WebExDictHelper():IsVirtualField(::cField)
+        if (Empty(::cIniBrw))
+            try
+                xTmp := GetSX3Cache(Upper(::cField),"X3_INIBRW")
+                if (ValType(xTmp) == "C" .and. !Empty(AllTrim(xTmp)))
+                    ::cIniBrw := AllTrim(xTmp)
+                endif
+            catch oError
+                FreeObj(@oError)
+            endtry
+        endif
+    endif
 return(self)
+
+method SetIniBrw(cIniBrw) class WebExBrowseColumn
+    paramtype 1 var cIniBrw as character
+    ::cIniBrw := AllTrim(cIniBrw)
+return(self)
+
+method GetIniBrw() class WebExBrowseColumn
+return(::cIniBrw)
+
+method SetVirtual(lVirtual) class WebExBrowseColumn
+    paramtype 1 var lVirtual as logical
+    ::lVirtual := lVirtual
+return(self)
+
+method IsVirtual() class WebExBrowseColumn
+return(::lVirtual)
 
 method GetField() class WebExBrowseColumn
 return(::cField)
@@ -323,8 +364,11 @@ method GetHeaderClick() class WebExBrowseColumn
 return(::bHeaderClick)
 
 method EvalRaw(oBrowse,xRowData,nRowIndex) class WebExBrowseColumn
-    local xValue as variant
+    local cAlias := "" as character
     local oError as object
+    local xIni as variant
+    local xValue as variant
+
     if (ValType(::bData) == "B")
         try
             xValue := Eval(::bData,oBrowse,xRowData,nRowIndex)
@@ -335,6 +379,22 @@ method EvalRaw(oBrowse,xRowData,nRowIndex) class WebExBrowseColumn
         endtry
     else
         xValue := ""
+    endif
+
+    // X3_INIBRW: avaliado quando campo e virtual (X3_CONTEXT == "V") ou conteudo esta vazio
+    if (!Empty(::cIniBrw) .and. (::lVirtual .or. Empty(xValue)))
+        if (ValType(oBrowse) == "O")
+            try
+                cAlias := oBrowse:GetAlias()
+            catch oError
+                cAlias := ""
+                FreeObj(@oError)
+            endtry
+        endif
+        xIni := WebExDictHelper():EvalIniBrw(::cField,::cIniBrw,cAlias,if(ValType(xRowData) == "J",xRowData,NIL))
+        if (ValType(xIni) != "U")
+            xValue := xIni
+        endif
     endif
 return(xValue)
 

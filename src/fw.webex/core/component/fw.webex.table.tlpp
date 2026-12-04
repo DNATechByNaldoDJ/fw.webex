@@ -168,7 +168,7 @@ method SetObjTableScript(oTableScript) class WebExTable
         ::oTableScript:MergeFromObject(@oTableScript)
     elseif ((::lTableExpandable).and.(!lTableScript))
         ::oTableScript:=WebExScript():New()
-        //TODO: fetch real content via AJAX and update td.innerHTML
+        //NOTE [ROADMAP.md]: Server-side AJAX/paginacao consolidado em WebExBrowse e WebExDataTable (NX-018); WebExTable permanece leve
         beginContent var cScript
             function __cID___expandRow(button) {
                 const tr = button.closest('tr');

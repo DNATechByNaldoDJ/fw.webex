@@ -2,8 +2,44 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Add ExecAuto, branch, and browse features)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Add Protheus dictionary support and form UX)"
  */
+
+2026-12-04 20:38 UTC naldodj (Add Protheus dictionary support and form UX)
+  Add Protheus dictionary support and form UX
+  Integrate SX3/SXA/SX7 metadata into forms, browse columns, and ExecAuto; add the MessageCenter, keyboard navigation, export controls, and responsive action bars.
+  Consolidate project planning in ROADMAP.md and update examples, documentation, and runtime tests.
+    + ROADMAP.md
+    + src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.dict.helper.tlpp
+    * ChangeLog.txt
+    * src/fw.webex/contrib/fw.webex.asciiloader/fw.webex.asciiloader.tlpp
+    * src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.chat/TODO.md
+    * src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.dictionary/TODO.md
+    * src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.markdown.tlpp
+    * src/fw.webex/contrib/fw.webex.labels/TODO.md
+    * src/fw.webex/contrib/fw.webex.sbadmin/tools/fw.webex.sbadmin.tools.tlpp
+    * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.branch.helper.tlpp
+    * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.column.tlpp
+    * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.tlpp
+    * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.execauto.adapter.tlpp
+    * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.form.view.tlpp
+    * src/fw.webex/contrib/fw.webex.totvs.features/README.md
+    * src/fw.webex/contrib/fw.webex.totvs.features/tests/browse-runtime.test.mjs
+    * src/fw.webex/core/component/fw.webex.page.tlpp
+    * src/fw.webex/core/component/fw.webex.table.tlpp
+    * src/fw.webex/core/tools/fw.webex.webapp.tools.tlpp
+    * src/fw.webex/tests/fw.webex.examples/024/testemd.tlpp
+    * src/fw.webex/tests/fw.webex.examples/050/README.md
+    * src/fw.webex/tests/fw.webex.examples/065/fw.webex.example.065.tlpp
+    * src/fw.webex/tests/fw.webex.examples/066/fw.webex.example.066.tlpp
+    * src/fw.webex/tests/fw.webex.examples/067/fw.webex.example.067.tlpp
+    * src/fw.webex/tests/fw.webex.examples/069/fw.webex.example.069.tlpp
+    * src/fw.webex/tests/fw.webex.examples/070/fw.webex.example.070.tlpp
+    * src/fw.webex/tests/fw.webex.examples/070/README.md
+    * src/fw.webex/tests/fw.webex.examples/071/fw.webex.example.071.tlpp
+    * src/fw.webex/tests/fw.webex.examples/071/README.md
+    * src/fw.webex/tests/fw.webex.examples/README.md
+    * TODO.md
 
 2026-12-04 01:24 UTC naldodj (Add ExecAuto, branch, and browse features)
   Add ExecAuto, branch, and browse features
