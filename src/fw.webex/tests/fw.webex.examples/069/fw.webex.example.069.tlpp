@@ -71,11 +71,12 @@ static procedure Ex069Run()
         {"000007","01","TRN-005","UN",20, 900.00,17100.00, 0,"501","01","5102",5.00,900.00,SToD("20261220")}, ;
         {"000018","01","LOG-012","UN",10,1940.00,19400.00,10,"502","01","5102",0.00,  0.00,SToD("20261218")} ;
     } as array
+    local cFilAtiva := if(Type("cFilAnt") == "C" .and. !Empty(AllTrim(cFilAnt)),AllTrim(cFilAnt),"01") as character
     local aPedidos := { ;
-        {"D MG 01","000001","D","EST001","01","EST001","01","","F","100","",   "",0.00,0.00,20.00,   "FATURADO"}, ;
-        {"D MG 01","000006","N","CLIE01","01","CLIE01","01","","R","002","T01","V01",2.50,0.00,42500.00,"ABERTO"}, ;
-        {"D MG 01","000007","N","CLIE01","01","CLIE01","01","","R","003","T01","V01",2.50,5.00,17100.00,"ABERTO"}, ;
-        {"D MG 01","000018","N","000033","01","000033","01","","F","001","T02","V02",1.50,0.00,19400.00,"LIBERADO"} ;
+        {cFilAtiva,"000001","D","EST001","01","EST001","01","","F","100","",   "",0.00,0.00,20.00,   "FATURADO"}, ;
+        {cFilAtiva,"000006","N","CLIE01","01","CLIE01","01","","R","002","T01","V01",2.50,0.00,42500.00,"ABERTO"}, ;
+        {cFilAtiva,"000007","N","CLIE01","01","CLIE01","01","","R","003","T01","V01",2.50,5.00,17100.00,"ABERTO"}, ;
+        {cFilAtiva,"000018","N","000033","01","000033","01","","F","001","T02","V02",1.50,0.00,19400.00,"LIBERADO"} ;
     } as array
     local aProdutos := { ;
         {"SRV-001","CONSULTORIA ARQUITETURA TL++",  "HR", 450.00,"01"}, ;
@@ -137,6 +138,7 @@ static procedure Ex069Run()
 
     try
         jStore["pedidos"]  := aPedidos
+        jStore["filial"]   := cFilAtiva
         jStore["itens"]    := aItens
         jStore["clientes"] := aClientes
         jStore["condpag"]  := aCondPag
@@ -227,7 +229,7 @@ static procedure Ex069Run()
         oBrwPed:AddLegend({|oB,aR| aR[16] == "ABERTO"   },"#198754","Pedido em Aberto", "STA","Status")
         oBrwPed:AddLegend({|oB,aR| aR[16] == "LIBERADO" },"#ffc107","Pedido Liberado",  "STA","Status")
         oBrwPed:AddLegend({|oB,aR| aR[16] == "FATURADO" },"#dc3545","Pedido Faturado",  "STA","Status")
-        oBrwPed:AddColumn({"Filial",       {|oB,aR| aR[1]  },"C","@!",                 FWWEBEX_BROWSE_ALIGN_LEFT,  10,0})
+        oBrwPed:AddColumn({"Filial",       {|oB,aR| aR[1]  },"C","",                   FWWEBEX_BROWSE_ALIGN_LEFT,  10,0})
         oBrwPed:AddColumn({"Numero",       {|oB,aR| aR[2]  },"C","@!",                 FWWEBEX_BROWSE_ALIGN_CENTER, 8,0})
         oBrwPed:AddColumn({"Tipo",         {|oB,aR| aR[3]  },"C","@!",                 FWWEBEX_BROWSE_ALIGN_CENTER, 6,0})
         oBrwPed:AddColumn({"Cliente",      {|oB,aR| aR[4]  },"C","@!",                 FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
@@ -307,6 +309,7 @@ static procedure Ex069Run()
         oBrwPed:AddRowAction("Alterar",    {|oB,nK,aR| O69Open(aR[2],MODEL_OPERATION_UPDATE,jStore,oAdapter,oFormView,oBrwItm,aGridCols,cModID) },"","btn btn-sm btn-outline-primary")
         oBrwPed:AddRowAction("Excluir",    {|oB,nK,aR| O69Open(aR[2],MODEL_OPERATION_DELETE,jStore,oAdapter,oFormView,oBrwItm,aGridCols,cModID) },"","btn btn-sm btn-outline-danger")
         oBrwPed:SetDoubleClick({|oB,nK,aR| O69Open(aR[2],MODEL_OPERATION_UPDATE,jStore,oAdapter,oFormView,oBrwItm,aGridCols,cModID) })
+        oBrwPed:SetBranchTree(.T.,{|cFil,jNode| O69ChgFil(cFil,oBrwPed,jStore) },"Filiais (SM0)")
         oBrwPed:Activate()
 
         // Formulario da Linha do Grid (Editar Item em Formulario - padrao Protheus MVC)
@@ -654,7 +657,7 @@ static function C69Commit(oModel as object,jStore as json) as logical
         }
     else
         aAdd(aPeds,{ ;
-            "D MG 01", cNum, oMst:GetValue("C5_TIPO"), oMst:GetValue("C5_CLIENTE"), ;
+            if(Type("cFilAnt") == "C" .and. !Empty(AllTrim(cFilAnt)),AllTrim(cFilAnt),"01"), cNum, oMst:GetValue("C5_TIPO"), oMst:GetValue("C5_CLIENTE"), ;
             oMst:GetValue("C5_LOJACLI"), oMst:GetValue("C5_CLIENT"), oMst:GetValue("C5_LOJAENT"), ;
             oMst:GetValue("C5_TRANSP"), oMst:GetValue("C5_TIPOCLI"), oMst:GetValue("C5_CONDPAG"), ;
             oMst:GetValue("C5_TABELA"), oMst:GetValue("C5_VEND1"), oMst:GetValue("C5_COMIS1"), ;
@@ -949,7 +952,7 @@ return(jRet)
 static function S69Commit(oAdapter as object,oFormView as object,jVals as json,jStore as json,oBrwPed as object) as json
     local jRet := oAdapter:CommitFromForm(oFormView,jVals) as json
     if (jRet["ok"])
-        oBrwPed:SetArray(jStore["pedidos"])
+        oBrwPed:SetArray(O69FilPed(jStore["pedidos"],jStore["filial"]))
         jRet["closeModal"]    := .T.
         jRet["lockSubmit"]    := .T.
         jRet["reloadTargets"] := {oBrwPed:GetFixedID()}
@@ -1398,3 +1401,25 @@ static function FV69Calc(oFV as object,cField as character,xVal as variant) as j
     jSt["C6_VALOR"]["value"]   := Round((nQtd * nPrc) - nVDesc,2)
     jRes["fieldStates"] := jSt
 return(jRes)
+
+static function O69FilPed(aPeds as array,cFil as character) as array
+    local aOut := Array(0) as array
+    local nI as numeric
+    if (Empty(AllTrim(cFil)))
+        return(aPeds)
+    endif
+    for nI := 1 to Len(aPeds)
+        if (AllTrim(aPeds[nI][1]) == AllTrim(cFil))
+            aAdd(aOut,aPeds[nI])
+        endif
+    next nI
+return(aOut)
+
+static function O69ChgFil(cFil as character,oBrwPed as object,jStore as json) as json
+    local jRet := JSONObject():New() as json
+    jStore["filial"] := AllTrim(cFil)
+    oBrwPed:SetArray(O69FilPed(jStore["pedidos"],jStore["filial"]))
+    jRet["ok"]            := .T.
+    jRet["reloadTargets"] := {oBrwPed:GetFixedID()}
+    jRet["message"]       := if(Empty(jStore["filial"]),"Visao consolidada de todas as filiais.","Filial ativa alterada para " + jStore["filial"] + ".")
+return(jRet)

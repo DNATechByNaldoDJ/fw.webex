@@ -3069,3 +3069,255 @@ test("FormView.showFeedback supports per-response toastPosition, toastDuration a
     assert.ok(containers["fwwebex-toast-container-center"], "Must create center toast container");
     assert.ok(scheduled.some((t) => t.ms === 2000), "Must use overridden 2000ms timer");
 });
+
+test("WebExExecAutoAdapter: implements SX3 normalization, FWVetByDic preserving LINPOS/AUTDELETA, transaction safety and official msautopr.prw parser", async () => {
+    const src = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.execauto.adapter.tlpp"), "utf8");
+    assert.match(src, /class WebExExecAutoAdapter from ClassBase/);
+    assert.match(src, /public method PrepareHeader\(/);
+    assert.match(src, /public method PrepareItems\(/);
+    assert.match(src, /public method SetHeader\(/);
+    assert.match(src, /public method SetItems\(/);
+    assert.match(src, /public method AddHeaderField\(/);
+    assert.match(src, /public method OrderByDic\(/);
+    assert.match(src, /public method ClearData\(/);
+    assert.match(src, /public method SetExtraParam\(/);
+    assert.match(src, /public method GetExtraParam\(/);
+    assert.match(src, /public method HasExtraParam\(/);
+    assert.match(src, /public method ClearExtraParams\(/);
+    assert.match(src, /Eval\(::bExecAuto,self,::aHeader,::aItems,nOp\)/);
+    assert.doesNotMatch(src, /\bMSExecAuto\(\s*::bExecAuto/);
+    assert.match(src, /public method NormalizeValue\(/);
+    assert.match(src, /public method BuildHeaderArray\(/);
+    assert.match(src, /public method BuildItemsArray\(/);
+    assert.match(src, /public method ParseAutoGRLog\(/);
+    assert.match(src, /public method Execute\(/);
+    assert.match(src, /public method ExecuteFromForm\(/);
+    // Official TOTVS msautopr.prw & production MSExecAuto patterns
+    assert.match(src, /FWVetByDic\(/);
+    assert.match(src, /public method PutFileInEof\(/);
+    assert.match(src, /::PutFileInEof\(/);
+    assert.doesNotMatch(src, /FindFunction\("PutFileInEof"\)/);
+    assert.match(src, /Begin Transaction[\s\S]*?::ExecuteCore\([\s\S]*?End Transaction/);
+    assert.match(src, /private lAutoErrNoFile\s*:=\s*\.T\./);
+    assert.match(src, /private lMsErroAuto\s*:=\s*\.F\./);
+    assert.match(src, /private lMsHelpAuto\s*:=\s*\.T\./);
+    assert.match(src, /Begin Transaction/);
+    assert.match(src, /DisarmTransaction\(\)/);
+    assert.match(src, /GetAutoGRLog\(\)/);
+    assert.match(src, /"LINPOS"/);
+    assert.match(src, /"AUTDELETA"/);
+    assert.match(src, /< -- Invalido/);
+    assert.match(src, /ERRO NO ITEM /);
+    assert.match(src, /ERRO -->/);
+    // Ensure FWVetByDic runs BEFORE LINPOS/AUTDELETA injection
+    const idxVet = src.indexOf("FWVetByDic(aDicItem");
+    const idxLin = src.indexOf("aAdd(aFinalItem,aLinPos)");
+    const idxDel = src.indexOf('aAdd(aFinalItem,{"AUTDELETA","S",Nil})');
+    assert.ok(idxVet > 0 && idxLin > idxVet && idxDel > idxLin, "FWVetByDic must run before LINPOS and AUTDELETA injection");
+    // Ensure paramtype uses 'as block' (never 'as codeblock')
+    assert.doesNotMatch(src, /paramtype\s+\d+\s+var\s+\w+\s+as\s+codeblock/i);
+});
+
+test("Example 071 (MATA410 ExecAuto): registered in Example 000 under ExecAuto and uses WebExExecAutoAdapter", async () => {
+    const src071 = await readFile(resolve(__dirname, "../../../tests/fw.webex.examples/071/fw.webex.example.071.tlpp"), "utf8");
+    const src000 = await readFile(resolve(__dirname, "../../../tests/fw.webex.examples/000/fw.webex.example.000.tlpp"), "utf8");
+    assert.match(src071, /procedure U_FWWebExExample_071\(\)/);
+    assert.match(src071, /WebExExecAutoAdapter\(\):New\("MATA410","SC5","SC6"/);
+    assert.match(src071, /TCSQLToArr\(/);
+    assert.match(src071, /PrepareHeader\(/);
+    assert.match(src071, /PrepareItems\(/);
+    assert.match(src071, /MSExecAuto\(\{\|a,b,c\| MATA410\(a,b,c\)\},aCab,aIt,nOp\)/);
+    assert.match(src071, /ParseAutoGRLog\(/);
+    assert.match(src071, /oAdapter:Execute\(/);
+    assert.match(src071, /< -- Invalido/);
+    assert.match(src000, /\["TOTVSFeatures"\]\["ExecAuto"\]:=JSONObject\(\):New\(\)/);
+    assert.match(src000, /case \(cRight\$"071"\)/);
+});
+
+test("Browse Legend Quick Filter: WebExBrowseLegend builds filter bar/modal buttons and WebExBrowseFilter evaluates legend conditions", async () => {
+    const legSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.browse.legend.tlpp"), "utf8");
+    const fltSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.browse.filter.tlpp"), "utf8");
+    const brwSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.browse.tlpp"), "utf8");
+    assert.match(legSrc, /public method BuildFilterBar\(/);
+    assert.match(legSrc, /data-fwwebex-legend-filter/);
+    assert.match(legSrc, /data-fwwebex-legend-idx/);
+    assert.match(fltSrc, /public data aLegendFilters as array/);
+    assert.match(fltSrc, /public method SetLegendFilters\(/);
+    assert.match(fltSrc, /public method GetActiveLegendIndices\(/);
+    assert.match(brwSrc, /public data lLegendFilter\s+as logical/);
+    assert.match(brwSrc, /public method SetLegendFilter\(/);
+    assert.match(brwSrc, /legendOnly/);
+    assert.match(brwSrc, /legendIndices/);
+    assert.match(brwSrc, /syncLegendButtons/);
+});
+
+test("WebExBranchHelper & WebExFormBrowse SetBranchTree: implements GetUserID, SM0/PswRet access filter, safe ChangeFilAnt and collapsible branch tree", async () => {
+    const brSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.branch.helper.tlpp"), "utf8");
+    const fbSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.browse.tlpp"), "utf8");
+    const ex071 = await readFile(resolve(__dirname, "../../../tests/fw.webex.examples/071/fw.webex.example.071.tlpp"), "utf8");
+    assert.match(brSrc, /class WebExBranchHelper/);
+    assert.match(brSrc, /static method GetUserID\(/);
+    assert.match(brSrc, /static method GetUserAllowedBranches\(/);
+    assert.match(brSrc, /static method HasBranchAccess\(/);
+    assert.match(brSrc, /static method ChangeFilAnt\(/);
+    assert.match(brSrc, /static method GetSQLBranchFilter\(/);
+    assert.match(brSrc, /FWSQLUsrFilial\(/);
+    assert.match(brSrc, /static method BuildBranchTree\(/);
+    assert.match(brSrc, /FWLoadSM0\(/);
+    assert.match(brSrc, /PswRet\(/);
+    assert.match(brSrc, /RPCSetEmpFil\(/);
+    assert.match(brSrc, /FWSM0Util\(\):setSM0PositionBycFilAnt\(\)/);
+    assert.match(fbSrc, /public method SetBranchTree\(/);
+    assert.match(fbSrc, /data-fwwebex-branch-toggle/);
+    assert.match(ex071, /oBrwPed:SetBranchTree\(/);
+    assert.match(ex071, /AddHeaderField\("C5_FILIAL",xFilial\("SC5"\)\)/);
+});
+
+test('FormView and Browse enforce SX3 field size via maxlength attribute', async () => {
+    const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+    assert.ok(fvSrc.includes('GetSX3Cache(jField["id"],"X3_TAMANHO")'), 'WebExFormViewStruct:AddField should auto-resolve X3_TAMANHO');
+    assert.ok(fvSrc.includes('static method CalcInputMaxLen('), 'WebExFormView should expose CalcInputMaxLen');
+    assert.ok(fvSrc.includes('oInput:SetAttr("maxlength",AllTrim(Str(nMaxLen)))'), 'WebExFormView should emit HTML maxlength');
+    assert.ok(browseSource.includes('GetSX3Cache(Upper(AllTrim(oCol:GetField())),"X3_TAMANHO")'), 'WebExBrowse editable cell should auto-resolve X3_TAMANHO');
+
+    const windowObj = { FWWebEx: {}, document: { getElementById: () => null } };
+    vm.runInNewContext(runtimeCode, {
+        window: windowObj, globalThis: windowObj, document: windowObj.document, setTimeout, clearTimeout,
+        Promise, Date, Map, Object, Array, String, Number, Error, JSON
+    });
+    const htmlWithMax = windowObj.FWWebEx.Browse.renderEditableCell('brw_sz', '01', 'C5_NUM', 'C', '@X', '', 'pcpCE6', 6);
+    assert.ok(htmlWithMax.includes('maxlength="6"'), 'renderEditableCell should render maxlength="6" for C5_NUM');
+    const htmlDate = windowObj.FWWebEx.Browse.renderEditableCell('brw_sz', '01', 'C6_ENTREG', 'D', '', '', '2026-12-03', 8);
+    assert.ok(!htmlDate.includes('maxlength='), 'renderEditableCell should not emit maxlength on date inputs');
+});
+
+test('F1 Field Help and Validation: BuildFieldHelp uses GetHlpSoluc/SX3/SIGAHLP and JS toggles Ajuda/Validacao', async () => {
+    const thSrc = await readFile(resolve(__dirname, "../../../../../include/fw.webex.totvs.features.th"), "utf8");
+    const dispSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.dispatcher.tlpp"), "utf8");
+    const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+
+    assert.ok(thSrc.includes('#define FWWEBEX_FORMVIEW_EVT_HELP'), 'Header should define FWWEBEX_FORMVIEW_EVT_HELP');
+    assert.ok(dispSrc.includes('case (cEvent == FWWEBEX_FORMVIEW_EVT_HELP)'), 'Dispatcher should map FWWEBEX_FORMVIEW_EVT_HELP');
+    assert.ok(dispSrc.includes('WebExFormView():BuildFieldHelp(jRequest,oBrowse)'), 'Dispatcher should invoke WebExFormView():BuildFieldHelp');
+    assert.ok(fvSrc.includes('GetHlpSoluc(cField)'), 'BuildFieldHelp should read official help via GetHlpSoluc');
+    assert.ok(fvSrc.includes('GetSX3Cache(cField,"X3_VALID")'), 'BuildFieldHelp should read X3_VALID via GetSX3Cache');
+    assert.ok(fvSrc.includes('X3Obrigat(cField)'), 'BuildFieldHelp should check X3Obrigat');
+
+    const sent = [];
+    const listeners = [];
+    const appended = [];
+    const fakeBody = {
+        appendChild(node) { appended.push(node); node.parentNode = fakeBody; },
+        removeChild(node) { const i = appended.indexOf(node); if (i >= 0) appended.splice(i, 1); node.parentNode = null; }
+    };
+    const fakeDoc = {
+        body: fakeBody,
+        addEventListener() {},
+        getElementById(id) { return appended.find(n => n.id === id) || null; },
+        createElement(tag) {
+            return {
+                tagName: tag.toUpperCase(), id: '', className: '', style: {}, innerHTML: '',
+                setAttribute() {}, querySelector() { return null; }
+            };
+        }
+    };
+    const winObj = {
+        document: fakeDoc,
+        innerWidth: 1280,
+        innerHeight: 720,
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs(fn) { listeners.push(fn); return () => {}; },
+                send(ev, payload) {
+                    sent.push({ ev, payload: JSON.parse(payload) });
+                    const req = JSON.parse(payload);
+                    setTimeout(() => {
+                        listeners.forEach(fn => fn('FWWEBEX_FORMVIEW_HELP_RESULT', JSON.stringify({
+                            id: req.id,
+                            ok: true,
+                            field: 'C5_NUM',
+                            title: 'Numero',
+                            help: 'Numero do pedido de venda.',
+                            summary: 'Tipo C Tamanho 6 Decimais 0 Uso Livre',
+                            validFunc: 'Funcao: NaoVazio().And.ExistChav("SC5")',
+                            validDesc: 'Bloqueia cadastramento de itens com o mesmo codigo e Bloqueia a entrada de campos vazios.'
+                        })));
+                    }, 1);
+                }
+            }
+        }
+    };
+    vm.runInNewContext(formViewRuntimeCode, {
+        window: winObj, globalThis: winObj, document: fakeDoc, setTimeout, clearTimeout,
+        Promise, Date, Map, Object, Array, String, Number, Error, JSON
+    });
+
+    const resp = await winObj.FWWebEx.FormView.openFieldHelp(null, 'fv_071', 'C5_NUM');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].ev, 'FWWEBEX_FORMVIEW_HELP');
+    assert.equal(sent[0].payload.field, 'C5_NUM');
+    assert.equal(resp.field, 'C5_NUM');
+    assert.equal(appended.length, 1);
+    assert.ok(appended[0].innerHTML.includes('Numero do pedido de venda.'));
+    assert.ok(appended[0].innerHTML.includes('Validacao'));
+    winObj.FWWebEx.FormView.renderFieldHelpPopover(null, resp, 'valid');
+    assert.ok(appended[0].innerHTML.includes('Tipo C Tamanho 6 Decimais 0 Uso Livre'));
+    assert.ok(appended[0].innerHTML.includes('NaoVazio().And.ExistChav(&quot;SC5&quot;)'));
+});
+
+test('WebExFormBrowse Ocultar Filiais hides LEFT column completely and expands CENTER col-md-*', async () => {
+    const fbSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.browse.tlpp"), "utf8");
+    const sIdx = fbSrc.indexOf("beginContent var cBranchJS");
+    const eIdx = fbSrc.indexOf("endContent", sIdx);
+    assert.ok(sIdx >= 0 && eIdx > sIdx, "beginContent var cBranchJS should exist");
+    let js = fbSrc.slice(sIdx + "beginContent var cBranchJS".length, eIdx)
+        .replace(/__BROWSE_ID__/g, "brw_071")
+        .replace(/__EXP_CLS__/g, "col-md-10")
+        .replace(/__BASE_CLS__/g, "col-md-7");
+
+    function mkClassList(init) {
+        const set = new Set(init);
+        return {
+            add(c) { set.add(c); },
+            remove(c) { set.delete(c); },
+            contains(c) { return set.has(c); },
+            [Symbol.iterator]() { return set[Symbol.iterator](); }
+        };
+    }
+    let clickFn = null;
+    const btn = { textContent: "Ocultar Filiais", addEventListener(ev, fn) { if (ev === "click") clickFn = fn; } };
+    const leftStyle = {};
+    const leftCol = {
+        classList: mkClassList(["col-md-3", "d-flex", "flex-column"]),
+        style: { setProperty(k, v) { leftStyle[k] = v; }, removeProperty(k) { delete leftStyle[k]; } }
+    };
+    const centerCol = { classList: mkClassList(["col-md-7", "d-flex", "flex-column"]) };
+    const host = {
+        querySelector(sel) {
+            if (sel.includes("branch-toggle")) return btn;
+            if (sel.includes("LEFT")) return leftCol;
+            if (sel.includes("CENTER")) return centerCol;
+            return null;
+        }
+    };
+    const doc = { readyState: "complete", getElementById(id) { return id === "brw_071" ? host : null; } };
+    const win = { document: doc, dispatchEvent() {} };
+    vm.runInNewContext(js, { window: win, document: doc, Array, RegExp, Event: function () {} });
+
+    assert.equal(typeof clickFn, "function", "click listener should be bound");
+    clickFn();
+    assert.equal(leftCol.classList.contains("d-none"), true);
+    assert.equal(leftCol.classList.contains("d-flex"), false);
+    assert.equal(leftStyle.display, "none");
+    assert.equal(centerCol.classList.contains("col-md-7"), false);
+    assert.equal(centerCol.classList.contains("col-md-10"), true);
+    assert.equal(btn.textContent, "Exibir Filiais");
+
+    clickFn();
+    assert.equal(leftCol.classList.contains("d-none"), false);
+    assert.equal(leftCol.classList.contains("d-flex"), true);
+    assert.equal(leftStyle.display, undefined);
+    assert.equal(centerCol.classList.contains("col-md-10"), false);
+    assert.equal(centerCol.classList.contains("col-md-7"), true);
+    assert.equal(btn.textContent, "Ocultar Filiais");
+});

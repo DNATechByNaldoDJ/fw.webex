@@ -19,17 +19,22 @@ class WebExFormBrowse from WebExBrowse
 
     public data bAfterExec       as codeblock
     public data bBeforeExec      as codeblock
+    public data bBranchChange    as codeblock
     public data bDetails         as codeblock
 
+    public data cBranchTreeTitle as character
     public data cDetailsTitle    as character
     public data cOptionsPosition as character
     public data cOptionsTitle    as character
 
+    public data lBranchTree      as logical
     public data lDetails         as logical
     public data lFilter          as logical
     public data lSeek            as logical
 
+    public data oBranchTree      as object
     public data oLayer           as object
+    public data oPanelBranches   as object
     public data oPanelBrowse     as object
     public data oPanelDetails    as object
     public data oPanelOptions    as object
@@ -55,6 +60,8 @@ class WebExFormBrowse from WebExBrowse
     public method SetOptionsPosition(cPosition as character) as object
     public method SetOptionsTitle(cTitle as character) as object
 
+    public method SetBranchTree(lEnable as logical,bOnBranchChange as codeblock,cTitle as character) as object
+    public method GetBranchTree() as object
     public method GetLayer() as object
 
     // Sobrescritas de eventos e renderizacao
@@ -70,10 +77,12 @@ method New(cDescription) class WebExFormBrowse
 
     _Super:New(cDescription)
 
+    ::cBranchTreeTitle := "Filiais"
     ::cDetailsTitle    := "Detalhes"
     ::cOptionsPosition := "RIGHT"
     ::cOptionsTitle    := "Opcoes"
 
+    ::lBranchTree      := .F.
     ::lDetails         := .F.
     ::lFilter          := .F.
     ::lSeek            := .F.
@@ -158,6 +167,22 @@ method SetOptionsTitle(cTitle) class WebExFormBrowse
     paramtype 1 var cTitle as character
     ::cOptionsTitle := cTitle
 return(self)
+
+method SetBranchTree(lEnable,bOnBranchChange,cTitle) class WebExFormBrowse
+    paramtype 1 var lEnable         as logical   optional default .T.
+    paramtype 2 var bOnBranchChange as block     optional
+    paramtype 3 var cTitle          as character optional default "Filiais"
+    ::lBranchTree := lEnable
+    if (ValType(bOnBranchChange) == "B")
+        ::bBranchChange := bOnBranchChange
+    endif
+    if (!Empty(AllTrim(cTitle)))
+        ::cBranchTreeTitle := AllTrim(cTitle)
+    endif
+return(self)
+
+method GetBranchTree() class WebExFormBrowse
+return(::oBranchTree)
 
 method GetLayer() class WebExFormBrowse
 return(::oLayer)
@@ -285,6 +310,15 @@ method __BuildOptionsPanel(oTarget) class WebExFormBrowse
         oStack:AddChild(oBtn)
     endif
 
+    if (::lBranchTree)
+        oBtn := WebExControl():New("button")
+        oBtn:SetAttr("type","button")
+        oBtn:SetAttr("data-fwwebex-branch-toggle",cBrowseID)
+        oBtn:AddClass("btn btn-sm btn-outline-success text-start")
+        oBtn:SetContent("Ocultar Filiais")
+        oStack:AddChild(oBtn)
+    endif
+
     oBtn := WebExControl():New("button")
     oBtn:SetAttr("type","button")
     oBtn:SetAttr("data-fwwebex-browse-refresh",cBrowseID)
@@ -315,11 +349,13 @@ method __BuildFilterBanner() class WebExFormBrowse
 return(oBanner)
 
 method RenderHTML() class WebExFormBrowse
+    local cBranchJS := "" as character
     local cBrowseID := ::GetFixedID() as character
     local cHTML as character
     local cStatusID := cBrowseID + "_status" as character
     local lHasRightOptions as logical
     local nCenterPerc as numeric
+    local oBranchScript as object
     local oDetailsBox as object
     local oRuntimeScript as object
     local oStatus as object
@@ -331,9 +367,22 @@ method RenderHTML() class WebExFormBrowse
     endif
 
     lHasRightOptions := (::cOptionsPosition == "RIGHT")
-    nCenterPerc      := if(lHasRightOptions,84,100)
+    if (::lBranchTree)
+        nCenterPerc := if(lHasRightOptions,59,75)
+    else
+        nCenterPerc := if(lHasRightOptions,84,100)
+    endif
 
     ::oLayer:AddLine("MAIN",100,.F.)
+    if (::lBranchTree)
+        ::oLayer:AddCollumn("LEFT",25,.T.,"MAIN")
+        ::oPanelBranches := ::oLayer:AddWindow("LEFT","BRANCHES",::cBranchTreeTitle,100,.T.,.T.,"MAIN")
+        if (ValType(::oBranchTree) != "O")
+            ::oBranchTree := WebExBranchHelper():BuildBranchTree(cBrowseID + "_branch_tree",cBrowseID,::bBranchChange,::cBranchTreeTitle)
+            ::oBranchTree:Activate()
+        endif
+        ::oPanelBranches:AddChild(::oBranchTree)
+    endif
     ::oLayer:AddCollumn("CENTER",nCenterPerc,.F.,"MAIN")
 
     ::oPanelBrowse := ::oLayer:AddWindow("CENTER","BROWSE",if(!Empty(::cDescription),::cDescription,"Browse"),80,.T.,.T.,"MAIN")
@@ -347,6 +396,11 @@ method RenderHTML() class WebExFormBrowse
     if (::lFilter .and. ValType(::oFilter) == "O")
         ::oPanelBrowse:AddChild(::oFilter:BuildPanel(cBrowseID,::aColumns))
         ::oPanelBrowse:AddChild(::__BuildFilterBanner())
+    endif
+
+    // Barra de filtro rapido por legenda (1 clique)
+    if (::lLegendFilter .and. ValType(::oLegend) == "O" .and. ::oLegend:Count() > 0)
+        ::oPanelBrowse:AddChild(::oLegend:BuildFilterBar(cBrowseID))
     endif
 
     // Feedback no cabecalho (quando SetFeedbackMode("HEADER"))
@@ -403,12 +457,80 @@ method RenderHTML() class WebExFormBrowse
     oRuntimeScript:SetContent(::__RuntimeScript())
     ::AddChild(oRuntimeScript)
 
+    if (::lBranchTree)
+        beginContent var cBranchJS
+(function () {
+    const bId = "__BROWSE_ID__";
+    const expCls = "__EXP_CLS__";
+    function bindBranchToggle() {
+        const host = document.getElementById(bId);
+        if (!host) return;
+        const btn = host.querySelector('[data-fwwebex-branch-toggle="' + bId + '"]');
+        const leftCol = host.querySelector('[data-fwwebex-layer-col="LEFT"]');
+        const centerCol = host.querySelector('[data-fwwebex-layer-col="CENTER"]');
+        if (!btn || !leftCol || !centerCol || btn.__fwwebexBranchToggleBound) return;
+        btn.__fwwebexBranchToggleBound = true;
+        const origMd = Array.from(centerCol.classList || []).filter(function (c) { return /^col-md-\d+$/.test(c); });
+        const baseCls = origMd.length ? origMd[0] : "__BASE_CLS__";
+        btn.addEventListener("click", function () {
+            const willHide = !leftCol.classList.contains("d-none");
+            if (willHide) {
+                leftCol.classList.add("d-none");
+                leftCol.classList.remove("d-flex");
+                if (leftCol.style && leftCol.style.setProperty) {
+                    leftCol.style.setProperty("display", "none", "important");
+                }
+                centerCol.classList.remove(baseCls);
+                centerCol.classList.add(expCls);
+                btn.textContent = "Exibir Filiais";
+            } else {
+                leftCol.classList.remove("d-none");
+                leftCol.classList.add("d-flex");
+                if (leftCol.style && leftCol.style.removeProperty) {
+                    leftCol.style.removeProperty("display");
+                }
+                centerCol.classList.remove(expCls);
+                centerCol.classList.add(baseCls);
+                btn.textContent = "Ocultar Filiais";
+            }
+            try {
+                if (window.jQuery && window.jQuery.fn && window.jQuery.fn.DataTable) {
+                    const tbl = host.querySelector("table.dataTable");
+                    if (tbl && window.jQuery.fn.DataTable.isDataTable(tbl)) {
+                        window.jQuery(tbl).DataTable().columns.adjust();
+                    }
+                }
+                if (typeof window.dispatchEvent === "function" && typeof Event === "function") {
+                    window.dispatchEvent(new Event("resize"));
+                }
+            } catch (e) {}
+        });
+    }
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", bindBranchToggle);
+    } else {
+        bindBranchToggle();
+    }
+})();
+        endContent
+        cBranchJS := StrTran(cBranchJS,"__BROWSE_ID__",cBrowseID)
+        cBranchJS := StrTran(cBranchJS,"__EXP_CLS__",if(lHasRightOptions,"col-md-10","col-md-12"))
+        cBranchJS := StrTran(cBranchJS,"__BASE_CLS__",if(lHasRightOptions,"col-md-7","col-md-9"))
+        oBranchScript := WebExScript():New()
+        oBranchScript:SetContent(cBranchJS)
+        ::AddChild(oBranchScript)
+    endif
+
     // Chama WebExControl:RenderHTML() evitando duplicar o layout simples do WebExBrowse
     cHTML := ::__RenderControlHTML()
 
 return(cHTML)
 
 method Clean() class WebExFormBrowse
+    if (ValType(::oBranchTree) == "O")
+        ::oBranchTree:Clean()
+        FreeObj(@::oBranchTree)
+    endif
     if (ValType(::oLayer) == "O")
         ::oLayer:Clean()
         FreeObj(@::oLayer)

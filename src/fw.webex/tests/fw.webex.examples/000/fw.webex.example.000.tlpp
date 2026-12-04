@@ -107,6 +107,7 @@ static procedure FWWebExExample_000()
     jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["Files & Reports"]:=JSONObject():New()
     jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["HBBridge"]:=JSONObject():New()
     jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["MVC"]:=JSONObject():New()
+    jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["ExecAuto"]:=JSONObject():New()
 
     for nExample:=1 to nExamples
         cExample:="u_FWWebExExample_"+StrZero(nExample,3)
@@ -155,6 +156,8 @@ static procedure FWWebExExample_000()
             jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["HBBridge"][cExample]:=&("{||"+cExample+"()}")
         case (cRight$"065|066|067|069")
             jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["MVC"][cExample]:=&("{||"+cExample+"()}")
+        case (cRight$"071")
+            jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["ExecAuto"][cExample]:=&("{||"+cExample+"()}")
         endcase
     next nExample
 

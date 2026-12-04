@@ -66,3 +66,4 @@ Todo novo exemplo adicionado em `src/fw.webex/tests/fw.webex.examples/<NNN>/` de
 - [Exemplo 068](068/README.md) — Laboratorio de Pictures Protheus/Clipper (`@!`, `@!S20`, `@R`, `@R!`, `@K!`, `@E`, `@EZ`, tokens `9`/`#`/`A`/`N`/`X`/`!`) com auditoria em tempo real do valor cru e `ValType` no AppServer.
 - [Exemplo 069](069/README.md) — Pedidos de Venda (estilo `MATA410`) com buffer transacional real no `MPFormModel` (`SC5MASTER` + `SC6DETAIL`), consultas F3 (`WebExLookup`) e gravacao atomica via `WebExMVCAdapter`.
 - [Example 070](070/README.md) — Laboratorio de Mensagens, Feedback & Toasts Temporizados (`FWWebEx.Toast` + `SetToastOptions` + `SetFeedbackMode`).
+- [Example 071](071/README.md) — Pedidos de Venda (`MATA410`) via `WebExExecAutoAdapter` com modo duplo (Simulação Segura + `MSExecAuto` Real), `FWVetByDic`, `LINPOS`, `AUTDELETA`, F3 e parser oficial `msautopr.prw` (`GetAutoGRLog`).

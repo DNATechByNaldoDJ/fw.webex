@@ -17,6 +17,7 @@ namespace FWWebEx
 class WebExBrowseFilter from ClassBase
 
     public data aFilters       as array
+    public data aLegendFilters as array
     public data jDynamicFilter as json
 
     private method __EvalDynamic(jRowJSON as json) as logical
@@ -25,6 +26,8 @@ class WebExBrowseFilter from ClassBase
     public method AddFilter(cTitle as character,xExpression as variant,lActive as logical) as character
     public method SetActiveFilters(aActiveIDs as array) as object
     public method SetDynamicFilter(jFilter as json) as object
+    public method SetLegendFilters(aLegendEntries as array) as object
+    public method GetActiveLegendIndices() as array
     public method ClearFilters() as object
     public method HasActiveFilter() as logical
     public method GetActiveSummary() as character
@@ -38,6 +41,7 @@ endclass
 method New() class WebExBrowseFilter
     _Super:New()
     ::aFilters       := Array(0)
+    ::aLegendFilters := Array(0)
     ::jDynamicFilter := JSONObject():New()
 return(self)
 
@@ -78,17 +82,38 @@ method SetDynamicFilter(jFilter) class WebExBrowseFilter
     endif
 return(self)
 
+method SetLegendFilters(aLegendEntries) class WebExBrowseFilter
+    paramtype 1 var aLegendEntries as array optional default Array(0)
+    FWFreeArray(@::aLegendFilters)
+    ::aLegendFilters := aClone(aLegendEntries)
+return(self)
+
+method GetActiveLegendIndices() class WebExBrowseFilter
+    local aIds := Array(0) as array
+    local nI   as numeric
+    for nI := 1 to Len(::aLegendFilters)
+        if (ValType(::aLegendFilters[nI]) == "A" .and. Len(::aLegendFilters[nI]) >= 1)
+            aAdd(aIds,::aLegendFilters[nI][1])
+        endif
+    next nI
+return(aIds)
+
 method ClearFilters() class WebExBrowseFilter
     local nI as numeric
     for nI := 1 to Len(::aFilters)
         ::aFilters[nI][4] := .F.
     next nI
+    FWFreeArray(@::aLegendFilters)
+    ::aLegendFilters := Array(0)
     FreeObj(@::jDynamicFilter)
     ::jDynamicFilter := JSONObject():New()
 return(self)
 
 method HasActiveFilter() class WebExBrowseFilter
     local nI as numeric
+    if (Len(::aLegendFilters) > 0)
+        return(.T.)
+    endif
     for nI := 1 to Len(::aFilters)
         if (::aFilters[nI][4])
             return(.T.)
@@ -103,6 +128,12 @@ method GetActiveSummary() class WebExBrowseFilter
     local aParts := Array(0) as array
     local cSummary := "" as character
     local nI as numeric
+
+    for nI := 1 to Len(::aLegendFilters)
+        if (ValType(::aLegendFilters[nI]) == "A" .and. Len(::aLegendFilters[nI]) >= 2)
+            aAdd(aParts,"Legenda: " + ::aLegendFilters[nI][2])
+        endif
+    next nI
 
     for nI := 1 to Len(::aFilters)
         if (::aFilters[nI][4])
@@ -180,9 +211,39 @@ return(.T.)
 
 method MatchRow(oBrowse,xRowData,nRowIndex,jRowJSON) class WebExBrowseFilter
     local cExpr as character
+    local lLegOk as logical
     local lOk as logical
     local nI as numeric
     local oError as object
+
+    if (Len(::aLegendFilters) > 0)
+        lLegOk := .F.
+        for nI := 1 to Len(::aLegendFilters)
+            if (ValType(::aLegendFilters[nI]) != "A" .or. Len(::aLegendFilters[nI]) < 3)
+                loop
+            endif
+            lOk := .F.
+            try
+                if (ValType(::aLegendFilters[nI][3]) == "B")
+                    lOk := Eval(::aLegendFilters[nI][3],oBrowse,xRowData,nRowIndex,jRowJSON)
+                elseif (ValType(::aLegendFilters[nI][3]) == "C")
+                    cExpr := ::aLegendFilters[nI][3]
+                    lOk   := &(cExpr)
+                endif
+            catch oError
+                WebExBrowseDispatcher():LogError(ProcName(0),oError)
+                lOk := .F.
+                FreeObj(@oError)
+            endtry
+            if (ValType(lOk) == "L" .and. lOk)
+                lLegOk := .T.
+                exit
+            endif
+        next nI
+        if (!lLegOk)
+            return(.F.)
+        endif
+    endif
 
     for nI := 1 to Len(::aFilters)
         if (!::aFilters[nI][4])
@@ -352,5 +413,6 @@ return(oPanel)
 
 method Clean() class WebExBrowseFilter
     FWFreeArray(@::aFilters)
+    FWFreeArray(@::aLegendFilters)
     FreeObj(@::jDynamicFilter)
 return(self)

@@ -28,7 +28,7 @@ class WebExFormViewStruct from WebExClassBase
 
     public method New(cAlias as character) as object
 
-    public method AddField(cIdField as character,cOrdem as character,cTitulo as character,cDescric as character,aHelp as array,cType as character,cPicture as character,bPictVar as codeblock,cLookUp as character,lCanChange as logical,cFolder as character,cGroup as character,aComboValues as variant,nMaxLenCombo as numeric,cIniBrow as character,lRequired as logical,nColSize as numeric) as object
+    public method AddField(cIdField as character,cOrdem as character,cTitulo as character,cDescric as character,aHelp as array,cType as character,cPicture as character,bPictVar as codeblock,cLookUp as character,lCanChange as logical,cFolder as character,cGroup as character,aComboValues as variant,nMaxLenCombo as numeric,cIniBrow as character,lRequired as logical,nColSize as numeric,nSize as numeric,nDecimal as numeric) as object
     public method AddFolder(cId as character,cTitulo as character) as object
     public method AddGroup(cId as character,cTitulo as character,cIDFolder as character,nColSize as numeric) as object
     public method SetFieldProperty(cIdField as character,cProp as character,xValue as variant) as object
@@ -50,8 +50,10 @@ method New(cAlias) class WebExFormViewStruct
     ::aGroups  := Array(0)
 return(self)
 
-method AddField(cIdField,cOrdem,cTitulo,cDescric,aHelp,cType,cPicture,bPictVar,cLookUp,lCanChange,cFolder,cGroup,aComboValues,nMaxLenCombo,cIniBrow,lRequired,nColSize) class WebExFormViewStruct
+method AddField(cIdField,cOrdem,cTitulo,cDescric,aHelp,cType,cPicture,bPictVar,cLookUp,lCanChange,cFolder,cGroup,aComboValues,nMaxLenCombo,cIniBrow,lRequired,nColSize,nSize,nDecimal) class WebExFormViewStruct
     local jField := JSONObject():New() as json
+    local oError as object
+    local xSX3 as variant
 
     paramtype 1  var cIdField     as character
     paramtype 2  var cOrdem       as character optional default "01"
@@ -70,6 +72,8 @@ method AddField(cIdField,cOrdem,cTitulo,cDescric,aHelp,cType,cPicture,bPictVar,c
     paramtype 15 var cIniBrow     as character optional default ""
     paramtype 16 var lRequired    as logical   optional default .F.
     paramtype 17 var nColSize     as numeric   optional default 4
+    paramtype 18 var nSize        as numeric   optional default 0
+    paramtype 19 var nDecimal     as numeric   optional default 0
 
     jField["id"]          := Upper(AllTrim(cIdField))
     jField["order"]       := AllTrim(cOrdem)
@@ -87,6 +91,29 @@ method AddField(cIdField,cOrdem,cTitulo,cDescric,aHelp,cType,cPicture,bPictVar,c
     jField["iniBrow"]     := cIniBrow
     jField["required"]    := lRequired
     jField["colSize"]     := nColSize
+
+    if (nSize <= 0 .and. jField["type"] $ "CN")
+        try
+            xSX3 := GetSX3Cache(jField["id"],"X3_TAMANHO")
+            if (ValType(xSX3) == "N" .and. xSX3 > 0)
+                nSize := xSX3
+            endif
+        catch oError
+            FreeObj(@oError)
+        endtry
+    endif
+    if (nDecimal <= 0 .and. jField["type"] == "N")
+        try
+            xSX3 := GetSX3Cache(jField["id"],"X3_DECIMAL")
+            if (ValType(xSX3) == "N" .and. xSX3 > 0)
+                nDecimal := xSX3
+            endif
+        catch oError
+            FreeObj(@oError)
+        endtry
+    endif
+    jField["size"]        := nSize
+    jField["decimal"]     := nDecimal
 
     aAdd(::aFields,jField)
 return(self)
@@ -148,7 +175,9 @@ method LoadFromSX3(cAlias,aOnlyFields) class WebExFormViewStruct
     local aCombo as array
     local lChange as logical
     local lReq as logical
+    local nDec as numeric
     local nI as numeric
+    local nSize as numeric
     local oError as object
 
     paramtype 1 var cAlias      as character
@@ -172,13 +201,15 @@ method LoadFromSX3(cAlias,aOnlyFields) class WebExFormViewStruct
         cTitulo := AllTrim(GetSX3Cache(cField,"X3_TITULO"))
         cPic    := AllTrim(GetSX3Cache(cField,"X3_PICTURE"))
         cCBox   := AllTrim(GetSX3Cache(cField,"X3_CBOX"))
+        nSize   := GetSX3Cache(cField,"X3_TAMANHO")
+        nDec    := GetSX3Cache(cField,"X3_DECIMAL")
         lChange := (AllTrim(GetSX3Cache(cField,"X3_VISUAL")) != "V")
         lReq    := X3Obrigat(cField)
         aCombo  := if(!Empty(cCBox),StrTokArr(cCBox,";"),Array(0))
         if (Empty(cTitulo))
             cTitulo := cField
         endif
-        ::AddField(cField,StrZero(nI,2),cTitulo,cTitulo,Array(0),cTipo,cPic,NIL,"",lChange,"","",aCombo,0,"",lReq,4)
+        ::AddField(cField,StrZero(nI,2),cTitulo,cTitulo,Array(0),cTipo,cPic,NIL,"",lChange,"","",aCombo,0,"",lReq,4,if(ValType(nSize) == "N",nSize,0),if(ValType(nDec) == "N",nDec,0))
         FWFreeArray(@aCombo)
     next nI
 
@@ -279,8 +310,11 @@ class WebExFormView from WebExControl
     public method HandleSubmitRequest(jRequest as json) as json
     public method HandleCancelRequest(jRequest as json) as json
     public method HandleValidRequest(jRequest as json) as json
+    public method GetFieldMeta(cFieldID as character) as json
     public method RenderHTML() as character
     public method Clean() as object
+    static method CalcInputMaxLen(cType as character,cPicture as character,nSize as numeric) as numeric
+    static method BuildFieldHelp(jRequest as json,oTarget as object) as json
 
 endclass
 
@@ -760,7 +794,9 @@ method __BuildFieldControl(jField) class WebExFormView
     local lReadOnly := (::nOperation == FWWEBEX_OP_VIEW .or. ::nOperation == FWWEBEX_OP_DELETE .or. !lCanChange) as logical
     local lRequired := if(jField:HasProperty("required"),jField["required"],.F.) as logical
     local nColSize := if(jField:HasProperty("colSize") .and. ValType(jField["colSize"]) == "N",jField["colSize"],4) as numeric
+    local nFieldSize := if(jField:HasProperty("size") .and. ValType(jField["size"]) == "N",jField["size"],0) as numeric
     local nI as numeric
+    local nMaxLen := 0 as numeric
     local oCol as object
     local oBtnLookUp as object
     local oFeedback as object
@@ -890,6 +926,10 @@ method __BuildFieldControl(jField) class WebExFormView
                         oInput:AddClass(if("@B" $ Upper(cPicture),"text-start","text-end"))
                         oInput:SetAttr("data-fwwebex-fv-picture",cPicture)
                         oInput:SetAttr("data-fwwebex-fv-decimals",AllTrim(Str(nDecimals)))
+                        nMaxLen := WebExFormView():CalcInputMaxLen(cType,cPicture,nFieldSize)
+                        if (nMaxLen > 0)
+                            oInput:SetAttr("maxlength",AllTrim(Str(nMaxLen)))
+                        endif
                     else
                         oInput:SetAttr("type","number")
                         oInput:SetAttr("step","any")
@@ -901,6 +941,10 @@ method __BuildFieldControl(jField) class WebExFormView
                         if ("@!" $ Upper(cPicture))
                             oInput:SetAttr("style","text-transform:uppercase;")
                         endif
+                    endif
+                    nMaxLen := WebExFormView():CalcInputMaxLen(cType,cPicture,nFieldSize)
+                    if (nMaxLen > 0)
+                        oInput:SetAttr("maxlength",AllTrim(Str(nMaxLen)))
                     endif
             end case
             oInput:SetAttr("value",cValStr)
@@ -917,6 +961,9 @@ method __BuildFieldControl(jField) class WebExFormView
     oInput:SetAttr("data-form-type","other")
     oInput:SetAttr("data-fwwebex-fv-field",cFieldID)
     oInput:SetAttr("data-fwwebex-fv-type",cType)
+    if (nFieldSize > 0)
+        oInput:SetAttr("data-fwwebex-fv-size",AllTrim(Str(nFieldSize)))
+    endif
     oInput:SetAttr("data-fwwebex-fv-canchange",if(jField["canChange"],"true","false"))
     if (lRequired .and. !lReadOnly)
         oInput:SetAttr("required","required")
@@ -1225,6 +1272,69 @@ method __StyleTag() class WebExFormView
             border-top: 3px solid var(--fwwebex-browse-accent) !important;
             color: var(--fwwebex-browse-accent) !important;
             font-weight: 600;
+        }
+        .fwwebex-f1-popover {
+            position: fixed;
+            z-index: 2150;
+            width: 360px;
+            max-width: 92vw;
+            background: #23272e;
+            color: #e6edf3;
+            border: 1px solid #f59e0b;
+            border-radius: 6px;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+            font-size: 0.82rem;
+            line-height: 1.4;
+            overflow: hidden;
+        }
+        .fwwebex-f1-hdr {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 10px;
+            background: #2d333b;
+            border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+        }
+        .fwwebex-f1-field {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-weight: 700;
+            color: #fbbf24;
+            font-size: 0.82rem;
+        }
+        .fwwebex-f1-sec-lbl {
+            padding: 5px 10px 3px 10px;
+            font-weight: 600;
+            color: #93c5fd;
+            font-size: 0.78rem;
+            background: #23272e;
+        }
+        .fwwebex-f1-body {
+            padding: 8px 10px 10px 10px;
+            background: #161b22;
+            color: #e6edf3;
+            max-height: 240px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .fwwebex-f1-meta-line {
+            margin-bottom: 6px;
+            font-weight: 600;
+            color: #f8fafc;
+        }
+        .fwwebex-f1-expr {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 0.78rem;
+            color: #93c5fd;
+            background: rgba(59, 130, 246, 0.1);
+            padding: 4px 6px;
+            border-radius: 4px;
+            margin-bottom: 6px;
+        }
+        .fwwebex-f1-desc {
+            color: #cbd5e1;
+            font-size: 0.8rem;
         }
         .fwwebex-formview .fwwebex-fv-btn-primary {
             background-color: var(--fwwebex-browse-accent) !important;
@@ -2540,6 +2650,171 @@ method __RuntimeScript() class WebExFormView
         return true;
     }
 
+    let f1ActiveAnchor = null;
+
+    function closeFieldHelpPopover(restoreFocus) {
+        const doc = root.document;
+        if (!doc) return;
+        const pop = doc.getElementById ? doc.getElementById('fwwebex-f1-help-popover') : null;
+        if (pop && pop.parentNode) {
+            pop.parentNode.removeChild(pop);
+        }
+        if (restoreFocus && f1ActiveAnchor && typeof f1ActiveAnchor.focus === 'function') {
+            try { f1ActiveAnchor.focus(); } catch (e) {}
+        }
+        f1ActiveAnchor = null;
+    }
+
+    function escapeF1Html(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function renderFieldHelpPopover(anchorEl, data, initialMode) {
+        const doc = root.document;
+        if (!doc || !doc.body || !data) return null;
+        closeFieldHelpPopover(false);
+        f1ActiveAnchor = anchorEl || null;
+
+        let mode = initialMode === 'valid' ? 'valid' : 'help';
+        const pop = doc.createElement('div');
+        pop.id = 'fwwebex-f1-help-popover';
+        pop.className = 'fwwebex-f1-popover';
+        pop.setAttribute('role', 'dialog');
+        pop.setAttribute('aria-label', 'Ajuda do Campo ' + (data.field || ''));
+
+        function paint() {
+            const isValid = (mode === 'valid');
+            const toggleLabel = isValid ? 'Ajuda' : 'Validacao';
+            const secTitle = isValid ? 'Validacao:' : ('Ajuda' + (data.title ? (' - ' + escapeF1Html(data.title)) : '') + ':');
+            let bodyHtml = '';
+            if (!isValid) {
+                bodyHtml = '<div>' + escapeF1Html(data.help || 'Ajuda nao disponivel.') + '</div>';
+                if (data.solution) {
+                    bodyHtml += '<div class="mt-2 fw-semibold text-info">Solucao:</div><div>' + escapeF1Html(data.solution) + '</div>';
+                }
+            } else {
+                if (data.summary) {
+                    bodyHtml += '<div class="fwwebex-f1-meta-line">' + escapeF1Html(data.summary) + '</div>';
+                }
+                if (data.picture || data.lookup) {
+                    const extras = [];
+                    if (data.picture) extras.push('Picture: ' + data.picture);
+                    if (data.lookup) extras.push('F3: ' + data.lookup);
+                    bodyHtml += '<div class="fwwebex-f1-desc mb-1">' + escapeF1Html(extras.join(' | ')) + '</div>';
+                }
+                if (data.validFunc) {
+                    bodyHtml += '<div class="fwwebex-f1-expr">' + escapeF1Html(data.validFunc) + '</div>';
+                }
+                if (data.vldUser) {
+                    bodyHtml += '<div class="fwwebex-f1-expr">Vld. Usuario: ' + escapeF1Html(data.vldUser) + '</div>';
+                }
+                if (data.when) {
+                    bodyHtml += '<div class="fwwebex-f1-expr">When: ' + escapeF1Html(data.when) + '</div>';
+                }
+                if (data.validDesc) {
+                    bodyHtml += '<div class="fwwebex-f1-desc">' + escapeF1Html(data.validDesc) + '</div>';
+                }
+            }
+            pop.innerHTML =
+                '<div class="fwwebex-f1-hdr">' +
+                    '<button type="button" class="btn btn-sm btn-outline-warning py-0 px-2" data-fwwebex-f1-toggle="true">' + toggleLabel + '</button>' +
+                    '<span class="fwwebex-f1-field">' + escapeF1Html(data.field || '') + '</span>' +
+                    '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" data-fwwebex-f1-close="true" title="Fechar (Esc)">&times;</button>' +
+                '</div>' +
+                '<div class="fwwebex-f1-sec-lbl">' + secTitle + '</div>' +
+                '<div class="fwwebex-f1-body">' + bodyHtml + '</div>';
+
+            const btnToggle = pop.querySelector ? pop.querySelector('[data-fwwebex-f1-toggle]') : null;
+            if (btnToggle && btnToggle.addEventListener) {
+                btnToggle.addEventListener('click', function () {
+                    mode = (mode === 'valid') ? 'help' : 'valid';
+                    paint();
+                });
+            }
+            const btnClose = pop.querySelector ? pop.querySelector('[data-fwwebex-f1-close]') : null;
+            if (btnClose && btnClose.addEventListener) {
+                btnClose.addEventListener('click', function () {
+                    closeFieldHelpPopover(true);
+                });
+            }
+        }
+
+        paint();
+        doc.body.appendChild(pop);
+
+        if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
+            const rect = anchorEl.getBoundingClientRect();
+            const vw = root.innerWidth || 1024;
+            const vh = root.innerHeight || 768;
+            const popW = pop.offsetWidth || 360;
+            const popH = pop.offsetHeight || 200;
+            let left = rect.left;
+            if (left + popW > vw - 12) left = Math.max(12, vw - popW - 12);
+            let top = rect.bottom + 4;
+            if (top + popH > vh - 12 && rect.top - popH - 4 > 12) {
+                top = rect.top - popH - 4;
+            }
+            pop.style.left = Math.max(8, Math.round(left)) + 'px';
+            pop.style.top = Math.max(8, Math.round(top)) + 'px';
+        }
+        return pop;
+    }
+
+    function openFieldHelp(anchorEl, targetId, fieldName) {
+        const fld = String(fieldName || '').trim();
+        if (!fld) return Promise.resolve(null);
+        return sendEvent(
+            'FWWEBEX_FORMVIEW_HELP',
+            'FWWEBEX_FORMVIEW_HELP_RESULT',
+            { targetId: String(targetId || ''), field: fld }
+        ).then(function (resp) {
+            if (resp && resp.ok !== false) {
+                renderFieldHelpPopover(anchorEl, resp, 'help');
+            }
+            return resp;
+        }).catch(function () {
+            return null;
+        });
+    }
+
+    if (root.document && typeof root.document.addEventListener === 'function' && !root.__fwwebexF1Bound) {
+        root.__fwwebexF1Bound = true;
+        root.document.addEventListener('keydown', function (ev) {
+            if (!ev) return;
+            if (ev.key === 'Escape' || ev.keyCode === 27) {
+                const pop = root.document.getElementById ? root.document.getElementById('fwwebex-f1-help-popover') : null;
+                if (pop) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    closeFieldHelpPopover(true);
+                }
+                return;
+            }
+            if (ev.key !== 'F1' && ev.keyCode !== 112) return;
+            const active = root.document.activeElement;
+            if (!active || !active.getAttribute) return;
+            const fvField = active.getAttribute('data-fwwebex-fv-field');
+            const gridField = active.getAttribute('data-fwwebex-grid-edit') === 'true' ? active.getAttribute('data-field') : '';
+            const fieldName = fvField || gridField;
+            if (!fieldName) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            const formHost = active.closest ? active.closest('.fwwebex-formview') : null;
+            const targetId = (fvField && formHost && formHost.id) ? formHost.id : (active.getAttribute('data-browse') || '');
+            openFieldHelp(active, targetId, fieldName);
+        }, true);
+        root.document.addEventListener('mousedown', function (ev) {
+            const pop = root.document.getElementById ? root.document.getElementById('fwwebex-f1-help-popover') : null;
+            if (!pop || !ev || !ev.target) return;
+            if (pop.contains && pop.contains(ev.target)) return;
+            closeFieldHelpPopover(false);
+        }, true);
+    }
+
     root.FWWebEx.FormView = {
         parsePicture: parsePicture,
         formatByPicture: formatByPicture,
@@ -2550,6 +2825,9 @@ method __RuntimeScript() class WebExFormView
         applyFieldStates: applyFieldStates,
         showFeedback: showFeedback,
         applyFieldValidation: applyFieldValidation,
+        openFieldHelp: openFieldHelp,
+        renderFieldHelpPopover: renderFieldHelpPopover,
+        closeFieldHelpPopover: closeFieldHelpPopover,
         sendEvent: sendEvent,
         bind: bind
     };
@@ -2661,3 +2939,277 @@ method Clean() class WebExFormView
 
     _Super:Clean()
 return(self)
+
+static method CalcInputMaxLen(cType,cPicture,nSize) class WebExFormView
+    local cPic := AllTrim(cPicture) as character
+    local cTpl := "" as character
+    local cTyp := Upper(AllTrim(cType)) as character
+    local lHasToken := .F. as logical
+    local nAtSp := 0 as numeric
+    local nRet := 0 as numeric
+
+    paramtype 1 var cType    as character optional default "C"
+    paramtype 2 var cPicture as character optional default ""
+    paramtype 3 var nSize    as numeric   optional default 0
+
+    if (Left(cPic,1) == "@")
+        nAtSp := At(" ",cPic)
+        if (nAtSp > 0)
+            cTpl := AllTrim(SubStr(cPic,nAtSp + 1))
+        endif
+    else
+        cTpl := cPic
+    endif
+
+    if (cTyp == "C")
+        lHasToken := (!Empty(cTpl) .and. ("9" $ cTpl .or. "#" $ cTpl .or. "A" $ cTpl .or. "N" $ cTpl .or. "X" $ cTpl .or. "!" $ cTpl .or. "L" $ cTpl .or. "Y" $ cTpl))
+        if (lHasToken)
+            nRet := if(nSize > 0,Max(nSize,Len(cTpl)),Len(cTpl))
+        elseif (nSize > 0)
+            nRet := nSize
+        endif
+    elseif (cTyp == "N")
+        if (!Empty(cTpl) .and. ("9" $ cTpl .or. "#" $ cTpl))
+            nRet := Len(cTpl) + 1
+        elseif (nSize > 0)
+            nRet := nSize + Int(nSize / 3) + 2
+        endif
+    endif
+return(nRet)
+
+method GetFieldMeta(cFieldID) class WebExFormView
+    local aFields as array
+    local cKey := Upper(AllTrim(cFieldID)) as character
+    local jFound as json
+    local nF as numeric
+    local nV as numeric
+    local oStruct as object
+
+    paramtype 1 var cFieldID as character
+
+    for nV := 1 to Len(::aFieldViews)
+        oStruct := ::aFieldViews[nV][2]
+        if (ValType(oStruct) == "O")
+            aFields := oStruct:GetFields()
+            for nF := 1 to Len(aFields)
+                if (ValType(aFields[nF]) == "J" .and. aFields[nF]["id"] == cKey)
+                    jFound := aFields[nF]
+                    exit
+                endif
+            next nF
+        endif
+        if (ValType(jFound) == "J")
+            exit
+        endif
+    next nV
+return(jFound)
+
+static method BuildFieldHelp(jRequest,oTarget) class WebExFormView
+    local aHlp as array
+    local aMen as array
+    local aTokens as array
+    local cDesc := "" as character
+    local cField := "" as character
+    local cHelp := "" as character
+    local cLookUp := "" as character
+    local cPic := "" as character
+    local cSoluc := "" as character
+    local cSummary := "" as character
+    local cTitle := "" as character
+    local cType := "C" as character
+    local cUpVld := "" as character
+    local cUpVldNoNao := "" as character
+    local cValid := "" as character
+    local cValidDesc := "" as character
+    local cValidFunc := "" as character
+    local cVldUser := "" as character
+    local cWhen := "" as character
+    local jMeta as json
+    local jResp := JSONObject():New() as json
+    local lInSX3 := .F. as logical
+    local lObrig := .F. as logical
+    local nDecimal := 0 as numeric
+    local nI as numeric
+    local nSize := 0 as numeric
+    local oError as object
+    local xTmp as variant
+
+    paramtype 1 var jRequest as json
+    paramtype 2 var oTarget  as object optional
+
+    if (jRequest:HasProperty("field") .and. ValType(jRequest["field"]) == "C")
+        cField := Upper(AllTrim(jRequest["field"]))
+    endif
+
+    if (Empty(cField))
+        jResp["ok"]    := .F.
+        jResp["error"] := "Campo nao informado para consulta de ajuda (F1)."
+        return(jResp)
+    endif
+
+    // 1. Metadados locais da struct (fallback para campos virtuais/customizados)
+    if (ValType(oTarget) == "O")
+        try
+            jMeta := oTarget:GetFieldMeta(cField)
+        catch oError
+            jMeta := NIL
+            FreeObj(@oError)
+        endtry
+        if (ValType(jMeta) == "J")
+            if (jMeta:HasProperty("title") .and. ValType(jMeta["title"]) == "C")
+                cTitle := AllTrim(jMeta["title"])
+            endif
+            if (jMeta:HasProperty("description") .and. ValType(jMeta["description"]) == "C")
+                cDesc := AllTrim(jMeta["description"])
+            endif
+            if (jMeta:HasProperty("type") .and. ValType(jMeta["type"]) == "C")
+                cType := Upper(AllTrim(jMeta["type"]))
+            endif
+            if (jMeta:HasProperty("size") .and. ValType(jMeta["size"]) == "N")
+                nSize := jMeta["size"]
+            endif
+            if (jMeta:HasProperty("decimal") .and. ValType(jMeta["decimal"]) == "N")
+                nDecimal := jMeta["decimal"]
+            endif
+            if (jMeta:HasProperty("picture") .and. ValType(jMeta["picture"]) == "C")
+                cPic := AllTrim(jMeta["picture"])
+            endif
+            if (jMeta:HasProperty("lookup") .and. ValType(jMeta["lookup"]) == "C")
+                cLookUp := AllTrim(jMeta["lookup"])
+            endif
+            if (jMeta:HasProperty("required") .and. ValType(jMeta["required"]) == "L")
+                lObrig := jMeta["required"]
+            endif
+            if (jMeta:HasProperty("help") .and. ValType(jMeta["help"]) == "A")
+                for nI := 1 to Len(jMeta["help"])
+                    if (ValType(jMeta["help"][nI]) == "C" .and. !Empty(AllTrim(jMeta["help"][nI])))
+                        cHelp += if(Empty(cHelp),"",Chr(10)) + AllTrim(jMeta["help"][nI])
+                    endif
+                next nI
+            endif
+        endif
+    endif
+
+    // 2. Help oficial do Protheus (SIGAHLP.PRW -> GetHlpSoluc)
+    try
+        aHlp := GetHlpSoluc(cField)
+        if (ValType(aHlp) == "A")
+            if (Len(aHlp) >= 1 .and. ValType(aHlp[1]) == "C" .and. !Empty(AllTrim(aHlp[1])))
+                cHelp := AllTrim(StrTran(aHlp[1],Chr(13),""))
+            endif
+            if (Len(aHlp) >= 2 .and. ValType(aHlp[2]) == "C" .and. !Empty(AllTrim(aHlp[2])))
+                cSoluc := AllTrim(StrTran(aHlp[2],Chr(13),""))
+            endif
+            FWFreeArray(@aHlp)
+        endif
+    catch oError
+        FreeObj(@oError)
+    endtry
+
+    // 3. Dicionario oficial SX3 (GetSX3Cache + X3Obrigat)
+    try
+        xTmp := GetSX3Cache(cField,"X3_TIPO")
+        if (ValType(xTmp) == "C" .and. !Empty(AllTrim(xTmp)))
+            cType  := AllTrim(xTmp)
+            lInSX3 := .T.
+        endif
+        xTmp := GetSX3Cache(cField,"X3_TAMANHO")
+        if (ValType(xTmp) == "N" .and. xTmp > 0)
+            nSize  := xTmp
+            lInSX3 := .T.
+        endif
+        xTmp := GetSX3Cache(cField,"X3_DECIMAL")
+        if (ValType(xTmp) == "N" .and. xTmp >= 0)
+            nDecimal := xTmp
+        endif
+        xTmp := GetSX3Cache(cField,"X3_TITULO")
+        if (ValType(xTmp) == "C" .and. !Empty(AllTrim(xTmp)) .and. Empty(cTitle))
+            cTitle := AllTrim(xTmp)
+        endif
+        xTmp := GetSX3Cache(cField,"X3_DESCRIC")
+        if (ValType(xTmp) == "C" .and. !Empty(AllTrim(xTmp)) .and. Empty(cHelp))
+            cHelp := AllTrim(xTmp)
+        endif
+        xTmp := GetSX3Cache(cField,"X3_PICTURE")
+        if (ValType(xTmp) == "C" .and. !Empty(AllTrim(xTmp)))
+            cPic := AllTrim(xTmp)
+        endif
+        xTmp := GetSX3Cache(cField,"X3_F3")
+        if (ValType(xTmp) == "C" .and. !Empty(AllTrim(xTmp)) .and. Empty(cLookUp))
+            cLookUp := AllTrim(xTmp)
+        endif
+        xTmp := GetSX3Cache(cField,"X3_VALID")
+        if (ValType(xTmp) == "C" .and. !Empty(AllTrim(xTmp)))
+            cValid := AllTrim(xTmp)
+        endif
+        xTmp := GetSX3Cache(cField,"X3_VLDUSER")
+        if (ValType(xTmp) == "C" .and. !Empty(AllTrim(xTmp)))
+            cVldUser := AllTrim(xTmp)
+        endif
+        xTmp := GetSX3Cache(cField,"X3_WHEN")
+        if (ValType(xTmp) == "C" .and. !Empty(AllTrim(xTmp)))
+            cWhen := AllTrim(xTmp)
+        endif
+        if (lInSX3)
+            lObrig := X3Obrigat(cField)
+        endif
+    catch oError
+        FreeObj(@oError)
+    endtry
+
+    if (Empty(cHelp))
+        cHelp := if(!Empty(cDesc),cDesc,"Ajuda nao cadastrada para o campo " + cField + ".")
+    endif
+
+    cSummary := "Tipo " + cType + " Tamanho " + AllTrim(Str(nSize)) + " Decimais " + AllTrim(Str(nDecimal)) + " Uso " + if(lObrig,"Obrig","Livre")
+    if (Empty(cValid))
+        cValidFunc := "Funcao: Este campo nao possui um criterio explicito de validacao."
+    else
+        cValidFunc := "Funcao: " + cValid
+    endif
+
+    // 4. Descricoes oficiais das funcoes de validacao (SIGAHLP.PRW -> GetValidSX3)
+    aTokens := {"EXISTCHAV","EXISTCPO","TEXTO","PERTENCE","ENTRE","CGC","NAOVAZIO","VAZIO","NEGATIVO","POSITIVO"}
+    aMen    := { ;
+        "Bloqueia cadastramento de itens com o mesmo codigo", ;
+        "Verifica se um codigo existe em um arquivo selecionado", ;
+        "Bloqueia textos que comecem por espaco ou que tenham intervalos de mais de um espaco entre palavras", ;
+        "Verifica se o conteudo da variavel digitada pertence a uma tabela", ;
+        "Verifica se a variavel digitada esta entre dois limitadores", ;
+        "Aplica a formula de validacao do CGC", ;
+        "Bloqueia a entrada de campos vazios", ;
+        "Permite a passagem de campos vazios", ;
+        "Bloqueia a entrada de valores menores que zero", ;
+        "Permite apenas valores maiores ou iguais a zero" ;
+    }
+    cUpVld      := Upper(cValid + " " + cVldUser)
+    cUpVldNoNao := StrTran(cUpVld,"NAOVAZIO","")
+    for nI := 1 to Len(aTokens)
+        if ((aTokens[nI] == "VAZIO" .and. At("VAZIO",cUpVldNoNao) > 0) .or. (aTokens[nI] != "VAZIO" .and. At(aTokens[nI],cUpVld) > 0))
+            if (!Empty(cValidDesc))
+                cValidDesc += " e "
+            endif
+            cValidDesc += aMen[nI]
+        endif
+    next nI
+    if (!Empty(cValidDesc))
+        cValidDesc += "."
+    endif
+    FWFreeArray(@aTokens)
+    FWFreeArray(@aMen)
+
+    jResp["ok"]        := .T.
+    jResp["field"]     := cField
+    jResp["title"]     := cTitle
+    jResp["help"]      := cHelp
+    jResp["solution"]  := cSoluc
+    jResp["summary"]   := cSummary
+    jResp["valid"]     := cValid
+    jResp["validFunc"] := cValidFunc
+    jResp["vldUser"]   := cVldUser
+    jResp["when"]      := cWhen
+    jResp["picture"]   := cPic
+    jResp["lookup"]    := cLookUp
+    jResp["validDesc"] := cValidDesc
+    jResp["inSX3"]     := lInSX3
+return(jResp)
