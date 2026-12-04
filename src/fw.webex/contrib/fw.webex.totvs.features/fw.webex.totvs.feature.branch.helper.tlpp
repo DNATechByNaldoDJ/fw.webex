@@ -1,0 +1,539 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExBranchHelper
+Utilitario seguro para gestao de usuario ativo, filiais autorizadas (SM0 / PswRet /
+FWLoadSM0 / FWAllFilial), troca segura de filial corrente (RPCSetEmpFil +
+FWSM0Util():setSM0PositionBycFilAnt) e construcao de arvore hierarquica de filiais
+(WebExTree) integrada ao WebExFormBrowse.
+*/
+
+#include "fw.webex.totvs.features.th"
+
+namespace FWWebEx
+
+class WebExBranchHelper
+
+    static method GetUserID() as character
+    static method GetSM0LayoutLevel(cGrpEmp as character,cFil as character) as json
+    static method GetUserAllowedBranches(cGrpEmp as character,cUserID as character) as array
+    static method HasBranchAccess(cFilTarget as character,cGrpEmp as character,cUserID as character) as logical
+    static method ChangeFilAnt(cFilTarget as character,lCheckAccess as logical,lChangeOK as logical) as character
+    static method GetSQLBranchFilter(cTable as character,cSqlAlias as character) as character
+    static method BuildBranchTree(cTreeID as character,cBrowseID as character,bOnBranchChange as codeblock,cTitle as character,cGrpEmp as character) as object
+
+endclass
+
+static method GetUserID() class WebExBranchHelper
+    local cUserID := "" as character
+    local oError  as object
+
+    if (FindFunction("RetCodUsr"))
+        try
+            cUserID := AllTrim(cValToChar(RetCodUsr()))
+        catch oError
+            cUserID := ""
+            FreeObj(@oError)
+        endtry
+    endif
+
+    if (Empty(cUserID) .and. Type("__cUserID") == "C")
+        cUserID := AllTrim(__cUserID)
+    endif
+
+    if (Empty(cUserID) .and. Type("oApp") == "O" .and. AttIsMemberOf(oApp,"cUserID",.T.))
+        cUserID := AllTrim(cValToChar(oApp:cUserID))
+    endif
+return(cUserID)
+
+static method GetSM0LayoutLevel(cGrpEmp,cFil) class WebExBranchHelper
+    local aSM0Data as array
+    local cFilRef  as character
+    local cGrpRef  as character
+    local cLevel   := "" as character
+    local jLevel   := JSONObject():New() as json
+    local oError   as object
+
+    paramtype 1 var cGrpEmp as character optional default ""
+    paramtype 2 var cFil    as character optional default ""
+
+    cGrpRef := AllTrim(if(Empty(cGrpEmp),if(Type("cEmpAnt") == "C",cEmpAnt,""),cGrpEmp))
+    cFilRef := AllTrim(if(Empty(cFil),if(Type("cFilAnt") == "C",cFilAnt,""),cFil))
+
+    jLevel["lHasCompany"] := .F.
+    jLevel["lHasUnit"]    := .F.
+    jLevel["lHasBranch"]  := .T.
+    jLevel["layout"]      := ""
+
+    if (!Empty(cGrpRef) .and. FindClass("FWSM0Util"))
+        try
+            aSM0Data := FWSM0Util():GetSM0Data(cGrpRef,cFilRef,{"M0_LEIAUTE"})
+            if (ValType(aSM0Data) == "A" .and. Len(aSM0Data) > 0 .and. Len(aSM0Data[1]) >= 2)
+                cLevel := Upper(AllTrim(cValToChar(aSM0Data[1][2])))
+                jLevel["lHasCompany"] := ("E" $ cLevel)
+                jLevel["lHasUnit"]    := ("U" $ cLevel)
+                jLevel["lHasBranch"]  := ("F" $ cLevel)
+                jLevel["layout"]      := cLevel
+            endif
+            FWFreeArray(@aSM0Data)
+        catch oError
+            FreeObj(@oError)
+        endtry
+    endif
+return(jLevel)
+
+static method GetUserAllowedBranches(cGrpEmp,cUserID) class WebExBranchHelper
+    local aAllFil   as array
+    local aEmpFil   := {"@@@@"} as array
+    local aOut      := Array(0) as array
+    local aSM0      as array
+    local aUser     as array
+    local cCurFil   := if(Type("cFilAnt") == "C",AllTrim(cFilAnt),"") as character
+    local cCode     as character
+    local cGrp      as character
+    local cUsr      as character
+    local jItem     as json
+    local jLevel    as json
+    local lCheckPsw := .F. as logical
+    local lEmpOk    as logical
+    local lUserOk   as logical
+    local nI        as numeric
+    local nU        as numeric
+    local oError    as object
+
+    paramtype 1 var cGrpEmp as character optional default ""
+    paramtype 2 var cUserID as character optional default ""
+
+    cGrp := AllTrim(if(Empty(cGrpEmp),if(Type("cEmpAnt") == "C",cEmpAnt,""),cGrpEmp))
+    cUsr := AllTrim(if(Empty(cUserID),WebExBranchHelper():GetUserID(),cUserID))
+
+    // Validacao explicita de acessos de filiais do usuario via PswSeek/PswRet (padrao FWFilial.PRW)
+    if (!Empty(cUsr) .and. cUsr != "000000" .and. FindFunction("PswOrder") .and. FindFunction("PswSeek") .and. FindFunction("PswRet"))
+        try
+            PswOrder(1)
+            if (PswSeek(cUsr))
+                aUser := PswRet(0,.F.)
+                if (ValType(aUser) == "A" .and. Len(aUser) >= 2)
+                    lCheckPsw := .T.
+                    if (Len(aUser[2]) >= 11 .and. ValType(aUser[2][11]) == "L" .and. aUser[2][11])
+                        aEmpFil := Array(0)
+                        if (Len(aUser[1]) >= 10 .and. ValType(aUser[1][10]) == "A")
+                            for nU := 1 to Len(aUser[1][10])
+                                if (PswSeek(aUser[1][10][nU],.F.))
+                                    aEmpFil := PswRet(0,.F.)[1][11]
+                                    exit
+                                endif
+                            next nU
+                        endif
+                    elseif (Len(aUser[2]) >= 6 .and. ValType(aUser[2][6]) == "A")
+                        aEmpFil := aUser[2][6]
+                    endif
+                endif
+            endif
+        catch oError
+            lCheckPsw := .F.
+            FreeObj(@oError)
+        endtry
+    endif
+
+    // Fonte primaria oficial: FWLoadSM0() (retorna SM0_GRPEMP=1, SM0_CODFIL=2, SM0_EMPRESA=3,
+    // SM0_UNIDNEG=4, SM0_FILIAL=5, SM0_NOME=6, SM0_NOMRED=7, SM0_EMPOK=10, SM0_USEROK=11, SM0_RECNO=12)
+    if (FindFunction("FWLoadSM0"))
+        try
+            aSM0 := FWLoadSM0(.T.)
+            if (ValType(aSM0) == "A")
+                for nI := 1 to Len(aSM0)
+                    if (ValType(aSM0[nI]) != "A" .or. Len(aSM0[nI]) < 12)
+                        loop
+                    endif
+                    if (!Empty(cGrp) .and. AllTrim(cValToChar(aSM0[nI][1])) != cGrp)
+                        loop
+                    endif
+                    lEmpOk  := (ValType(aSM0[nI][10]) == "L" .and. aSM0[nI][10])
+                    lUserOk := (ValType(aSM0[nI][11]) == "L" .and. aSM0[nI][11])
+                    if (!lEmpOk .or. !lUserOk)
+                        loop
+                    endif
+
+                    cCode := AllTrim(cValToChar(aSM0[nI][2]))
+                    if (lCheckPsw)
+                        if (aScan(aEmpFil,{|cX| AllTrim(cX) == "@@@@" .or. AllTrim(cX) == cGrp + cCode .or. cX == cGrp + aSM0[nI][2] }) == 0)
+                            loop
+                        endif
+                    endif
+
+                    jItem := JSONObject():New()
+                    jItem["group"]       := AllTrim(cValToChar(aSM0[nI][1]))
+                    jItem["code"]        := aSM0[nI][2]
+                    jItem["codeTrim"]    := cCode
+                    jItem["company"]     := AllTrim(cValToChar(aSM0[nI][3]))
+                    jItem["unit"]        := AllTrim(cValToChar(aSM0[nI][4]))
+                    jItem["branch"]      := AllTrim(cValToChar(aSM0[nI][5]))
+                    jItem["companyName"] := AllTrim(cValToChar(aSM0[nI][6]))
+                    jItem["name"]        := AllTrim(cValToChar(aSM0[nI][7]))
+                    jItem["recno"]       := aSM0[nI][12]
+                    jItem["isCurrent"]   := (Upper(cCode) == Upper(cCurFil))
+                    aAdd(aOut,jItem)
+                next nI
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            FreeObj(@oError)
+        endtry
+    endif
+
+    // Fallback via FWAllFilial + SM0LayoutLevelType (padrao Example 064)
+    if (Len(aOut) == 0 .and. FindFunction("FWAllFilial"))
+        try
+            jLevel  := WebExBranchHelper():GetSM0LayoutLevel(cGrp,cCurFil)
+            aAllFil := FWAllFilial(Nil,Nil,cGrp,!(jLevel["lHasCompany"] .or. jLevel["lHasUnit"]))
+            FreeObj(@jLevel)
+            if (ValType(aAllFil) == "A")
+                for nI := 1 to Len(aAllFil)
+                    cCode := AllTrim(cValToChar(aAllFil[nI]))
+                    if (Empty(cCode) .or. (Chr(0) $ cCode))
+                        loop
+                    endif
+                    if (lCheckPsw)
+                        if (aScan(aEmpFil,{|cX| AllTrim(cX) == "@@@@" .or. AllTrim(cX) == cGrp + cCode }) == 0)
+                            loop
+                        endif
+                    endif
+                    jItem := JSONObject():New()
+                    jItem["group"]       := cGrp
+                    jItem["code"]        := aAllFil[nI]
+                    jItem["codeTrim"]    := cCode
+                    jItem["company"]     := ""
+                    jItem["unit"]        := ""
+                    jItem["branch"]      := cCode
+                    jItem["companyName"] := "Grupo " + cGrp
+                    jItem["name"]        := "Filial " + cCode
+                    jItem["recno"]       := 0
+                    jItem["isCurrent"]   := (Upper(cCode) == Upper(cCurFil))
+                    aAdd(aOut,jItem)
+                next nI
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            FreeObj(@oError)
+        endtry
+    endif
+return(aOut)
+
+static method HasBranchAccess(cFilTarget,cGrpEmp,cUserID) class WebExBranchHelper
+    local aBranches as array
+    local cTarget   := Upper(AllTrim(cFilTarget)) as character
+    local lAllowed  := .F. as logical
+    local nI        as numeric
+
+    paramtype 1 var cFilTarget as character
+    paramtype 2 var cGrpEmp    as character optional default ""
+    paramtype 3 var cUserID    as character optional default ""
+
+    if (Empty(cTarget))
+        return(.F.)
+    endif
+
+    aBranches := WebExBranchHelper():GetUserAllowedBranches(cGrpEmp,cUserID)
+    for nI := 1 to Len(aBranches)
+        if (Upper(AllTrim(aBranches[nI]["codeTrim"])) == cTarget)
+            lAllowed := .T.
+            exit
+        endif
+    next nI
+    FWFreeArray(@aBranches)
+return(lAllowed)
+
+static method ChangeFilAnt(cFilTarget,lCheckAccess,lChangeOK) class WebExBranchHelper
+    local cEmpFilSYS    as character
+    local cEmpFilTarget as character
+    local cLastFilAnt   := "__NOT_DEFINED__" as character
+    local cNormTarget   as character
+    local lHasEmpAnt    := (Type("cEmpAnt") == "C") as logical
+    local lHasFilAnt    := (Type("cFilAnt") == "C") as logical
+    local oError        as object
+
+    paramtype 1 var cFilTarget   as character
+    paramtype 2 var lCheckAccess as logical optional default .T.
+    paramtype 3 var lChangeOK    as logical optional default .F.
+
+    lChangeOK := .F.
+
+    if (!lHasEmpAnt .or. !lHasFilAnt)
+        return(cLastFilAnt)
+    endif
+
+    cLastFilAnt := cFilAnt
+    cNormTarget := AllTrim(cFilTarget)
+    if (Empty(cNormTarget))
+        return(cLastFilAnt)
+    endif
+
+    if (lCheckAccess .and. !WebExBranchHelper():HasBranchAccess(cNormTarget,cEmpAnt))
+        return(cLastFilAnt)
+    endif
+
+    // Preserva o tamanho oficial de cFilAnt (PadR) evitando truncamento ou espacos divergentes
+    if (Len(cFilTarget) < Len(cFilAnt))
+        cFilTarget := PadR(cNormTarget,Len(cFilAnt))
+    endif
+
+    cEmpFilSYS    := (cEmpAnt + AllTrim(cFilAnt))
+    cEmpFilTarget := (cEmpAnt + cNormTarget)
+
+    try
+        if (cEmpFilTarget != cEmpFilSYS)
+            if (FindFunction("RPCSetEmpFil"))
+                RPCSetEmpFil(cEmpAnt,cFilTarget)
+            else
+                cFilAnt := cFilTarget
+            endif
+        endif
+
+        if (Select("SM0") > 0)
+            cEmpFilSYS := SM0->(AllTrim(M0_CODIGO) + AllTrim(M0_CODFIL))
+            if (cEmpFilSYS != AllTrim(cEmpAnt) + cNormTarget .and. FindClass("FWSM0Util"))
+                FWSM0Util():setSM0PositionBycFilAnt()
+            endif
+        endif
+
+        lChangeOK := (Upper(AllTrim(cFilAnt)) == Upper(cNormTarget))
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        lChangeOK := .F.
+        FreeObj(@oError)
+    endtry
+return(cLastFilAnt)
+
+static method GetSQLBranchFilter(cTable,cSqlAlias) class WebExBranchHelper
+    local aBranches  as array
+    local cAlias     := Upper(AllTrim(cTable)) as character
+    local cFilField  := "" as character
+    local cFilter    := "" as character
+    local cInList    := "" as character
+    local cPrefix    := Upper(AllTrim(cSqlAlias)) as character
+    local cQualField as character
+    local lHasField  := .T. as logical
+    local nI         as numeric
+    local oError     as object
+
+    paramtype 1 var cTable    as character
+    paramtype 2 var cSqlAlias as character optional default ""
+
+    if (Empty(cAlias))
+        return("")
+    endif
+
+    if (FindFunction("PrefixoCpo"))
+        cFilField := Upper(AllTrim(PrefixoCpo(cAlias))) + "_FILIAL"
+    else
+        cFilField := if(Left(cAlias,1) == "S" .and. Len(cAlias) == 3,SubStr(cAlias,2,2),cAlias) + "_FILIAL"
+    endif
+
+    if (Select(cAlias) > 0)
+        lHasField := ((cAlias)->(FieldPos(cFilField)) > 0)
+    endif
+    if (!lHasField)
+        return("")
+    endif
+
+    cQualField := if(!Empty(cPrefix),cPrefix + "." + cFilField,cFilField)
+
+    // Seguranca padrao TOTVS: FWSQLUsrFilial(cTable)
+    if (FindFunction("FWSQLUsrFilial"))
+        try
+            cFilter := AllTrim(cValToChar(FWSQLUsrFilial(cAlias)))
+        catch oError
+            cFilter := ""
+            FreeObj(@oError)
+        endtry
+    endif
+
+    if (!Empty(cFilter))
+        if (!Empty(cPrefix) .and. At(cPrefix + ".",Upper(cFilter)) == 0 .and. At(cFilField,Upper(cFilter)) > 0)
+            cFilter := StrTran(cFilter,cFilField,cQualField)
+        endif
+        return(cFilter)
+    endif
+
+    // Fallback seguro quando FWSQLUsrFilial nao estiver disponivel: monta IN(...) com filiais autorizadas
+    aBranches := WebExBranchHelper():GetUserAllowedBranches()
+    for nI := 1 to Len(aBranches)
+        if (!Empty(cInList))
+            cInList += ","
+        endif
+        cInList += "'" + StrTran(AllTrim(aBranches[nI]["code"]),"'","''") + "'"
+    next nI
+    FWFreeArray(@aBranches)
+
+    if (!Empty(cInList))
+        cFilter := cQualField + " IN (" + cInList + ")"
+    endif
+return(cFilter)
+
+static method BuildBranchTree(cTreeID,cBrowseID,bOnBranchChange,cTitle,cGrpEmp) class WebExBranchHelper
+    local aBranches as array
+    local cCargo    as character
+    local cComp     as character
+    local cCurCargo := "" as character
+    local cGrp      as character
+    local cLastComp := "__INIT__" as character
+    local cLastUnit := "__INIT__" as character
+    local cLabel    as character
+    local cUnit     as character
+    local jBr       as json
+    local lHasComp  := .F. as logical
+    local lHasUnit  := .F. as logical
+    local lOpenComp := .F. as logical
+    local lOpenUnit := .F. as logical
+    local nI        as numeric
+    local oTree     as object
+
+    paramtype 1 var cTreeID         as character
+    paramtype 2 var cBrowseID       as character optional default ""
+    paramtype 3 var bOnBranchChange as block     optional
+    paramtype 4 var cTitle          as character optional default "Filiais"
+    paramtype 5 var cGrpEmp         as character optional default ""
+
+    cGrp      := AllTrim(if(Empty(cGrpEmp),if(Type("cEmpAnt") == "C",cEmpAnt,""),cGrpEmp))
+    aBranches := WebExBranchHelper():GetUserAllowedBranches(cGrp)
+
+    for nI := 1 to Len(aBranches)
+        if (!Empty(aBranches[nI]["company"]))
+            lHasComp := .T.
+        endif
+        if (!Empty(aBranches[nI]["unit"]))
+            lHasUnit := .T.
+        endif
+    next nI
+
+    oTree := WebExTree():New(cTitle,.T.)
+    oTree:SetFixedID(cTreeID)
+    oTree:SetFeedbackMode("NONE")
+
+    oTree:AddTree("Grupo " + cGrp + " (" + cValToChar(Len(aBranches)) + ")",.T.,"BR_AZUL","BR_AZUL","GRP:" + cGrp)
+
+    for nI := 1 to Len(aBranches)
+        jBr   := aBranches[nI]
+        cComp := jBr["company"]
+        cUnit := jBr["unit"]
+
+        if (lHasComp .and. cComp != cLastComp)
+            if (lOpenUnit)
+                oTree:EndTree()
+                lOpenUnit := .F.
+                cLastUnit := "__INIT__"
+            endif
+            if (lOpenComp)
+                oTree:EndTree()
+            endif
+            oTree:AddTree("Empresa " + if(Empty(cComp),"Padrao",cComp),.T.,"BR_LARANJA","BR_LARANJA","EMP:" + cComp)
+            lOpenComp := .T.
+            cLastComp := cComp
+        endif
+
+        if (lHasUnit .and. cUnit != cLastUnit)
+            if (lOpenUnit)
+                oTree:EndTree()
+            endif
+            oTree:AddTree("Unidade " + if(Empty(cUnit),"Padrao",cUnit),.T.,"BR_AMARELO","BR_AMARELO","UNI:" + cComp + "_" + cUnit)
+            lOpenUnit := .T.
+            cLastUnit := cUnit
+        endif
+
+        cCargo := "FIL:" + jBr["codeTrim"]
+        cLabel := jBr["codeTrim"] + if(!Empty(jBr["name"])," - " + jBr["name"],"")
+        if (jBr["isCurrent"])
+            cCurCargo := cCargo
+        endif
+
+        oTree:AddTreeItem(cLabel,if(jBr["isCurrent"],"BR_VERDE","BR_CINZA"),cCargo,Nil,if(jBr["isCurrent"],"Ativa",""))
+    next nI
+
+    if (lOpenUnit)
+        oTree:EndTree()
+    endif
+    if (lOpenComp)
+        oTree:EndTree()
+    endif
+    oTree:EndTree()
+
+    if (!Empty(cCurCargo))
+        oTree:TreeSeek(cCurCargo)
+    endif
+
+    oTree:SetOnChange({|oT,cSelCargo,jNode| __OnBrTree(cSelCargo,jNode,cBrowseID,bOnBranchChange) })
+
+    FWFreeArray(@aBranches)
+return(oTree)
+
+static function __OnBrTree(cSelCargo as character,jNode as json,cBrowseID as character,bOnBranchChange as codeblock) as json
+    local cFilCode  := "" as character
+    local jRes      := JSONObject():New() as json
+    local lChanged  := .F. as logical
+    local oError    as object
+
+    if (Left(cSelCargo,4) == "GRP:")
+        if (ValType(bOnBranchChange) == "B")
+            try
+                Eval(bOnBranchChange,"*",jNode)
+            catch oError
+                WebExBrowseDispatcher():LogError(ProcName(0),oError)
+                jRes["ok"]           := .F.
+                jRes["feedbackType"] := "danger"
+                jRes["message"]      := "Erro ao carregar filiais autorizadas: " + oError:Description
+                FreeObj(@oError)
+                return(jRes)
+            endtry
+        endif
+        jRes["ok"]           := .T.
+        jRes["feedbackType"] := "info"
+        jRes["message"]      := "Exibindo todas as filiais autorizadas do Grupo " + AllTrim(SubStr(cSelCargo,5)) + " (FWSQLUsrFilial)."
+        jRes["activeBranch"] := "*"
+        if (!Empty(cBrowseID))
+            jRes["reloadTargets"] := {cBrowseID}
+        endif
+        return(jRes)
+    endif
+
+    if (Left(cSelCargo,4) != "FIL:")
+        jRes["ok"] := .T.
+        return(jRes)
+    endif
+
+    cFilCode := AllTrim(SubStr(cSelCargo,5))
+    WebExBranchHelper():ChangeFilAnt(cFilCode,.T.,@lChanged)
+    if (!lChanged)
+        jRes["ok"]           := .F.
+        jRes["feedbackType"] := "warning"
+        jRes["message"]      := "Usuario sem permissao para acessar a filial " + cFilCode + "."
+        return(jRes)
+    endif
+
+    if (ValType(bOnBranchChange) == "B")
+        try
+            Eval(bOnBranchChange,cFilCode,jNode)
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            jRes["ok"]           := .F.
+            jRes["feedbackType"] := "danger"
+            jRes["message"]      := "Erro ao recarregar dados para a filial " + cFilCode + ": " + oError:Description
+            FreeObj(@oError)
+            return(jRes)
+        endtry
+    endif
+
+    jRes["ok"]           := .T.
+    jRes["feedbackType"] := "info"
+    jRes["message"]      := "Filial ativa alterada para: " + cFilCode
+    jRes["activeBranch"] := cFilCode
+    if (!Empty(cBrowseID))
+        jRes["reloadTargets"] := {cBrowseID}
+    endif
+return(jRes)

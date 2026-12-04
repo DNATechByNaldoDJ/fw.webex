@@ -34,6 +34,7 @@ class WebExBrowse from WebExControl
 
     public data bCellEdit      as codeblock
     public data lReadOnly      as logical
+    public data lLegendFilter  as logical
     public data lServerSide    as logical
 
     public data nOrder         as numeric
@@ -88,6 +89,7 @@ class WebExBrowse from WebExControl
     public method SetPageLength(nPageLength as numeric) as object
     public method SetFeedbackMode(cMode as character) as object
     public method SetToastOptions(cPosition as character,nDurationMs as numeric,lEnabled as logical) as object
+    public method SetLegendFilter(lEnabled as logical) as object
     public method GetFeedbackMode() as character
 
     public method At() as variant
@@ -132,6 +134,7 @@ method New(cDescription) class WebExBrowse
     ::cQuery         := ""
 
     ::lReadOnly      := .F.
+    ::lLegendFilter  := .T.
     ::lServerSide    := .T.
     ::nOrder         := 1
     ::nPageLength    := 10
@@ -283,6 +286,11 @@ method AddColumn(xColumn) class WebExBrowse
     aAdd(::aColumns,oCol)
 return(oCol)
 
+method SetLegendFilter(lEnabled) class WebExBrowse
+    paramtype 1 var lEnabled as logical optional default .T.
+    ::lLegendFilter := lEnabled
+return(self)
+
 method AddLegend(xCondition,cColor,cTitle,cGroupID,cGroupTitle) class WebExBrowse
     local cClr as character
     paramtype 1 var xCondition  as block,character
@@ -294,6 +302,9 @@ method AddLegend(xCondition,cColor,cTitle,cGroupID,cGroupTitle) class WebExBrows
     aAdd(::aLegends,{xCondition,cClr,cTitle,Upper(AllTrim(cGroupID)),cGroupTitle})
     if (ValType(::oLegend) == "O")
         ::oLegend:Add(xCondition,cColor,cTitle,cGroupID,cGroupTitle)
+    endif
+    if (ValType(::oFilter) != "O")
+        ::oFilter := WebExBrowseFilter():New()
     endif
 return(self)
 
@@ -715,39 +726,63 @@ method HandleActionRequest(jRequest) class WebExBrowse
 return(jResult)
 
 method HandleFilterRequest(jRequest) class WebExBrowse
-    local jResult := JSONObject():New() as json
-    local lClear := .F. as logical
+    local aLegEntries := Array(0) as array
+    local aLegReq     as array
+    local cLegTitle   as character
+    local jResult     := JSONObject():New() as json
+    local lClear      := .F. as logical
+    local lLegendOnly := .F. as logical
+    local nI          as numeric
+    local nIdx        as numeric
 
     paramtype 1 var jRequest as json
 
     if (ValType(::oFilter) != "O")
-        jResult["ok"]      := .F.
-        jResult["error"]   := "Filtro nao habilitado neste browse."
-        jResult["active"]  := .F.
-        jResult["summary"] := ""
+        jResult["ok"]            := .F.
+        jResult["error"]         := "Filtro nao habilitado neste browse."
+        jResult["active"]        := .F.
+        jResult["summary"]       := ""
+        jResult["activeLegends"] := Array(0)
         return(jResult)
     endif
 
     if (jRequest:HasProperty("clear") .and. ValType(jRequest["clear"]) == "L")
         lClear := jRequest["clear"]
     endif
+    if (jRequest:HasProperty("legendOnly") .and. ValType(jRequest["legendOnly"]) == "L")
+        lLegendOnly := jRequest["legendOnly"]
+    endif
 
     if (lClear)
         ::oFilter:ClearFilters()
     else
-        if (jRequest:HasProperty("activeIds") .and. ValType(jRequest["activeIds"]) == "A")
-            ::oFilter:SetActiveFilters(jRequest["activeIds"])
+        if (jRequest:HasProperty("legendIndices") .and. ValType(jRequest["legendIndices"]) == "A")
+            aLegReq := jRequest["legendIndices"]
+            for nI := 1 to Len(aLegReq)
+                nIdx := Val(cValToChar(aLegReq[nI]))
+                if (nIdx >= 1 .and. nIdx <= Len(::aLegends))
+                    cLegTitle := if(!Empty(::aLegends[nIdx][3]),::aLegends[nIdx][3],::aLegends[nIdx][2])
+                    aAdd(aLegEntries,{nIdx,cLegTitle,::aLegends[nIdx][1]})
+                endif
+            next nI
+            ::oFilter:SetLegendFilters(aLegEntries)
         endif
-        if (jRequest:HasProperty("dynamic") .and. ValType(jRequest["dynamic"]) == "J")
-            ::oFilter:SetDynamicFilter(jRequest["dynamic"])
-        else
-            ::oFilter:SetDynamicFilter(NIL)
+        if (!lLegendOnly)
+            if (jRequest:HasProperty("activeIds") .and. ValType(jRequest["activeIds"]) == "A")
+                ::oFilter:SetActiveFilters(jRequest["activeIds"])
+            endif
+            if (jRequest:HasProperty("dynamic") .and. ValType(jRequest["dynamic"]) == "J")
+                ::oFilter:SetDynamicFilter(jRequest["dynamic"])
+            else
+                ::oFilter:SetDynamicFilter(NIL)
+            endif
         endif
     endif
 
-    jResult["ok"]      := .T.
-    jResult["active"]  := ::oFilter:HasActiveFilter()
-    jResult["summary"] := ::oFilter:GetActiveSummary()
+    jResult["ok"]            := .T.
+    jResult["active"]        := ::oFilter:HasActiveFilter()
+    jResult["summary"]       := ::oFilter:GetActiveSummary()
+    jResult["activeLegends"] := ::oFilter:GetActiveLegendIndices()
 
 return(jResult)
 
@@ -803,12 +838,18 @@ return(jResult)
 method __BuildDataTableConfig() class WebExBrowse
     local aFields := Array(0) as array
     local aLegGroups as array
+    local cColFld as character
+    local cColPic as character
     local jCol as json
     local jFields := JSONObject():New() as json
+    local nCellMax as numeric
+    local nCellSize as numeric
     local nCol as numeric
     local nCols as numeric
     local nG as numeric
     local oCol as object
+    local oError as object
+    local xSX3 as variant
 
     if (!Empty(::aLegends))
         aLegGroups := if(ValType(::oLegend) == "O",::oLegend:GetGroups(),Array(0))
@@ -843,7 +884,21 @@ method __BuildDataTableConfig() class WebExBrowse
         oCol := ::aColumns[nCol]
         jCol := oCol:ToDataTableColumn("col_" + AllTrim(cValToChar(nCol)))
         if (oCol:GetEdit())
-            jCol["bRender"] := &( "{|| 'function(data,type,row){ return window.FWWebEx.Browse.renderEditableCell(' + chr(39) + '" + ::GetFixedID() + "' + chr(39) + ', row.__key, ' + chr(39) + '" + if(Empty(oCol:GetField()),"col_" + AllTrim(cValToChar(nCol)),oCol:GetField()) + "' + chr(39) + ', ' + chr(39) + '" + oCol:GetType() + "' + chr(39) + ', ' + chr(39) + '" + StrTran(if(ValType(oCol:GetPicture())=="C",oCol:GetPicture(),""),"'","") + "' + chr(39) + ', ' + chr(39) + '" + oCol:GetLookUp() + "' + chr(39) + ', data); }' }" )
+            cColFld   := if(Empty(oCol:GetField()),"col_" + AllTrim(cValToChar(nCol)),oCol:GetField())
+            cColPic   := StrTran(if(ValType(oCol:GetPicture()) == "C",oCol:GetPicture(),""),"'","")
+            nCellSize := oCol:GetSize()
+            if (!Empty(oCol:GetField()) .and. Upper(AllTrim(oCol:GetType())) $ "CN")
+                try
+                    xSX3 := GetSX3Cache(Upper(AllTrim(oCol:GetField())),"X3_TAMANHO")
+                    if (ValType(xSX3) == "N" .and. xSX3 > 0)
+                        nCellSize := xSX3
+                    endif
+                catch oError
+                    FreeObj(@oError)
+                endtry
+            endif
+            nCellMax := WebExFormView():CalcInputMaxLen(oCol:GetType(),cColPic,nCellSize)
+            jCol["bRender"] := &( "{|| 'function(data,type,row){ return window.FWWebEx.Browse.renderEditableCell(' + chr(39) + '" + ::GetFixedID() + "' + chr(39) + ', row.__key, ' + chr(39) + '" + cColFld + "' + chr(39) + ', ' + chr(39) + '" + oCol:GetType() + "' + chr(39) + ', ' + chr(39) + '" + cColPic + "' + chr(39) + ', ' + chr(39) + '" + oCol:GetLookUp() + "' + chr(39) + ', data, " + AllTrim(Str(nCellMax)) + "); }' }" )
         endif
         aAdd(aFields,jCol)
     next nCol
@@ -1002,7 +1057,7 @@ method __RuntimeScript() class WebExBrowse
         return '';
     }
 
-    function renderEditableCell(browseId, rowKey, fieldName, colType, picture, lookupCode, val) {
+    function renderEditableCell(browseId, rowKey, fieldName, colType, picture, lookupCode, val, maxLen) {
         const keyStr = String(rowKey == null ? '' : rowKey);
         const safeKey = escapeHtml(keyStr);
         const safeField = escapeHtml(String(fieldName || ''));
@@ -1026,7 +1081,9 @@ method __RuntimeScript() class WebExBrowse
             (formHost && (Number(formHost.__fwwebexFvOp) === 1 || Number(formHost.__fwwebexFvOp) === 5));
         const roAttr = isLocked ? ' readonly="readonly" disabled="disabled"' : '';
         const lkpAttr = safeLkp ? (' data-fwwebex-lookup="' + safeLkp + '"') : '';
-        const inputHtml = '<input id="' + inputId + '" type="' + inputType + '" autocomplete="off" spellcheck="false" data-lpignore="true" data-form-type="other" class="form-control form-control-sm fwwebex-grid-input' + extraCls + '" value="' + escapeHtml(strVal) + '" data-fwwebex-grid-edit="true" data-browse="' + escapeHtml(String(browseId || '')) + '" data-key="' + safeKey + '" data-field="' + safeField + '" data-type="' + safeType + '" data-picture="' + safePic + '"' + lkpAttr + roAttr + ' />';
+        const maxLenNum = Number(maxLen) > 0 ? Math.floor(Number(maxLen)) : 0;
+        const maxLenAttr = (maxLenNum > 0 && inputType === 'text') ? (' maxlength="' + maxLenNum + '"') : '';
+        const inputHtml = '<input id="' + inputId + '" type="' + inputType + '" autocomplete="off" spellcheck="false" data-lpignore="true" data-form-type="other" class="form-control form-control-sm fwwebex-grid-input' + extraCls + '" value="' + escapeHtml(strVal) + '" data-fwwebex-grid-edit="true" data-browse="' + escapeHtml(String(browseId || '')) + '" data-key="' + safeKey + '" data-field="' + safeField + '" data-type="' + safeType + '" data-picture="' + safePic + '"' + lkpAttr + maxLenAttr + roAttr + ' />';
         if (safeLkp) {
             const disAttr = isLocked ? ' disabled="disabled"' : '';
             return '<div class="input-group input-group-sm fwwebex-grid-lkp-grp">' + inputHtml +
@@ -1776,6 +1833,38 @@ method __RuntimeScript() class WebExBrowse
                     applyFilterState(browseId, { clear: false, activeIds: activeIds, dynamic: dynamic }, table, badgeEl, setStatus);
                 });
             }
+            const activeLegends = new Set();
+            const syncLegendButtons = function () {
+                doc.querySelectorAll('[data-fwwebex-legend-filter="' + browseId + '"]').forEach(function (btn) {
+                    const idx = Number(btn.getAttribute('data-fwwebex-legend-idx') || 0);
+                    const isAll = (idx === 0);
+                    const isActive = isAll ? (activeLegends.size === 0) : activeLegends.has(idx);
+                    if (btn.classList) {
+                        btn.classList.toggle('btn-primary', isActive);
+                        btn.classList.toggle('active', isActive);
+                        btn.classList.toggle('btn-outline-secondary', !isActive);
+                    }
+                });
+            };
+            doc.querySelectorAll('[data-fwwebex-legend-filter="' + browseId + '"]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    const idx = Number(btn.getAttribute('data-fwwebex-legend-idx') || 0);
+                    if (idx === 0) {
+                        activeLegends.clear();
+                    } else if (activeLegends.has(idx)) {
+                        activeLegends.delete(idx);
+                    } else {
+                        activeLegends.add(idx);
+                    }
+                    syncLegendButtons();
+                    applyFilterState(browseId, {
+                        clear: false,
+                        legendOnly: true,
+                        legendIndices: Array.from(activeLegends)
+                    }, table, badgeEl, setStatus);
+                });
+            });
+
             if (clearFilterBtn) {
                 clearFilterBtn.addEventListener('click', function () {
                     doc.querySelectorAll('[data-fwwebex-browse-filter-check="' + browseId + '"]').forEach(function (chk) {
@@ -1785,6 +1874,8 @@ method __RuntimeScript() class WebExBrowse
                     const valEl = doc.querySelector('[data-fwwebex-browse-filter-value="' + browseId + '"]');
                     if (fieldEl) fieldEl.value = '';
                     if (valEl) valEl.value = '';
+                    activeLegends.clear();
+                    syncLegendButtons();
                     applyFilterState(browseId, { clear: true }, table, badgeEl, setStatus);
                 });
             }
@@ -2115,6 +2206,10 @@ method RenderHTML() class WebExBrowse
 
     oToolbar := ::__BuildToolbar()
     ::AddChild(oToolbar)
+
+    if (::lLegendFilter .and. ValType(::oLegend) == "O" .and. ::oLegend:Count() > 0)
+        ::AddChild(::oLegend:BuildFilterBar(cBrowseID))
+    endif
 
     if (::cFeedbackMode == "HEADER")
         ::AddChild(::__BuildFeedbackSlot())

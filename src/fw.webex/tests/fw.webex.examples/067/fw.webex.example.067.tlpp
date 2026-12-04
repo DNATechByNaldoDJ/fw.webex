@@ -31,10 +31,11 @@ procedure U_FWWebExExample_067()
 return
 
 static procedure FWWebExExample067Run()
+    local cFilAtiva := if(Type("cFilAnt") == "C" .and. !Empty(AllTrim(cFilAnt)),AllTrim(cFilAnt),"01") as character
     local aClientes := { ;
-        {"CLI001","DNATech Engenharia Ltda",   "contato@dnatech.com.br",    450000.00,"ATIVO"}, ;
-        {"CLI002","Metalurgica Capixaba SA",   "compras@capixaba.com.br",    82500.00,"ATIVO"}, ;
-        {"CLI003","Comercial Serra Logistica", "financeiro@serralog.com.br", 12000.00,"PENDENTE"} ;
+        {"CLI001","DNATech Engenharia Ltda",   "contato@dnatech.com.br",    450000.00,"ATIVO",   cFilAtiva}, ;
+        {"CLI002","Metalurgica Capixaba SA",   "compras@capixaba.com.br",    82500.00,"ATIVO",   cFilAtiva}, ;
+        {"CLI003","Comercial Serra Logistica", "financeiro@serralog.com.br", 12000.00,"PENDENTE",cFilAtiva} ;
     } as array
     local aPedidos := { ;
         {"PV0101","CLI001",SToD("20261118"),"APROVADO", 42500.00}, ;
@@ -82,6 +83,7 @@ static procedure FWWebExExample067Run()
         oAdapter := WebExMVCAdapter():New("")
 
         jState["clientes"]     := aClientes
+        jState["filial"]       := cFilAtiva
         jState["pedidos"]      := aPedidos
         jState["itens"]        := aItens
         jState["draftPedidos"] := Array(0)
@@ -99,6 +101,7 @@ static procedure FWWebExExample067Run()
         oBrwCli:AddLegend({|oB,aR| aR[5] == "ATIVO"    },"#198754","Ativo",    "STA","Status")
         oBrwCli:AddLegend({|oB,aR| aR[5] == "PENDENTE" },"#ffc107","Pendente", "STA","Status")
         oBrwCli:AddLegend({|oB,aR| aR[5] == "BLOQ"     },"#dc3545","Bloqueado","STA","Status")
+        oBrwCli:AddColumn({"Filial",       {|oB,aR| aR[6] },"C","",                   FWWEBEX_BROWSE_ALIGN_LEFT,  10,0})
         oBrwCli:AddColumn({"Codigo",       {|oB,aR| aR[1] },"C","@!",                 FWWEBEX_BROWSE_ALIGN_CENTER,10,0})
         oBrwCli:AddColumn({"Razao Social", {|oB,aR| aR[2] },"C","@!",                 FWWEBEX_BROWSE_ALIGN_LEFT,  32,0})
         oBrwCli:AddColumn({"E-mail",       {|oB,aR| aR[3] },"C","",                   FWWEBEX_BROWSE_ALIGN_LEFT,  28,0})
@@ -169,6 +172,7 @@ static procedure FWWebExExample067Run()
         oBrwCli:AddRowAction("Alterar",     {|oB,nK,aR| On067Open(aR[1],FWWEBEX_OP_UPDATE,jState,oFormView,oBrwPed,oBrwItm,cModID,oAdapter) },"","btn btn-sm btn-outline-primary")
         oBrwCli:AddRowAction("Excluir",     {|oB,nK,aR| On067DeleteCli(aR[1],jState,oBrwCli) },"","btn btn-sm btn-outline-danger")
         oBrwCli:SetDoubleClick({|oB,nK,aR| On067Open(aR[1],FWWEBEX_OP_UPDATE,jState,oFormView,oBrwPed,oBrwItm,cModID,oAdapter) })
+        oBrwCli:SetBranchTree(.T.,{|cFil,jNode| O67ChgFil(cFil,oBrwCli,jState) },"Filiais (SM0)")
         oBrwCli:Activate()
 
         // Modal unico XL (arrastavel e expansivel para tela cheia!)
@@ -493,7 +497,7 @@ static function On067CommitAll(jVals as json,jState as json,oBrwCli as object) a
     if (jState["op"] == FWWEBEX_OP_UPDATE)
         nPos := aScan(aClis,{|aR| aR[1] == jState["cliKey"] })
         if (nPos > 0)
-            aClis[nPos] := {cCod,cNome,cEmail,nLim,cStat}
+            aClis[nPos] := {cCod,cNome,cEmail,nLim,cStat,aClis[nPos][6]}
         endif
     else
         if (aScan(aClis,{|aR| Upper(AllTrim(aR[1])) == Upper(cCod) }) > 0)
@@ -502,7 +506,7 @@ static function On067CommitAll(jVals as json,jState as json,oBrwCli as object) a
             jRet["message"]    := "Cliente " + cCod + " ja cadastrado."
             return(jRet)
         endif
-        aAdd(aClis,{cCod,cNome,cEmail,nLim,cStat})
+        aAdd(aClis,{cCod,cNome,cEmail,nLim,cStat,if(Type("cFilAnt") == "C" .and. !Empty(AllTrim(cFilAnt)),AllTrim(cFilAnt),"01")})
     endif
 
     // 2. Persiste atomicamente Details (SC5 + SC6) do buffer substituindo os registros do cliente
@@ -527,7 +531,7 @@ static function On067CommitAll(jVals as json,jState as json,oBrwCli as object) a
         aAdd(aItms,aClone(aDraftItms[nI]))
     next nI
 
-    oBrwCli:SetArray(aClis)
+    oBrwCli:SetArray(O67FilCli(aClis,jState["filial"]))
     jRet["ok"]            := .T.
     jRet["closeModal"]    := .T.
     jRet["lockSubmit"]    := .T.
@@ -552,7 +556,7 @@ static function On067DeleteCli(cCod as character,jState as json,oBrwCli as objec
     if (nPos > 0)
         aDel(aClis,nPos)
         aSize(aClis,Len(aClis) - 1)
-        oBrwCli:SetArray(aClis)
+        oBrwCli:SetArray(O67FilCli(aClis,jState["filial"]))
         jRet["ok"]            := .T.
         jRet["refresh"]       := .T.
         jRet["reloadTargets"] := {oBrwCli:GetFixedID()}
@@ -561,4 +565,26 @@ static function On067DeleteCli(cCod as character,jState as json,oBrwCli as objec
         jRet["ok"]      := .F.
         jRet["message"] := "Cliente nao localizado."
     endif
+return(jRet)
+
+static function O67FilCli(aRows as array,cFil as character) as array
+    local aOut := Array(0) as array
+    local nI as numeric
+    if (Empty(AllTrim(cFil)))
+        return(aRows)
+    endif
+    for nI := 1 to Len(aRows)
+        if (AllTrim(aRows[nI][6]) == AllTrim(cFil))
+            aAdd(aOut,aRows[nI])
+        endif
+    next nI
+return(aOut)
+
+static function O67ChgFil(cFil as character,oBrwCli as object,jState as json) as json
+    local jRet := JSONObject():New() as json
+    jState["filial"] := AllTrim(cFil)
+    oBrwCli:SetArray(O67FilCli(jState["clientes"],jState["filial"]))
+    jRet["ok"]            := .T.
+    jRet["reloadTargets"] := {oBrwCli:GetFixedID()}
+    jRet["message"]       := if(Empty(jState["filial"]),"Visao consolidada de todas as filiais.","Filial ativa alterada para " + jState["filial"] + ".")
 return(jRet)

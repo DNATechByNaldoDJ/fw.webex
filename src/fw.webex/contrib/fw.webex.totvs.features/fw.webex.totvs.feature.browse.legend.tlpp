@@ -20,7 +20,8 @@ class WebExBrowseLegend from ClassBase
     public data aLegends as array
     public data cTitle   as character
 
-    private method __BuildGroupList(aItems as array) as object
+    private method __BuildGroupList(aItems as array,cBrowseID as character) as object
+    private method __BuildDot(cColor as character,nSize as numeric) as object
     private method __ColorToBadgeClass(cColor as character) as character
     private method __IsRawCssColor(cColor as character) as logical
 
@@ -31,6 +32,7 @@ class WebExBrowseLegend from ClassBase
     public method GroupCount() as numeric
     public method Count() as numeric
     public method GetModalID(cBrowseID as character) as character
+    public method BuildFilterBar(cBrowseID as character) as object
     public method BuildModal(cBrowseID as character) as object
     public method Clean() as object
 
@@ -84,7 +86,7 @@ method Add(xCondition,cColor,cTitle,cGroupID,cGroupTitle) class WebExBrowseLegen
     cGrp    := Upper(AllTrim(if(Empty(cGroupID),"DEFAULT",cGroupID)))
     cGrpTit := if(Empty(cGroupTitle),if(cGrp == "DEFAULT","Legenda",cGrp),AllTrim(cGroupTitle))
 
-    aAdd(::aLegends,{xCondition,cClr,cTitle,cGrp,cGrpTit})
+    aAdd(::aLegends,{xCondition,cClr,cTitle,cGrp,cGrpTit,Len(::aLegends) + 1})
 return(self)
 
 method GetLegends() class WebExBrowseLegend
@@ -136,47 +138,117 @@ method GetModalID(cBrowseID) class WebExBrowseLegend
     paramtype 1 var cBrowseID as character
 return(cBrowseID + "_legend_modal")
 
-method __BuildGroupList(aItems) class WebExBrowseLegend
-    local aItem as array
+method __BuildDot(cColor,nSize) class WebExBrowseLegend
     local cBadgeClass as character
-    local nI as numeric
+    local cPx as character
     local oBadge as object
+
+    paramtype 1 var cColor as character optional default ""
+    paramtype 2 var nSize  as numeric   optional default 12
+
+    cPx    := AllTrim(cValToChar(nSize)) + "px"
+    oBadge := WebExSpan():New()
+    if (::__IsRawCssColor(cColor))
+        oBadge:AddClass("d-inline-block rounded-circle")
+        oBadge:SetAttr("style","width:" + cPx + ";height:" + cPx + ";flex:0 0 " + cPx + ";background-color:" + cColor + ";")
+    else
+        cBadgeClass := ::__ColorToBadgeClass(cColor)
+        oBadge:AddClass("d-inline-block rounded-circle " + cBadgeClass)
+        oBadge:SetAttr("style","width:" + cPx + ";height:" + cPx + ";flex:0 0 " + cPx + ";")
+    endif
+return(oBadge)
+
+method __BuildGroupList(aItems,cBrowseID) class WebExBrowseLegend
+    local aItem as array
+    local cIdx as character
+    local nI as numeric
+    local oBtn as object
     local oLabel as object
     local oList as object
-    local oRow as object
+
+    paramtype 1 var aItems    as array
+    paramtype 2 var cBrowseID as character optional default ""
 
     oList := WebExDiv():New()
     oList:AddClass("d-flex flex-column gap-2")
 
     for nI := 1 to Len(aItems)
         aItem := aItems[nI]
-        oRow  := WebExDiv():New()
-        oRow:AddClass("d-flex align-items-center gap-2")
-
-        oBadge := WebExSpan():New()
-        if (::__IsRawCssColor(aItem[2]))
-            oBadge:AddClass("d-inline-block rounded-circle")
-            oBadge:SetAttr("style","width:14px;height:14px;flex:0 0 14px;background-color:" + aItem[2] + ";")
-        else
-            cBadgeClass := ::__ColorToBadgeClass(aItem[2])
-            oBadge:AddClass("d-inline-block rounded-circle " + cBadgeClass)
-            oBadge:SetAttr("style","width:14px;height:14px;flex:0 0 14px;")
+        cIdx  := AllTrim(cValToChar(if(Len(aItem) >= 6,aItem[6],nI)))
+        oBtn  := WebExControl():New("button")
+        oBtn:SetAttr("type","button")
+        oBtn:AddClass("btn btn-sm btn-outline-secondary d-flex align-items-center gap-2 text-start fwwebex-legend-filter-btn")
+        if (!Empty(cBrowseID))
+            oBtn:SetAttr("data-fwwebex-legend-filter",cBrowseID)
+            oBtn:SetAttr("data-fwwebex-legend-idx",cIdx)
+            oBtn:SetAttr("title","Clique para filtrar o browse por esta legenda")
         endif
-        oRow:AddChild(oBadge)
+        oBtn:AddChild(::__BuildDot(aItem[2],14))
 
         oLabel := WebExSpan():New()
         oLabel:SetContent(if(!Empty(aItem[3]),aItem[3],aItem[2]))
-        oRow:AddChild(oLabel)
+        oBtn:AddChild(oLabel)
 
-        oList:AddChild(oRow)
+        oList:AddChild(oBtn)
     next nI
 return(oList)
+
+method BuildFilterBar(cBrowseID) class WebExBrowseLegend
+    local aItem as array
+    local cIdx as character
+    local nI as numeric
+    local oAllBtn as object
+    local oBar as object
+    local oBtn as object
+    local oHint as object
+    local oLbl as object
+
+    paramtype 1 var cBrowseID as character
+
+    oBar := WebExDiv():New()
+    oBar:AddClass("d-flex flex-wrap align-items-center gap-1 mb-2 fwwebex-legend-filter-bar")
+    oBar:SetAttr("data-fwwebex-legend-bar",cBrowseID)
+
+    oHint := WebExSpan():New()
+    oHint:AddClass("small text-secondary fw-semibold me-1")
+    oHint:SetContent("Legenda:")
+    oBar:AddChild(oHint)
+
+    oAllBtn := WebExControl():New("button")
+    oAllBtn:SetAttr("type","button")
+    oAllBtn:AddClass("btn btn-sm btn-primary active py-0 px-2 fwwebex-legend-filter-btn")
+    oAllBtn:SetAttr("data-fwwebex-legend-filter",cBrowseID)
+    oAllBtn:SetAttr("data-fwwebex-legend-idx","0")
+    oAllBtn:SetAttr("title","Exibir todos os registros (limpar filtro de legenda)")
+    oAllBtn:SetContent("Todas")
+    oBar:AddChild(oAllBtn)
+
+    for nI := 1 to Len(::aLegends)
+        aItem := ::aLegends[nI]
+        cIdx  := AllTrim(cValToChar(if(Len(aItem) >= 6,aItem[6],nI)))
+        oBtn  := WebExControl():New("button")
+        oBtn:SetAttr("type","button")
+        oBtn:AddClass("btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1 py-0 px-2 fwwebex-legend-filter-btn")
+        oBtn:SetAttr("data-fwwebex-legend-filter",cBrowseID)
+        oBtn:SetAttr("data-fwwebex-legend-idx",cIdx)
+        oBtn:SetAttr("title","Filtrar por: " + if(!Empty(aItem[3]),aItem[3],aItem[2]))
+        oBtn:AddChild(::__BuildDot(aItem[2],10))
+
+        oLbl := WebExSpan():New()
+        oLbl:SetContent(if(!Empty(aItem[3]),aItem[3],aItem[2]))
+        oBtn:AddChild(oLbl)
+
+        oBar:AddChild(oBtn)
+    next nI
+return(oBar)
 
 method BuildModal(cBrowseID) class WebExBrowseLegend
     local aGroups as array
     local cModalID as character
     local cSize as character
     local nG as numeric
+    local oClearBtn as object
+    local oHint as object
     local oModal as object
     local oTabs as object
 
@@ -187,15 +259,30 @@ method BuildModal(cBrowseID) class WebExBrowseLegend
     cSize    := if(Len(aGroups) > 1,"lg","")
 
     oModal := WebExModal():New(cModalID,::cTitle,cSize,.T.,.F.)
+
+    oHint := WebExDiv():New()
+    oHint:AddClass("small text-secondary mb-2")
+    oHint:SetContent("Clique em uma ou mais legendas para filtrar o browse:")
+    oModal:AddBodyChild(oHint)
+
     if (Len(aGroups) <= 1)
-        oModal:AddBodyChild(::__BuildGroupList(::aLegends))
+        oModal:AddBodyChild(::__BuildGroupList(::aLegends,cBrowseID))
     else
         oTabs := WebExTabs():New(cModalID + "_tabs")
         for nG := 1 to Len(aGroups)
-            oTabs:AddTab(aGroups[nG][1],aGroups[nG][2],::__BuildGroupList(aGroups[nG][3]),(nG == 1))
+            oTabs:AddTab(aGroups[nG][1],aGroups[nG][2],::__BuildGroupList(aGroups[nG][3],cBrowseID),(nG == 1))
         next nG
         oModal:AddBodyChild(oTabs)
     endif
+
+    oClearBtn := WebExControl():New("button")
+    oClearBtn:SetAttr("type","button")
+    oClearBtn:AddClass("btn btn-sm btn-outline-secondary mt-3")
+    oClearBtn:SetAttr("data-fwwebex-legend-filter",cBrowseID)
+    oClearBtn:SetAttr("data-fwwebex-legend-idx","0")
+    oClearBtn:SetContent("Mostrar Todas")
+    oModal:AddBodyChild(oClearBtn)
+
     oModal:EnableDefaultCloseFooter("Fechar")
 
     aSize(aGroups,0)

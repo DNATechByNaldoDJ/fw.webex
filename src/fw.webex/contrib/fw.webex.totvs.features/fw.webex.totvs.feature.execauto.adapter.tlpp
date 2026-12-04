@@ -1,0 +1,958 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExExecAutoAdapter
+Adaptador generico de persistencia para rotinas automaticas Protheus (MATA410,
+MATA010, MATA030, MATA120, MATA103, FINA040, etc.) integrado ao WebExFormView e
+WebExBrowse:
+  - NAO chama MSExecAuto() diretamente (pois cada rotina TOTVS possui assinatura e
+    quantidade de parametros proprias); executa o codeblock ::bExecAuto informado
+    pelo desenvolvedor: Eval(::bExecAuto, self, ::aHeader, ::aItems, nOp).
+  - Metodos dedicados de preparacao e manipulacao de ::aHeader e ::aItems antes da
+    execucao (PrepareHeader, PrepareItems, SetHeader, SetItems, AddHeaderField,
+    RemoveHeaderField, AddItem, OrderByDic, ClearData).
+  - Normalizacao tipada por SX3 (GetSX3Cache) + normalizadores customizados.
+  - Ordenacao via FWVetByDic preservando chaves de controle LINPOS e AUTDELETA.
+  - Metodo proprio PutFileInEof(cAlias) para posicionamento seguro na inclusao.
+  - Transacao atomica balanceada (Begin Transaction / End Transaction / DisarmTransaction)
+    com private lMsErroAuto, lMsHelpAuto e lAutoErrNoFile=.T.
+  - Parser oficial do log de GetAutoGRLog() baseado no PROTHEUS/msautopr.prw
+    (" < -- Invalido", "Erro no Item", "Erro -->"), retornando errorField para
+    destaque automatico (is-invalid) no WebExFormView.
+*/
+
+#include "fw.webex.totvs.features.th"
+
+namespace FWWebEx
+
+class WebExExecAutoAdapter from ClassBase
+
+    public data cRoutine        as character
+    public data cHeaderAlias    as character
+    public data cDetailAlias    as character
+    public data bExecAuto       as codeblock
+    public data aHeader         as array
+    public data aItems          as array
+    public data lUseDicOrder    as logical
+    public data lUseTransaction as logical
+    public data lPositionAlias  as logical
+    public data nOperation      as numeric
+    public data jNormalizers    as json
+    public data jExtraParams    as json
+    public data aReloadTargets  as array
+    public data aLastLog        as array
+    public data cLastError      as character
+    public data cLastErrorField as character
+    public data nLastErrorItem  as numeric
+    public data jLastParsed     as json
+
+    public method New(cRoutine as character,cHeaderAlias as character,cDetailAlias as character,bExecAuto as codeblock) as object
+    public method SetRoutine(cRoutine as character) as object
+    public method GetRoutine() as character
+    public method SetAliases(cHeaderAlias as character,cDetailAlias as character) as object
+    public method SetExecBlock(bExecAuto as codeblock) as object
+    public method GetExecBlock() as codeblock
+    public method SetOperation(nOperation as numeric) as object
+    public method GetOperation() as numeric
+    public method SetUseDicOrder(lUse as logical) as object
+    public method SetUseTransaction(lUse as logical) as object
+    public method SetPositionAlias(lPosition as logical) as object
+    public method SetFieldNormalizer(cField as character,bNormalizer as codeblock) as object
+    public method AddReloadTarget(cTargetID as character) as object
+
+    // Tratamento e preparacao de aHeader e aItems antes de Execute / ExecuteCore
+    public method SetHeader(aHeader as array) as object
+    public method GetHeader() as array
+    public method SetItems(aItems as array) as object
+    public method GetItems() as array
+    public method ClearData() as object
+    public method AddHeaderField(cField as character,xValue as variant,xValid as variant) as object
+    public method RemoveHeaderField(cField as character) as object
+    public method AddItem(aItem as array,lDeleted as logical) as object
+    public method PrepareHeader(jValues as json,aAllowedFields as array,lSkipEmpty as logical) as object
+    public method PrepareItems(aRows as array,aColumns as array,nOperation as numeric,cLinPosKey as character) as object
+    public method OrderByDic() as object
+    public method SetExtraParam(cKey as character,xValue as variant) as object
+    public method GetExtraParam(cKey as character,xDefault as variant) as variant
+    public method HasExtraParam(cKey as character) as logical
+    public method ClearExtraParams() as object
+
+    public method NormalizeValue(cField as character,xValue as variant,cAlias as character) as variant
+    public method BuildHeaderArray(jValues as json,aAllowedFields as array,lSkipEmpty as logical) as array
+    public method BuildItemsArray(aRows as array,aColumns as array,nOperation as numeric,cLinPosKey as character) as array
+    public method ParseAutoGRLog(aLog as array) as json
+    public method PutFileInEof(cAlias as character) as logical
+    public method Execute(aHeader as array,aItems as array,nOperation as numeric,nRecNo as numeric) as json
+    public method ExecuteFromForm(oFormView as object,jValues as json,aItems as array,nOperation as numeric,nRecNo as numeric,aAllowedFields as array) as json
+    protected method ExecuteCore(nOp as numeric,nRecNo as numeric) as json
+
+    public method GetLastError() as character
+    public method GetLastErrorField() as character
+    public method GetLastErrorItem() as numeric
+    public method GetAutoLog() as array
+    public method Clean() as object
+
+endclass
+
+method New(cRoutine,cHeaderAlias,cDetailAlias,bExecAuto) class WebExExecAutoAdapter
+    paramtype 1 var cRoutine     as character optional default ""
+    paramtype 2 var cHeaderAlias as character optional default ""
+    paramtype 3 var cDetailAlias as character optional default ""
+    paramtype 4 var bExecAuto    as block     optional
+
+    _Super:New()
+    ::cRoutine        := Upper(AllTrim(cRoutine))
+    ::cHeaderAlias    := Upper(AllTrim(cHeaderAlias))
+    ::cDetailAlias    := Upper(AllTrim(cDetailAlias))
+    ::bExecAuto       := bExecAuto
+    ::aHeader         := Array(0)
+    ::aItems          := Array(0)
+    ::lUseDicOrder    := .T.
+    ::lUseTransaction := .T.
+    ::lPositionAlias  := .T.
+    ::nOperation      := FWWEBEX_OP_INSERT
+    ::jNormalizers    := JSONObject():New()
+    ::jExtraParams    := JSONObject():New()
+    ::aReloadTargets  := Array(0)
+    ::aLastLog        := Array(0)
+    ::cLastError      := ""
+    ::cLastErrorField := ""
+    ::nLastErrorItem  := 0
+    ::jLastParsed     := JSONObject():New()
+return(self)
+
+method SetRoutine(cRoutine) class WebExExecAutoAdapter
+    paramtype 1 var cRoutine as character
+    ::cRoutine := Upper(AllTrim(cRoutine))
+return(self)
+
+method GetRoutine() class WebExExecAutoAdapter
+return(::cRoutine)
+
+method SetAliases(cHeaderAlias,cDetailAlias) class WebExExecAutoAdapter
+    paramtype 1 var cHeaderAlias as character
+    paramtype 2 var cDetailAlias as character optional default ""
+    ::cHeaderAlias := Upper(AllTrim(cHeaderAlias))
+    ::cDetailAlias := Upper(AllTrim(cDetailAlias))
+return(self)
+
+method SetExecBlock(bExecAuto) class WebExExecAutoAdapter
+    paramtype 1 var bExecAuto as block
+    ::bExecAuto := bExecAuto
+return(self)
+
+method GetExecBlock() class WebExExecAutoAdapter
+return(::bExecAuto)
+
+method SetOperation(nOperation) class WebExExecAutoAdapter
+    paramtype 1 var nOperation as numeric
+    ::nOperation := nOperation
+return(self)
+
+method GetOperation() class WebExExecAutoAdapter
+return(::nOperation)
+
+method SetUseDicOrder(lUse) class WebExExecAutoAdapter
+    paramtype 1 var lUse as logical
+    ::lUseDicOrder := lUse
+return(self)
+
+method SetUseTransaction(lUse) class WebExExecAutoAdapter
+    paramtype 1 var lUse as logical
+    ::lUseTransaction := lUse
+return(self)
+
+method SetPositionAlias(lPosition) class WebExExecAutoAdapter
+    paramtype 1 var lPosition as logical
+    ::lPositionAlias := lPosition
+return(self)
+
+method SetFieldNormalizer(cField,bNormalizer) class WebExExecAutoAdapter
+    local cKey as character
+    paramtype 1 var cField      as character
+    paramtype 2 var bNormalizer as block
+    cKey := Upper(AllTrim(cField))
+    if (!Empty(cKey))
+        ::jNormalizers[cKey] := bNormalizer
+    endif
+return(self)
+
+method AddReloadTarget(cTargetID) class WebExExecAutoAdapter
+    local cClean as character
+    paramtype 1 var cTargetID as character
+    cClean := AllTrim(cTargetID)
+    if (!Empty(cClean) .and. aScan(::aReloadTargets,{|cId| cId == cClean }) == 0)
+        aAdd(::aReloadTargets,cClean)
+    endif
+return(self)
+
+method SetHeader(aHeader) class WebExExecAutoAdapter
+    paramtype 1 var aHeader as array
+    ::aHeader := aClone(aHeader)
+return(self)
+
+method GetHeader() class WebExExecAutoAdapter
+return(::aHeader)
+
+method SetItems(aItems) class WebExExecAutoAdapter
+    paramtype 1 var aItems as array
+    ::aItems := aClone(aItems)
+return(self)
+
+method GetItems() class WebExExecAutoAdapter
+return(::aItems)
+
+method ClearData() class WebExExecAutoAdapter
+    FWFreeArray(@::aHeader)
+    FWFreeArray(@::aItems)
+    ::aHeader := Array(0)
+    ::aItems  := Array(0)
+return(self)
+
+method AddHeaderField(cField,xValue,xValid) class WebExExecAutoAdapter
+    local cKey as character
+    local nPos as numeric
+    local xVal as variant
+
+    paramtype 1 var cField as character
+
+    cKey := Upper(AllTrim(cField))
+    if (Empty(cKey))
+        return(self)
+    endif
+
+    xVal := ::NormalizeValue(cKey,xValue,::cHeaderAlias)
+    nPos := aScan(::aHeader,{|aF| ValType(aF) == "A" .and. Len(aF) >= 1 .and. Upper(AllTrim(cValToChar(aF[1]))) == cKey })
+    if (nPos > 0)
+        ::aHeader[nPos] := {cKey,xVal,xValid}
+    else
+        aAdd(::aHeader,{cKey,xVal,xValid})
+    endif
+return(self)
+
+method RemoveHeaderField(cField) class WebExExecAutoAdapter
+    local cKey as character
+    local nPos as numeric
+
+    paramtype 1 var cField as character
+
+    cKey := Upper(AllTrim(cField))
+    nPos := aScan(::aHeader,{|aF| ValType(aF) == "A" .and. Len(aF) >= 1 .and. Upper(AllTrim(cValToChar(aF[1]))) == cKey })
+    if (nPos > 0)
+        aDel(::aHeader,nPos)
+        aSize(::aHeader,Len(::aHeader) - 1)
+    endif
+return(self)
+
+method AddItem(aItem,lDeleted) class WebExExecAutoAdapter
+    local aLine as array
+    local nPos  as numeric
+
+    paramtype 1 var aItem    as array
+    paramtype 2 var lDeleted as logical optional default .F.
+
+    aLine := aClone(aItem)
+    if (lDeleted)
+        nPos := aScan(aLine,{|aF| ValType(aF) == "A" .and. Len(aF) >= 1 .and. Upper(AllTrim(cValToChar(aF[1]))) == "AUTDELETA" })
+        if (nPos == 0)
+            aAdd(aLine,{"AUTDELETA","S",Nil})
+        endif
+    endif
+    aAdd(::aItems,aLine)
+return(self)
+
+method PrepareHeader(jValues,aAllowedFields,lSkipEmpty) class WebExExecAutoAdapter
+    paramtype 1 var jValues        as json    optional
+    paramtype 2 var aAllowedFields as array   optional default Array(0)
+    paramtype 3 var lSkipEmpty     as logical optional default .F.
+
+    ::aHeader := ::BuildHeaderArray(jValues,aAllowedFields,lSkipEmpty)
+return(self)
+
+method PrepareItems(aRows,aColumns,nOperation,cLinPosKey) class WebExExecAutoAdapter
+    paramtype 1 var aRows      as array     optional default Array(0)
+    paramtype 2 var aColumns   as array     optional default Array(0)
+    paramtype 3 var nOperation as numeric   optional default ::nOperation
+    paramtype 4 var cLinPosKey as character optional default ""
+
+    ::aItems := ::BuildItemsArray(aRows,aColumns,nOperation,cLinPosKey)
+return(self)
+
+method OrderByDic() class WebExExecAutoAdapter
+    local aDicItem  as array
+    local aFinal    as array
+    local aLinPos   as array
+    local aOrig     as array
+    local cKey      as character
+    local lHasDel   := .F. as logical
+    local nC        as numeric
+    local nI        as numeric
+    local oError    as object
+
+    if (!FindFunction("FWVetByDic"))
+        return(self)
+    endif
+
+    if (!Empty(::cHeaderAlias) .and. Len(::aHeader) > 0)
+        try
+            ::aHeader := FWVetByDic(::aHeader,::cHeaderAlias)
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            FreeObj(@oError)
+        endtry
+    endif
+
+    if (!Empty(::cDetailAlias) .and. Len(::aItems) > 0)
+        for nI := 1 to Len(::aItems)
+            aOrig    := ::aItems[nI]
+            aDicItem := Array(0)
+            aLinPos  := Array(0)
+            lHasDel  := .F.
+            for nC := 1 to Len(aOrig)
+                if (ValType(aOrig[nC]) == "A" .and. Len(aOrig[nC]) >= 1)
+                    cKey := Upper(AllTrim(cValToChar(aOrig[nC][1])))
+                    if (cKey == "LINPOS")
+                        aLinPos := aOrig[nC]
+                    elseif (cKey == "AUTDELETA")
+                        lHasDel := .T.
+                    else
+                        aAdd(aDicItem,aOrig[nC])
+                    endif
+                endif
+            next nC
+            try
+                aDicItem := FWVetByDic(aDicItem,::cDetailAlias)
+            catch oError
+                WebExBrowseDispatcher():LogError(ProcName(0),oError)
+                FreeObj(@oError)
+            endtry
+            aFinal := Array(0)
+            if (Len(aLinPos) >= 3)
+                aAdd(aFinal,aLinPos)
+            endif
+            for nC := 1 to Len(aDicItem)
+                aAdd(aFinal,aDicItem[nC])
+            next nC
+            if (lHasDel)
+                aAdd(aFinal,{"AUTDELETA","S",Nil})
+            endif
+            ::aItems[nI] := aFinal
+        next nI
+    endif
+return(self)
+
+method SetExtraParam(cKey,xValue) class WebExExecAutoAdapter
+    local cClean as character
+    paramtype 1 var cKey as character
+    cClean := Upper(AllTrim(cKey))
+    if (!Empty(cClean))
+        ::jExtraParams[cClean] := xValue
+    endif
+return(self)
+
+method GetExtraParam(cKey,xDefault) class WebExExecAutoAdapter
+    local cClean as character
+    local xOut   as variant
+    paramtype 1 var cKey as character
+    cClean := Upper(AllTrim(cKey))
+    if (!Empty(cClean) .and. ValType(::jExtraParams) == "J" .and. ::jExtraParams:HasProperty(cClean))
+        xOut := ::jExtraParams[cClean]
+    else
+        xOut := xDefault
+    endif
+return(xOut)
+
+method HasExtraParam(cKey) class WebExExecAutoAdapter
+    local cClean as character
+    local lHas   := .F. as logical
+    paramtype 1 var cKey as character
+    cClean := Upper(AllTrim(cKey))
+    if (!Empty(cClean) .and. ValType(::jExtraParams) == "J")
+        lHas := ::jExtraParams:HasProperty(cClean)
+    endif
+return(lHas)
+
+method ClearExtraParams() class WebExExecAutoAdapter
+    FreeObj(@::jExtraParams)
+    ::jExtraParams := JSONObject():New()
+return(self)
+
+method NormalizeValue(cField,xValue,cAlias) class WebExExecAutoAdapter
+    local cKey     as character
+    local cStr     := "" as character
+    local cTipo    := "" as character
+    local nTam     := 0 as numeric
+    local oError   as object
+    local xOut     as variant
+
+    paramtype 1 var cField as character
+    paramtype 3 var cAlias as character optional default ""
+
+    cKey := Upper(AllTrim(cField))
+    xOut := xValue
+
+    if (ValType(::jNormalizers) == "J" .and. ::jNormalizers:HasProperty(cKey))
+        if (ValType(::jNormalizers[cKey]) == "B")
+            try
+                xOut := Eval(::jNormalizers[cKey],xValue,cKey,cAlias)
+            catch oError
+                WebExBrowseDispatcher():LogError(ProcName(0),oError)
+                FreeObj(@oError)
+            endtry
+            return(xOut)
+        endif
+    endif
+
+    if (!Empty(cKey) .and. FindFunction("GetSX3Cache"))
+        try
+            cTipo := AllTrim(cValToChar(GetSX3Cache(cKey,"X3_TIPO")))
+            nTam  := Val(cValToChar(GetSX3Cache(cKey,"X3_TAMANHO")))
+        catch oError
+            cTipo := ""
+            nTam  := 0
+            FreeObj(@oError)
+        endtry
+    endif
+
+    if (cTipo == "C")
+        cStr := cValToChar(xValue)
+        if (nTam > 0)
+            xOut := PadR(cStr,nTam)
+        else
+            xOut := cStr
+        endif
+    elseif (cTipo == "N")
+        if (ValType(xValue) == "N")
+            xOut := xValue
+        else
+            cStr := AllTrim(cValToChar(xValue))
+            if (At(",",cStr) > 0 .and. At(".",cStr) > 0)
+                cStr := StrTran(cStr,".","")
+                cStr := StrTran(cStr,",",".")
+            elseif (At(",",cStr) > 0)
+                cStr := StrTran(cStr,",",".")
+            endif
+            xOut := Val(cStr)
+        endif
+    elseif (cTipo == "D")
+        if (ValType(xValue) == "D")
+            xOut := xValue
+        else
+            cStr := AllTrim(cValToChar(xValue))
+            if (Len(cStr) == 10 .and. SubStr(cStr,5,1) == "-" .and. SubStr(cStr,8,1) == "-")
+                xOut := SToD(StrTran(cStr,"-",""))
+            elseif (Len(cStr) == 8 .and. IsDigit(cStr))
+                xOut := SToD(cStr)
+            elseif (At("/",cStr) > 0)
+                xOut := CToD(cStr)
+            else
+                xOut := CToD("")
+            endif
+        endif
+    elseif (cTipo == "L")
+        if (ValType(xValue) == "L")
+            xOut := xValue
+        else
+            cStr := Upper(AllTrim(cValToChar(xValue)))
+            xOut := (cStr == "S" .or. cStr == "T" .or. cStr == "TRUE" .or. cStr == "1" .or. cStr == ".T.")
+        endif
+    endif
+return(xOut)
+
+method BuildHeaderArray(jValues,aAllowedFields,lSkipEmpty) class WebExExecAutoAdapter
+    local aFields  as array
+    local aHeader  := Array(0) as array
+    local cField   as character
+    local lHasList := .F. as logical
+    local nI       as numeric
+    local oError   as object
+    local xVal     as variant
+
+    paramtype 1 var jValues        as json    optional
+    paramtype 2 var aAllowedFields as array   optional default Array(0)
+    paramtype 3 var lSkipEmpty     as logical optional default .F.
+
+    if (ValType(jValues) != "J")
+        return(aHeader)
+    endif
+
+    lHasList := (Len(aAllowedFields) > 0)
+    if (lHasList)
+        aFields := aAllowedFields
+    else
+        aFields := jValues:GetNames()
+    endif
+
+    for nI := 1 to Len(aFields)
+        cField := Upper(AllTrim(cValToChar(aFields[nI])))
+        if (Empty(cField) .or. Left(cField,1) == "_")
+            loop
+        endif
+        if (!jValues:HasProperty(cField))
+            loop
+        endif
+        xVal := ::NormalizeValue(cField,jValues[cField],::cHeaderAlias)
+        if (lSkipEmpty .and. Empty(xVal))
+            loop
+        endif
+        aAdd(aHeader,{cField,xVal,Nil})
+    next nI
+
+    if (::lUseDicOrder .and. !Empty(::cHeaderAlias) .and. Len(aHeader) > 0 .and. FindFunction("FWVetByDic"))
+        try
+            aHeader := FWVetByDic(aHeader,::cHeaderAlias)
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            FreeObj(@oError)
+        endtry
+    endif
+return(aHeader)
+
+method BuildItemsArray(aRows,aColumns,nOperation,cLinPosKey) class WebExExecAutoAdapter
+    local aDicItem   as array
+    local aFields    as array
+    local aFinalItem as array
+    local aItems     := Array(0) as array
+    local aKeys      as array
+    local aLinPos    as array
+    local cField     as character
+    local cKeyPart   as character
+    local lDeleted   := .F. as logical
+    local lUseLinPos := .F. as logical
+    local nC         as numeric
+    local nK         as numeric
+    local nOp        as numeric
+    local nR         as numeric
+    local oError     as object
+    local xRow       as variant
+    local xVal       as variant
+
+    paramtype 1 var aRows      as array     optional default Array(0)
+    paramtype 2 var aColumns   as array     optional default Array(0)
+    paramtype 3 var nOperation as numeric   optional default ::nOperation
+    paramtype 4 var cLinPosKey as character optional default ""
+
+    nOp := nOperation
+    lUseLinPos := (!Empty(AllTrim(cLinPosKey)) .and. (nOp == FWWEBEX_OP_UPDATE .or. nOp == FWWEBEX_OP_DELETE))
+
+    for nR := 1 to Len(aRows)
+        xRow     := aRows[nR]
+        aDicItem := Array(0)
+        aLinPos  := Array(0)
+        lDeleted := .F.
+
+        if (ValType(xRow) == "J")
+            if (xRow:HasProperty("_deleted") .and. ValType(xRow["_deleted"]) == "L" .and. xRow["_deleted"])
+                lDeleted := .T.
+            endif
+            if (xRow:HasProperty("AUTDELETA") .and. Upper(AllTrim(cValToChar(xRow["AUTDELETA"]))) == "S")
+                lDeleted := .T.
+            endif
+
+            if (Len(aColumns) > 0)
+                aFields := aColumns
+            else
+                aFields := xRow:GetNames()
+            endif
+
+            for nC := 1 to Len(aFields)
+                cField := Upper(AllTrim(cValToChar(aFields[nC])))
+                if (Empty(cField) .or. Left(cField,1) == "_" .or. cField == "LINPOS" .or. cField == "AUTDELETA")
+                    loop
+                endif
+                if (!xRow:HasProperty(cField))
+                    loop
+                endif
+                xVal := ::NormalizeValue(cField,xRow[cField],::cDetailAlias)
+                aAdd(aDicItem,{cField,xVal,Nil})
+            next nC
+
+            if (lUseLinPos)
+                aKeys := StrTokArr2(Upper(AllTrim(cLinPosKey)),"+",.F.)
+                aLinPos := {"LINPOS",Upper(AllTrim(cLinPosKey))}
+                for nK := 1 to Len(aKeys)
+                    cKeyPart := AllTrim(aKeys[nK])
+                    if (xRow:HasProperty(cKeyPart))
+                        aAdd(aLinPos,::NormalizeValue(cKeyPart,xRow[cKeyPart],::cDetailAlias))
+                    else
+                        aLinPos := Array(0)
+                        exit
+                    endif
+                next nK
+            endif
+
+        elseif (ValType(xRow) == "A" .and. Len(aColumns) > 0)
+            for nC := 1 to Min(Len(aColumns),Len(xRow))
+                cField := Upper(AllTrim(cValToChar(aColumns[nC])))
+                if (Empty(cField) .or. Left(cField,1) == "_")
+                    loop
+                endif
+                if (cField == "AUTDELETA")
+                    if (Upper(AllTrim(cValToChar(xRow[nC]))) == "S")
+                        lDeleted := .T.
+                    endif
+                    loop
+                endif
+                xVal := ::NormalizeValue(cField,xRow[nC],::cDetailAlias)
+                aAdd(aDicItem,{cField,xVal,Nil})
+            next nC
+
+            if (lUseLinPos)
+                aKeys := StrTokArr2(Upper(AllTrim(cLinPosKey)),"+",.F.)
+                aLinPos := {"LINPOS",Upper(AllTrim(cLinPosKey))}
+                for nK := 1 to Len(aKeys)
+                    cKeyPart := AllTrim(aKeys[nK])
+                    nC := aScan(aColumns,{|cCol| Upper(AllTrim(cCol)) == cKeyPart })
+                    if (nC > 0 .and. nC <= Len(xRow))
+                        aAdd(aLinPos,::NormalizeValue(cKeyPart,xRow[nC],::cDetailAlias))
+                    else
+                        aLinPos := Array(0)
+                        exit
+                    endif
+                next nK
+            endif
+        endif
+
+        if (Len(aDicItem) == 0)
+            loop
+        endif
+
+        // Ordena campos SX3 via FWVetByDic ANTES de injetar chaves de controle LINPOS/AUTDELETA
+        if (::lUseDicOrder .and. !Empty(::cDetailAlias) .and. FindFunction("FWVetByDic"))
+            try
+                aDicItem := FWVetByDic(aDicItem,::cDetailAlias)
+            catch oError
+                WebExBrowseDispatcher():LogError(ProcName(0),oError)
+                FreeObj(@oError)
+            endtry
+        endif
+
+        aFinalItem := Array(0)
+        if (Len(aLinPos) >= 3)
+            aAdd(aFinalItem,aLinPos)
+        endif
+        for nC := 1 to Len(aDicItem)
+            aAdd(aFinalItem,aDicItem[nC])
+        next nC
+        if (lDeleted)
+            aAdd(aFinalItem,{"AUTDELETA","S",Nil})
+        endif
+
+        aAdd(aItems,aFinalItem)
+    next nR
+return(aItems)
+
+method ParseAutoGRLog(aLog) class WebExExecAutoAdapter
+    local aInvalid   := Array(0) as array
+    local aLines     := Array(0) as array
+    local aMsgParts  := Array(0) as array
+    local cCandidate := "" as character
+    local cErrField  := "" as character
+    local cErrMsg    := "" as character
+    local cLeft      := "" as character
+    local cLine      := "" as character
+    local cRaw       := "" as character
+    local cTrim      := "" as character
+    local cUpTrim    := "" as character
+    local jParsed    := JSONObject():New() as json
+    local nAtAssign  := 0 as numeric
+    local nAtDash    := 0 as numeric
+    local nErrItem   := 0 as numeric
+    local nI         as numeric
+
+    paramtype 1 var aLog as array optional default Array(0)
+
+    for nI := 1 to Len(aLog)
+        cLine   := cValToChar(aLog[nI])
+        cTrim   := AllTrim(cLine)
+        cUpTrim := Upper(cTrim)
+        aAdd(aLines,cLine)
+        if (!Empty(cRaw))
+            cRaw += Chr(10)
+        endif
+        cRaw += cLine
+
+        if (Empty(cTrim))
+            loop
+        endif
+
+        // Padrao oficial msautopr.prw (MsLogGetD linha 936): "Erro no Item " + Str(nItem,3)
+        if (nErrItem == 0 .and. Left(cUpTrim,13) == "ERRO NO ITEM ")
+            nErrItem := Val(AllTrim(SubStr(cTrim,14)))
+            loop
+        endif
+
+        // Padrao oficial msautopr.prw (MsLogEnch linha 379 / MsLogGetD linha 955): " < -- Invalido"
+        if (At("< -- Invalido",cLine) > 0 .or. At("<-- Invalido",cLine) > 0 .or. At("< -- INVALIDO",Upper(cLine)) > 0)
+            nAtAssign := At(":=",cLine)
+            if (nAtAssign > 0)
+                cLeft := AllTrim(Left(cLine,nAtAssign - 1))
+                nAtDash := RAt(" - ",cLeft)
+                if (nAtDash > 0)
+                    cCandidate := Upper(AllTrim(SubStr(cLeft,nAtDash + 3)))
+                else
+                    cCandidate := Upper(AllTrim(cLeft))
+                endif
+                if (!Empty(cCandidate))
+                    if (aScan(aInvalid,{|cF| cF == cCandidate }) == 0)
+                        aAdd(aInvalid,cCandidate)
+                    endif
+                    if (Empty(cErrField))
+                        cErrField := cCandidate
+                    endif
+                endif
+            endif
+            loop
+        endif
+
+        // Padrao oficial msautopr.prw (MsLogEnch linha 388 / MsLogGetD linha 964): "Erro -->  " + cMsg
+        if (Left(cUpTrim,8) == "ERRO -->")
+            cErrMsg := AllTrim(SubStr(cTrim,9))
+            loop
+        endif
+
+        // Ignora cabecalhos/separadores de log ("Tabela SC5 ...", "------", linhas de campo ":=")
+        if (Left(cUpTrim,7) == "TABELA " .or. Left(cTrim,4) == "----" .or. At(" := ",cLine) > 0)
+            loop
+        endif
+
+        // Acumula mensagens de Help / AJUDA / Problema / Solucao / AutoGRLog livre
+        if (Len(aMsgParts) < 4)
+            aAdd(aMsgParts,cTrim)
+        endif
+    next nI
+
+    if (Empty(cErrMsg) .and. Len(aMsgParts) > 0)
+        for nI := 1 to Len(aMsgParts)
+            if (!Empty(cErrMsg))
+                cErrMsg += " | "
+            endif
+            cErrMsg += aMsgParts[nI]
+        next nI
+    endif
+
+    if (Empty(cErrMsg))
+        if (!Empty(cErrField))
+            cErrMsg := "Campo invalido na rotina automatica: " + cErrField
+            if (nErrItem > 0)
+                cErrMsg += " (Item " + cValToChar(nErrItem) + ")"
+            endif
+        elseif (Len(aLines) > 0)
+            cErrMsg := AllTrim(aLines[1])
+        else
+            cErrMsg := "Falha na execucao da rotina automatica " + ::cRoutine + "."
+        endif
+    elseif (nErrItem > 0 .and. At("ITEM",Upper(cErrMsg)) == 0)
+        cErrMsg := "Item " + cValToChar(nErrItem) + ": " + cErrMsg
+    endif
+
+    jParsed["message"]       := cErrMsg
+    jParsed["errorField"]    := cErrField
+    jParsed["errorItem"]     := nErrItem
+    jParsed["invalidFields"] := aInvalid
+    jParsed["lines"]         := aLines
+    jParsed["rawLog"]        := cRaw
+return(jParsed)
+
+method PutFileInEof(cAlias) class WebExExecAutoAdapter
+    local cTarget as character
+    local lInEof  := .F. as logical
+
+    paramtype 1 var cAlias as character optional default Alias()
+
+    cTarget := Upper(AllTrim(cAlias))
+    if (!Empty(cTarget) .and. Select(cTarget) > 0)
+        if ((cTarget)->(!Eof()))
+            (cTarget)->(dbGoBottom())
+            (cTarget)->(dbSkip())
+        endif
+        lInEof := (cTarget)->(Eof())
+    endif
+return(lInEof)
+
+method Execute(aHeader,aItems,nOperation,nRecNo) class WebExExecAutoAdapter
+    local jRes := JSONObject():New() as json
+    local nOp  as numeric
+
+    paramtype 1 var aHeader    as array   optional
+    paramtype 2 var aItems     as array   optional
+    paramtype 3 var nOperation as numeric optional default ::nOperation
+    paramtype 4 var nRecNo     as numeric optional default 0
+
+    if (ValType(aHeader) == "A")
+        ::aHeader := aClone(aHeader)
+    endif
+    if (ValType(aItems) == "A")
+        ::aItems := aClone(aItems)
+    endif
+
+    nOp := nOperation
+    ::nOperation      := nOp
+    ::aLastLog        := Array(0)
+    ::cLastError      := ""
+    ::cLastErrorField := ""
+    ::nLastErrorItem  := 0
+    FreeObj(@::jLastParsed)
+    ::jLastParsed     := JSONObject():New()
+
+    if (ValType(::bExecAuto) != "B")
+        ::cLastError         := "Bloco de execucao (bExecAuto) nao configurado para a rotina " + ::cRoutine + "."
+        jRes["ok"]           := .F.
+        jRes["feedbackType"] := "danger"
+        jRes["message"]      := ::cLastError
+        jRes["routine"]      := ::cRoutine
+        jRes["operation"]    := nOp
+        return(jRes)
+    endif
+
+    FreeObj(@jRes)
+    // Begin Transaction expande para Begin Sequence; BeginTran() (sigawin.ch),
+    // exigindo End Transaction no mesmo bloco sintatico.
+    if (::lUseTransaction)
+        Begin Transaction
+            jRes := ::ExecuteCore(nOp,nRecNo)
+        End Transaction
+    else
+        jRes := ::ExecuteCore(nOp,nRecNo)
+    endif
+return(jRes)
+
+method ExecuteCore(nOp,nRecNo) class WebExExecAutoAdapter
+    local aLog    := Array(0) as array
+    local cMostra := "" as character
+    local jParsed as json
+    local jRes    := JSONObject():New() as json
+    local oError  as object
+
+    private lAutoErrNoFile := .T. as logical
+    private lMsErroAuto    := .F. as logical
+    private lMsHelpAuto    := .T. as logical
+
+    try
+        if (::lPositionAlias)
+            if (nOp == FWWEBEX_OP_INSERT)
+                if (!Empty(::cHeaderAlias))
+                    ::PutFileInEof(::cHeaderAlias)
+                endif
+                if (!Empty(::cDetailAlias))
+                    ::PutFileInEof(::cDetailAlias)
+                endif
+            elseif ((nOp == FWWEBEX_OP_UPDATE .or. nOp == FWWEBEX_OP_DELETE) .and. nRecNo > 0)
+                if (!Empty(::cHeaderAlias) .and. Select(::cHeaderAlias) > 0)
+                    (::cHeaderAlias)->(MsGoTo(nRecNo))
+                endif
+            endif
+        endif
+
+        // Delega a chamada da rotina automatica ao bloco definido pelo desenvolvedor,
+        // pois cada programa TOTVS possui assinatura propria de parametros.
+        Eval(::bExecAuto,self,::aHeader,::aItems,nOp)
+
+        if (lMsErroAuto)
+            if (::lUseTransaction)
+                DisarmTransaction()
+            endif
+            if (FindFunction("GetAutoGRLog"))
+                aLog := GetAutoGRLog()
+            endif
+            if (ValType(aLog) != "A" .or. Len(aLog) == 0)
+                if (FindFunction("MostraErro"))
+                    cMostra := AllTrim(cValToChar(MostraErro()))
+                    if (!Empty(cMostra))
+                        aLog := StrTokArr2(StrTran(cMostra,Chr(13),""),Chr(10),.F.)
+                    endif
+                endif
+            endif
+            ::aLastLog        := aClone(aLog)
+            jParsed           := ::ParseAutoGRLog(aLog)
+            FreeObj(@::jLastParsed)
+            ::jLastParsed     := jParsed
+            ::cLastError      := jParsed["message"]
+            ::cLastErrorField := jParsed["errorField"]
+            ::nLastErrorItem  := jParsed["errorItem"]
+
+            jRes["ok"]           := .F.
+            jRes["feedbackType"] := "warning"
+            jRes["message"]      := ::cLastError
+            jRes["errorField"]   := ::cLastErrorField
+            jRes["errorItem"]    := ::nLastErrorItem
+            jRes["autoLog"]      := jParsed["rawLog"]
+            jRes["routine"]      := ::cRoutine
+            jRes["operation"]    := nOp
+        else
+            jRes["ok"]           := .T.
+            jRes["feedbackType"] := "success"
+            jRes["message"]      := "Rotina automatica " + ::cRoutine + " executada com sucesso."
+            jRes["routine"]      := ::cRoutine
+            jRes["operation"]    := nOp
+            if (Len(::aReloadTargets) > 0)
+                jRes["reloadTargets"] := aClone(::aReloadTargets)
+            endif
+        endif
+    catch oError
+        if (::lUseTransaction)
+            DisarmTransaction()
+        endif
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        ::cLastError         := "Excecao ao executar " + ::cRoutine + ": " + oError:Description
+        jRes["ok"]           := .F.
+        jRes["feedbackType"] := "danger"
+        jRes["message"]      := ::cLastError
+        jRes["routine"]      := ::cRoutine
+        jRes["operation"]    := nOp
+        FreeObj(@oError)
+    endtry
+return(jRes)
+
+method ExecuteFromForm(oFormView,jValues,aItems,nOperation,nRecNo,aAllowedFields) class WebExExecAutoAdapter
+    local jData as json
+    local jRes  as json
+
+    paramtype 1 var oFormView      as object
+    paramtype 2 var jValues        as json    optional
+    paramtype 3 var aItems         as array   optional
+    paramtype 4 var nOperation     as numeric optional default ::nOperation
+    paramtype 5 var nRecNo         as numeric optional default 0
+    paramtype 6 var aAllowedFields as array   optional default Array(0)
+
+    if (ValType(jValues) == "J")
+        oFormView:SetValues(jValues)
+        jData := jValues
+    else
+        jData := oFormView:GetValues()
+    endif
+
+    ::PrepareHeader(jData,aAllowedFields,.F.)
+    if (ValType(aItems) == "A")
+        ::SetItems(aItems)
+    endif
+    jRes := ::Execute(Nil,Nil,nOperation,nRecNo)
+return(jRes)
+
+method GetLastError() class WebExExecAutoAdapter
+return(::cLastError)
+
+method GetLastErrorField() class WebExExecAutoAdapter
+return(::cLastErrorField)
+
+method GetLastErrorItem() class WebExExecAutoAdapter
+return(::nLastErrorItem)
+
+method GetAutoLog() class WebExExecAutoAdapter
+return(aClone(::aLastLog))
+
+method Clean() class WebExExecAutoAdapter
+    ::ClearData()
+    FreeObj(@::jNormalizers)
+    FreeObj(@::jExtraParams)
+    FreeObj(@::jLastParsed)
+    FWFreeArray(@::aReloadTargets)
+    FWFreeArray(@::aLastLog)
+    ::bExecAuto := Nil
+return(self)

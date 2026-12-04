@@ -105,6 +105,8 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
             cReplyEvent := FWWEBEX_FORMVIEW_EVT_CANCEL_RESULT
         case (cEvent == FWWEBEX_FORMVIEW_EVT_VALID)
             cReplyEvent := FWWEBEX_FORMVIEW_EVT_VALID_RESULT
+        case (cEvent == FWWEBEX_FORMVIEW_EVT_HELP)
+            cReplyEvent := FWWEBEX_FORMVIEW_EVT_HELP_RESULT
         case (cEvent == FWWEBEX_CHART_EVT_CLICK)
             cReplyEvent := FWWEBEX_CHART_EVT_CLICK_RESULT
         case (cEvent == FWWEBEX_WIZARD_EVT_STEP)
@@ -162,7 +164,9 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
             endif
 
             oBrowse := WebExBrowseDispatcher():Get(cBrowseID)
-            if (ValType(oBrowse) != "O")
+            if (cEvent == FWWEBEX_FORMVIEW_EVT_HELP)
+                jResponse := WebExFormView():BuildFieldHelp(jRequest,oBrowse)
+            elseif (ValType(oBrowse) != "O")
                 jResponse := JSONObject():New()
                 jResponse["ok"]    := .F.
                 jResponse["error"] := "Instancia nao encontrada no dispatcher para o ID: " + cBrowseID
