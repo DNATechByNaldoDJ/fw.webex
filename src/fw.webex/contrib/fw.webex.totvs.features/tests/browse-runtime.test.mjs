@@ -3733,3 +3733,417 @@ test('UX Keyboard Ergonomics: Ctrl+S submits form, Enter advances focus, submit 
     assert.equal(savePrevented, true);
     assert.equal(submitClicked, 1);
 });
+
+test('105) WebExReport exports native offline OOXML .xlsx, GFM Markdown (.md), and openQuickReport modal', async () => {
+    const rptSrc = await readFile(resolve(__dirname, '../../../core/component/fw.webex.report.tlpp'), 'utf8');
+    assert.ok(rptSrc.includes('public method ReportRuntimeJS() as character'));
+    assert.ok(!rptSrc.includes('public static method'));
+    assert.ok(rptSrc.includes('oBtnXlsx:SetContent("Excel")'));
+    assert.ok(rptSrc.includes('oBtnMd:SetContent("Markdown")'));
+
+    const sIdx = rptSrc.indexOf('beginContent var cJS');
+    assert.ok(sIdx > 0, 'beginContent var cJS should exist in fw.webex.report.tlpp');
+    const eIdx = rptSrc.indexOf('endContent', sIdx);
+    const rptCode = rptSrc.slice(sIdx + 'beginContent var cJS'.length, eIdx);
+
+    const elements = new Map();
+    const makeEl = (id) => {
+        const el = {
+            id: id || '',
+            className: '',
+            innerHTML: '',
+            textContent: '',
+            value: '',
+            attrs: {},
+            listeners: {},
+            setAttribute(k, v) { this.attrs[k] = String(v); },
+            getAttribute(k) { return this.attrs[k] || null; },
+            addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+            appendChild(child) { if (child && child.id) elements.set(child.id, child); return child; },
+            removeChild() {},
+            click() {}
+        };
+        if (id) elements.set(id, el);
+        return el;
+    };
+    const headEl = makeEl('__head__');
+    const bodyEl = makeEl('__body__');
+    const doc = {
+        head: headEl,
+        body: bodyEl,
+        getElementById(id) { return elements.get(id) || null; },
+        createElement(tag) { const el = makeEl(''); el.tagName = tag.toUpperCase(); return el; }
+    };
+    let modalShown = 0;
+    const win = {
+        document: doc,
+        FWWebEx: {},
+        bootstrap: { Modal: { getOrCreateInstance() { return { show() { modalShown++; } }; } } }
+    };
+
+    vm.runInNewContext(rptCode, {
+        window: win, globalThis: win, document: doc,
+        Uint8Array, Uint32Array, DataView, ArrayBuffer, TextEncoder,
+        setTimeout, clearTimeout, Promise, Date, Map, Object, Array, String, Number, Math, Error, JSON
+    });
+
+    const Report = win.FWWebEx.Report;
+    assert.equal(typeof Report.buildXlsxBytes, 'function');
+    assert.equal(typeof Report.exportXlsx, 'function');
+    assert.equal(typeof Report.buildMarkdown, 'function');
+    assert.equal(typeof Report.exportMarkdown, 'function');
+    assert.equal(typeof Report.openQuickReport, 'function');
+
+    const cfg = {
+        id: 'rpt105',
+        title: 'Posicao de Clientes',
+        subtitle: 'Filial 01',
+        company: 'Empresa 99',
+        branch: '01',
+        reportCode: 'BRW_SA1',
+        reportFileName: 'Clientes_SA1',
+        sections: [{
+            id: 's1',
+            title: 'Clientes Ativos',
+            columns: [
+                { title: 'Codigo', align: 'left', type: 'C' },
+                { title: 'Nome', align: 'left', type: 'C' },
+                { title: 'Limite', align: 'right', type: 'N' }
+            ],
+            rows: [
+                ['000001', 'Alpha | Matriz', '1.234,56'],
+                ['000002', 'Beta Ltda', 500]
+            ],
+            totals: { '2': '1.734,56' }
+        }]
+    };
+
+    elements.set('rpt105_host', makeEl('rpt105_host'));
+    Report.mount(cfg);
+
+    const xlsx = Report.buildXlsxBytes('rpt105');
+    assert.ok(xlsx instanceof Uint8Array && xlsx.length > 500, 'XLSX buffer should be non-empty');
+    assert.equal(xlsx[0], 0x50);
+    assert.equal(xlsx[1], 0x4B);
+    assert.equal(xlsx[2], 0x03);
+    assert.equal(xlsx[3], 0x04);
+    const xlsxText = Buffer.from(xlsx).toString('utf8');
+    assert.ok(xlsxText.includes('[Content_Types].xml'));
+    assert.ok(xlsxText.includes('xl/workbook.xml'));
+    assert.ok(xlsxText.includes('xl/styles.xml'));
+    assert.ok(xlsxText.includes('xl/worksheets/sheet1.xml'));
+    assert.ok(xlsxText.includes('t="n"><v>1234.56</v></c>'), 'Formatted BR numeric value should export as real Excel number');
+    assert.ok(xlsxText.includes('t="n"><v>500</v></c>'));
+    assert.ok(xlsxText.includes('Alpha | Matriz'));
+
+    const md = Report.buildMarkdown('rpt105');
+    assert.ok(md.includes('# Posicao de Clientes'));
+    assert.ok(md.includes('| Codigo | Nome | Limite |'));
+    assert.ok(md.includes('| :--- | :--- | ---: |'));
+    assert.ok(md.includes('| 000001 | Alpha \\| Matriz | 1.234,56 |'));
+    assert.ok(md.includes('**1.734,56**'));
+
+    const opened = Report.openQuickReport({ ...cfg, id: 'rpt105_q' });
+    assert.equal(opened, true);
+    assert.equal(modalShown, 1);
+    const modal = elements.get('fwwebex_quick_report_modal');
+    assert.ok(modal && modal.innerHTML.includes('rpt105_q_xlsx') && modal.innerHTML.includes('rpt105_q_md'));
+});
+
+test('106) WebExBrowse integrates native Relatorio toolbar button, __REPORT__ handler, and QuickReport runtime', async () => {
+    const brwSrc = browseSource;
+    assert.ok(brwSrc.includes('public method EnableReportPrint(lEnable as logical) as object'));
+    assert.ok(brwSrc.includes('if (cActionID == "__REPORT__")'));
+    assert.ok(brwSrc.includes('data-fwwebex-browse-report-btn'));
+    assert.ok(brwSrc.includes('Relat&oacute;rio'));
+    assert.ok(brwSrc.includes('::__ReportRuntimeJS()'));
+    assert.ok(!brwSrc.includes('"Exportar PDF (Blob)"'), 'Browse Exportar dropdown keeps only Relatorio (Visualizar / PDF) so user can configure before exporting PDF');
+    assert.ok(brwSrc.includes('P&aacute;gina atual'));
+    assert.ok(!brwSrc.includes('Excel (.xlsx) - Todos'));
+    assert.ok(!brwSrc.includes('SetExternalAssets(.T.)'), 'WebExBrowse must NEVER call SetExternalAssets(.T.) or WebExPage moves DataTables init async');
+    assert.ok(brwSrc.includes('div.dt-button-collection .dropdown-item'));
+
+    const sent = [];
+    let openedCfg = null;
+    const reportListeners = [];
+    const reportBtn = {
+        getAttribute(k) { return k === 'data-fwwebex-browse-report-btn' ? 'brwRpt' : null; },
+        addEventListener(ev, fn) { if (ev === 'click') reportListeners.push(fn); }
+    };
+    const fakeDoc = {
+        getElementById() { return null; },
+        querySelector() { return null; },
+        querySelectorAll(sel) {
+            if (sel === '[data-fwwebex-browse-report-btn="brwRpt"]') return [reportBtn];
+            return [];
+        }
+    };
+    const listeners = new Set();
+    const fakeRoot = {
+        document: fakeDoc,
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+                send(type, raw) {
+                    const payload = JSON.parse(raw);
+                    sent.push({ type, payload });
+                    setTimeout(() => {
+                        const res = JSON.stringify({
+                            id: payload.id, requestId: payload.requestId,
+                            ok: true,
+                            reportConfig: { id: 'brwRpt_qrep', title: 'Clientes', sections: [] }
+                        });
+                        listeners.forEach((fn) => fn('FWWEBEX_BROWSE_ACTION_RESULT', res));
+                    }, 0);
+                    return Promise.resolve(true);
+                }
+            },
+            Report: {
+                openQuickReport(cfg) { openedCfg = cfg; return true; }
+            }
+        }
+    };
+
+    vm.runInNewContext(runtimeCode, {
+        window: fakeRoot, globalThis: fakeRoot, document: fakeDoc,
+        setTimeout, clearTimeout, setInterval, clearInterval,
+        Promise, Date, Map, Set, Object, Array, String, Number, Math, Error, JSON
+    });
+
+    const fakeTable = {
+        search() { return 'ALPHA'; },
+        order() { return [[2, 'desc']]; },
+        ajax: { reload() {} },
+        on() {}
+    };
+    fakeRoot.FWWebEx.Browse.bindEvents('brwRpt', fakeTable, null, null);
+    assert.equal(reportListeners.length, 1);
+    reportListeners[0]();
+    await new Promise((r) => setTimeout(r, 25));
+
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].type, 'FWWEBEX_BROWSE_ACTION');
+    assert.equal(sent[0].payload.actionId, '__REPORT__');
+    assert.equal(sent[0].payload.search, 'ALPHA');
+    assert.deepEqual(sent[0].payload.order, { column: 2, dir: 'desc' });
+    assert.ok(openedCfg && openedCfg.id === 'brwRpt_qrep');
+
+    // Regression guard: Exportar collection actions MUST use JSONObjectTools():ToJSFunctionToken(...)
+    // so ToJSObjectString emits real JS functions (no SyntaxError on nested double quotes).
+    const actionMatches = [...brwSrc.matchAll(/jBtn\w*\["action"\]\s*:=\s*(.+)/g)];
+    assert.equal(actionMatches.length, 10);
+    for (const m of actionMatches) {
+        assert.match(m[1], /^JSONObjectTools\(\):ToJSFunctionToken\(/);
+        const fnExpr = m[1]
+            .replace(/^JSONObjectTools\(\):ToJSFunctionToken\("/, '')
+            .replace(/"\)$/, '')
+            .replace(/" \+ cBrowseID \+ "/g, 'WEBEXFORMBROWSE_0000000121');
+        const compiled = new Function('return ({ action: ' + fnExpr + ' });')();
+        assert.equal(typeof compiled.action, 'function');
+    }
+});
+
+test('107) WebExReport decodes HTML entities for accents, supports orientation/font/size, clean print HTML, and PDF Blob', async () => {
+    const reportSrc = await readFile(resolve(__dirname, '../../../core/component/fw.webex.report.tlpp'), 'utf8');
+    const jsStart = reportSrc.indexOf('window.FWWebEx = window.FWWebEx || {};');
+    const jsEnd = reportSrc.indexOf('    endContent', jsStart);
+    const runtimeCode = reportSrc.slice(jsStart, jsEnd);
+
+    const nodes = new Map();
+    const makeEl = (tag) => {
+        const el = {
+            tagName: String(tag || 'DIV').toUpperCase(),
+            id: '', className: '', innerHTML: '', textContent: '', value: '',
+            style: { setProperty(k, v) { this[k] = v; } },
+            attrs: {},
+            children: [],
+            setAttribute(k, v) { this.attrs[k] = v; },
+            addEventListener() {},
+            appendChild(c) { this.children.push(c); if (c && c.id) nodes.set(c.id, c); return c; },
+            removeChild() {}
+        };
+        return el;
+    };
+    const head = makeEl('HEAD');
+    const body = makeEl('BODY');
+    const host = makeEl('DIV');
+    host.id = 'rpt107_host';
+    nodes.set(host.id, host);
+    const fakeDoc = {
+        head, body, title: 'Test',
+        getElementById(id) { return nodes.get(id) || null; },
+        createElement(tag) { return makeEl(tag); }
+    };
+    const ctx = {
+        window: {}, globalThis: {}, document: fakeDoc,
+        setTimeout, clearTimeout, Promise, Date, Map, Set, Object, Array, String, Number, Math, Error, JSON, Uint8Array, DataView, ArrayBuffer
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInNewContext(runtimeCode, ctx);
+
+    const rpt = ctx.FWWebEx.Report;
+    assert.equal(rpt.decodeEntities('N&uacute;mero / Prc Unit&aacute;rio / Armaz&eacute;m / C&oacute;d. Fiscal / Se&ccedil;&atilde;o'), 'Número / Prc Unitário / Armazém / Cód. Fiscal / Seção');
+
+    const cfg = {
+        id: 'rpt107',
+        title: 'Relat&oacute;rio do Browse',
+        company: 'Empresa 99',
+        branch: '01',
+        reportCode: 'BRW01',
+        user: 'naldo',
+        orientation: 'PORTRAIT',
+        fontFamily: 'courier',
+        fontSize: '12pt',
+        sections: [{
+            id: 's1',
+            title: 'Itens do Pedido',
+            columns: [{ title: 'N&uacute;mero', align: 'left' }, { title: 'Prc Unit&aacute;rio', align: 'right', type: 'N' }],
+            rows: [['000001', '20,00']]
+        }]
+    };
+    rpt.mount(cfg);
+    assert.ok(host.innerHTML.includes('Número'), 'HTML should show decoded accent, not literal &uacute;');
+    assert.ok(!host.innerHTML.includes('&amp;uacute;'), 'HTML must not double-escape entities');
+    assert.ok(host.innerHTML.includes('Retrato'), 'Portrait orientation should render as Retrato');
+    assert.ok(host.style.fontFamily.includes('Courier'));
+    assert.equal(host.style.fontSize, '12pt');
+
+    const md = rpt.buildMarkdown('rpt107');
+    assert.ok(md.includes('Relatório do Browse') && md.includes('Prc Unitário') && !md.includes('&aacute;'));
+
+    const printHtml = rpt.buildPrintDocumentHtml(cfg, host.innerHTML);
+    assert.ok(printHtml.includes('@page{size:A4 portrait;'));
+    assert.ok(printHtml.includes('background:#ffffff !important;color:#111111 !important;'));
+    assert.ok(printHtml.includes('Courier') && printHtml.includes('12pt'));
+
+    assert.equal(rpt.openQuickReport({ ...cfg, id: 'rpt107_q' }), true);
+    const modal = nodes.get('fwwebex_quick_report_modal');
+    assert.ok(modal.innerHTML.includes('rpt107_q_pdf'), 'QuickReport modal must expose Exportar PDF (Blob) button');
+    assert.ok(modal.innerHTML.includes('rpt107_q_orient') && modal.innerHTML.includes('rpt107_q_font') && modal.innerHTML.includes('rpt107_q_fsize'));
+});
+
+test('108) WebExReport exportPdfVector handles 585 rows via jsPDF without html2canvas, animates progress, widens zoom, and fixes dt-button-collection double border', async () => {
+    const dtSrc = await readFile(resolve(__dirname, '../../fw.webex.features/features/fw.webex.feature.datatable.tlpp'), 'utf8');
+    const reportSrc = await readFile(resolve(__dirname, '../../../core/component/fw.webex.report.tlpp'), 'utf8');
+    assert.ok(dtSrc.includes('div.dt-button-collection {') && dtSrc.includes('background: transparent !important;'), 'datatable.tlpp must reset outer div.dt-button-collection box');
+    assert.ok(browseSource.includes('div.dt-button-collection {') && browseSource.includes('background: transparent !important;'), 'browse.tlpp must reset outer div.dt-button-collection box');
+    assert.ok(!browseSource.includes('&#9656;'), 'browse.tlpp must not duplicate caret arrow in Pagina atual');
+    assert.ok(browseSource.includes('fwwebex_browse_report_busy') && browseSource.includes('setReportBusy(true'), 'browse.tlpp must animate loading overlay during report fetch');
+    assert.ok(browseSource.includes('FWSFAllUsers({cUserID},aFields)'), 'browse.tlpp must resolve current user name via FWSFAllUsers');
+
+    const jsStart = reportSrc.indexOf('window.FWWebEx = window.FWWebEx || {};');
+    const jsEnd = reportSrc.indexOf('    endContent', jsStart);
+    const runtimeCode = reportSrc.slice(jsStart, jsEnd);
+
+    const nodes = new Map();
+    const makeEl = (tag) => {
+        const el = {
+            tagName: String(tag || 'DIV').toUpperCase(),
+            id: '', className: '', innerHTML: '', textContent: '', value: '',
+            disabled: false, dataset: {},
+            style: { setProperty(k, v) { this[k] = v; } },
+            attrs: {}, children: [],
+            setAttribute(k, v) { this.attrs[k] = v; },
+            addEventListener() {},
+            click() {},
+            appendChild(c) { this.children.push(c); if (c && c.id) nodes.set(c.id, c); return c; },
+            removeChild() {}
+        };
+        return el;
+    };
+    const head = makeEl('HEAD');
+    const body = makeEl('BODY');
+    const host = makeEl('DIV');
+    host.id = 'rpt108_host';
+    nodes.set(host.id, host);
+    const fb = makeEl('DIV');
+    fb.id = 'rpt108_feedback';
+    nodes.set(fb.id, fb);
+    const pdfBtn = makeEl('BUTTON');
+    pdfBtn.id = 'rpt108_pdf';
+    pdfBtn.innerHTML = 'Exportar PDF';
+    nodes.set(pdfBtn.id, pdfBtn);
+
+    const fakeDoc = {
+        head, body, title: 'Test',
+        getElementById(id) { return nodes.get(id) || null; },
+        createElement(tag) { return makeEl(tag); }
+    };
+    let html2canvasCalls = 0;
+    let jsPdfPages = 1;
+    let jsPdfTextCalls = 0;
+    const ctx = {
+        window: {}, globalThis: {}, document: fakeDoc, Blob,
+        URL: { createObjectURL: () => 'blob:mock', revokeObjectURL: () => {} },
+        setTimeout, clearTimeout, Promise, Date, Map, Set, Object, Array, String, Number, Math, Error, JSON, Uint8Array, DataView, ArrayBuffer
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    ctx.html2canvas = async () => { html2canvasCalls++; throw new Error('must not be called for tabular 585-row report'); };
+    ctx.jspdf = {
+        jsPDF: class FakeJsPDF {
+            constructor(){ this._pages = 1; }
+            setFont(){}
+            setFontSize(){}
+            setTextColor(){}
+            setFillColor(){}
+            setDrawColor(){}
+            setLineWidth(){}
+            rect(){}
+            line(){}
+            text(){ jsPdfTextCalls++; }
+            addPage(){ this._pages++; jsPdfPages = this._pages; }
+            getNumberOfPages(){ return this._pages; }
+            setPage(){}
+            output(kind){ return kind === 'blob' ? new Blob(['%PDF-1.4']) : ''; }
+        }
+    };
+    vm.runInNewContext(runtimeCode, ctx);
+
+    const rpt = ctx.FWWebEx.Report;
+    const rows = Array.from({ length: 585 }, (_, i) => ['01', 'WMS' + String(i + 1).padStart(3, '0'), 'N', '000001', '01', '001', '1.000,00']);
+    const cfg = {
+        id: 'rpt108',
+        title: 'Pedidos de Venda',
+        company: 'Empresa 99',
+        branch: '01',
+        reportCode: 'BRW108',
+        user: 'naldo',
+        orientation: 'LANDSCAPE',
+        fontFamily: 'system',
+        fontSize: '10pt',
+        sections: [{
+            id: 's1',
+            title: 'Pedidos',
+            columns: [
+                { title: 'Filial', align: 'left' },
+                { title: 'N&uacute;mero', align: 'left' },
+                { title: 'Tipo', align: 'left' },
+                { title: 'Cliente', align: 'left' },
+                { title: 'Loja', align: 'left' },
+                { title: 'Cond. Pagto', align: 'left' },
+                { title: 'Total', align: 'right' }
+            ],
+            rows
+        }]
+    };
+    rpt.mount(cfg);
+    assert.equal(rpt.shouldUseVectorPdf(cfg), true, '585-row tabular report must use vector PDF');
+    assert.equal(rpt.shouldUseVectorPdf({ ...cfg, logoUrl: 'x.png', sections: [{ id: 's1', title: 'Short', columns: [{ title: 'A' }], rows: [['1']] }] }), false, 'short visual report with logo should keep html2canvas');
+
+    const t0 = Date.now();
+    const blob = await rpt.exportPdf('rpt108');
+    const elapsedMs = Date.now() - t0;
+    assert.ok(blob, 'exportPdf must return a Blob');
+    assert.equal(html2canvasCalls, 0, 'html2canvas must NOT be invoked for 585-row vector PDF');
+    assert.ok(jsPdfPages > 5, '585 rows must paginate cleanly across multiple pages');
+    assert.ok(jsPdfTextCalls > 4000, 'vector PDF must draw cell texts natively');
+    assert.ok(elapsedMs < 2000, 'vector PDF generation for 585 rows must be fast');
+    assert.equal(pdfBtn.disabled, false, 'PDF button must be re-enabled after export');
+    assert.equal(pdfBtn.innerHTML, 'Exportar PDF', 'PDF button label must be restored after export');
+
+    assert.equal(rpt.openQuickReport({ ...cfg, id: 'rpt108_q' }), true);
+    const modal = nodes.get('fwwebex_quick_report_modal');
+    assert.ok(modal.innerHTML.includes('id="rpt108_q_zoom" class="form-select form-select-sm" style="width:94px;"'), 'QuickReport zoom select must be 94px wide so 100% is not clipped');
+});

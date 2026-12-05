@@ -50,6 +50,9 @@ class WebExBrowse from WebExControl
     protected method __BuildDataTableConfig() as json
     protected method __BuildToolbar() as object
     protected method __BuildFeedbackSlot() as object
+    protected method __AttachReportAssets() as object
+    protected method __ResolveCurrentUserName() as character
+    protected method __ReportRuntimeJS() as character
     protected method __RuntimeScript() as character
     protected method __InitScript() as character
     protected method __ConfigureDataTable() as object
@@ -83,6 +86,7 @@ class WebExBrowse from WebExControl
     public method SetChange(bChange as codeblock) as object
     public method SetCellEdit(bCellEdit as codeblock) as object
     public method SetReadOnly(lReadOnly as logical) as object
+    public method EnableReportPrint(lEnable as logical) as object
     public method IsReadOnly() as logical
     public method SetDoubleClick(bLDblClick as codeblock) as object
     public method SetServerSide(lEnable as logical) as object
@@ -343,6 +347,11 @@ method SetReadOnly(lReadOnly) class WebExBrowse
     ::lReadOnly := lReadOnly
 return(self)
 
+method EnableReportPrint(lEnable) class WebExBrowse
+    paramtype 1 var lEnable as logical optional default .T.
+    ::SetAttr("data-fwwebex-browse-report",if(lEnable,"true","false"))
+return(self)
+
 method IsReadOnly() class WebExBrowse
 return(::lReadOnly)
 
@@ -600,10 +609,33 @@ method HandleDblClickRequest(jRequest) class WebExBrowse
 return(jResult)
 
 method HandleActionRequest(jRequest) class WebExBrowse
+    local aRowVals as array
+    local aRptCols as array
+    local aRptRows as array
     local bAction as codeblock
     local cActionID := "" as character
+    local cAlign as character
+    local cColType as character
+    local cField as character
+    local cScope := "all" as character
+    local cSearch := "" as character
+    local cUser := "" as character
+    local jCol as json
+    local jOrder as json
+    local jPage as json
+    local jPageReq as json
     local jResult := JSONObject():New() as json
+    local jRow as json
+    local jRptCfg as json
+    local jSec as json
+    local nCol as numeric
+    local nColOffset as numeric
+    local nLen := 5000 as numeric
     local nPos as numeric
+    local nRow as numeric
+    local nStart := 0 as numeric
+    local nTotal := 0 as numeric
+    local oCol as object
     local oError as object
     local xKey as variant
     local xRet as variant
@@ -612,6 +644,104 @@ method HandleActionRequest(jRequest) class WebExBrowse
 
     if (jRequest:HasProperty("actionId") .and. ValType(jRequest["actionId"]) == "C")
         cActionID := jRequest["actionId"]
+    endif
+
+    if (cActionID == "__REPORT__")
+        if (ValType(::oProvider) != "O")
+            jResult["ok"]      := .F.
+            jResult["message"] := "Nenhum provedor de dados configurado para impress&atilde;o."
+            return(jResult)
+        endif
+        if (jRequest:HasProperty("search") .and. ValType(jRequest["search"]) == "C")
+            cSearch := jRequest["search"]
+        endif
+        if (jRequest:HasProperty("scope") .and. ValType(jRequest["scope"]) == "C")
+            cScope := Lower(AllTrim(jRequest["scope"]))
+        endif
+        if (cScope == "current")
+            if (jRequest:HasProperty("start") .and. ValType(jRequest["start"]) == "N")
+                nStart := Max(0,jRequest["start"])
+            endif
+            if (jRequest:HasProperty("length") .and. ValType(jRequest["length"]) == "N" .and. jRequest["length"] > 0)
+                nLen := jRequest["length"]
+            else
+                nLen := Max(1,::nPageLength)
+            endif
+        endif
+        jPageReq := JSONObject():New()
+        jPageReq["start"]  := nStart
+        jPageReq["length"] := nLen
+        jPageReq["search"] := cSearch
+        if (jRequest:HasProperty("order") .and. ValType(jRequest["order"]) == "J")
+            nColOffset := if(ValType(::oLegend) == "O" .and. ::oLegend:GroupCount() > 0,::oLegend:GroupCount(),if(!Empty(::aLegends),1,0))
+            jOrder := JSONObject():New()
+            if (jRequest["order"]:HasProperty("column") .and. ValType(jRequest["order"]["column"]) == "N")
+                jOrder["column"] := (jRequest["order"]["column"] - nColOffset) + 1
+            endif
+            if (jRequest["order"]:HasProperty("dir") .and. ValType(jRequest["order"]["dir"]) == "C")
+                jOrder["dir"] := jRequest["order"]["dir"]
+            endif
+            jPageReq["order"] := jOrder
+        endif
+        jPage := ::oProvider:GetPage(self,jPageReq,::aColumns,::aLegends)
+        FreeObj(@jPageReq)
+        aRptCols := Array(0)
+        for nCol := 1 to Len(::aColumns)
+            oCol     := ::aColumns[nCol]
+            cColType := Upper(AllTrim(oCol:GetType()))
+            cAlign   := if(cColType == "N","right",if(cColType == "D" .or. oCol:GetAlign() == 2,"center","left"))
+            jCol     := JSONObject():New()
+            jCol["title"] := oCol:GetTitle()
+            jCol["align"] := cAlign
+            jCol["type"]  := cColType
+            aAdd(aRptCols,jCol)
+        next nCol
+        aRptRows := Array(0)
+        if (ValType(jPage) == "J" .and. jPage:HasProperty("data") .and. ValType(jPage["data"]) == "A")
+            if (jPage:HasProperty("recordsTotal") .and. ValType(jPage["recordsTotal"]) == "N")
+                nTotal := jPage["recordsTotal"]
+            else
+                nTotal := Len(jPage["data"])
+            endif
+            for nRow := 1 to Len(jPage["data"])
+                jRow     := jPage["data"][nRow]
+                aRowVals := Array(0)
+                for nCol := 1 to Len(::aColumns)
+                    oCol   := ::aColumns[nCol]
+                    cField := oCol:GetField()
+                    if (Empty(cField))
+                        cField := "col_" + AllTrim(cValToChar(nCol))
+                    endif
+                    if (ValType(jRow) == "J" .and. jRow:HasProperty(cField))
+                        aAdd(aRowVals,jRow[cField])
+                    else
+                        aAdd(aRowVals,"")
+                    endif
+                next nCol
+                aAdd(aRptRows,aRowVals)
+            next nRow
+        endif
+        FreeObj(@jPage)
+        jSec := JSONObject():New()
+        jSec["id"]      := "browse_data"
+        jSec["title"]   := if(!Empty(::cDescription),::cDescription,"Dados do Browse")
+        jSec["columns"] := aRptCols
+        jSec["rows"]    := aRptRows
+        jRptCfg := JSONObject():New()
+        jRptCfg["id"]             := ::GetFixedID() + "_qrep"
+        cUser := ::__ResolveCurrentUserName()
+        jRptCfg["title"]          := if(!Empty(::cDescription),::cDescription,"Relat&oacute;rio do Browse")
+        jRptCfg["subtitle"]       := "Registros: " + AllTrim(Str(Len(aRptRows))) + " de " + AllTrim(Str(nTotal)) + if(cScope == "current"," (P&aacute;gina atual)","") + if(!Empty(cSearch)," | Busca: " + AllTrim(cSearch),"")
+        jRptCfg["company"]        := if(Type("cEmpAnt") == "C","Empresa " + AllTrim(cEmpAnt),"TOTVS Protheus")
+        jRptCfg["branch"]         := if(Type("cFilAnt") == "C",AllTrim(cFilAnt),"")
+        jRptCfg["reportCode"]     := Upper(::GetFixedID())
+        jRptCfg["user"]           := cUser
+        jRptCfg["reportFileName"] := "FWWebEx_" + ::GetFixedID()
+        jRptCfg["orientation"]    := if(Len(aRptCols) > 6,"landscape","portrait")
+        jRptCfg["sections"]       := {jSec}
+        jResult["ok"]           := .T.
+        jResult["reportConfig"] := jRptCfg
+        return(jResult)
     endif
 
     if (cActionID == "__CELL_EDIT__")
@@ -976,6 +1106,16 @@ method __BuildToolbar() class WebExBrowse
         oBtnGroup:AddChild(oBtn)
     endif
 
+    if (Lower(AllTrim(cValToChar(::GetAttr("data-fwwebex-browse-report")))) != "false")
+        oBtn := WebExControl():New("button")
+        oBtn:SetAttr("type","button")
+        oBtn:SetAttr("data-fwwebex-browse-report-btn",cBrowseID)
+        oBtn:SetAttr("data-fwwebex-browse-id",cBrowseID)
+        oBtn:AddClass("btn btn-sm btn-outline-primary")
+        oBtn:SetContent('<i class="bi bi-printer me-1"></i>Relat&oacute;rio')
+        oBtnGroup:AddChild(oBtn)
+    endif
+
     oBtn := WebExControl():New("button")
     oBtn:SetAttr("type","button")
     oBtn:SetAttr("data-fwwebex-browse-refresh",cBrowseID)
@@ -986,6 +1126,84 @@ method __BuildToolbar() class WebExBrowse
     oToolbar:AddChild(oBtnGroup)
 
 return(oToolbar)
+
+method __ResolveCurrentUserName() class WebExBrowse
+    local aFields := {"USR_CODIGO","USR_NOME"} as array
+    local aUsers  := Array(0) as array
+    local bErr    as codeblock
+    local cUser   := "" as character
+    local cUserID := "" as character
+    local nPos    := 0 as numeric
+
+    cUserID := WebExBranchHelper():GetUserID()
+    if (!Empty(cUserID) .and. FindFunction("FWSFAllUsers"))
+        bErr := ErrorBlock({|oError| Break(oError)})
+        BEGIN SEQUENCE
+            aUsers := FWSFAllUsers({cUserID},aFields)
+            if (ValType(aUsers) == "A" .and. !Empty(aUsers))
+                nPos := aScan(aUsers,{|aRow| ValType(aRow) == "A" .and. Len(aRow) >= 2 .and. AllTrim(cValToChar(aRow[2])) == cUserID})
+                if (nPos == 0 .and. Len(aUsers) == 1 .and. ValType(aUsers[1]) == "A")
+                    nPos := 1
+                endif
+                if (nPos > 0)
+                    if (Len(aUsers[nPos]) >= 4 .and. !Empty(aUsers[nPos][4]))
+                        cUser := AllTrim(cValToChar(aUsers[nPos][4]))
+                    elseif (Len(aUsers[nPos]) >= 3 .and. !Empty(aUsers[nPos][3]))
+                        cUser := AllTrim(cValToChar(aUsers[nPos][3]))
+                    endif
+                endif
+            endif
+        END SEQUENCE
+        ErrorBlock(bErr)
+        FWFreeArray(@aUsers)
+    endif
+    if (Empty(cUser) .and. Type("cUserName") == "C" .and. !Empty(cUserName))
+        cUser := AllTrim(cUserName)
+    elseif (Empty(cUser) .and. !Empty(cUserID) .and. FindFunction("UsrFullName"))
+        cUser := AllTrim(cValToChar(UsrFullName(cUserID)))
+    elseif (Empty(cUser) .and. !Empty(cUserID) .and. FindFunction("UsrRetName"))
+        cUser := AllTrim(cValToChar(UsrRetName(cUserID)))
+    endif
+return(cUser)
+
+method __AttachReportAssets() class WebExBrowse
+    local cCanvasExt    := "" as character
+    local cCanvasJS     := "" as character
+    local cCanvasLoc    := "" as character
+    local cPDFExt       := "" as character
+    local cPDFJS        := "" as character
+    local cPDFLoc       := "" as character
+    local cPdfUrlJS     := "" as character
+    local cTmpPath      := "" as character
+    local oPdfCfgScript as object
+    local oReportScript as object
+
+    oReportScript := WebExScript():New()
+    oReportScript:SetContent(::__ReportRuntimeJS())
+    ::AddChild(oReportScript)
+
+    cCanvasJS := GetApoRes("html2canvas.min.js")
+    cPDFJS    := GetApoRes("jspdf.umd.min.js")
+    if (!Empty(cCanvasJS) .and. !Empty(cPDFJS))
+        cTmpPath := ::GetFWWebExTmpPath()
+        if (WebFileTools():HTMLAssetsToFile("fwwebex_html2canvas","script",cCanvasJS,cTmpPath,@cCanvasExt,@cCanvasLoc) .and. ;
+            WebFileTools():HTMLAssetsToFile("fwwebex_jspdf","script",cPDFJS,cTmpPath,@cPDFExt,@cPDFLoc))
+            cPdfUrlJS := "window.FWWebEx && window.FWWebEx.Report && window.FWWebEx.Report.setPdfAssetUrls('" + cCanvasExt + "','" + cPDFExt + "','" + cCanvasLoc + "','" + cPDFLoc + "');"
+            oPdfCfgScript := WebExScript():New()
+            oPdfCfgScript:SetContent(cPdfUrlJS)
+            ::AddChild(oPdfCfgScript)
+        endif
+    endif
+return(self)
+
+method __ReportRuntimeJS() class WebExBrowse
+    local cJS := "" as character
+    local oRpt as object
+
+    oRpt := WebExReport():New()
+    cJS  := oRpt:ReportRuntimeJS()
+    FreeObj(@oRpt)
+return(cJS)
 
 method __RuntimeScript() class WebExBrowse
     local cScript as character
@@ -1832,6 +2050,13 @@ method __RuntimeScript() class WebExBrowse
                 }, timerMs);
             }
 
+            // Botao Relatorio (Imprimir / Excel .xlsx / CSV / Markdown .md)
+            doc.querySelectorAll('[data-fwwebex-browse-report-btn="' + browseId + '"]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    triggerReport(browseId, 'preview');
+                });
+            });
+
             // Botao Atualizar
             doc.querySelectorAll('[data-fwwebex-browse-refresh="' + browseId + '"]').forEach(function (btn) {
                 btn.addEventListener('click', function () {
@@ -1965,8 +2190,87 @@ method __RuntimeScript() class WebExBrowse
         return state;
     }
 
+    function setReportBusy(active, label) {
+        if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') return;
+        const overlayId = 'fwwebex_browse_report_busy';
+        let el = document.getElementById(overlayId);
+        if (!active) {
+            if (el) el.style.display = 'none';
+            return;
+        }
+        if (!el) {
+            el = document.createElement('div');
+            el.id = overlayId;
+            el.setAttribute('role', 'status');
+            el.setAttribute('aria-live', 'polite');
+            el.style.cssText = 'position:fixed;inset:0;z-index:2050;display:flex;align-items:center;justify-content:center;background:rgba(15,18,24,0.42);backdrop-filter:blur(2px);';
+            el.innerHTML = '<div class="border rounded-3 shadow-lg px-4 py-3 d-flex flex-column gap-2" style="min-width:290px;max-width:90vw;background:var(--bs-body-bg,#212529);color:var(--bs-body-color,#f8f9fa);border-color:var(--bs-border-color,rgba(255,255,255,0.18)) !important;">' +
+                '<div class="d-flex align-items-center gap-2">' +
+                    '<span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>' +
+                    '<span id="' + overlayId + '_lbl" class="fw-semibold small"></span>' +
+                '</div>' +
+                '<div class="progress" style="height:4px;">' +
+                    '<div class="progress-bar progress-bar-striped progress-bar-animated" style="width:100%;"></div>' +
+                '</div>' +
+            '</div>';
+            document.body.appendChild(el);
+        }
+        const lbl = document.getElementById(overlayId + '_lbl');
+        if (lbl) lbl.textContent = label || 'Carregando dados para o relat\u00f3rio...';
+        el.style.display = 'flex';
+    }
+
+    function triggerReport(browseId, mode, scope) {
+        const inst = instances.get(browseId);
+        const tbl = inst && inst.table;
+        const sc = String(scope || 'all').toLowerCase() === 'current' ? 'current' : 'all';
+        const m = String(mode || 'preview').toLowerCase();
+        const busyLabels = {
+            xlsx: 'Carregando dados para Excel...',
+            csv: 'Carregando dados para CSV...',
+            md: 'Carregando dados para Markdown...',
+            pdf: 'Carregando dados para PDF...',
+            print: 'Preparando impress\u00e3o do relat\u00f3rio...',
+            preview: 'Carregando dados para o relat\u00f3rio...'
+        };
+        setReportBusy(true, busyLabels[m] || busyLabels.preview);
+        const pageInfo = (sc === 'current' && tbl && tbl.page && typeof tbl.page.info === 'function') ? tbl.page.info() : null;
+        const currentSearch = (tbl && typeof tbl.search === 'function') ? (tbl.search() || '') : '';
+        const rawOrder = (tbl && typeof tbl.order === 'function') ? tbl.order() : [];
+        const currentOrder = (Array.isArray(rawOrder) && rawOrder.length && Array.isArray(rawOrder[0]))
+            ? { column: Number(rawOrder[0][0]), dir: String(rawOrder[0][1] || 'asc') }
+            : null;
+        return sendEvent('FWWEBEX_BROWSE_ACTION', 'FWWEBEX_BROWSE_ACTION_RESULT', {
+            browseId: browseId,
+            actionId: '__REPORT__',
+            scope: sc,
+            start: pageInfo ? Number(pageInfo.start || 0) : 0,
+            length: pageInfo ? Number(pageInfo.length || 0) : 0,
+            search: currentSearch,
+            order: currentOrder
+        }).then(function (res) {
+            setReportBusy(false);
+            const rpt = root.FWWebEx && root.FWWebEx.Report;
+            if (res && res.ok && res.reportConfig && rpt) {
+                if (typeof rpt.exportDirect === 'function') {
+                    rpt.exportDirect(res.reportConfig, mode || 'preview');
+                } else if (typeof rpt.openQuickReport === 'function') {
+                    rpt.openQuickReport(res.reportConfig);
+                }
+            } else if (res && res.message) {
+                showFeedback(browseId, res.message, 'warning');
+            }
+            return res;
+        }).catch(function (err) {
+            setReportBusy(false);
+            showFeedback(browseId, err && err.message ? err.message : 'Erro ao gerar relat\u00f3rio.', 'danger');
+            return null;
+        });
+    }
+
     root.FWWebEx.Browse = {
         __initialized: true,
+        triggerReport: triggerReport,
         renderLegend: renderLegend,
         renderMark: renderMark,
         renderEditableCell: renderEditableCell,
@@ -2177,6 +2481,59 @@ method __SelectionStyle() class WebExBrowse
             border: 1px solid var(--bs-border-color, rgba(255,255,255,0.18)) !important;
             box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48) !important;
         }
+        .fwwebex-browse .dt-buttons .btn,
+        .fwwebex-browse .dt-buttons button.dt-button {
+            font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important;
+            font-size: 0.78rem !important;
+            font-weight: 500 !important;
+            line-height: 1.25 !important;
+            padding: 0.2rem 0.65rem !important;
+            min-height: 26px !important;
+            background-color: var(--bs-body-bg, #212529) !important;
+            color: var(--fwwebex-browse-text, var(--bs-body-color, #e9ecef)) !important;
+            border: 1px solid var(--bs-border-color, rgba(255,255,255,0.22)) !important;
+            box-shadow: none !important;
+        }
+        .fwwebex-browse .dt-buttons .btn:hover,
+        .fwwebex-browse .dt-buttons button.dt-button:hover {
+            background-color: color-mix(in srgb, var(--fwwebex-browse-accent) 16%, var(--bs-body-bg, #212529)) !important;
+            border-color: color-mix(in srgb, var(--fwwebex-browse-accent) 55%, var(--bs-border-color, rgba(255,255,255,0.22))) !important;
+            color: var(--fwwebex-browse-accent) !important;
+        }
+        div.dt-button-collection {
+            background: transparent !important;
+            border: 0 !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+            z-index: 1040 !important;
+        }
+        div.dt-button-collection > .dropdown-menu {
+            background-color: var(--bs-body-bg, #212529) !important;
+            border: 1px solid var(--bs-border-color, rgba(255,255,255,0.18)) !important;
+            border-radius: 6px !important;
+            padding: 0.25rem 0 !important;
+            min-width: 195px !important;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48) !important;
+            margin-top: 2px !important;
+        }
+        div.dt-button-collection .dropdown-item,
+        div.dt-button-collection .dt-button,
+        div.dt-button-collection button.dt-button {
+            font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important;
+            font-size: 0.78rem !important;
+            font-weight: 500 !important;
+            line-height: 1.35 !important;
+            padding: 0.32rem 0.75rem !important;
+            color: var(--fwwebex-browse-text, var(--bs-body-color, #e9ecef)) !important;
+            background-color: transparent !important;
+            border: 0 !important;
+        }
+        div.dt-button-collection .dropdown-item:hover,
+        div.dt-button-collection .dt-button:hover,
+        div.dt-button-collection button.dt-button:hover {
+            background-color: color-mix(in srgb, var(--fwwebex-browse-accent) 18%, transparent) !important;
+            color: var(--totvs-text, var(--bs-emphasis-color, #ffffff)) !important;
+        }
     endContent
 
     oStyle := WebExStyle():New()
@@ -2207,12 +2564,20 @@ method __SerializeRowActions() class WebExBrowse
 return(cJson)
 
 method __ConfigureDataTable() class WebExBrowse
+    local aCurBtns := Array(0) as array
+    local aCurXls  := Array(0) as array
+    local aExpBtns := Array(0) as array
+    local aExpXls  := Array(0) as array
+    local aLenMenu := {5,10,25,50,100} as array
     local cAjaxFn as character
     local cBrowseID := ::GetFixedID() as character
     local cStatusID := cBrowseID + "_status" as character
+    local jBtn as json
+    local jCurSub as json
     local jExport := JSONObject():New() as json
     local jFields as json
     local jOptions := JSONObject():New() as json
+    local jXlsSub as json
 
     WebExBrowseDispatcher():Register(self)
     ::AddInHeader(::__SelectionStyle())
@@ -2224,12 +2589,93 @@ method __ConfigureDataTable() class WebExBrowse
     jFields := ::__BuildDataTableConfig()
     ::oDataTable:SetDataTableFields(jFields)
 
+    if (::nPageLength > 0 .and. aScan(aLenMenu,::nPageLength) == 0)
+        aAdd(aLenMenu,::nPageLength)
+        aSort(aLenMenu)
+    endif
+    aAdd(aLenMenu,-1)
+
+    jOptions["lengthMenu"] := aLenMenu
     jOptions["pageLength"] := ::nPageLength
     jOptions["processing"] := .T.
     jExport["extend"]      := "collection"
     jExport["text"]        := "Exportar"
     jExport["className"]   := "btn btn-sm btn-outline-secondary"
-    jExport["buttons"]     := {"copy","excel","csv","pdf","print"}
+    if (Lower(AllTrim(cValToChar(::GetAttr("data-fwwebex-browse-report")))) != "false")
+        jBtn := JSONObject():New()
+        jBtn["text"]   := "Relat&oacute;rio"
+        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','preview','all'); }")
+        aAdd(aExpBtns,jBtn)
+
+        jBtn := JSONObject():New()
+        jBtn["text"]   := "Excel (.xlsx)"
+        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','xlsx','all'); }")
+        aAdd(aExpXls,jBtn)
+
+        jBtn := JSONObject():New()
+        jBtn["text"]   := "CSV (.csv)"
+        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','csv','all'); }")
+        aAdd(aExpXls,jBtn)
+
+        jXlsSub := JSONObject():New()
+        jXlsSub["extend"]  := "collection"
+        jXlsSub["text"]    := "Excel"
+        jXlsSub["buttons"] := aExpXls
+        aAdd(aExpBtns,jXlsSub)
+
+        jBtn := JSONObject():New()
+        jBtn["text"]   := "Markdown"
+        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','md','all'); }")
+        aAdd(aExpBtns,jBtn)
+
+        jBtn := JSONObject():New()
+        jBtn["text"]   := "Imprimir"
+        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','print','all'); }")
+        aAdd(aExpBtns,jBtn)
+
+        aAdd(aExpBtns,"copy")
+
+        jBtn := JSONObject():New()
+        jBtn["text"]   := "Relat&oacute;rio"
+        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','preview','current'); }")
+        aAdd(aCurBtns,jBtn)
+
+        jBtn := JSONObject():New()
+        jBtn["text"]   := "Excel (.xlsx)"
+        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','xlsx','current'); }")
+        aAdd(aCurXls,jBtn)
+
+        jBtn := JSONObject():New()
+        jBtn["text"]   := "CSV (.csv)"
+        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','csv','current'); }")
+        aAdd(aCurXls,jBtn)
+
+        jXlsSub := JSONObject():New()
+        jXlsSub["extend"]  := "collection"
+        jXlsSub["text"]    := "Excel"
+        jXlsSub["buttons"] := aCurXls
+        aAdd(aCurBtns,jXlsSub)
+
+        jBtn := JSONObject():New()
+        jBtn["text"]   := "Markdown"
+        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','md','current'); }")
+        aAdd(aCurBtns,jBtn)
+
+        jBtn := JSONObject():New()
+        jBtn["text"]   := "Imprimir"
+        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','print','current'); }")
+        aAdd(aCurBtns,jBtn)
+
+        jCurSub := JSONObject():New()
+        jCurSub["extend"]  := "collection"
+        jCurSub["text"]    := "P&aacute;gina atual"
+        jCurSub["buttons"] := aCurBtns
+        aAdd(aExpBtns,jCurSub)
+
+        jExport["buttons"] := aExpBtns
+    else
+        jExport["buttons"] := {"copy","excel","csv","pdf","print"}
+    endif
     jOptions["buttons"]    := {jExport}
     jOptions["dom"]        := "<'d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2 fwwebex-dt-topbar'<'d-flex flex-wrap align-items-center gap-2'lB>f>rt<'d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2'ip>"
     ::oDataTable:SetDataTableOptions(jOptions)
@@ -2293,6 +2739,10 @@ method RenderHTML() class WebExBrowse
 
     if (ValType(::oLegend) == "O" .and. ::oLegend:Count() > 0)
         ::AddChild(::oLegend:BuildModal(cBrowseID))
+    endif
+
+    if (Lower(AllTrim(cValToChar(::GetAttr("data-fwwebex-browse-report")))) != "false")
+        ::__AttachReportAssets()
     endif
 
     oRuntimeScript := WebExScript():New()

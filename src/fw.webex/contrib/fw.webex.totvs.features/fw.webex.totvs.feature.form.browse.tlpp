@@ -80,7 +80,7 @@ method New(cDescription) class WebExFormBrowse
     ::cBranchTreeTitle := "Filiais"
     ::cDetailsTitle    := "Detalhes"
     ::cOptionsPosition := "RIGHT"
-    ::cOptionsTitle    := "Opcoes"
+    ::cOptionsTitle    := "Op&ccedil;&otilde;es"
 
     ::lBranchTree      := .F.
     ::lDetails         := .F.
@@ -319,6 +319,16 @@ method __BuildOptionsPanel(oTarget) class WebExFormBrowse
         oStack:AddChild(oBtn)
     endif
 
+    if (Lower(AllTrim(cValToChar(::GetAttr("data-fwwebex-browse-report")))) != "false")
+        oBtn := WebExControl():New("button")
+        oBtn:SetAttr("type","button")
+        oBtn:SetAttr("data-fwwebex-browse-report-btn",cBrowseID)
+        oBtn:SetAttr("data-fwwebex-browse-id",cBrowseID)
+        oBtn:AddClass("btn btn-sm btn-outline-primary text-start")
+        oBtn:SetContent('<i class="bi bi-printer me-1"></i>Relat&oacute;rio')
+        oStack:AddChild(oBtn)
+    endif
+
     oBtn := WebExControl():New("button")
     oBtn:SetAttr("type","button")
     oBtn:SetAttr("data-fwwebex-browse-refresh",cBrowseID)
@@ -451,6 +461,10 @@ method RenderHTML() class WebExFormBrowse
 
     if (ValType(::oLegend) == "O" .and. ::oLegend:Count() > 0)
         ::AddChild(::oLegend:BuildModal(cBrowseID))
+    endif
+
+    if (Lower(AllTrim(cValToChar(::GetAttr("data-fwwebex-browse-report")))) != "false")
+        ::__AttachReportAssets()
     endif
 
     oRuntimeScript := WebExScript():New()

@@ -2,8 +2,21 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Add Protheus dictionary support and form UX)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Add browse reports and offline exports)"
  */
+
+2026-12-05 16:51 UTC naldodj (Add browse reports and offline exports)
+  Add browse reports and offline exports
+  Add a report workflow for browse data with XLSX, CSV, Markdown, print, and PDF exports, plus configurable report layout and typography.
+  Improve external asset loading order and DataTable initialization for late-rendered pages.
+    * src/fw.webex/contrib/fw.webex.datatable/fw.webex.datatable.tlpp
+    * src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.datatable.tlpp
+    * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.tlpp
+    * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.form.browse.tlpp
+    * src/fw.webex/contrib/fw.webex.totvs.features/tests/browse-runtime.test.mjs
+    * src/fw.webex/core/component/fw.webex.page.tlpp
+    * src/fw.webex/core/component/fw.webex.report.tlpp
+    * src/fw.webex/core/tests/twebchannel-bridge.test.mjs
 
 2026-12-04 20:38 UTC naldodj (Add Protheus dictionary support and form UX)
   Add Protheus dictionary support and form UX
