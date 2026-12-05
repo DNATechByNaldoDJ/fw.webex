@@ -794,7 +794,7 @@ method RenderHTML() class WebExPage
 
     cHTML+=::oPage:RenderHTML()
 
-    if ((::ExternalAssetsIsEnabled()).and.(::lExternalAssets))
+    if (::ExternalAssetsIsEnabled())
         jAssets:=::GetAssets()
         if (Len(jAssets:GetNames())>0)
             beginContent var cPageScript
@@ -804,6 +804,8 @@ method RenderHTML() class WebExPage
                             location.protocol === "file:"
                         );
                         var assets = __jAssets__;
+                        var styleAssets = [];
+                        var scriptAssets = [];
                         function resolveAssetURL(path) {
                             path = String(path || "").trim();
                             if (!path) return "";
@@ -814,32 +816,70 @@ method RenderHTML() class WebExPage
                             path = path.substring(path.lastIndexOf("/") + 1);
                             return new URL("./" + path, document.baseURI).href;
                         }
+                        function ensureLateDOMContentLoadedShim() {
+                            if (document.__fwwebexLateDCLShim) return;
+                            document.__fwwebexLateDCLShim = true;
+                            var origAdd = document.addEventListener;
+                            if (typeof origAdd !== "function") return;
+                            document.addEventListener = function(type, listener, options) {
+                                if (type === "DOMContentLoaded" && document.readyState !== "loading" && typeof listener === "function") {
+                                    setTimeout(function() {
+                                        try { listener.call(document, new Event("DOMContentLoaded")); } catch (err) { if (typeof console !== "undefined" && console.error) console.error(err); }
+                                    }, 0);
+                                    return;
+                                }
+                                return origAdd.call(this, type, listener, options);
+                            };
+                        }
                         Object.keys(assets).forEach(function(id){
                             var asset = assets[id];
-                            var el;
-                            var assetURL = resolveAssetURL(
-                                useLocal ? asset.local : asset.remote
-                            );
-                            if (!assetURL) return;
+                            if (!asset) return;
                             if (asset.type === "style") {
-                                el = document.createElement("link");
-                                el.rel = "stylesheet";
-                                el.href = assetURL;
+                                styleAssets.push(asset);
                             } else if (asset.type === "script") {
-                                el = document.createElement("script");
-                                el.src = assetURL;
-                                el.type = "text/javascript";
-                            }
-                            if (el) {
-                                el.setAttribute("data-id", asset.id); // opcional, pra rastrear depois
-                                document.head.appendChild(el);
+                                scriptAssets.push(asset);
                             }
                         });
+                        styleAssets.forEach(function(asset){
+                            var assetURL = resolveAssetURL(useLocal ? asset.local : asset.remote);
+                            if (!assetURL) return;
+                            var el = document.createElement("link");
+                            el.rel = "stylesheet";
+                            el.href = assetURL;
+                            el.setAttribute("data-id", asset.id);
+                            document.head.appendChild(el);
+                        });
+                        function loadScriptsOrdered() {
+                            ensureLateDOMContentLoadedShim();
+                            scriptAssets.forEach(function(asset){
+                                var assetURL = resolveAssetURL(useLocal ? asset.local : asset.remote);
+                                if (!assetURL) return;
+                                var el = document.createElement("script");
+                                el.src = assetURL;
+                                el.type = "text/javascript";
+                                el.async = false;
+                                el.setAttribute("data-id", asset.id);
+                                document.head.appendChild(el);
+                            });
+                        }
+                        if (scriptAssets.length > 0) {
+                            if (document.readyState === "loading") {
+                                document.addEventListener("DOMContentLoaded", loadScriptsOrdered, { once: true });
+                            } else {
+                                loadScriptsOrdered();
+                            }
+                        }
                     }
                 )();
             endContent
             cPageScript:=WebExHelper():StrReplace(cPageScript,{"__jAssets__",jAssets:ToJSON()})
-            cHTML:=WebExHelper():StrReplace(cHTML,{"/*__EXTERNAL_ASSETS__*/",cPageScript})
+            if ("/*__EXTERNAL_ASSETS__*/"$cHTML)
+                cHTML:=WebExHelper():StrReplace(cHTML,{"/*__EXTERNAL_ASSETS__*/",cPageScript})
+            elseif ("</html>"$cHTML)
+                cHTML:=WebExHelper():StrReplace(cHTML,{"</html>","<script>"+cPageScript+"</script></html>"})
+            else
+                cHTML+="<script>"+cPageScript+"</script>"
+            endif
         endif
     endif
 

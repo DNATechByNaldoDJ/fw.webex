@@ -974,3 +974,63 @@ test("HTML montado pela pagina nao inclui totvstec.js nem fwprotheus.js", () => 
     );
     assert.match(pageConstructorSource, /cPageScript:=FWWebExScripts\(\)/u);
 });
+
+test('ExternalAssets loader carrega scripts com async=false apos defer e dispara DOMContentLoaded tardio', async () => {
+    const pageSrc = pageSource;
+    const marker = 'var assets = __jAssets__;';
+    const idx = pageSrc.indexOf(marker);
+    assert.ok(idx > 0, 'ExternalAssets loader deve existir em fw.webex.page.tlpp');
+    const startIdx = pageSrc.lastIndexOf('beginContent var cPageScript', idx) + 'beginContent var cPageScript'.length;
+    const endIdx = pageSrc.indexOf('endContent', idx);
+    let loaderCode = pageSrc.slice(startIdx, endIdx);
+    const sampleAssets = {
+        S1: { id: 'S1', type: 'style', local: './a.css', remote: './a.css' },
+        J1: { id: 'J1', type: 'script', local: './b.js', remote: './b.js' },
+        J2: { id: 'J2', type: 'script', local: './c.js', remote: './c.js' }
+    };
+    loaderCode = loaderCode.replace('__jAssets__', JSON.stringify(sampleAssets));
+
+    const appended = [];
+    const dclListeners = [];
+    const doc = {
+        readyState: 'loading',
+        baseURI: 'https://example.local/webapp/page.html',
+        head: { appendChild(el) { appended.push(el); return el; } },
+        createElement(tag) {
+            return { tagName: tag.toUpperCase(), attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+        },
+        addEventListener(type, fn) {
+            if (type === 'DOMContentLoaded') dclListeners.push(fn);
+        }
+    };
+
+    vm.runInNewContext(loaderCode, {
+        document: doc,
+        location: { protocol: 'https:' },
+        URL,
+        Event: class FakeEvent { constructor(t) { this.type = t; } },
+        setTimeout,
+        console
+    });
+
+    // Style loads immediately; scripts wait for DOMContentLoaded (so defer CDN libs finish first)
+    assert.equal(appended.length, 1);
+    assert.equal(appended[0].tagName, 'LINK');
+    assert.equal(dclListeners.length, 1);
+
+    // Simulate DOMContentLoaded firing
+    doc.readyState = 'interactive';
+    dclListeners[0]();
+
+    assert.equal(appended.length, 3);
+    assert.equal(appended[1].tagName, 'SCRIPT');
+    assert.equal(appended[1].async, false);
+    assert.equal(appended[2].tagName, 'SCRIPT');
+    assert.equal(appended[2].async, false);
+
+    // Late DOMContentLoaded listener registered by an externalized script MUST still execute
+    let lateFired = 0;
+    doc.addEventListener('DOMContentLoaded', () => { lateFired++; });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(lateFired, 1);
+});
