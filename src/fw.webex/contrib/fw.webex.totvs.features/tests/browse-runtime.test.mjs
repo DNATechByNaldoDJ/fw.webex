@@ -3931,7 +3931,7 @@ test('106) WebExBrowse integrates native Relatorio toolbar button, __REPORT__ ha
     // Regression guard: Exportar collection actions MUST use JSONObjectTools():ToJSFunctionToken(...)
     // so ToJSObjectString emits real JS functions (no SyntaxError on nested double quotes).
     const actionMatches = [...brwSrc.matchAll(/jBtn\w*\["action"\]\s*:=\s*(.+)/g)];
-    assert.equal(actionMatches.length, 10);
+    assert.equal(actionMatches.length, 8);
     for (const m of actionMatches) {
         assert.match(m[1], /^JSONObjectTools\(\):ToJSFunctionToken\(/);
         const fnExpr = m[1]
@@ -3978,6 +3978,7 @@ test('107) WebExReport decodes HTML entities for accents, supports orientation/f
         window: {}, globalThis: {}, document: fakeDoc,
         setTimeout, clearTimeout, Promise, Date, Map, Set, Object, Array, String, Number, Math, Error, JSON, Uint8Array, DataView, ArrayBuffer
     };
+    ctx.addEventListener = () => {};
     ctx.window = ctx;
     ctx.globalThis = ctx;
     vm.runInNewContext(runtimeCode, ctx);
@@ -4146,4 +4147,8 @@ test('108) WebExReport exportPdfVector handles 585 rows via jsPDF without html2c
     assert.equal(rpt.openQuickReport({ ...cfg, id: 'rpt108_q' }), true);
     const modal = nodes.get('fwwebex_quick_report_modal');
     assert.ok(modal.innerHTML.includes('id="rpt108_q_zoom" class="form-select form-select-sm" style="width:94px;"'), 'QuickReport zoom select must be 94px wide so 100% is not clipped');
+    assert.ok(modal.className.includes('fwwebex-modal'), 'QuickReport modal must use fwwebex-modal class');
+    assert.equal(modal.attrs['data-fwwebex-draggable'], 'true', 'QuickReport modal must be draggable');
+    assert.equal(modal.attrs['data-fwwebex-expandable'], 'true', 'QuickReport modal must be expandable');
+    assert.ok(modal.innerHTML.includes('data-fwwebex-modal-expand="true"'), 'QuickReport modal must include expand button');
 });

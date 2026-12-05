@@ -2528,10 +2528,21 @@ method __SelectionStyle() class WebExBrowse
             background-color: transparent !important;
             border: 0 !important;
         }
+        div.dt-button-collection .dropdown-item > *,
+        div.dt-button-collection .dt-button > *,
+        div.dt-button-collection .dropdown-item:hover > *,
+        div.dt-button-collection .dt-button:hover > * {
+            background: transparent !important;
+            background-color: transparent !important;
+            border: 0 !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            box-shadow: none !important;
+        }
         div.dt-button-collection .dropdown-item:hover,
         div.dt-button-collection .dt-button:hover,
         div.dt-button-collection button.dt-button:hover {
-            background-color: color-mix(in srgb, var(--fwwebex-browse-accent) 18%, transparent) !important;
+            background-color: color-mix(in srgb, var(--fwwebex-browse-accent) 22%, var(--bs-body-bg, #212529)) !important;
             color: var(--totvs-text, var(--bs-emphasis-color, #ffffff)) !important;
         }
     endContent
@@ -2603,7 +2614,7 @@ method __ConfigureDataTable() class WebExBrowse
     jExport["className"]   := "btn btn-sm btn-outline-secondary"
     if (Lower(AllTrim(cValToChar(::GetAttr("data-fwwebex-browse-report")))) != "false")
         jBtn := JSONObject():New()
-        jBtn["text"]   := "Relat&oacute;rio"
+        jBtn["text"]   := "Imprimir"
         jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','preview','all'); }")
         aAdd(aExpBtns,jBtn)
 
@@ -2628,15 +2639,10 @@ method __ConfigureDataTable() class WebExBrowse
         jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','md','all'); }")
         aAdd(aExpBtns,jBtn)
 
-        jBtn := JSONObject():New()
-        jBtn["text"]   := "Imprimir"
-        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','print','all'); }")
-        aAdd(aExpBtns,jBtn)
-
         aAdd(aExpBtns,"copy")
 
         jBtn := JSONObject():New()
-        jBtn["text"]   := "Relat&oacute;rio"
+        jBtn["text"]   := "Imprimir"
         jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','preview','current'); }")
         aAdd(aCurBtns,jBtn)
 
@@ -2659,11 +2665,6 @@ method __ConfigureDataTable() class WebExBrowse
         jBtn := JSONObject():New()
         jBtn["text"]   := "Markdown"
         jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','md','current'); }")
-        aAdd(aCurBtns,jBtn)
-
-        jBtn := JSONObject():New()
-        jBtn["text"]   := "Imprimir"
-        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','print','current'); }")
         aAdd(aCurBtns,jBtn)
 
         jCurSub := JSONObject():New()
