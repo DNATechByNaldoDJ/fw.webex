@@ -171,6 +171,19 @@ method __StyleTag() class WebExModal
         .fwwebex-modal[data-fwwebex-expandable="false"] .fwwebex-modal-expand-btn {
             display: none !important;
         }
+        .fwwebex-modal .modal-dialog:not(.modal-fullscreen) .modal-content {
+            resize: both;
+            overflow: hidden;
+            min-width: 340px;
+            min-height: 220px;
+            max-width: 98vw;
+            max-height: 96vh;
+        }
+        .fwwebex-modal .modal-dialog.modal-fullscreen .modal-content {
+            resize: none !important;
+            width: 100% !important;
+            height: 100% !important;
+        }
     endContent
 
     oStyle := WebExStyle():New()
@@ -235,10 +248,15 @@ method __DragScript() class WebExModal
         const dlg = modal.querySelector ? modal.querySelector('.modal-dialog') : null;
         if (!dlg || !dlg.classList) return false;
         const isFull = dlg.classList.toggle('modal-fullscreen');
+        const content = dlg.querySelector ? dlg.querySelector('.modal-content') : null;
         if (isFull) {
             dlg.__fwDragX = 0;
             dlg.__fwDragY = 0;
             dlg.style.transform = '';
+            if (content && content.style) {
+                content.style.width = '';
+                content.style.height = '';
+            }
         }
         const btn = modal.querySelector('[data-fwwebex-modal-expand="true"]');
         if (btn) {

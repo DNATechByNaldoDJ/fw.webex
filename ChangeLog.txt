@@ -2,8 +2,19 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Add browse reports and offline exports)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Improve browse actions and report modal)"
  */
+
+2026-12-05 17:38 UTC naldodj (Improve browse actions and report modal)
+  Improve browse actions and report modal
+  Refine DataTable collection styling, rename report actions to “Imprimir,” and make the quick report modal resizable, draggable, and expandable.
+  Update browse runtime tests for the revised actions and modal behavior.
+    * src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.datatable.tlpp
+    * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.tlpp
+    * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.form.browse.tlpp
+    * src/fw.webex/contrib/fw.webex.totvs.features/tests/browse-runtime.test.mjs
+    * src/fw.webex/core/component/fw.webex.modal.tlpp
+    * src/fw.webex/core/component/fw.webex.report.tlpp
 
 2026-12-05 16:51 UTC naldodj (Add browse reports and offline exports)
   Add browse reports and offline exports

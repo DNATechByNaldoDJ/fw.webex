@@ -524,11 +524,22 @@ method Load(oControl) class WebExFeatureDataTable
                 border: 0 !important;
                 text-align: left !important;
             }
+            div.dt-button-collection .dropdown-item > *,
+            div.dt-button-collection .dt-button > *,
+            div.dt-button-collection .dropdown-item:hover > *,
+            div.dt-button-collection .dt-button:hover > * {
+                background: transparent !important;
+                background-color: transparent !important;
+                border: 0 !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                box-shadow: none !important;
+            }
             div.dt-button-collection .dropdown-item:hover,
             div.dt-button-collection .dt-button:hover,
             div.dt-button-collection button.dt-button:hover,
             .dt-container .dt-button-collection .dropdown-item:hover {
-                background-color: color-mix(in srgb, var(--totvs-red, var(--bs-primary, #0d6efd)) 18%, transparent) !important;
+                background-color: color-mix(in srgb, var(--totvs-red, var(--bs-primary, #0d6efd)) 22%, var(--bs-body-bg, #212529)) !important;
                 color: var(--totvs-text, var(--bs-emphasis-color, #ffffff)) !important;
             }
             .dt-container .dt-paging .pagination .page-item.disabled .page-link {

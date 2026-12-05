@@ -1478,6 +1478,12 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
             '#fwwebex_quick_report_modal .fwwebex-report-table td{padding:0.4rem 0.6rem;border:1px solid var(--bs-border-color,#dee2e6);color:var(--bs-body-color,inherit);background:transparent;}' +
             '#fwwebex_quick_report_modal .fwwebex-report-table tbody tr:nth-child(even):not(.fwwebex-report-totals):not(.fwwebex-report-group-hdr):not(.fwwebex-report-group-tot){background:rgba(128,128,128,0.06);}' +
             '#fwwebex_quick_report_modal .fwwebex-report-totals td{font-weight:700;background:var(--bs-tertiary-bg,rgba(128,128,128,0.14));}' +
+            '#fwwebex_quick_report_modal .modal-header{cursor:move;user-select:none;-webkit-user-select:none;}' +
+            '#fwwebex_quick_report_modal .modal-header:active{cursor:grabbing;}' +
+            '#fwwebex_quick_report_modal .modal-dialog:not(.modal-fullscreen) .modal-content{resize:both;overflow:hidden;min-width:520px;min-height:360px;max-width:98vw;max-height:96vh;}' +
+            '#fwwebex_quick_report_modal .modal-dialog.modal-fullscreen .modal-content{resize:none !important;width:100% !important;height:100% !important;}' +
+            '#fwwebex_quick_report_modal .fwwebex-modal-expand-btn{color:inherit;opacity:0.75;text-decoration:none;line-height:1;}' +
+            '#fwwebex_quick_report_modal .fwwebex-modal-expand-btn:hover{opacity:1;}' +
             '@media print{:root,html,body{color-scheme:light !important;background:#ffffff !important;color:#111111 !important;}}';
         document.head.appendChild(st);
     }
@@ -1551,10 +1557,16 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
         if (!modalEl) {
             modalEl = document.createElement('div');
             modalEl.id = 'fwwebex_quick_report_modal';
-            modalEl.className = 'modal fade';
+            modalEl.className = 'modal fade fwwebex-modal';
             modalEl.setAttribute('tabindex', '-1');
             modalEl.setAttribute('aria-hidden', 'true');
+            modalEl.setAttribute('data-fwwebex-draggable', 'true');
+            modalEl.setAttribute('data-fwwebex-expandable', 'true');
             document.body.appendChild(modalEl);
+        } else {
+            modalEl.className = 'modal fade fwwebex-modal';
+            modalEl.setAttribute('data-fwwebex-draggable', 'true');
+            modalEl.setAttribute('data-fwwebex-expandable', 'true');
         }
         const safeId = esc(cfg.id);
         const isPort = String(cfg.orientation || '').toUpperCase() === 'PORTRAIT';
@@ -1576,7 +1588,7 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
                     '<select id="' + safeId + '_zoom" class="form-select form-select-sm" style="width:94px;" aria-label="Zoom">' +
                       '<option value="0.75">75%</option><option value="1" selected>100%</option><option value="1.25">125%</option>' +
                     '</select>' +
-                    '<select id="' + safeId + '_orient" class="form-select form-select-sm" style="width:104px;" aria-label="Orienta\u00e7\u00e3o">' +
+                    '<select id="' + safeId + '_orient" class="form-select form-select-sm" style="width:116px;" aria-label="Orienta\u00e7\u00e3o">' +
                       '<option value="LANDSCAPE"' + (!isPort ? ' selected' : '') + '>Paisagem</option>' +
                       '<option value="PORTRAIT"' + (isPort ? ' selected' : '') + '>Retrato</option>' +
                     '</select>' +
@@ -1607,6 +1619,7 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
                         '<li><button id="' + safeId + '_print" type="button" class="dropdown-item">Imprimir</button></li>' +
                       '</ul>' +
                     '</div>' +
+                    '<button type="button" class="btn btn-sm btn-link p-1 fwwebex-modal-expand-btn" data-fwwebex-modal-expand="true" aria-label="Expandir" title="Expandir">&#x26F6;</button>' +
                     '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>' +
                   '</div>' +
                 '</div>' +
@@ -1616,6 +1629,47 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
                 '</div>' +
               '</div>' +
             '</div>';
+        if (!modalEl.__fwQRepInteractive && !(window.FWWebEx && window.FWWebEx.Modal && typeof window.FWWebEx.Modal.toggleExpand === 'function')) {
+            modalEl.__fwQRepInteractive = true;
+            let dragDlg = null, sx = 0, sy = 0, bx = 0, by = 0;
+            const toggleFull = function(){
+                const d = modalEl.querySelector ? modalEl.querySelector('.modal-dialog') : null;
+                if (!d || !d.classList) return;
+                const full = d.classList.toggle('modal-fullscreen');
+                if (full) {
+                    d.__fwDragX = 0; d.__fwDragY = 0; d.style.transform = '';
+                    const c = d.querySelector ? d.querySelector('.modal-content') : null;
+                    if (c && c.style) { c.style.width = ''; c.style.height = ''; }
+                }
+            };
+            modalEl.addEventListener('pointerdown', function(ev){
+                if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+                const hdr = ev.target && ev.target.closest ? ev.target.closest('.modal-header') : null;
+                if (!hdr || ev.target.closest('button, input, select, textarea, a, .btn-close')) return;
+                const d = hdr.closest('.modal-dialog');
+                if (!d || (d.classList && d.classList.contains('modal-fullscreen'))) return;
+                dragDlg = d; sx = ev.clientX; sy = ev.clientY;
+                bx = Number(d.__fwDragX || 0); by = Number(d.__fwDragY || 0);
+            });
+            if (typeof window.addEventListener === 'function') {
+                window.addEventListener('pointermove', function(ev){
+                    if (!dragDlg) return;
+                    const nx = bx + (ev.clientX - sx), ny = by + (ev.clientY - sy);
+                    dragDlg.__fwDragX = nx; dragDlg.__fwDragY = ny;
+                    dragDlg.style.transform = 'translate3d(' + nx + 'px,' + ny + 'px,0)';
+                });
+                const stopDrag = function(){ dragDlg = null; };
+                window.addEventListener('pointerup', stopDrag);
+                window.addEventListener('pointercancel', stopDrag);
+            }
+            modalEl.addEventListener('click', function(ev){
+                if (ev.target && ev.target.closest && ev.target.closest('[data-fwwebex-modal-expand="true"]')) toggleFull();
+            });
+            modalEl.addEventListener('dblclick', function(ev){
+                const hdr = ev.target && ev.target.closest ? ev.target.closest('.modal-header') : null;
+                if (hdr && !ev.target.closest('button, input, select, textarea, a, .btn-close')) toggleFull();
+            });
+        }
         mount(cfg);
         if (window.bootstrap && window.bootstrap.Modal && typeof window.bootstrap.Modal.getOrCreateInstance === 'function') {
             window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
