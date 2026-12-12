@@ -86,6 +86,7 @@ static procedure Ex070Run()
 
         // 2. Grade de Auditoria de Mensagens Disparadas
         oBrowse := WebExBrowse():New("Auditoria de Mensagens Disparadas na Sess&atilde;o")
+    oBrowse:SetStateId("example_070_message_audit")
         oBrowse:SetDataArray()
         oBrowse:SetArray(aLog)
         oBrowse:SetPageLength(8)

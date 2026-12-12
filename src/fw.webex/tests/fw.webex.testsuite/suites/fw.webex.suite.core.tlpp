@@ -1,0 +1,233 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Suite Core & Layout (17 classes):
+  WebExPage, WebExContainer, WebExRow, WebExCol, WebExCard, WebExCardKPI,
+  WebExAlert, WebExButton, WebExBackURLButton, WebExIcon, WebExIFrame,
+  WebExHR, WebExVR, WebExStrong, WebExComment, WebExScript, WebExModal
+*/
+
+namespace FWWebEx.Testing
+
+using namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExSuiteCore
+    static method Register(oRunner as object) as object
+    static method TestAlert(oAssert as object) as character
+    static method TestButton(oAssert as object) as character
+    static method TestBackBtn(oAssert as object) as character
+    static method TestCard(oAssert as object) as character
+    static method TestCardKPI(oAssert as object) as character
+    static method TestGrid(oAssert as object) as character
+    static method TestIcon(oAssert as object) as character
+    static method TestIFrame(oAssert as object) as character
+    static method TestBasic(oAssert as object) as character
+    static method TestModal(oAssert as object) as character
+    static method TestPage(oAssert as object) as character
+    static method TestCoreResources(oAssert as object) as character
+endclass
+
+method Register(oRunner) class WebExSuiteCore
+    paramtype 1 var oRunner as object
+
+    oRunner:AddCase("Core","WebExAlert",{|oA| WebExSuiteCore():TestAlert(oA) })
+    oRunner:AddCase("Core","WebExButton",{|oA| WebExSuiteCore():TestButton(oA) })
+    oRunner:AddCase("Core","WebExBackURLButton",{|oA| WebExSuiteCore():TestBackBtn(oA) })
+    oRunner:AddCase("Core","WebExCard",{|oA| WebExSuiteCore():TestCard(oA) })
+    oRunner:AddCase("Core","WebExCardKPI",{|oA| WebExSuiteCore():TestCardKPI(oA) })
+    oRunner:AddCase("Core","WebExContainerRowCol",{|oA| WebExSuiteCore():TestGrid(oA) })
+    oRunner:AddCase("Core","WebExIcon",{|oA| WebExSuiteCore():TestIcon(oA) })
+    oRunner:AddCase("Core","WebExIFrame",{|oA| WebExSuiteCore():TestIFrame(oA) })
+    oRunner:AddCase("Core","WebExHRVRStrongCommentScript",{|oA| WebExSuiteCore():TestBasic(oA) })
+    oRunner:AddCase("Core","WebExModal",{|oA| WebExSuiteCore():TestModal(oA) })
+    oRunner:AddCase("Core","WebExPage",{|oA| WebExSuiteCore():TestPage(oA) })
+    oRunner:AddCase("Core","WebExCoreResources",{|oA| WebExSuiteCore():TestCoreResources(oA) })
+return(oRunner)
+
+method TestAlert(oAssert) class WebExSuiteCore
+    local cHtml := "" as character
+    local oObj  := WebExAlert():New("Mensagem de alerta","success") as object
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExAlert")
+    oAssert:AssertContains(cHtml,"alert-success","WebExAlert")
+    oAssert:AssertContains(cHtml,"Mensagem de alerta","WebExAlert")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExAlert")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestButton(oAssert) class WebExSuiteCore
+    local cHtml := "" as character
+    local oObj  := WebExButton():New("Salvar","primary") as object
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExButton")
+    oAssert:AssertContains(cHtml,"Salvar","WebExButton")
+    oAssert:AssertTagBalanced(cHtml,"button","WebExButton")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestBackBtn(oAssert) class WebExSuiteCore
+    local cHtml := "" as character
+    local oObj  := WebExBackURLButton():New() as object
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExBackURLButton")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestCard(oAssert) class WebExSuiteCore
+    local cHtml := "" as character
+    local oObj  := WebExCard():New("Titulo Card","Conteudo do card") as object
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExCard")
+    oAssert:AssertContains(cHtml,"Titulo Card","WebExCard")
+    oAssert:AssertContains(cHtml,"Conteudo do card","WebExCard")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExCard")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestCardKPI(oAssert) class WebExSuiteCore
+    local cHtml := "" as character
+    local oObj  := WebExCardKPI():New("Faturamento","R$ 150.000,00","primary") as object
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExCardKPI")
+    oAssert:AssertContains(cHtml,"Faturamento","WebExCardKPI")
+    oAssert:AssertContains(cHtml,"R$ 150.000,00","WebExCardKPI")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExCardKPI")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestGrid(oAssert) class WebExSuiteCore
+    local cHtml := "" as character
+    local oCtr  := WebExContainer():New(.T.) as object
+    local oRow  := WebExRow():New(3) as object
+    local oCol  := WebExCol():New(6) as object
+    oCol:SetContent("Bloco Grid")
+    oRow:AddChild(oCol)
+    oCtr:AddChild(oRow)
+    cHtml := oCtr:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExContainer")
+    oAssert:AssertContains(cHtml,"container-fluid","WebExContainer")
+    oAssert:AssertContains(cHtml,"row","WebExRow")
+    oAssert:AssertContains(cHtml,"col-","WebExCol")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExContainerRowCol")
+    oCtr:Clean()
+    FreeObj(@oCtr)
+return(cHtml)
+
+method TestIcon(oAssert) class WebExSuiteCore
+    local cHtml := "" as character
+    local oObj  := WebExIcon():New("bi-check-circle","bootstrap",.T.) as object
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExIcon")
+    oAssert:AssertContains(cHtml,"bi-check-circle","WebExIcon")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestIFrame(oAssert) class WebExSuiteCore
+    local cHtml := "" as character
+    local oObj  := WebExIFrame():New() as object
+    oObj:SetAttr("src","about:blank")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExIFrame")
+    oAssert:AssertContains(cHtml,"<iframe","WebExIFrame")
+    oAssert:AssertTagBalanced(cHtml,"iframe","WebExIFrame")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestBasic(oAssert) class WebExSuiteCore
+    local cHtml := "" as character
+    local oWrap := WebExDiv():New() as object
+    local oHR   := WebExHR():New() as object
+    local oVR   := WebExVR():New() as object
+    local oStr  := WebExStrong():New("Destaque") as object
+    local oCmt  := WebExComment():New() as object
+    local oScr  := WebExScript():New(.F.,.T.) as object
+    oCmt:SetContent("Comentario headless")
+    oScr:SetContent("window.__fwTestOk = true;")
+    oWrap:AddChild(oHR)
+    oWrap:AddChild(oVR)
+    oWrap:AddChild(oStr)
+    oWrap:AddChild(oCmt)
+    oWrap:AddChild(oScr)
+    cHtml := oWrap:RenderHTML()
+    oAssert:AssertContains(cHtml,"<hr","WebExHR")
+    oAssert:AssertContains(cHtml,"vr","WebExVR")
+    oAssert:AssertContains(cHtml,"Destaque","WebExStrong")
+    oAssert:AssertContains(cHtml,"<!--","WebExComment")
+    oAssert:AssertContains(cHtml,"__fwTestOk","WebExScript")
+    oAssert:AssertTagBalanced(cHtml,"strong","WebExStrong")
+    oAssert:AssertTagBalanced(cHtml,"script","WebExScript")
+    oWrap:Clean()
+    FreeObj(@oWrap)
+return(cHtml)
+
+method TestModal(oAssert) class WebExSuiteCore
+    local cHtml := "" as character
+    local oObj  := WebExModal():New("mdl_cli_01","Modal Headless","lg",.T.,.T.) as object
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExModal")
+    oAssert:AssertHasAttr(cHtml,"id","mdl_cli_01","WebExModal")
+    oAssert:AssertContains(cHtml,"Modal Headless","WebExModal")
+    oAssert:AssertContains(cHtml,"fwwebex-modal","WebExModal")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExModal")
+    oAssert:AssertUniqueIDs(cHtml,"WebExModal")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestPage(oAssert) class WebExSuiteCore
+    local cHtml := "" as character
+    local oPage := WebExPage():New("Pagina CLI Headless") as object
+    cHtml := oPage:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExPage")
+    oAssert:AssertContains(cHtml,"<!DOCTYPE html>","WebExPage")
+    oAssert:AssertContains(cHtml,"Pagina CLI Headless","WebExPage")
+    oAssert:AssertNoLegacyScripts(cHtml,"WebExPage")
+    oAssert:AssertUniqueIDs(cHtml,"WebExPage")
+    oPage:Clean()
+    FreeObj(@oPage)
+return(cHtml)
+
+method TestCoreResources(oAssert) class WebExSuiteCore
+    local oPage  := WebExPage():New("Resources Check") as object
+    local oModal := WebExModal():New("mdl_res_01","Modal Res") as object
+    local oTabs  := WebExTabs():New("tabs_res_01") as object
+    local oTable := WebExTable():New("Table Res") as object
+    local aReqPage  := oPage:GetRequiredResources() as array
+    local aReqModal := oModal:GetRequiredResources() as array
+    local aReqTabs  := oTabs:GetRequiredResources() as array
+    local aReqTable := oTable:GetRequiredResources() as array
+
+    oAssert:AssertTrue(oPage:HasRequiredResources(),"WebExPage deve declarar resources RPO")
+    oAssert:AssertTrue(Len(aReqPage) == 5,"WebExPage deve declarar 5 resources RPO")
+    oAssert:AssertTrue(oPage:HasCompiledResources(),"WebExPage: todos os resources RPO devem estar compilados")
+    oAssert:AssertTrue(oModal:HasRequiredResources() .and. Len(aReqModal) == 2,"WebExModal deve declarar 2 resources RPO")
+    oAssert:AssertTrue(oModal:HasCompiledResources(),"WebExModal: resources RPO devem estar compilados")
+    oAssert:AssertTrue(oTabs:HasRequiredResources() .and. Len(aReqTabs) == 1,"WebExTabs deve declarar 1 resource RPO")
+    oAssert:AssertTrue(oTabs:HasCompiledResources(),"WebExTabs: resource RPO deve estar compilado")
+    oAssert:AssertTrue(oTable:HasRequiredResources() .and. Len(aReqTable) == 1,"WebExTable deve declarar 1 resource RPO")
+    oAssert:AssertTrue(oTable:HasCompiledResources(),"WebExTable: resource RPO deve estar compilado")
+
+    oTable:Clean()
+    oTabs:Clean()
+    oModal:Clean()
+    oPage:Clean()
+    FreeObj(@oTable)
+    FreeObj(@oTabs)
+    FreeObj(@oModal)
+    FreeObj(@oPage)
+return("")

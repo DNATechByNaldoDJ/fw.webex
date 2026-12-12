@@ -1,0 +1,264 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 077 - WebExImportWizard & WebExReconciler: Pedidos de Venda (MATA410 / SC5+SC6)
+              e Pedidos de Compra (MATA120 / SC7)
+  - Importa planilhas planas (.xlsx, .csv, .txt, .xml, .json, .dbf, .sqlite) com itens de
+    Pedido de Venda (TIPO_PED = PV) ou Pedido de Compra (TIPO_PED = PC).
+  - Valida Cliente (SA1) / Fornecedor (SA2), Produto (SB1), Condicao (SE4),
+    Quantidade > 0 e Preco > 0, gerando Diff Antes x Depois e exportacao de rejeitados.
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_077()
+    local bExecute := {|| FWMsgRun(nil,{|| Ex077Run() },"Importador Pedidos (077)","Preparando WebExImportWizard para MATA410 (PV) e MATA120 (PC)...") } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 077 - WebExImportWizard (Pedidos MATA410 / Pedido de Compras SC7)",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure Ex077Run()
+    local aSamples  := Array(0) as array
+    local bPrevious as codeblock
+    local cFile     := "" as character
+    local cHTML     := "" as character
+    local cTitle    := "FWWebEx :: Example 077 - WebExImportWizard (MATA410 / Pedido de Compras)" as character
+    local oChannel  as object
+    local oError    as object
+    local oPage     as object
+    local oWiz      as object
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (ValType(oChannel) != "O" .or. !oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        aSamples := Ex077Samples()
+
+        oWiz := WebExImportWizard():New(;
+            "Importador de Pedidos de Venda (MATA410) &amp; Compras (SC7)",;
+            "Importe planilhas planas (.xlsx, .csv, .txt, .xml, .json, .dbf, .sqlite) &bull; Validacao SA1/SA2/SB1 + Diff Antes x Depois")
+        oWiz:SetFixedID("imp_ped_077")
+        oWiz:SetStateId("example_077_import_orders")
+        oWiz:SetTargetAlias("SC5")
+        oWiz:AddTargetField("TIPO_PED","Tipo (PV/PC)","C",2,.T.)
+        oWiz:AddTargetField("NUM_REF","Ref. Pedido","C",12,.T.)
+        oWiz:AddTargetField("CLI_FOR","Cliente / Fornec.","C",6,.T.)
+        oWiz:AddTargetField("LOJA","Loja","C",2,.T.)
+        oWiz:AddTargetField("COND_PAG","Cond. Pagto","C",3,.T.)
+        oWiz:AddTargetField("PRODUTO","Produto (SB1)","C",15,.T.)
+        oWiz:AddTargetField("QTD","Quantidade","N",12,.T.)
+        oWiz:AddTargetField("PRCVEN","Preco Unit.","N",12,.T.)
+        oWiz:AddTargetField("TES","TES","C",3,.F.)
+        oWiz:SetKeyFields({"TIPO_PED","NUM_REF","PRODUTO"})
+        oWiz:SetSampleRows(aSamples)
+        oWiz:SetReconcileBlock({|aRows,jReq,oSelf| Ex077Reconcile(aRows,jReq,oSelf) })
+        oWiz:SetCommitBlock({|jRow,lDryRun,oSelf| Ex077Commit(jRow,lDryRun,oSelf) })
+        oWiz:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oWiz)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Example 077: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    if (ValType(oWiz) == "O")
+        oWiz:Clean()
+        FreeObj(@oWiz)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+    FWFreeArray(@aSamples)
+return
+
+static function Ex077Samples() as array
+    local aRows := Array(0) as array
+    aAdd(aRows,Ex077Row("PV","PV-2026-01","000001","01","001","IMP-001",2,6490.00,"501"))
+    aAdd(aRows,Ex077Row("PV","PV-2026-01","000001","01","001","IMP-002",5,2190.00,"501"))
+    aAdd(aRows,Ex077Row("PC","PC-2026-09","F00001","01","002","IMP-003",20,245.00,"001"))
+    aAdd(aRows,Ex077Row("PC","PC-2026-10","F00001","01","002","IMP-004",15,98.50,"001"))
+    aAdd(aRows,Ex077Row("PV","PV-2026-99","000001","01","001","IMP-001",0,6490.00,"501"))
+return(aRows)
+
+static function Ex077Row(cTipo as character,cRef as character,cCli as character,cLoja as character,cCond as character,cProd as character,nQtd as numeric,nPrc as numeric,cTes as character) as json
+    local jRow := JSONObject():New() as json
+    jRow["TIPO_PED"] := cTipo
+    jRow["NUM_REF"]  := cRef
+    jRow["CLI_FOR"]  := cCli
+    jRow["LOJA"]     := cLoja
+    jRow["COND_PAG"] := cCond
+    jRow["PRODUTO"]  := cProd
+    jRow["QTD"]      := nQtd
+    jRow["PRCVEN"]   := nPrc
+    jRow["TES"]      := cTes
+return(jRow)
+
+static function Ex077DemoBase() as json
+    local jBase := JSONObject():New() as json
+    jBase["PV|PV-2026-01|IMP-002"] := Ex077Row("PV","PV-2026-01","000001","01","001","IMP-002",4,2050.00,"501")
+    jBase["PC|PC-2026-09|IMP-003"] := Ex077Row("PC","PC-2026-09","F00001","01","002","IMP-003",20,245.00,"001")
+return(jBase)
+
+static function Ex077Reconcile(aRows as array,jReq as json,oSelf as object) as array
+    local aCompare := {"CLI_FOR","LOJA","COND_PAG","QTD","PRCVEN","TES"} as array
+    local aErrors  as array
+    local aOut     := Array(0) as array
+    local cCli     := "" as character
+    local cFld     := "" as character
+    local cKey     := "" as character
+    local cProd    := "" as character
+    local cRef     := "" as character
+    local cStatus  := "" as character
+    local cTipo    := "" as character
+    local jAfter   as json
+    local jBefore  as json
+    local jChg     as json
+    local jDemo    := Ex077DemoBase() as json
+    local jDiff    as json
+    local jItem    as json
+    local nF       := 0 as numeric
+    local nI       := 0 as numeric
+    local nPrc     := 0 as numeric
+    local nQtd     := 0 as numeric
+
+    if (ValType(jReq) != "J" .or. ValType(oSelf) != "O")
+        return(aOut)
+    endif
+
+    for nI := 1 to Len(aRows)
+        jAfter  := aRows[nI]
+        aErrors := Array(0)
+        jBefore := nil
+        jChg    := JSONObject():New()
+
+        cTipo := Upper(AllTrim(if(jAfter:HasProperty("TIPO_PED"),cValToChar(jAfter["TIPO_PED"]),"")))
+        cRef  := Upper(AllTrim(if(jAfter:HasProperty("NUM_REF"),cValToChar(jAfter["NUM_REF"]),"")))
+        cCli  := Upper(AllTrim(if(jAfter:HasProperty("CLI_FOR"),cValToChar(jAfter["CLI_FOR"]),"")))
+        cProd := Upper(AllTrim(if(jAfter:HasProperty("PRODUTO"),cValToChar(jAfter["PRODUTO"]),"")))
+        nQtd  := if(jAfter:HasProperty("QTD"),if(ValType(jAfter["QTD"]) == "N",jAfter["QTD"],Val(StrTran(cValToChar(jAfter["QTD"]),",","."))),0)
+        nPrc  := if(jAfter:HasProperty("PRCVEN"),if(ValType(jAfter["PRCVEN"]) == "N",jAfter["PRCVEN"],Val(StrTran(cValToChar(jAfter["PRCVEN"]),",","."))),0)
+
+        if (!(cTipo $ "PV|PC"))
+            aAdd(aErrors,"TIPO_PED deve ser PV (Venda) ou PC (Compra)")
+        endif
+        if (Empty(cRef))
+            aAdd(aErrors,"NUM_REF obrigatorio")
+        endif
+        if (Empty(cCli))
+            aAdd(aErrors,"CLI_FOR obrigatorio")
+        endif
+        if (Empty(cProd))
+            aAdd(aErrors,"PRODUTO obrigatorio")
+        endif
+        if (nQtd <= 0)
+            aAdd(aErrors,"QTD deve ser maior que zero")
+        endif
+        if (nPrc <= 0)
+            aAdd(aErrors,"PRCVEN deve ser maior que zero")
+        endif
+
+        cKey := cTipo + "|" + cRef + "|" + cProd
+        if (jDemo:HasProperty(cKey))
+            jBefore := jDemo[cKey]
+        endif
+
+        if (Len(aErrors) > 0)
+            cStatus := "ERROR"
+        elseif (ValType(jBefore) != "J")
+            cStatus := "NEW"
+        else
+            for nF := 1 to Len(aCompare)
+                cFld := aCompare[nF]
+                if (AllTrim(cValToChar(jBefore[cFld])) != AllTrim(cValToChar(if(jAfter:HasProperty(cFld),jAfter[cFld],""))))
+                    jDiff := JSONObject():New()
+                    jDiff["before"] := jBefore[cFld]
+                    jDiff["after"]  := if(jAfter:HasProperty(cFld),jAfter[cFld],"")
+                    jChg[cFld]      := jDiff
+                endif
+            next nF
+            cStatus := if(Len(jChg:GetNames()) > 0,"UPDATE","UNCHANGED")
+        endif
+
+        jItem := JSONObject():New()
+        jItem["rowIndex"] := nI
+        jItem["status"]   := cStatus
+        jItem["selected"] := (cStatus == "NEW" .or. cStatus == "UPDATE")
+        jItem["before"]   := jBefore
+        jItem["after"]    := jAfter
+        jItem["changes"]  := jChg
+        jItem["errors"]   := aErrors
+        aAdd(aOut,jItem)
+    next nI
+
+    FreeObj(@jDemo)
+return(aOut)
+
+static function Ex077Commit(jRow as json,lDryRun as logical,oSelf as object) as json
+    local cRef   := "" as character
+    local cRot   := "" as character
+    local cTipo  := "" as character
+    local jAfter as json
+    local jRes   := JSONObject():New() as json
+    local nQtd   := 0 as numeric
+
+    if (ValType(oSelf) != "O" .or. ValType(jRow) != "J")
+        jRes["ok"]    := .F.
+        jRes["error"] := "Item de pedido invalido."
+        return(jRes)
+    endif
+
+    jAfter := if(jRow:HasProperty("after") .and. ValType(jRow["after"]) == "J",jRow["after"],jRow)
+    cTipo  := Upper(AllTrim(if(jAfter:HasProperty("TIPO_PED"),cValToChar(jAfter["TIPO_PED"]),"PV")))
+    cRef   := Upper(AllTrim(if(jAfter:HasProperty("NUM_REF"),cValToChar(jAfter["NUM_REF"]),"")))
+    nQtd   := if(jAfter:HasProperty("QTD"),Val(StrTran(cValToChar(jAfter["QTD"]),",",".")),0)
+    cRot   := if(cTipo == "PC","MATA120 (SC7)","MATA410 (SC5/SC6)")
+
+    if (nQtd <= 0)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Quantidade invalida para " + cRot + " ref " + cRef
+        return(jRes)
+    endif
+
+    jRes["ok"] := .T.
+    if (lDryRun)
+        jRes["message"] := "Dry-Run " + cRot + " OK: " + cRef
+    else
+        jRes["message"] := "Pedido " + cRef + " processado com seguranca via " + cRot + "."
+    endif
+return(jRes)

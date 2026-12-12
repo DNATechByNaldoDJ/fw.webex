@@ -114,6 +114,7 @@ static procedure FWWebExExample058Run()
     oReport:AddSection("SEC_RESUMO","Secao 2 - Consolidado por Comprador",aColsRes,aRowsRes,jTotRes)
 
     oBrowse := WebExBrowse():New("Auditoria de Impressoes / Sincronizacoes (TWebChannel)")
+    oBrowse:SetStateId("example_058_report_audit")
     oBrowse:SetFixedID("brw_058_logs")
     oBrowse:SetDataArray()
     oBrowse:SetServerSide(.T.)

@@ -1,0 +1,87 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 079 - WebExFileConverter (Fase 19.5)
+Conversor Universal de Arquivos 100% offline no navegador + SQLite nativo no Protheus:
+- Tabular: .xlsx <-> .csv <-> .txt <-> .xml <-> .json/.jsonl <-> .dbf <-> .sqlite
+- Documentos: .md <-> .html <-> .txt <-> .pdf (PDF vetorial offline)
+- Lote: arraste multiplos arquivos e baixe tudo em um unico .ZIP
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_079()
+    local bExecute := {|| FWMsgRun(nil,{|| Ex079Run() },"Conversor de Arquivos (079)","Preparando WebExFileConverter (Tabular + Documentos + SQLite)...") } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 079 - WebExFileConverter (Conversor Universal)",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure Ex079Run()
+    local bPrevious as codeblock
+    local cFile     := "" as character
+    local cHTML     := "" as character
+    local cTitle    := "FWWebEx :: Example 079 - WebExFileConverter (Universal)" as character
+    local oChannel  as object
+    local oConv     as object
+    local oError    as object
+    local oPage     as object
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (ValType(oChannel) != "O" .or. !oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        oConv := WebExFileConverter():New("Conversor Universal de Arquivos (FWWebEx)")
+        oConv:SetFixedID("file_converter_079")
+        oConv:SetSubtitle("Tabular (.xlsx, .csv, .txt, .xml, .json, .dbf, .sqlite) + Documentos (.md, .html, .txt, .pdf) + Lote .ZIP")
+        oConv:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oConv)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Example 079: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    if (ValType(oConv) == "O")
+        oConv:Clean()
+        FreeObj(@oConv)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+return

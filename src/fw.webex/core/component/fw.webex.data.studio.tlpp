@@ -1,0 +1,126 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExDataStudio - Fase 19.6
+Analise Instantanea + Auto-Schema + Dados Reais/Homologacao + Auto-Dashboard +
+Relatorios + Carrossel + Conversao Multi-Formato + Gerador de Fonte TL++.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExDataStudio from WebExControl
+
+    protected data cTitle    as character
+    protected data cSubtitle as character
+    protected data oConv     as object
+
+    public method New(cTitle as character) as object
+    public method SetTitle(cTitle as character) as object
+    public method SetSubtitle(cSubtitle as character) as object
+    public method GetRequiredResources() as array
+    public method RegisterDispatcher() as object
+    public method Activate() as object
+    public method HandleStudioRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as variant
+
+end class
+
+method New(cTitle) class WebExDataStudio
+    paramtype 1 var cTitle as character optional default "FWWebEx DataStudio (BI & Conversao)"
+    _Super:New("div")
+    ::cTitle    := cTitle
+    ::cSubtitle := "Dados Reais para BI/Apresentacao ou Homologacao Anonimizada + Auto-Dashboard + Carrossel + TL++"
+    ::oConv     := WebExFileConverter():New(cTitle)
+return(self)
+
+method SetTitle(cTitle) class WebExDataStudio
+    paramtype 1 var cTitle as character
+    ::cTitle := cTitle
+return(self)
+
+method SetSubtitle(cSubtitle) class WebExDataStudio
+    paramtype 1 var cSubtitle as character
+    ::cSubtitle := cSubtitle
+return(self)
+
+method GetRequiredResources() class WebExDataStudio
+    local aRes := {} as array
+    aAdd(aRes,"fw.webex.form.view.js")
+    aAdd(aRes,"fw.webex.import.parsers.js")
+    aAdd(aRes,"fw.webex.file.converter.js")
+    aAdd(aRes,"fw.webex.report.js")
+    aAdd(aRes,"fw.webex.report.css")
+    aAdd(aRes,"fw.webex.dashboard.js")
+    aAdd(aRes,"fw.webex.dashboard.css")
+    aAdd(aRes,"fw.webex.data.studio.js")
+    aAdd(aRes,"fw.webex.data.studio.css")
+return(aRes)
+
+method RegisterDispatcher() class WebExDataStudio
+    if (FindClass("FWWebEx.WebExBrowseDispatcher"))
+        WebExBrowseDispatcher():Register(self)
+    endif
+return(self)
+
+method Activate() class WebExDataStudio
+    ::RegisterDispatcher()
+return(self)
+
+method HandleStudioRequest(jRequest) class WebExDataStudio
+    paramtype 1 var jRequest as json
+    if (ValType(::oConv) != "O")
+        ::oConv := WebExFileConverter():New(::cTitle)
+    endif
+return(::oConv:HandleConverterRequest(jRequest))
+
+method RenderHTML() class WebExDataStudio
+    local aScripts := {"fw.webex.form.view.js","fw.webex.import.parsers.js","fw.webex.file.converter.js","fw.webex.report.js","fw.webex.dashboard.js","fw.webex.data.studio.js"} as array
+    local aStyles  := {"fw.webex.report.css","fw.webex.dashboard.css","fw.webex.data.studio.css"} as array
+    local cContent := "" as character
+    local cHTML    := "" as character
+    local cID      := ::GetFixedID() as character
+    local jCfg     := JSONObject():New() as json
+    local nI       := 0 as numeric
+
+    jCfg["id"]       := cID
+    jCfg["title"]    := ::cTitle
+    jCfg["subtitle"] := ::cSubtitle
+
+    for nI := 1 to Len(aStyles)
+        cContent := ::GetResourceContent(aStyles[nI])
+        if (!Empty(cContent))
+            cHTML += '<style id="' + cID + '_css_' + AllTrim(Str(nI)) + '">' + cContent + '</style>'
+        endif
+    next nI
+
+    cHTML += '<div id="' + cID + '" class="fwwebex-studio-host"></div>'
+    cHTML += '<script type="application/json" data-fwwebex-studio-for="' + cID + '">' + jCfg:ToJSON() + '</script>'
+
+    for nI := 1 to Len(aScripts)
+        cContent := ::GetResourceContent(aScripts[nI])
+        if (!Empty(cContent))
+            cHTML += '<script>' + cContent + '</script>'
+        endif
+    next nI
+
+    FreeObj(@jCfg)
+return(cHTML)
+
+method Clean() class WebExDataStudio
+    if (FindClass("FWWebEx.WebExBrowseDispatcher") .and. !Empty(::GetFixedID()))
+        WebExBrowseDispatcher():Unregister(::GetFixedID())
+    endif
+    if (ValType(::oConv) == "O")
+        ::oConv:Clean()
+        FreeObj(@::oConv)
+    endif
+return(_Super:Clean())

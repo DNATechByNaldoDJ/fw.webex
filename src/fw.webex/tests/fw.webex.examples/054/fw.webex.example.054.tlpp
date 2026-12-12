@@ -54,6 +54,7 @@ static procedure FWWebExExample054Run()
     aOps := SyncOpsFromGantt054(oGantt)
 
     oBrowse := WebExBrowse():New("Carteira de Ordens de Producao (SC2)")
+    oBrowse:SetStateId("example_054_production_orders_sc2")
     oBrowse:SetFixedID("brw_054_ops")
     oBrowse:SetDataArray()
     oBrowse:SetServerSide(.T.)

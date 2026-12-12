@@ -1,0 +1,456 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Suite TOTVS Features (26 classes):
+  WebExBrowse, WebExFormBrowse, WebExMarkBrowse, WebExMBrowse,
+  WebExBrowseColumn, WebExBrowseFilter, WebExBrowseLegend, WebExBrowseSeek,
+  WebExBrowseRelation, WebExBrowseProvider, WebExBrowseArrayProvider,
+  WebExBrowseTableProvider, WebExBrowseQueryProvider, WebExFormView,
+  WebExFormViewStruct, WebExLayer, WebExChart, WebExChartBar, WebExChartLine,
+  WebExChartPie, WebExChartFactory, WebExBrowseDispatcher, WebExBranchHelper,
+  WebExDictHelper, WebExMVCAdapter, WebExExecAutoAdapter
+*/
+
+namespace FWWebEx.Testing
+
+using namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+
+class WebExSuiteTotvs
+    static method Register(oRunner as object) as object
+    static method TestBrowse(oAssert as object) as character
+    static method TestBrwSubs(oAssert as object) as character
+    static method TestBrwMeta(oAssert as object) as character
+    static method TestFormView(oAssert as object) as character
+    static method TestLayer(oAssert as object) as character
+    static method TestCharts(oAssert as object) as character
+    static method TestHelpers(oAssert as object) as character
+    static method TestNumericPic(oAssert as object) as character
+    static method TestCellNum(oAssert as object) as character
+    static method TestFormViewWVT(oAssert as object) as character
+    static method TestTotvsResources(oAssert as object) as character
+    static method __FormValidQty(oView as object,cField as character,xVal as variant) as json
+endclass
+
+method Register(oRunner) class WebExSuiteTotvs
+    paramtype 1 var oRunner as object
+
+    oRunner:AddCase("Totvs","WebExTotvsResources",{|oA| WebExSuiteTotvs():TestTotvsResources(oA) })
+    oRunner:AddCase("Totvs","WebExBrowse",{|oA| WebExSuiteTotvs():TestBrowse(oA) })
+    oRunner:AddCase("Totvs","WebExFormMarkMBrowse",{|oA| WebExSuiteTotvs():TestBrwSubs(oA) })
+    oRunner:AddCase("Totvs","WebExBrowseMetaAndProviders",{|oA| WebExSuiteTotvs():TestBrwMeta(oA) })
+    oRunner:AddCase("Totvs","WebExFormViewAndStruct",{|oA| WebExSuiteTotvs():TestFormView(oA) })
+    oRunner:AddCase("Totvs","WebExLayer",{|oA| WebExSuiteTotvs():TestLayer(oA) })
+    oRunner:AddCase("Totvs","WebExChartsAndFactory",{|oA| WebExSuiteTotvs():TestCharts(oA) })
+    oRunner:AddCase("Totvs","WebExHelpersAndAdapters",{|oA| WebExSuiteTotvs():TestHelpers(oA) })
+    oRunner:AddCase("Totvs","WebExNumericAndPictures",{|oA| WebExSuiteTotvs():TestNumericPic(oA) })
+    oRunner:AddCase("Totvs","WebExBrowseEditableNumeric",{|oA| WebExSuiteTotvs():TestCellNum(oA) })
+    oRunner:AddCase("Totvs","WebExFormViewWhenValidTrigger",{|oA| WebExSuiteTotvs():TestFormViewWVT(oA) })
+return(oRunner)
+
+method TestBrowse(oAssert) class WebExSuiteTotvs
+    local aData := {{"001","Cliente Alpha",1500.00},{"002","Cliente Beta",2800.50}} as array
+    local cHtml := "" as character
+    local oBrw  := WebExBrowse():New("Browse Headless CLI") as object
+
+    oBrw:SetFixedID("brw_cli_01")
+    oBrw:SetArray(aData)
+    oBrw:AddColumn({"Codigo",{|oB,aR| aR[1] },"C","@!",FWWEBEX_BROWSE_ALIGN_CENTER,6,0})
+    oBrw:AddColumn({"Nome",  {|oB,aR| aR[2] },"C","@!",FWWEBEX_BROWSE_ALIGN_LEFT,30,0})
+    oBrw:AddColumn({"Valor", {|oB,aR| aR[3] },"N","@E 999,999.99",FWWEBEX_BROWSE_ALIGN_RIGHT,12,2})
+    oBrw:Activate()
+
+    cHtml := oBrw:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExBrowse")
+    oAssert:AssertHasAttr(cHtml,"id","brw_cli_01","WebExBrowse")
+    oAssert:AssertContains(cHtml,"Browse Headless CLI","WebExBrowse")
+    oAssert:AssertContains(cHtml,"FWWebEx.Browse","WebExBrowse")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExBrowse")
+    oAssert:AssertUniqueIDs(cHtml,"WebExBrowse")
+
+    oBrw:Clean()
+    FreeObj(@oBrw)
+    FWFreeArray(@aData)
+return(cHtml)
+
+method TestBrwSubs(oAssert) class WebExSuiteTotvs
+    local aData := {{"001","Item A"}} as array
+    local cHtml := "" as character
+    local oFB   := WebExFormBrowse():New("FormBrowse CLI") as object
+    local oMB   := WebExMarkBrowse():New("MarkBrowse CLI") as object
+    local oMBR  := WebExMBrowse():New("MBrowse CLI") as object
+    local oWrap := WebExDiv():New() as object
+
+    oFB:SetFixedID("fb_cli_01")
+    oFB:SetArray(aData)
+    oFB:AddColumn({"Codigo",{|oB,aR| aR[1] },"C","@!",FWWEBEX_BROWSE_ALIGN_CENTER,6,0})
+    oFB:Activate()
+
+    oMB:SetFixedID("mb_cli_01")
+    oMB:SetArray(aData)
+    oMB:AddColumn({"Codigo",{|oB,aR| aR[1] },"C","@!",FWWEBEX_BROWSE_ALIGN_CENTER,6,0})
+    oMB:Activate()
+
+    oMBR:SetFixedID("mbr_cli_01")
+    oMBR:SetArray(aData)
+    oMBR:AddColumn({"Codigo",{|oB,aR| aR[1] },"C","@!",FWWEBEX_BROWSE_ALIGN_CENTER,6,0})
+    oMBR:Activate()
+
+    oWrap:AddChild(oFB)
+    oWrap:AddChild(oMB)
+    oWrap:AddChild(oMBR)
+    cHtml := oWrap:RenderHTML()
+
+    oAssert:AssertNotEmpty(cHtml,"WebExFormMarkMBrowse")
+    oAssert:AssertContains(cHtml,"fb_cli_01","WebExFormBrowse")
+    oAssert:AssertContains(cHtml,"mb_cli_01","WebExMarkBrowse")
+    oAssert:AssertContains(cHtml,"mbr_cli_01","WebExMBrowse")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExFormMarkMBrowse")
+
+    oWrap:Clean()
+    FreeObj(@oWrap)
+    FWFreeArray(@aData)
+return(cHtml)
+
+method TestBrwMeta(oAssert) class WebExSuiteTotvs
+    local aData := {{"001","A"}} as array
+    local oCol  := WebExBrowseColumn():New("Codigo",{|oB,aR| aR[1] },"C","@!",FWWEBEX_BROWSE_ALIGN_LEFT,6,0) as object
+    local oFlt  := WebExBrowseFilter():New() as object
+    local oLeg  := WebExBrowseLegend():New("Legenda CLI") as object
+    local oPrv  := WebExBrowseProvider():New("CUSTOM") as object
+    local oAPrv := WebExBrowseArrayProvider():New(aData) as object
+    local oTPrv := WebExBrowseTableProvider():New("SA1",1,"") as object
+    local oQPrv := WebExBrowseQueryProvider():New("SELECT 1","ID") as object
+    local oRel  := WebExBrowseRelation():New() as object
+    local oSeek := WebExBrowseSeek():New() as object
+
+    oAssert:AssertTrue(ValType(oCol) == "O","WebExBrowseColumn instanciado")
+    oAssert:AssertTrue(ValType(oFlt) == "O","WebExBrowseFilter instanciado")
+    oAssert:AssertTrue(ValType(oLeg) == "O","WebExBrowseLegend instanciado")
+    oAssert:AssertTrue(ValType(oPrv) == "O","WebExBrowseProvider instanciado")
+    oAssert:AssertTrue(ValType(oAPrv) == "O","WebExBrowseArrayProvider instanciado")
+    oAssert:AssertTrue(ValType(oTPrv) == "O","WebExBrowseTableProvider instanciado")
+    oAssert:AssertTrue(ValType(oQPrv) == "O","WebExBrowseQueryProvider instanciado")
+    oAssert:AssertTrue(ValType(oRel) == "O","WebExBrowseRelation instanciado")
+    oAssert:AssertTrue(ValType(oSeek) == "O","WebExBrowseSeek instanciado")
+
+    FreeObj(@oCol)
+    FreeObj(@oFlt)
+    FreeObj(@oLeg)
+    FreeObj(@oPrv)
+    FreeObj(@oAPrv)
+    FreeObj(@oTPrv)
+    FreeObj(@oQPrv)
+    FreeObj(@oRel)
+    FreeObj(@oSeek)
+    FWFreeArray(@aData)
+return("")
+
+method TestFormView(oAssert) class WebExSuiteTotvs
+    local cHtml  := "" as character
+    local oStru  := WebExFormViewStruct():New("CLI") as object
+    local oFView := WebExFormView():New("Formulario Headless CLI") as object
+
+    oStru:AddField("CODIGO","01","Codigo","Codigo do cliente",{},"C","@!")
+    oStru:AddField("NOME","02","Nome","Nome do cliente",{},"C","@!")
+
+    oFView:SetFixedID("fv_cli_01")
+    oFView:AddField("MAIN",oStru)
+    oFView:Activate()
+
+    cHtml := oFView:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExFormView")
+    oAssert:AssertHasAttr(cHtml,"id","fv_cli_01","WebExFormView")
+    oAssert:AssertContains(cHtml,"Formulario Headless CLI","WebExFormView")
+    oAssert:AssertContains(cHtml,"fwwebex-formview","WebExFormView")
+    oAssert:AssertContains(cHtml,"CODIGO","WebExFormView")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExFormView")
+
+    oFView:Clean()
+    FreeObj(@oFView)
+    FreeObj(@oStru)
+return(cHtml)
+
+method TestLayer(oAssert) class WebExSuiteTotvs
+    local cHtml  := "" as character
+    local oLayer := WebExLayer():New() as object
+
+    oLayer:AddLine("LIN_01",100,.F.)
+    oLayer:AddCollumn("COL_01",100,.F.,"LIN_01")
+    oLayer:AddWindow("COL_01","WIN_01","Janela CLI",100,.T.,.T.,"LIN_01")
+
+    cHtml := oLayer:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExLayer")
+    oAssert:AssertContains(cHtml,"Janela CLI","WebExLayer")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExLayer")
+
+    oLayer:Clean()
+    FreeObj(@oLayer)
+return(cHtml)
+
+method TestCharts(oAssert) class WebExSuiteTotvs
+    local cHtml := "" as character
+    local oFact := WebExChartFactory():New() as object
+    local oBase := WebExChart():New("bar","Grafico Base",FWWEBEX_CHART_ENGINE_SVG) as object
+    local oBar  := WebExChartBar():New("Barras CLI",FWWEBEX_CHART_ENGINE_SVG) as object
+    local oLine := WebExChartLine():New("Linhas CLI",FWWEBEX_CHART_ENGINE_SVG) as object
+    local oPie  := WebExChartPie():New("Pizza CLI",FWWEBEX_CHART_ENGINE_SVG) as object
+    local oWrap := WebExDiv():New() as object
+
+    oBar:SetLabels({"Jan","Fev"})
+    oBar:AddSerie("Receita",{100,140},"#0d6efd")
+    oLine:SetLabels({"Jan","Fev"})
+    oLine:AddSerie("Custo",{60,70},"#198754")
+    oPie:SetLabels({"A","B"})
+    oPie:AddSerie("Mix",{65,35},"#dc3545")
+
+    oWrap:AddChild(oBase)
+    oWrap:AddChild(oBar)
+    oWrap:AddChild(oLine)
+    oWrap:AddChild(oPie)
+    cHtml := oWrap:RenderHTML()
+
+    oAssert:AssertTrue(ValType(oFact) == "O","WebExChartFactory instanciado")
+    oAssert:AssertNotEmpty(cHtml,"WebExCharts")
+    oAssert:AssertContains(cHtml,"Barras CLI","WebExChartBar")
+    oAssert:AssertContains(cHtml,"Linhas CLI","WebExChartLine")
+    oAssert:AssertContains(cHtml,"Pizza CLI","WebExChartPie")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExCharts")
+
+    oWrap:Clean()
+    FreeObj(@oWrap)
+    FreeObj(@oFact)
+return(cHtml)
+
+method TestHelpers(oAssert) class WebExSuiteTotvs
+    local cUser := WebExBranchHelper():GetUserID() as character
+    local oMVC  := WebExMVCAdapter():New("MATA010") as object
+    local oExec := WebExExecAutoAdapter():New("MATA410","SC5","SC6") as object
+
+    oAssert:AssertTrue(FindClass("FWWebEx.WebExBranchHelper") .and. ValType(cUser) == "C","WebExBranchHelper disponivel")
+    oAssert:AssertTrue(FindClass("FWWebEx.WebExDictHelper"),"WebExDictHelper disponivel")
+    oAssert:AssertTrue(FindClass("FWWebEx.WebExBrowseDispatcher"),"WebExBrowseDispatcher disponivel")
+    oAssert:AssertTrue(ValType(oMVC) == "O","WebExMVCAdapter instanciado")
+    oAssert:AssertTrue(ValType(oExec) == "O","WebExExecAutoAdapter instanciado")
+
+    FreeObj(@oMVC)
+    FreeObj(@oExec)
+return("")
+
+method TestNumericPic(oAssert) class WebExSuiteTotvs
+    local cHtml  := "" as character
+    local oFView := WebExFormView():New("Validacao Numerica e Pictures") as object
+    local oStru  := WebExFormViewStruct():New("SC6") as object
+
+    oStru:AddField("C6_QTDVEN","01","Quantidade","Quantidade",{},"N","@E 999,999.99",NIL,"",.T.,"","",NIL,0,"",.T.,4,12,2)
+    oStru:AddField("C6_PRCVEN","02","Prc Unitario","Preco Unitario",{},"N","@E 99,999,999.99",NIL,"",.T.,"","",NIL,0,"",.T.,4,14,2)
+    oStru:AddField("A1_NOME",  "03","Nome",      "Nome",{},"C","@!",NIL,"",.T.,"","",NIL,0,"",.T.,6,40,0)
+    oStru:AddField("A1_CPF",   "04","CPF",       "CPF",{},"C","@R 999.999.999-99",NIL,"",.T.,"","",NIL,0,"",.F.,4,11,0)
+    oStru:AddField("A1_CGC",   "05","CNPJ",      "CNPJ",{},"C","@R 99.999.999/9999-99",NIL,"",.T.,"","",NIL,0,"",.F.,4,14,0)
+
+    oFView:SetFixedID("fv_pic_cli_01")
+    oFView:AddField("MAIN",oStru)
+    oFView:Activate()
+
+    cHtml := oFView:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExNumericAndPictures")
+    oAssert:AssertContains(cHtml,'data-fwwebex-fv-type="N"',"WebExNumericAndPictures")
+    oAssert:AssertContains(cHtml,'data-fwwebex-fv-picture="@E 999,999.99"',"WebExNumericAndPictures")
+    oAssert:AssertContains(cHtml,'data-fwwebex-fv-picture="@E 99,999,999.99"',"WebExNumericAndPictures")
+    oAssert:AssertContains(cHtml,'data-fwwebex-fv-picture="@!"',"WebExNumericAndPictures")
+    oAssert:AssertContains(cHtml,'data-fwwebex-fv-picture="@R 999.999.999-99"',"WebExNumericAndPictures")
+    oAssert:AssertContains(cHtml,'data-fwwebex-fv-picture="@R 99.999.999/9999-99"',"WebExNumericAndPictures")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExNumericAndPictures")
+
+    oFView:Clean()
+    FreeObj(@oFView)
+    FreeObj(@oStru)
+return(cHtml)
+
+method TestCellNum(oAssert) class WebExSuiteTotvs
+    local aData     := {{"01","PROD01",1.50},{"02","PROD02",15.00}} as array
+    local cHtml     := "" as character
+    local jDyn      := JSONObject():New() as json
+    local jReq      := JSONObject():New() as json
+    local jRes      as json
+    local jRow1     := JSONObject():New() as json
+    local jRow2     := JSONObject():New() as json
+    local nReceived := -1 as numeric
+    local oBrw      := WebExBrowse():New("Browse Numerico Editavel CLI") as object
+    local oFlt      := WebExBrowseFilter():New() as object
+
+    oBrw:SetFixedID("brw_num_cli_01")
+    oBrw:SetArray(aData)
+    oBrw:AddColumn({"Item",      {|oB,aR| aR[1] },"C","@!",           FWWEBEX_BROWSE_ALIGN_CENTER,4,0})
+    oBrw:AddColumn({"Produto",   {|oB,aR| aR[2] },"C","@!",           FWWEBEX_BROWSE_ALIGN_LEFT,  15,0})
+    oBrw:AddColumn({"Quantidade",{|oB,aR| aR[3] },"N","@E 999,999.99",FWWEBEX_BROWSE_ALIGN_RIGHT, 12,2})
+    oBrw:SetCellEdit({|oB,nK,cFld,xVal,aR| nReceived := if(ValType(xVal) == "N",xVal,Val(if(At(",",cValToChar(xVal)) > 0,StrTran(StrTran(cValToChar(xVal),".",""),",","."),cValToChar(xVal)))), .T. })
+    oBrw:Activate()
+
+    jReq["actionId"] := "__CELL_EDIT__"
+    jReq["key"]      := 1
+    jReq["field"]    := "C6_QTDVEN"
+    jReq["value"]    := 1.5
+    jRes := oBrw:HandleActionRequest(jReq)
+
+    oAssert:AssertTrue(ValType(jRes) == "J" .and. jRes["ok"] == .T.,"__CELL_EDIT__ deve retornar ok=.T.")
+    oAssert:AssertTrue(nReceived == 1.5,"Valor decimal 1.5 nao pode ser convertido para 15 (recebido=" + AllTrim(Str(nReceived,10,2)) + ")")
+
+    // Valida filtro numerico com decimal PT-BR ("1,50") vs JSON ("1.5") sem arrancar ponto decimal
+    jDyn["field"]    := "c2"
+    jDyn["operator"] := "<="
+    jDyn["value"]    := "1,50"
+    oFlt:SetDynamicFilter(jDyn)
+    jRow1["c2"] := "1.5"
+    jRow2["c2"] := "15"
+    oAssert:AssertTrue(oFlt:MatchRow(oBrw,aData[1],1,jRow1),"BrowseFilter deve aprovar '1.5' <= '1,50'")
+    oAssert:AssertTrue(!oFlt:MatchRow(oBrw,aData[2],2,jRow2),"BrowseFilter deve rejeitar '15' <= '1,50'")
+
+    cHtml := oBrw:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExBrowseEditableNumeric")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExBrowseEditableNumeric")
+
+    oFlt:Clean()
+    FreeObj(@oFlt)
+    oBrw:Clean()
+    FreeObj(@oBrw)
+    FreeObj(@jDyn)
+    FreeObj(@jReq)
+    FreeObj(@jRes)
+    FreeObj(@jRow1)
+    FreeObj(@jRow2)
+    FWFreeArray(@aData)
+return(cHtml)
+
+method __FormValidQty(oView,cField,xVal) class WebExSuiteTotvs
+    local cNum    := "" as character
+    local jOut    := JSONObject():New() as json
+    local jStates := JSONObject():New() as json
+    local jObsSt  := JSONObject():New() as json
+    local jVals   := JSONObject():New() as json
+    local nPrc    := 250 as numeric
+    local nQty    := 0 as numeric
+
+    if (ValType(xVal) == "N")
+        nQty := xVal
+    else
+        cNum := AllTrim(cValToChar(xVal))
+        nQty := Val(if(At(",",cNum) > 0,StrTran(StrTran(cNum,".",""),",","."),cNum))
+    endif
+
+    if (nQty <= 0)
+        jOut["valid"]   := .F.
+        jOut["message"] := "Quantidade deve ser maior que zero."
+        return(jOut)
+    endif
+
+    jVals["C6_VALOR"]  := Round(nQty * nPrc,2)
+    jObsSt["disabled"] := (nQty < 10)
+    jStates["C6_OBS"]  := jObsSt
+
+    jOut["valid"]       := .T.
+    jOut["message"]     := ""
+    jOut["values"]      := jVals
+    jOut["fieldStates"] := jStates
+return(jOut)
+
+method TestFormViewWVT(oAssert) class WebExSuiteTotvs
+    local cHtml  := "" as character
+    local jBad   := JSONObject():New() as json
+    local jGood  := JSONObject():New() as json
+    local jSub   := JSONObject():New() as json
+    local jRes1  as json
+    local jRes2  as json
+    local jRes3  as json
+    local oStr   := WebExFormViewStruct():New("SC6") as object
+    local oView  := WebExFormView():New("FormView When Valid Trigger CLI") as object
+
+    oStr:AddField("C6_PRODUTO","01","Produto","Codigo do Produto",{"Informe o produto"},"C","@!",nil,"SB1",.T.,nil,nil,nil,nil,nil,.T.,4,15,0)
+    oStr:AddField("C6_QTDVEN","02","Quantidade","Quantidade Vendida",{"Informe a quantidade"},"N","@E 999,999.99",nil,"",.T.,nil,nil,nil,nil,nil,.T.,4,12,2)
+    oStr:AddField("C6_VALOR","03","Valor Total","Total do Item",{"Calculado via gatilho"},"N","@E 999,999.99",nil,"",.F.,nil,nil,nil,nil,nil,.F.,4,12,2)
+    oStr:AddField("C6_OBS","04","Observacao","Observacao condicional",{"Habilitado se qtd >= 10"},"C","@!",nil,"",.T.,nil,nil,nil,nil,nil,.F.,12,40,0)
+
+    oView:SetFixedID("fv_wvt_01")
+    oView:AddField("VIEW_SC6",oStr,"SC6")
+    oView:SetValue("C6_PRODUTO","PROD001")
+    oView:SetValue("C6_QTDVEN",1)
+    oView:SetValue("C6_VALOR",250)
+    oView:SetFieldValid("C6_QTDVEN",{|oV,cF,xV| WebExSuiteTotvs():__FormValidQty(oV,cF,xV) })
+
+    // 1) Validacao negativa (qtd = 0)
+    jBad["field"] := "C6_QTDVEN"
+    jBad["value"] := 0
+    jRes1 := oView:HandleValidRequest(jBad)
+    oAssert:AssertTrue(ValType(jRes1) == "J" .and. jRes1:HasProperty("valid") .and. !jRes1["valid"],"FormView Valid deve rejeitar quantidade zero")
+    oAssert:AssertContains(jRes1["message"],"maior que zero","FormView Valid deve retornar mensagem de erro")
+
+    // 2) Validacao positiva com decimal 1,50 + gatilho de C6_VALOR + When dinamico (fieldStates)
+    jGood["field"] := "C6_QTDVEN"
+    jGood["value"] := "1,50"
+    jRes2 := oView:HandleValidRequest(jGood)
+    oAssert:AssertTrue(ValType(jRes2) == "J" .and. jRes2:HasProperty("valid") .and. jRes2["valid"],"FormView Valid deve aceitar decimal 1,50")
+    oAssert:AssertTrue(oView:GetValue("C6_VALOR") == 375,"FormView Trigger deve recalcular C6_VALOR = 375 para qtd 1,50")
+    oAssert:AssertTrue(jRes2:HasProperty("fieldStates") .and. jRes2["fieldStates"]:HasProperty("C6_OBS") .and. jRes2["fieldStates"]["C6_OBS"]["disabled"],"FormView When dinamico deve desabilitar C6_OBS para qtd < 10")
+
+    // 3) Submit valido
+    jRes3 := oView:HandleSubmitRequest(jSub)
+    oAssert:AssertTrue(ValType(jRes3) == "J" .and. jRes3:HasProperty("ok") .and. jRes3["ok"],"FormView HandleSubmitRequest deve retornar ok=.T.")
+
+    cHtml := oView:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExFormViewWhenValidTrigger")
+    oAssert:AssertHasAttr(cHtml,"id","fv_wvt_01","WebExFormViewWhenValidTrigger")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExFormViewWhenValidTrigger")
+    oAssert:AssertUniqueIDs(cHtml,"WebExFormViewWhenValidTrigger")
+
+    oView:Clean()
+    FreeObj(@oView)
+    oStr:Clean()
+    FreeObj(@oStr)
+    FreeObj(@jBad)
+    FreeObj(@jGood)
+    FreeObj(@jSub)
+    FreeObj(@jRes1)
+    FreeObj(@jRes2)
+    FreeObj(@jRes3)
+return(cHtml)
+
+method TestTotvsResources(oAssert) class WebExSuiteTotvs
+    local aMissBrw := Array(0) as array
+    local aMissCh  := Array(0) as array
+    local aMissFv  := Array(0) as array
+    local oBrw     := WebExBrowse():New("Check RPO Browse") as object
+    local oCh      := WebExChart():New("Check RPO Chart") as object
+    local oFv      := WebExFormView():New("Check RPO FormView") as object
+
+    aMissBrw := oBrw:GetMissingResources()
+    oAssert:AssertTrue(oBrw:HasRequiredResources(),"WebExBrowse deve declarar resources obrigatorios")
+    oAssert:AssertTrue(Empty(aMissBrw),"WebExBrowse resources faltantes no RPO: " + if(Empty(aMissBrw),"nenhum",cValToChar(aMissBrw[1])))
+    oAssert:AssertTrue(oBrw:HasCompiledResources(),"WebExBrowse:HasCompiledResources() deve retornar .T.")
+
+    aMissFv := oFv:GetMissingResources()
+    oAssert:AssertTrue(oFv:HasRequiredResources(),"WebExFormView deve declarar resources obrigatorios")
+    oAssert:AssertTrue(Empty(aMissFv),"WebExFormView resources faltantes no RPO: " + if(Empty(aMissFv),"nenhum",cValToChar(aMissFv[1])))
+    oAssert:AssertTrue(oFv:HasCompiledResources(),"WebExFormView:HasCompiledResources() deve retornar .T.")
+
+    aMissCh := oCh:GetMissingResources()
+    oAssert:AssertTrue(oCh:HasRequiredResources(),"WebExChart deve declarar resources obrigatorios")
+    oAssert:AssertTrue(Empty(aMissCh),"WebExChart resources faltantes no RPO: " + if(Empty(aMissCh),"nenhum",cValToChar(aMissCh[1])))
+    oAssert:AssertTrue(oCh:HasCompiledResources(),"WebExChart:HasCompiledResources() deve retornar .T.")
+
+    oBrw:Clean()
+    FreeObj(@oBrw)
+    oFv:Clean()
+    FreeObj(@oFv)
+    oCh:Clean()
+    FreeObj(@oCh)
+    FWFreeArray(@aMissBrw)
+    FWFreeArray(@aMissFv)
+    FWFreeArray(@aMissCh)
+return("")

@@ -1,0 +1,484 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 074 - WebExGroupGrid: Turnover Analitico Agrupado (SRA, CTT, SRJ)
+  - Inspirado no Example 064 (Turnover Real), 100% standalone via TCSQLToArr()
+    sem exigir compilacao do hb.bridge.
+  - Selecao de periodo inicial e final (YYYYMM) via ParamBox com deteccao
+    automatica do ultimo periodo disponivel na SRD/SRA.
+  - Calcula mensalmente por Filial x Centro de Custo x Funcao:
+    Ativos, Admissoes, Demissoes, Turnover (%) e Status (Saudavel / Atencao / Critico).
+  - Agrupamento multinivel dinamico com drag-and-drop, presets de reagrupamento,
+    subtotais automaticos, integracao WebExReport (.xlsx/.pdf/.csv/.md/Impressao)
+    e acoes contextuais via FWWebEx.TWebChannel.
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_074()
+    local bExecute := {|| Ex074Run() } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 074 - WebExGroupGrid (Turnover Analitico: SRA / CTT / SRJ)",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure Ex074Run()
+    local aRows      as array
+    local bPrevious  as codeblock
+    local cEnd       := "" as character
+    local cFile      := "" as character
+    local cHTML      := "" as character
+    local cOrigFil   := if(Type("cFilAnt") == "C",AllTrim(cFilAnt),"") as character
+    local cScopeDesc := "" as character
+    local cStart     := "" as character
+    local cSub       as character
+    local cTitle     := "FWWebEx :: Example 074 - WebExGroupGrid (Turnover Analitico: SRA / CTT / SRJ)" as character
+    local jBadges    := JSONObject():New() as json
+    local lRealData  := .F. as logical
+    local oChannel   as object
+    local oError     as object
+    local oGrid      as object
+    local oPage      as object
+
+    if (!Ex074Ask(@cStart,@cEnd))
+        FreeObj(@jBadges)
+        return
+    endif
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (!oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        FreeObj(@jBadges)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        FWMsgRun(nil,{|| aRows := Ex074Load(cStart,cEnd,@lRealData,@cScopeDesc) },"GroupGrid Turnover (074)","Calculando indicadores de Turnover (SRA/CTT/SRJ) de " + cStart + " a " + cEnd + "...")
+
+        cSub := if(lRealData,;
+            "Per&iacute;odo: " + Ex074FmtP(cStart) + " a " + Ex074FmtP(cEnd) + " &bull; Dados REAIS (" + cScopeDesc + ") &bull; " + AllTrim(Str(Len(aRows))) + " cortes",;
+            "Per&iacute;odo: " + Ex074FmtP(cStart) + " a " + Ex074FmtP(cEnd) + " &bull; Modo demonstra&ccedil;&atilde;o (SRA sem movimenta&ccedil;&atilde;o no per&iacute;odo) &bull; " + AllTrim(Str(Len(aRows))) + " cortes")
+
+        jBadges["Saudavel (< 2%)"]  := "text-bg-success"
+        jBadges["Atencao (2% a 5%)"] := "text-bg-warning"
+        jBadges["Critico (> 5%)"]   := "text-bg-danger"
+
+        oGrid := WebExGroupGrid():New("Turnover Anal&iacute;tico Agrupado (SRA / CTT / SRJ)",cSub)
+    oGrid:SetStateId("example_074_hr_turnover")
+        oGrid:SetFixedID("gg_turnover_074")
+        oGrid:AddColumn("RJ_DESC","Fun&ccedil;&atilde;o","C","left")
+        oGrid:AddColumn("RA_FILIAL","Filial","C","center")
+        oGrid:AddColumn("COMPETENCIA","Compet&ecirc;ncia","C","center")
+        oGrid:AddColumn("CTT_DESC01","Centro de Custo","C","left")
+        oGrid:AddColumn("ATIVOS","Ativos","N","right","INT","SUM")
+        oGrid:AddColumn("ADMISSOES","Admiss&otilde;es","N","right","INT","SUM")
+        oGrid:AddColumn("DEMISSOES","Demiss&otilde;es","N","right","INT","SUM")
+        oGrid:AddColumn("TURNOVER","Turnover %","N","right","%","AVG")
+        oGrid:AddColumn("STATUS","Status","C","center","","",jBadges)
+
+        oGrid:AddGroupLevel("COMPETENCIA","Compet&ecirc;ncia")
+        oGrid:AddGroupLevel("CTT_DESC01","Centro de Custo")
+        oGrid:AddGroupLevel("RJ_DESC","Fun&ccedil;&atilde;o")
+
+        oGrid:AddGroupOption("RA_FILIAL","Filial")
+        oGrid:AddGroupOption("STATUS","Status")
+
+        oGrid:AddGroupPreset("Compet&ecirc;ncia > Centro de Custo > Fun&ccedil;&atilde;o",{"COMPETENCIA","CTT_DESC01","RJ_DESC"})
+        oGrid:AddGroupPreset("Centro de Custo > Fun&ccedil;&atilde;o > Compet&ecirc;ncia",{"CTT_DESC01","RJ_DESC","COMPETENCIA"})
+        oGrid:AddGroupPreset("Filial > Centro de Custo > Status",{"RA_FILIAL","CTT_DESC01","STATUS"})
+        oGrid:AddGroupPreset("Status > Centro de Custo > Compet&ecirc;ncia",{"STATUS","CTT_DESC01","COMPETENCIA"})
+
+        oGrid:AddRowAction("AUDITAR","Auditar","outline-primary")
+        oGrid:AddGroupAction("AUDITAR_GRP","Auditar Grupo","outline-secondary")
+        oGrid:EnableSelection(.T.)
+        oGrid:AddBulkAction("EXPORTAR_LOTE","Auditar Selecionados","primary")
+        oGrid:SetExpandedDepth(1)
+        oGrid:SetData(aRows)
+        oGrid:SetOnAction({|jReq,oSelf| Ex074Act(jReq,oSelf) })
+        oGrid:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oGrid)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Example 074: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    if (!Empty(AllTrim(cOrigFil)))
+        WebExBranchHelper():ChangeFilAnt(cOrigFil,.F.)
+    endif
+    if (ValType(oGrid) == "O")
+        oGrid:Clean()
+        FreeObj(@oGrid)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+    FWFreeArray(@aRows)
+return
+
+static function Ex074FmtP(cPeriod as character) as character
+    local cP := AllTrim(cPeriod) as character
+    if (Len(cP) == 6)
+        return(Right(cP,2) + "/" + Left(cP,4))
+    endif
+return(cP)
+
+static function Ex074Last() as character
+    local aMax    := Array(0) as array
+    local cPeriod := "" as character
+    local cSRA    := "" as character
+    local cSRD    := "" as character
+    local cSQL    := "" as character
+    local nRet    := -1 as numeric
+    local oError  as object
+
+    if (FindFunction("TCSQLToArr") .and. FindFunction("RetSQLName"))
+        try
+            cSRD := RetSQLName("SRD")
+            if (!Empty(cSRD))
+                cSQL := "SELECT MAX(RD_PERIODO) FROM " + cSRD + " WHERE D_E_L_E_T_ = ' ' AND RD_PERIODO <> ' '"
+                nRet := TCSQLToArr(cSQL,@aMax)
+                if (nRet >= 0 .and. ValType(aMax) == "A" .and. !Empty(aMax) .and. !Empty(aMax[1][1]))
+                    cPeriod := Left(AllTrim(cValToChar(aMax[1][1])),6)
+                endif
+            endif
+            if (Empty(cPeriod))
+                cSRA := RetSQLName("SRA")
+                if (!Empty(cSRA))
+                    aMax := Array(0)
+                    cSQL := "SELECT MAX(RA_ADMISSA) FROM " + cSRA + " WHERE D_E_L_E_T_ = ' ' AND RA_ADMISSA <> ' '"
+                    nRet := TCSQLToArr(cSQL,@aMax)
+                    if (nRet >= 0 .and. ValType(aMax) == "A" .and. !Empty(aMax) .and. !Empty(aMax[1][1]))
+                        cPeriod := Left(AllTrim(cValToChar(aMax[1][1])),6)
+                    endif
+                endif
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            FreeObj(@oError)
+        endtry
+    endif
+    FWFreeArray(@aMax)
+    if (Len(cPeriod) != 6)
+        cPeriod := Left(DToS(Date()),6)
+    endif
+return(cPeriod)
+
+static function Ex074Ask(cStart as character,cEnd as character) as logical
+    local aParam   := Array(0) as array
+    local aRet     := Array(2) as array
+    local cLatest  := Ex074Last() as character
+    local lConfirm := .F. as logical
+
+    cStart := Left(cLatest,4) + "01"
+    cEnd   := cLatest
+    if (FindFunction("ParamBox"))
+        aAdd(aParam,{1,"Periodo Inicial (YYYYMM)",cStart,"@R 999999","","","",60,.T.})
+        aAdd(aParam,{1,"Periodo Final (YYYYMM)",  cEnd,  "@R 999999","","","",60,.T.})
+        lConfirm := ParamBox(aParam,"Turnover Analitico (074 - SRA/CTT/SRJ)",@aRet)
+        if (lConfirm)
+            cStart := Left(AllTrim(cValToChar(aRet[1])),6)
+            cEnd   := Left(AllTrim(cValToChar(aRet[2])),6)
+            if (Empty(cStart))
+                cStart := Left(cLatest,4) + "01"
+            endif
+            if (Empty(cEnd))
+                cEnd := cLatest
+            endif
+            if (cStart > cEnd)
+                cLatest := cStart
+                cStart  := cEnd
+                cEnd    := cLatest
+            endif
+        endif
+    else
+        lConfirm := .T.
+    endif
+    FWFreeArray(@aParam)
+    FWFreeArray(@aRet)
+return(lConfirm)
+
+static function Ex074Mths(cStart as character,cEnd as character) as array
+    local aMonths := Array(0) as array
+    local nMonth  := Val(Right(cStart,2)) as numeric
+    local nYear   := Val(Left(cStart,4)) as numeric
+    local nEndM   := Val(Right(cEnd,2)) as numeric
+    local nEndY   := Val(Left(cEnd,4)) as numeric
+
+    if (nYear <= 0 .or. nMonth < 1 .or. nMonth > 12)
+        return({Left(DToS(Date()),6)})
+    endif
+    while ((nYear < nEndY .or. (nYear == nEndY .and. nMonth <= nEndM)) .and. Len(aMonths) < 24)
+        aAdd(aMonths,StrZero(nYear,4) + StrZero(nMonth,2))
+        nMonth++
+        if (nMonth > 12)
+            nMonth := 1
+            nYear++
+        endif
+    enddo
+return(aMonths)
+
+static function Ex074Stat(nTurn as numeric) as character
+    if (nTurn < 2)
+        return("Saudavel (< 2%)")
+    elseif (nTurn <= 5)
+        return("Atencao (2% a 5%)")
+    endif
+return("Critico (> 5%)")
+
+static function Ex074Load(cStart as character,cEnd as character,lRealData as logical,cScopeDesc as character) as array
+    local aBuckets  := Array(0) as array
+    local aMonths   := Ex074Mths(cStart,cEnd) as array
+    local aRaw      := Array(0) as array
+    local aRows     := Array(0) as array
+    local cAdm      := "" as character
+    local cCC       := "" as character
+    local cDem      := "" as character
+    local cEndDt    := "" as character
+    local cFil      := "" as character
+    local cFun      := "" as character
+    local cIniDt    := "" as character
+    local cKey      := "" as character
+    local cM        := "" as character
+    local cSQL      := "" as character
+    local jBkt      as json
+    local jIdx      := JSONObject():New() as json
+    local jRow      as json
+    local nI        := 0 as numeric
+    local nM        := 0 as numeric
+    local nPos      := 0 as numeric
+    local nRet      := -1 as numeric
+    local nTurn     := 0 as numeric
+    local oError    as object
+
+    lRealData  := .F.
+    cScopeDesc := "SRA + CTT + SRJ"
+    if (FindFunction("TCSQLToArr") .and. FindFunction("RetSQLName") .and. FindFunction("xFilial"))
+        try
+            beginContent var cSQL
+                SELECT
+                    SRA.RA_FILIAL,
+                    COALESCE(CTT.CTT_DESC01, SRA.RA_CC, 'Sem Centro de Custo') AS CTT_DESC01,
+                    COALESCE(SRJ.RJ_DESC, SRA.RA_CODFUNC, 'Sem Funcao') AS RJ_DESC,
+                    SRA.RA_ADMISSA,
+                    SRA.RA_DEMISSA
+                FROM __SRA__ SRA
+                LEFT JOIN __CTT__ CTT
+                    ON CTT.D_E_L_E_T_ = ' '
+                    AND CTT.CTT_FILIAL = '__FILCTT__'
+                    AND CTT.CTT_CUSTO = SRA.RA_CC
+                LEFT JOIN __SRJ__ SRJ
+                    ON SRJ.D_E_L_E_T_ = ' '
+                    AND SRJ.RJ_FILIAL = '__FILSRJ__'
+                    AND SRJ.RJ_FUNCAO = SRA.RA_CODFUNC
+                WHERE SRA.D_E_L_E_T_ = ' '
+                  AND SRA.RA_ADMISSA <= '__ENDDT__'
+                  AND (SRA.RA_DEMISSA = ' ' OR SRA.RA_DEMISSA >= '__INIDT__')
+            endContent
+
+            cSQL := WebExHelper():StrReplaceEx(cSQL,;
+                {"__SRA__",RetSQLName("SRA")},;
+                {"__CTT__",RetSQLName("CTT")},;
+                {"__SRJ__",RetSQLName("SRJ")},;
+                {"__FILCTT__",xFilial("CTT")},;
+                {"__FILSRJ__",xFilial("SRJ")},;
+                {"__INIDT__",cStart + "01"},;
+                {"__ENDDT__",cEnd + "31"})
+
+            nRet := TCSQLToArr(cSQL,@aRaw)
+            if (nRet >= 0 .and. ValType(aRaw) == "A" .and. !Empty(aRaw))
+                lRealData  := .T.
+                cScopeDesc := "SRA + CTT + SRJ (" + AllTrim(Str(Len(aRaw))) + " colaboradores)"
+                for nM := 1 to Len(aMonths)
+                    cM     := aMonths[nM]
+                    cIniDt := cM + "01"
+                    cEndDt := cM + "31"
+                    for nI := 1 to Len(aRaw)
+                        cFil := AllTrim(cValToChar(aRaw[nI][1]))
+                        cCC  := AllTrim(cValToChar(aRaw[nI][2]))
+                        cFun := AllTrim(cValToChar(aRaw[nI][3]))
+                        cAdm := AllTrim(cValToChar(aRaw[nI][4]))
+                        cDem := AllTrim(cValToChar(aRaw[nI][5]))
+
+                        if (!Empty(cAdm) .and. cAdm <= cEndDt .and. (Empty(cDem) .or. cDem >= cIniDt))
+                            cKey := cM + "|" + cFil + "|" + cCC + "|" + cFun
+                            if (!jIdx:HasProperty(cKey))
+                                jBkt := JSONObject():New()
+                                jBkt["COMPETENCIA"] := Ex074FmtP(cM)
+                                jBkt["RA_FILIAL"]   := cFil
+                                jBkt["CTT_DESC01"]  := cCC
+                                jBkt["RJ_DESC"]     := cFun
+                                jBkt["ATIVOS"]      := 0
+                                jBkt["ADMISSOES"]   := 0
+                                jBkt["DEMISSOES"]   := 0
+                                aAdd(aBuckets,jBkt)
+                                jIdx[cKey] := Len(aBuckets)
+                            endif
+                            nPos := jIdx[cKey]
+                            aBuckets[nPos]["ATIVOS"] := aBuckets[nPos]["ATIVOS"] + 1
+                            if (cAdm >= cIniDt .and. cAdm <= cEndDt)
+                                aBuckets[nPos]["ADMISSOES"] := aBuckets[nPos]["ADMISSOES"] + 1
+                            endif
+                            if (!Empty(cDem) .and. cDem >= cIniDt .and. cDem <= cEndDt)
+                                aBuckets[nPos]["DEMISSOES"] := aBuckets[nPos]["DEMISSOES"] + 1
+                            endif
+                        endif
+                    next nI
+                next nM
+
+                for nI := 1 to Min(Len(aBuckets),1000)
+                    jRow  := aBuckets[nI]
+                    nTurn := if(jRow["ATIVOS"] > 0,Round((((jRow["ADMISSOES"] + jRow["DEMISSOES"]) / 2) / jRow["ATIVOS"]) * 100,2),0)
+                    jRow["TURNOVER"] := nTurn
+                    jRow["STATUS"]   := Ex074Stat(nTurn)
+                    aAdd(aRows,jRow)
+                next nI
+            elseif (nRet < 0)
+                oError := ErrorClass():New()
+                oError:Description := "TCSQLToArr error (" + AllTrim(Str(nRet)) + "): " + TCSQLError()
+                WebExBrowseDispatcher():LogError(ProcName(0),oError)
+                FreeObj(@oError)
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            FreeObj(@oError)
+        endtry
+    endif
+
+    FWFreeArray(@aRaw)
+    FWFreeArray(@aMonths)
+    FreeObj(@jIdx)
+
+    if (Empty(aRows))
+        aRows := Ex074Demo(cEnd)
+    endif
+return(aRows)
+
+static function Ex074Demo(cEnd as character) as array
+    local aRows    := Array(0) as array
+    local cFilCode := if(Type("cFilAnt") == "C",AllTrim(cFilAnt),"01") as character
+    local cYear    := Left(cEnd,4) as character
+
+    aAdd(aRows,Ex074MkRow(cFilCode,"01/" + cYear,"Engenharia de Software","Desenvolvedor TL++",42,2,1))
+    aAdd(aRows,Ex074MkRow(cFilCode,"01/" + cYear,"Engenharia de Software","QA Automation",14,0,0))
+    aAdd(aRows,Ex074MkRow(cFilCode,"01/" + cYear,"Operacoes & Logistica","Analista de Estoque",28,2,2))
+    aAdd(aRows,Ex074MkRow(cFilCode,"01/" + cYear,"Comercial & Vendas","Executivo de Contas",18,1,2))
+    aAdd(aRows,Ex074MkRow(cFilCode,"02/" + cYear,"Engenharia de Software","Desenvolvedor TL++",43,1,0))
+    aAdd(aRows,Ex074MkRow(cFilCode,"02/" + cYear,"Operacoes & Logistica","Analista de Estoque",27,1,2))
+    aAdd(aRows,Ex074MkRow(cFilCode,"02/" + cYear,"Comercial & Vendas","Executivo de Contas",17,2,1))
+    aAdd(aRows,Ex074MkRow(cFilCode,"03/" + cYear,"Engenharia de Software","Desenvolvedor TL++",44,1,1))
+    aAdd(aRows,Ex074MkRow(cFilCode,"03/" + cYear,"Operacoes & Logistica","Operador Logistico",35,3,3))
+    aAdd(aRows,Ex074MkRow(cFilCode,"03/" + cYear,"Comercial & Vendas","Executivo de Contas",18,0,1))
+return(aRows)
+
+static function Ex074MkRow(cFilCode,cCompFmt,cCCDesc,cFuncDesc,nAtivos,nAdmiss,nDemiss)
+    local jRow  := JSONObject():New() as json
+    local nTurn := if(nAtivos > 0,Round((((nAdmiss + nDemiss) / 2) / nAtivos) * 100,2),0) as numeric
+    jRow["RA_FILIAL"]   := cFilCode
+    jRow["COMPETENCIA"] := cCompFmt
+    jRow["CTT_DESC01"]  := cCCDesc
+    jRow["RJ_DESC"]     := cFuncDesc
+    jRow["ATIVOS"]      := nAtivos
+    jRow["ADMISSOES"]   := nAdmiss
+    jRow["DEMISSOES"]   := nDemiss
+    jRow["TURNOVER"]    := nTurn
+    jRow["STATUS"]      := Ex074Stat(nTurn)
+return(jRow)
+
+static function Ex074Act(jReq,oSelf)
+    local cHtml  := "" as character
+    local cScope := "" as character
+    local jRes   := JSONObject():New() as json
+    local jRow   as json
+
+    if (ValType(oSelf) == "O")
+        jRes["gridId"] := oSelf:GetFixedID()
+    endif
+    if (ValType(jReq) == "J" .and. jReq:HasProperty("scope"))
+        cScope := Lower(AllTrim(cValToChar(jReq["scope"])))
+    endif
+
+    if (cScope == "group")
+        beginContent var cHtml
+            <div class="row g-2">
+                <div class="col-md-6"><strong>Grupo:</strong> __GLABEL__</div>
+                <div class="col-md-6"><strong>Cortes no Grupo:</strong> __GCOUNT__</div>
+            </div>
+        endContent
+        cHtml := WebExHelper():StrReplaceEx(cHtml,;
+            {"__GLABEL__",AllTrim(cValToChar(jReq["groupLabel"]))},;
+            {"__GCOUNT__",AllTrim(cValToChar(jReq["groupCount"]))})
+        jRes["ok"]          := .T.
+        jRes["message"]     := "Grupo de Turnover " + AllTrim(cValToChar(jReq["groupLabel"])) + " auditado."
+        jRes["detailTitle"] := "Auditoria de Grupo - Turnover"
+        jRes["detailHtml"]  := cHtml
+        return(jRes)
+    elseif (cScope == "bulk")
+        jRes["ok"]      := .T.
+        jRes["message"] := "Auditoria em lote conclu&iacute;da para " + AllTrim(cValToChar(jReq["selectedCount"])) + " corte(s) de Turnover."
+        return(jRes)
+    endif
+
+    jRow := if(ValType(jReq) == "J" .and. jReq:HasProperty("row") .and. ValType(jReq["row"]) == "J",jReq["row"],JSONObject():New())
+
+    beginContent var cHtml
+        <div class="row g-2">
+            <div class="col-md-4"><strong>Filial:</strong> __FILIAL__</div>
+            <div class="col-md-4"><strong>Compet&ecirc;ncia:</strong> __COMP__</div>
+            <div class="col-md-4"><strong>Status:</strong> __STATUS__</div>
+            <div class="col-md-6"><strong>Centro de Custo:</strong> __CCDESC__</div>
+            <div class="col-md-6"><strong>Fun&ccedil;&atilde;o:</strong> __FUNCDESC__</div>
+            <div class="col-md-3"><strong>Ativos:</strong> __ATIVOS__</div>
+            <div class="col-md-3"><strong>Admiss&otilde;es:</strong> __ADMISS__</div>
+            <div class="col-md-3"><strong>Demiss&otilde;es:</strong> __DEMISS__</div>
+            <div class="col-md-3"><strong>Turnover:</strong> __TURN__%</div>
+        </div>
+    endContent
+    cHtml := WebExHelper():StrReplaceEx(cHtml,;
+        {"__FILIAL__",AllTrim(cValToChar(jRow["RA_FILIAL"]))},;
+        {"__COMP__",AllTrim(cValToChar(jRow["COMPETENCIA"]))},;
+        {"__STATUS__",AllTrim(cValToChar(jRow["STATUS"]))},;
+        {"__CCDESC__",AllTrim(cValToChar(jRow["CTT_DESC01"]))},;
+        {"__FUNCDESC__",AllTrim(cValToChar(jRow["RJ_DESC"]))},;
+        {"__ATIVOS__",AllTrim(cValToChar(jRow["ATIVOS"]))},;
+        {"__ADMISS__",AllTrim(cValToChar(jRow["ADMISSOES"]))},;
+        {"__DEMISS__",AllTrim(cValToChar(jRow["DEMISSOES"]))},;
+        {"__TURN__",AllTrim(cValToChar(jRow["TURNOVER"]))})
+
+    jRes["ok"]          := .T.
+    jRes["message"]     := "Indicador de Turnover auditado (" + AllTrim(cValToChar(jRow["CTT_DESC01"])) + " / " + AllTrim(cValToChar(jRow["RJ_DESC"])) + ")."
+    jRes["detailTitle"] := "Auditoria de Turnover (SRA / CTT / SRJ)"
+    jRes["detailHtml"]  := cHtml
+return(jRes)

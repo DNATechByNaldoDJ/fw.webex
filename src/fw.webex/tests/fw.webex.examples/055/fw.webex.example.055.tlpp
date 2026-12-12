@@ -54,6 +54,7 @@ static procedure FWWebExExample055Run()
     oPivot:AddReloadTarget("brw_055_drill")
 
     oBrowse := WebExBrowse():New("Detalhamento Analitico (Drill-Down do Pivot)")
+    oBrowse:SetStateId("example_055_pivot_drilldown")
     oBrowse:SetFixedID("brw_055_drill")
     oBrowse:SetDataArray()
     oBrowse:SetServerSide(.T.)

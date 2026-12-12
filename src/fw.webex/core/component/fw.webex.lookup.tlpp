@@ -51,7 +51,10 @@ class WebExLookup from WebExControl
 
     protected method __BuildStyles() as character
     protected method __BuildRuntimeScript() as character
-    protected method __QueryRows(cTerm as character,cOrderField as character,nPage as numeric,nPageSize as numeric) as json
+    protected method __QueryRows(cTerm as character,cOrderField as character,nPage as numeric,nPageSize as numeric,cSeekValue as character) as json
+
+
+    public method GetRequiredResources() as array
 
 endclass
 
@@ -156,10 +159,16 @@ method AddReloadTarget(cTargetID) class WebExLookup
     endif
 return(self)
 
-method __QueryRows(cTerm,cOrderField,nPage,nPageSize) class WebExLookup
+method __QueryRows(cTerm,cOrderField,nPage,nPageSize,cSeekValue) class WebExLookup
     local aFiltered := Array(0) as array
     local aPageRows := Array(0) as array
-    local cNeedle := Lower(AllTrim(cTerm)) as character
+    local cMatchFld  := "" as character
+    local cNeedle    := Lower(AllTrim(cTerm)) as character
+    local cRowVal    := "" as character
+    local cSeek      := "" as character
+    local nActiveIdx := 0 as numeric
+    local nMatchPos  := 0 as numeric
+    local nPrefPos   := 0 as numeric
     local cOrdFld := AllTrim(cOrderField) as character
     local cVal as character
     local jCustom as json
@@ -175,8 +184,13 @@ method __QueryRows(cTerm,cOrderField,nPage,nPageSize) class WebExLookup
     local nTotalPages as numeric
     local oError as object
 
+    if (ValType(cSeekValue) == "C")
+        cSeek := Upper(AllTrim(cSeekValue))
+    endif
+
     if (ValType(::bOnQuery) == "B")
         jQuery["term"]       := cTerm
+        jQuery["seekValue"]  := cSeek
         jQuery["orderField"] := cOrdFld
         jQuery["page"]       := nPage
         jQuery["pageSize"]   := nPageSize
@@ -241,13 +255,45 @@ method __QueryRows(cTerm,cOrderField,nPage,nPageSize) class WebExLookup
 
     nTotal      := Len(aFiltered)
     nTotalPages := Max(1,Ceiling(nTotal / Max(1,nPageSize)))
-    nPage       := Max(1,Min(nTotalPages,nPage))
-    nStart      := ((nPage - 1) * nPageSize) + 1
-    nEnd        := Min(nTotal,nStart + nPageSize - 1)
+
+    if (Empty(cNeedle) .and. !Empty(cSeek) .and. nTotal > 0)
+        cMatchFld := if(!Empty(::cReturnField),::cReturnField,if(Len(::aColumns) > 0,::aColumns[1]["field"],""))
+        if (!Empty(cMatchFld))
+            for nI := 1 to nTotal
+                if (ValType(aFiltered[nI]) == "J" .and. aFiltered[nI]:HasProperty(cMatchFld))
+                    cRowVal := Upper(AllTrim(cValToChar(aFiltered[nI][cMatchFld])))
+                    if (cRowVal == cSeek)
+                        nMatchPos := nI
+                        exit
+                    elseif (nPrefPos == 0 .and. Left(cRowVal,Len(cSeek)) == cSeek)
+                        nPrefPos := nI
+                    endif
+                endif
+            next nI
+            if (nMatchPos == 0 .and. nPrefPos > 0)
+                nMatchPos := nPrefPos
+            endif
+            if (nMatchPos > 0)
+                nPage := Int((nMatchPos - 1) / Max(1,nPageSize)) + 1
+            endif
+        endif
+    endif
+
+    nPage  := Max(1,Min(nTotalPages,nPage))
+    nStart := ((nPage - 1) * nPageSize) + 1
+    nEnd   := Min(nTotal,nStart + nPageSize - 1)
 
     for nI := nStart to nEnd
         aAdd(aPageRows,aFiltered[nI])
     next nI
+
+    if (Len(aPageRows) == 0)
+        nActiveIdx := -1
+    elseif (nMatchPos >= nStart .and. nMatchPos <= nEnd)
+        nActiveIdx := nMatchPos - nStart
+    else
+        nActiveIdx := 0
+    endif
 
     jRes["ok"]          := .T.
     jRes["rows"]        := aPageRows
@@ -255,6 +301,7 @@ method __QueryRows(cTerm,cOrderField,nPage,nPageSize) class WebExLookup
     jRes["page"]        := nPage
     jRes["pageSize"]    := nPageSize
     jRes["totalPages"]  := nTotalPages
+    jRes["activeIndex"] := nActiveIdx
     jRes["returnField"] := ::cReturnField
 return(jRes)
 
@@ -263,6 +310,7 @@ method HandleLookupRequest(jRequest) class WebExLookup
     local cAction := "query" as character
     local cOrderField := "" as character
     local cSrcField as character
+    local cSeekValue := "" as character
     local cTerm := "" as character
     local jFillValues := JSONObject():New() as json
     local jRes as json
@@ -343,456 +391,28 @@ method HandleLookupRequest(jRequest) class WebExLookup
         nPageSize := Max(3,Min(50,Int(jRequest["pageSize"])))
     endif
 
-    jRes := ::__QueryRows(cTerm,cOrderField,nPage,nPageSize)
+    if (jRequest:HasProperty("seekValue") .and. ValType(jRequest["seekValue"]) == "C")
+        cSeekValue := jRequest["seekValue"]
+    endif
+    jRes := ::__QueryRows(cTerm,cOrderField,nPage,nPageSize,cSeekValue)
 return(jRes)
 
 method __BuildStyles() class WebExLookup
     local cCSS as character
 
-    beginContent var cCSS
-.fwwebex-lkp-modal .modal-content {
-    background: var(--bs-body-bg, #1c1f24);
-    color: var(--bs-body-color, #e9ecef);
-    border: 1px solid var(--bs-border-color, #373b3e);
-}
-.fwwebex-lkp-modal .modal-header,
-.fwwebex-lkp-modal .modal-footer {
-    border-color: var(--bs-border-color, #373b3e);
-}
-.fwwebex-lkp-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.85rem;
-}
-.fwwebex-lkp-table th {
-    font-weight: 600;
-    font-size: 0.78rem;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    padding: 0.45rem 0.6rem;
-    border-bottom: 1px solid var(--bs-border-color, #373b3e);
-    background: var(--bs-tertiary-bg, rgba(255,255,255,0.03));
-    color: var(--bs-secondary-color, #adb5bd);
-    white-space: nowrap;
-}
-.fwwebex-lkp-table td {
-    padding: 0.42rem 0.6rem;
-    border-bottom: 1px solid var(--bs-border-color-translucent, rgba(255,255,255,0.07));
-    vertical-align: middle;
-}
-.fwwebex-lkp-row {
-    cursor: pointer;
-    transition: background-color 0.12s ease;
-}
-.fwwebex-lkp-row:hover {
-    background: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.14);
-}
-.fwwebex-lkp-row.is-active {
-    background: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.28);
-    outline: 1px solid var(--bs-primary, #0d6efd);
-}
-.fwwebex-lkp-empty {
-    text-align: center;
-    padding: 1.5rem 0.75rem;
-    color: var(--bs-secondary-color, #adb5bd);
-}
-.fwwebex-lkp-badge {
-    font-size: 0.72rem;
-    font-weight: 600;
-    padding: 0.15rem 0.45rem;
-    border-radius: 0.25rem;
-    background: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.18);
-    color: var(--bs-primary, #6ea8fe);
-    border: 1px solid rgba(var(--bs-primary-rgb, 13, 110, 253), 0.35);
-}
-    endContent
+    cCSS := ::GetResourceContent("fw.webex.lookup.css")
+    if (Empty(cCSS))
+        ConOut("[FWWebEx][WARN] WebExLookup: resource 'fw.webex.lookup.css' nao encontrado no RPO.")
+    endif
 return(cCSS)
 
 method __BuildRuntimeScript() class WebExLookup
     local cJS as character
 
-    beginContent var cJS
-(function (root) {
-    'use strict';
-    root.FWWebEx = root.FWWebEx || {};
-    if (root.FWWebEx.Lookup) return;
-
-    const registries = {};
-    const byCode = {};
-    const state = {};
-    let seq = 0;
-
-    function esc(str) {
-        return String(str === null || str === undefined ? '' : str)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
-    }
-
-    function sendQuery(lookupId, payload) {
-        const reqId = 'lkp_' + (++seq) + '_' + Date.now();
-        const body = Object.assign({ id: reqId, targetId: lookupId }, payload || {});
-        const bridge = root.FWWebEx && root.FWWebEx.TWebChannel;
-        if (!bridge || typeof bridge.send !== 'function' || typeof bridge.onAdvplToJs !== 'function') {
-            return Promise.reject(new Error('FWWebEx.TWebChannel nao esta disponivel.'));
-        }
-        return new Promise(function (resolve, reject) {
-            let settled = false;
-            let unsubscribe = function () {};
-            const finish = function (err, data) {
-                if (settled) return;
-                settled = true;
-                clearTimeout(timer);
-                unsubscribe();
-                if (err) reject(err); else resolve(data);
-            };
-            unsubscribe = bridge.onAdvplToJs(function (codeType, codeContent) {
-                if (codeType !== 'FWWEBEX_LOOKUP_QUERY_RESULT') return false;
-                let parsed;
-                try {
-                    parsed = typeof codeContent === 'string' ? JSON.parse(codeContent) : codeContent;
-                } catch (_) {
-                    return false;
-                }
-                if (!parsed || parsed.id !== reqId) return false;
-                finish(null, parsed);
-                return true;
-            });
-            const timer = setTimeout(function () {
-                finish(new Error('Timeout aguardando FWWEBEX_LOOKUP_QUERY_RESULT'));
-            }, 15000);
-            Promise.resolve(bridge.send('FWWEBEX_LOOKUP_QUERY', JSON.stringify(body))).catch(function (err) {
-                finish(err);
-            });
-        });
-    }
-
-    function buildTableMarkup(columns, rows, activeIdx) {
-        let html = '<table class="fwwebex-lkp-table"><thead><tr>';
-        (columns || []).forEach(function (col) {
-            const align = col.align === 'right' ? ' style="text-align:right;"' : (col.align === 'center' ? ' style="text-align:center;"' : '');
-            html += '<th' + align + '>' + esc(col.title || col.field) + '</th>';
-        });
-        html += '</tr></thead><tbody>';
-        if (!rows || !rows.length) {
-            html += '<tr><td colspan="' + Math.max(1, (columns || []).length) + '" class="fwwebex-lkp-empty">Nenhum registro encontrado.</td></tr>';
-        } else {
-            rows.forEach(function (row, idx) {
-                const cls = 'fwwebex-lkp-row' + (idx === activeIdx ? ' is-active' : '');
-                html += '<tr class="' + cls + '" data-lkp-idx="' + idx + '">';
-                (columns || []).forEach(function (col) {
-                    const align = col.align === 'right' ? ' style="text-align:right;"' : (col.align === 'center' ? ' style="text-align:center;"' : '');
-                    html += '<td' + align + '>' + esc(row[col.field]) + '</td>';
-                });
-                html += '</tr>';
-            });
-        }
-        html += '</tbody></table>';
-        return html;
-    }
-
-    function applyFillToForm(targetInputId, returnValue, fillValues) {
-        const doc = root.document;
-        if (!doc) return;
-        const input = targetInputId && doc.getElementById ? doc.getElementById(targetInputId) : null;
-        if (input) {
-            input.value = returnValue === null || returnValue === undefined ? '' : String(returnValue);
-            try {
-                input.dispatchEvent(new root.Event('input', { bubbles: true }));
-                input.dispatchEvent(new root.Event('change', { bubbles: true }));
-                input.dispatchEvent(new root.Event('blur', { bubbles: true }));
-            } catch (_) { /* noop */ }
-        }
-        if (fillValues && typeof fillValues === 'object') {
-            const scope = (input && input.closest && (input.closest('form') || input.closest('.fwwebex-formview') || input.closest('.fwwebex-parambox'))) || doc;
-            Object.keys(fillValues).forEach(function (fieldKey) {
-                const upper = String(fieldKey).toUpperCase();
-                const sel = '[data-fwwebex-fv-field="' + upper + '"], [data-fwwebex-pb-field="' + upper + '"], [name="' + upper + '"], [name="' + fieldKey + '"]';
-                const el = scope.querySelector ? scope.querySelector(sel) : null;
-                if (el) {
-                    el.value = fillValues[fieldKey] === null || fillValues[fieldKey] === undefined ? '' : String(fillValues[fieldKey]);
-                    try {
-                        el.dispatchEvent(new root.Event('input', { bubbles: true }));
-                        el.dispatchEvent(new root.Event('change', { bubbles: true }));
-                    } catch (_) { /* noop */ }
-                }
-            });
-        }
-    }
-
-    function showModal(modalEl) {
-        if (!modalEl) return;
-        if (root.bootstrap && root.bootstrap.Modal) {
-            root.bootstrap.Modal.getOrCreateInstance(modalEl).show();
-        } else {
-            modalEl.classList.add('show');
-            modalEl.style.display = 'block';
-        }
-    }
-
-    function hideModal(modalEl) {
-        if (!modalEl) return;
-        if (root.bootstrap && root.bootstrap.Modal) {
-            const inst = root.bootstrap.Modal.getInstance(modalEl);
-            if (inst) inst.hide();
-        } else {
-            modalEl.classList.remove('show');
-            modalEl.style.display = 'none';
-        }
-    }
-
-    function renderState(lookupId) {
-        const doc = root.document;
-        const cfg = registries[lookupId];
-        const st = state[lookupId];
-        if (!doc || !cfg || !st) return;
-        const body = doc.getElementById(lookupId + '_table');
-        const info = doc.getElementById(lookupId + '_pageinfo');
-        const prevBtn = doc.getElementById(lookupId + '_prev');
-        const nextBtn = doc.getElementById(lookupId + '_next');
-        if (body) {
-            body.innerHTML = buildTableMarkup(cfg.columns, st.rows, st.activeIdx);
-            body.querySelectorAll('.fwwebex-lkp-row').forEach(function (tr) {
-                tr.addEventListener('click', function () {
-                    st.activeIdx = parseInt(tr.getAttribute('data-lkp-idx'), 10);
-                    renderState(lookupId);
-                });
-                tr.addEventListener('dblclick', function () {
-                    st.activeIdx = parseInt(tr.getAttribute('data-lkp-idx'), 10);
-                    confirmSelection(lookupId);
-                });
-            });
-            const activeTr = body.querySelector('.fwwebex-lkp-row.is-active');
-            if (activeTr && typeof activeTr.scrollIntoView === 'function') {
-                activeTr.scrollIntoView({ block: 'nearest' });
-            }
-        }
-        if (info) {
-            info.textContent = 'Pagina ' + st.page + ' de ' + st.totalPages + ' (' + st.total + ' registros)';
-        }
-        if (prevBtn) prevBtn.disabled = st.page <= 1;
-        if (nextBtn) nextBtn.disabled = st.page >= st.totalPages;
-    }
-
-    function fetchPage(lookupId, page) {
-        const cfg = registries[lookupId];
-        const st = state[lookupId];
-        if (!cfg || !st) return Promise.resolve();
-        st.page = Math.max(1, page || 1);
-        return sendQuery(lookupId, {
-            action: 'query',
-            term: st.term || '',
-            orderField: st.orderField || '',
-            page: st.page,
-            pageSize: cfg.pageSize || 8
-        }).then(function (res) {
-            if (!res || res.ok === false) return res;
-            st.rows = Array.isArray(res.rows) ? res.rows : [];
-            st.total = typeof res.total === 'number' ? res.total : st.rows.length;
-            st.page = typeof res.page === 'number' ? res.page : st.page;
-            st.totalPages = typeof res.totalPages === 'number' ? res.totalPages : 1;
-            st.activeIdx = st.rows.length > 0 ? 0 : -1;
-            renderState(lookupId);
-            return res;
-        });
-    }
-
-    function confirmSelection(lookupId) {
-        const doc = root.document;
-        const cfg = registries[lookupId];
-        const st = state[lookupId];
-        if (!cfg || !st || st.activeIdx < 0 || !st.rows[st.activeIdx]) return Promise.resolve(null);
-        const chosen = st.rows[st.activeIdx];
-        return sendQuery(lookupId, {
-            action: 'select',
-            row: chosen,
-            targetInputId: st.targetInputId || ''
-        }).then(function (res) {
-            const retField = cfg.returnField || (cfg.columns[0] && cfg.columns[0].field) || '';
-            const retVal = (res && res.returnValue !== undefined) ? res.returnValue : (retField ? chosen[retField] : '');
-            const fillValues = (res && res.fillValues) ? res.fillValues : null;
-            applyFillToForm(st.targetInputId, retVal, fillValues);
-            if (doc) {
-                hideModal(doc.getElementById(lookupId + '_modal'));
-                const targetEl = st.targetInputId && doc.getElementById(st.targetInputId);
-                if (targetEl && typeof targetEl.focus === 'function') targetEl.focus();
-            }
-            if (res && Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
-                root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
-            }
-            return res;
-        });
-    }
-
-    function open(codeOrId, targetInputId, opts) {
-        const key = String(codeOrId || '').trim();
-        const lookupId = registries[key] ? key : byCode[key.toUpperCase()];
-        if (!lookupId || !registries[lookupId]) return false;
-        const doc = root.document;
-        const st = state[lookupId];
-        st.targetInputId = targetInputId || '';
-        st.term = (opts && opts.initialTerm) ? String(opts.initialTerm) : '';
-        st.page = 1;
-        if (doc) {
-            const searchEl = doc.getElementById(lookupId + '_search');
-            if (searchEl) {
-                searchEl.value = st.term;
-                setTimeout(function () { searchEl.focus(); }, 180);
-            }
-            showModal(doc.getElementById(lookupId + '_modal'));
-        }
-        fetchPage(lookupId, 1);
-        return true;
-    }
-
-    function mount(config) {
-        if (!config || !config.id) return;
-        const lookupId = config.id;
-        registries[lookupId] = config;
-        if (config.lookupCode) {
-            byCode[String(config.lookupCode).toUpperCase()] = lookupId;
-        }
-        const defaultOrder = (config.orders && config.orders.length > 0) ? config.orders[0].field : '';
-        state[lookupId] = { rows: [], total: 0, page: 1, totalPages: 1, term: '', orderField: defaultOrder, activeIdx: -1, targetInputId: '' };
-
-        const doc = root.document;
-        if (!doc) return;
-        const orderEl = doc.getElementById(lookupId + '_order');
-        const searchEl = doc.getElementById(lookupId + '_search');
-        const searchBtn = doc.getElementById(lookupId + '_search_btn');
-        const prevBtn = doc.getElementById(lookupId + '_prev');
-        const nextBtn = doc.getElementById(lookupId + '_next');
-        const confirmBtn = doc.getElementById(lookupId + '_confirm');
-
-        if (orderEl) {
-            orderEl.addEventListener('change', function () {
-                state[lookupId].orderField = orderEl.value;
-                state[lookupId].term = searchEl ? searchEl.value : '';
-                fetchPage(lookupId, 1);
-            });
-        }
-        if (searchBtn) {
-            searchBtn.addEventListener('click', function () {
-                state[lookupId].term = searchEl ? searchEl.value : '';
-                fetchPage(lookupId, 1);
-            });
-        }
-        const modalEl = doc.getElementById(lookupId + '_modal');
-        if (modalEl) {
-            if (typeof modalEl.addEventListener === 'function') {
-                modalEl.addEventListener('shown.bs.modal', function () {
-                    if (searchEl && typeof searchEl.focus === 'function') searchEl.focus();
-                });
-                modalEl.addEventListener('keydown', function (ev) {
-                    const st = state[lookupId];
-                    const targetTag = ev.target && ev.target.tagName ? ev.target.tagName.toUpperCase() : '';
-                    if (ev.key === 'ArrowDown' && targetTag !== 'SELECT') {
-                        if (st.rows.length > 0) {
-                            ev.preventDefault();
-                            st.activeIdx = st.activeIdx < 0 ? 0 : Math.min(st.rows.length - 1, st.activeIdx + 1);
-                            renderState(lookupId);
-                        }
-                    } else if (ev.key === 'ArrowUp' && targetTag !== 'SELECT') {
-                        if (st.rows.length > 0) {
-                            ev.preventDefault();
-                            st.activeIdx = st.activeIdx <= 0 ? 0 : Math.max(0, st.activeIdx - 1);
-                            renderState(lookupId);
-                        }
-                    } else if (ev.key === 'PageDown' && targetTag !== 'SELECT') {
-                        ev.preventDefault();
-                        if (st.page < st.totalPages) {
-                            fetchPage(lookupId, st.page + 1);
-                        } else if (st.rows.length > 0) {
-                            st.activeIdx = st.rows.length - 1;
-                            renderState(lookupId);
-                        }
-                    } else if (ev.key === 'PageUp' && targetTag !== 'SELECT') {
-                        ev.preventDefault();
-                        if (st.page > 1) {
-                            fetchPage(lookupId, st.page - 1);
-                        } else if (st.rows.length > 0) {
-                            st.activeIdx = 0;
-                            renderState(lookupId);
-                        }
-                    } else if (ev.key === 'Home' && targetTag !== 'INPUT' && targetTag !== 'SELECT') {
-                        if (st.rows.length > 0) {
-                            ev.preventDefault();
-                            st.activeIdx = 0;
-                            renderState(lookupId);
-                        }
-                    } else if (ev.key === 'End' && targetTag !== 'INPUT' && targetTag !== 'SELECT') {
-                        if (st.rows.length > 0) {
-                            ev.preventDefault();
-                            st.activeIdx = st.rows.length - 1;
-                            renderState(lookupId);
-                        }
-                    } else if (ev.key === 'Enter' && targetTag !== 'BUTTON') {
-                        ev.preventDefault();
-                        if (searchEl && ev.target === searchEl && st.term !== searchEl.value) {
-                            st.term = searchEl.value;
-                            fetchPage(lookupId, 1);
-                        } else if (st.activeIdx >= 0 && st.rows.length > 0) {
-                            confirmSelection(lookupId);
-                        }
-                    }
-                });
-            }
-        }
-        if (prevBtn) {
-            prevBtn.addEventListener('click', function () {
-                fetchPage(lookupId, Math.max(1, state[lookupId].page - 1));
-            });
-        }
-        if (nextBtn) {
-            nextBtn.addEventListener('click', function () {
-                fetchPage(lookupId, Math.min(state[lookupId].totalPages, state[lookupId].page + 1));
-            });
-        }
-        if (confirmBtn) {
-            confirmBtn.addEventListener('click', function () {
-                confirmSelection(lookupId);
-            });
-        }
-    }
-
-    if (root.document && typeof root.document.addEventListener === 'function') {
-        root.document.addEventListener('click', function (ev) {
-            const btn = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-lookup-btn]') : null;
-            if (!btn || btn.disabled) return;
-            const code = btn.getAttribute('data-fwwebex-lookup-btn');
-            const targetId = btn.getAttribute('data-fwwebex-lookup-target') || '';
-            if (code) {
-                ev.preventDefault();
-                open(code, targetId);
-            }
-        });
-        root.document.addEventListener('keydown', function (ev) {
-            if (ev.key !== 'F3') return;
-            const el = ev.target;
-            if (!el || !el.getAttribute) return;
-            const code = el.getAttribute('data-fwwebex-lookup');
-            if (code && !el.readOnly && !el.disabled) {
-                ev.preventDefault();
-                open(code, el.id || '');
-            }
-        });
-    }
-
-    root.FWWebEx.Lookup = {
-        mount: mount,
-        open: open,
-        fetchPage: fetchPage,
-        confirmSelection: confirmSelection,
-        buildTableMarkup: buildTableMarkup,
-        applyFillToForm: applyFillToForm,
-        sendQuery: sendQuery,
-        registries: registries,
-        byCode: byCode
-    };
-})(typeof window !== 'undefined' ? window : globalThis);
-    endContent
+    cJS := ::GetResourceContent("fw.webex.lookup.js")
+    if (Empty(cJS))
+        ConOut("[FWWebEx][WARN] WebExLookup: resource 'fw.webex.lookup.js' nao encontrado no RPO.")
+    endif
 return(cJS)
 
 method Activate() class WebExLookup
@@ -966,3 +586,6 @@ method Activate() class WebExLookup
 
     FreeObj(@jConfig)
 return(self)
+
+method GetRequiredResources() class WebExLookup
+return({"fw.webex.lookup.css","fw.webex.lookup.js"})

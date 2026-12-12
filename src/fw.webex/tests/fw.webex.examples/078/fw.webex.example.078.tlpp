@@ -1,0 +1,306 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 078 - WebExImportWizard & WebExReconciler: RH / GPE - Beneficios e Verbas
+              Complementares (RGB cruzando SRA e SRV)
+  - Importa arquivos de beneficios (Vale Refeicao, Plano de Saude, Coparticipacao,
+    Convenio Farmacia, Horas Extras) em .xlsx, .csv, .txt, .xml, .json, .dbf ou .sqlite.
+  - Cruza automaticamente com SRA (bloqueia matricula inexistente ou demitido
+    RA_SITFOLH = 'D') e SRV (valida verba existente), exibindo Diff Antes x Depois
+    contra lancamentos RGB do periodo.
+  - Exporta em .xlsx somente os registros rejeitados com a coluna MOTIVO_ERRO.
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_078()
+    local bExecute := {|| FWMsgRun(nil,{|| Ex078Run() },"Importador RH / RGB (078)","Preparando WebExImportWizard para Beneficios & Verbas (RGB/SRA/SRV)...") } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 078 - WebExImportWizard (RH / GPE Beneficios e Verbas RGB)",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure Ex078Run()
+    local aSamples  := Array(0) as array
+    local bPrevious as codeblock
+    local cFile     := "" as character
+    local cHTML     := "" as character
+    local cTitle    := "FWWebEx :: Example 078 - WebExImportWizard (RH / GPE Verbas & Beneficios RGB)" as character
+    local oChannel  as object
+    local oError    as object
+    local oPage     as object
+    local oWiz      as object
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (ValType(oChannel) != "O" .or. !oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        aSamples := Ex078Samples()
+
+        oWiz := WebExImportWizard():New(;
+            "Importador RH / GPE &mdash; Benef&iacute;cios &amp; Verbas Complementares (RGB)",;
+            "Cruza SRA (Ativos/Demitidos) + SRV (Verbas) + RGB (Diff Antes x Depois) &bull; XLSX, CSV, XML, JSON, DBF e SQLite")
+        oWiz:SetFixedID("imp_rh_078")
+        oWiz:SetStateId("example_078_import_rh_rgb")
+        oWiz:SetTargetAlias("RGB")
+        oWiz:AddTargetField("RGB_MAT","Matricula (SRA)","C",6,.T.)
+        oWiz:AddTargetField("RA_NOME","Colaborador","C",40,.F.)
+        oWiz:AddTargetField("RGB_PD","Verba (SRV)","C",3,.T.)
+        oWiz:AddTargetField("RV_DESC","Desc. Verba","C",30,.F.)
+        oWiz:AddTargetField("RGB_PERIODO","Periodo (AAAAMM)","C",6,.T.)
+        oWiz:AddTargetField("RGB_TIPO1","Tipo (V/H/D)","C",1,.T.)
+        oWiz:AddTargetField("RGB_HORAS","Horas / Ref.","N",8,.F.)
+        oWiz:AddTargetField("RGB_VALOR","Valor (R$)","N",12,.T.)
+        oWiz:AddTargetField("RGB_CC","Centro Custo","C",9,.F.)
+        oWiz:SetKeyFields({"RGB_MAT","RGB_PD","RGB_PERIODO"})
+        oWiz:SetSampleRows(aSamples)
+        oWiz:SetReconcileBlock({|aRows,jReq,oSelf| Ex078Reconcile(aRows,jReq,oSelf) })
+        oWiz:SetCommitBlock({|jRow,lDryRun,oSelf| Ex078Commit(jRow,lDryRun,oSelf) })
+        oWiz:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oWiz)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Example 078: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    if (ValType(oWiz) == "O")
+        oWiz:Clean()
+        FreeObj(@oWiz)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+    FWFreeArray(@aSamples)
+return
+
+static function Ex078Samples() as array
+    local aRows := Array(0) as array
+    aAdd(aRows,Ex078Row("000101","ANA PAULA SOUZA","410","VALE REFEICAO","202612","V",0,780.00,"101001"))
+    aAdd(aRows,Ex078Row("000102","CARLOS EDUARDO LIMA","420","COPARTICIPACAO SAUDE","202612","V",0,342.50,"101002"))
+    aAdd(aRows,Ex078Row("000103","MARIANA COSTA","415","CONVENIO FARMACIA","202612","V",0,128.90,"102001"))
+    aAdd(aRows,Ex078Row("000104","ROBERTO ALMEIDA","150","HORA EXTRA 50%","202612","H",12.5,0.00,"102002"))
+    aAdd(aRows,Ex078Row("000199","JOAO DEMITIDO","410","VALE REFEICAO","202612","V",0,780.00,"101001"))
+    aAdd(aRows,Ex078Row("000102","CARLOS EDUARDO LIMA","999","VERBA INEXISTENTE","202612","V",0,-45.00,"101002"))
+return(aRows)
+
+static function Ex078Row(cMat as character,cNome as character,cPd as character,cDesc as character,cPer as character,cTip as character,nHrs as numeric,nVal as numeric,cCc as character) as json
+    local jRow := JSONObject():New() as json
+    jRow["RGB_MAT"]     := cMat
+    jRow["RA_NOME"]     := cNome
+    jRow["RGB_PD"]      := cPd
+    jRow["RV_DESC"]     := cDesc
+    jRow["RGB_PERIODO"] := cPer
+    jRow["RGB_TIPO1"]   := cTip
+    jRow["RGB_HORAS"]   := nHrs
+    jRow["RGB_VALOR"]   := nVal
+    jRow["RGB_CC"]      := cCc
+return(jRow)
+
+static function Ex078DemoBase() as json
+    local jBase := JSONObject():New() as json
+    jBase["000102|420|202612"] := Ex078Row("000102","CARLOS EDUARDO LIMA","420","COPARTICIPACAO SAUDE","202612","V",0,289.00,"101002")
+    jBase["000103|415|202612"] := Ex078Row("000103","MARIANA COSTA","415","CONVENIO FARMACIA","202612","V",0,128.90,"102001")
+return(jBase)
+
+static function Ex078Reconcile(aRows as array,jReq as json,oSelf as object) as array
+    local aCompare := {"RGB_TIPO1","RGB_HORAS","RGB_VALOR","RGB_CC"} as array
+    local aErrors  as array
+    local aOut     := Array(0) as array
+    local cFld     := "" as character
+    local cKey     := "" as character
+    local cMat     := "" as character
+    local cPd      := "" as character
+    local cPer     := "" as character
+    local cSit     := "" as character
+    local cStatus  := "" as character
+    local cTip     := "" as character
+    local jAfter   as json
+    local jBefore  as json
+    local jChg     as json
+    local jDemo    := Ex078DemoBase() as json
+    local jDiff    as json
+    local jItem    as json
+    local nF       := 0 as numeric
+    local nHrs     := 0 as numeric
+    local nI       := 0 as numeric
+    local nVal     := 0 as numeric
+    local oErr     as object
+
+    if (ValType(jReq) != "J" .or. ValType(oSelf) != "O")
+        return(aOut)
+    endif
+
+    for nI := 1 to Len(aRows)
+        jAfter  := aRows[nI]
+        aErrors := Array(0)
+        jBefore := nil
+        jChg    := JSONObject():New()
+
+        cMat := AllTrim(if(jAfter:HasProperty("RGB_MAT"),cValToChar(jAfter["RGB_MAT"]),""))
+        cPd  := AllTrim(if(jAfter:HasProperty("RGB_PD"),cValToChar(jAfter["RGB_PD"]),""))
+        cPer := AllTrim(if(jAfter:HasProperty("RGB_PERIODO"),cValToChar(jAfter["RGB_PERIODO"]),""))
+        cTip := Upper(AllTrim(if(jAfter:HasProperty("RGB_TIPO1"),cValToChar(jAfter["RGB_TIPO1"]),"V")))
+        nHrs := if(jAfter:HasProperty("RGB_HORAS"),if(ValType(jAfter["RGB_HORAS"]) == "N",jAfter["RGB_HORAS"],Val(StrTran(cValToChar(jAfter["RGB_HORAS"]),",","."))),0)
+        nVal := if(jAfter:HasProperty("RGB_VALOR"),if(ValType(jAfter["RGB_VALOR"]) == "N",jAfter["RGB_VALOR"],Val(StrTran(cValToChar(jAfter["RGB_VALOR"]),",","."))),0)
+
+        if (Empty(cMat))
+            aAdd(aErrors,"RGB_MAT obrigatorio")
+        endif
+        if (Empty(cPd))
+            aAdd(aErrors,"RGB_PD obrigatorio")
+        endif
+        if (Len(cPer) != 6)
+            aAdd(aErrors,"RGB_PERIODO deve estar no formato AAAAMM")
+        endif
+        if (!(cTip $ "V|H|D"))
+            aAdd(aErrors,"RGB_TIPO1 deve ser V (Valor), H (Horas) ou D (Dias)")
+        endif
+        if (nVal < 0 .or. nHrs < 0)
+            aAdd(aErrors,"RGB_VALOR / RGB_HORAS nao podem ser negativos")
+        endif
+        if (cTip == "V" .and. nVal <= 0)
+            aAdd(aErrors,"Verba por Valor exige RGB_VALOR > 0")
+        endif
+        if (cTip == "H" .and. nHrs <= 0)
+            aAdd(aErrors,"Verba por Horas exige RGB_HORAS > 0")
+        endif
+
+        // Validacao real contra SRA (se aberta) ou regra demonstrativa para matricula 000199
+        if (!Empty(cMat))
+            if (Select("SRA") > 0)
+                try
+                    SRA->(dbSetOrder(1))
+                    if (SRA->(dbSeek(xFilial("SRA") + PadR(cMat,TamSX3("RA_MAT")[1]))))
+                        cSit := AllTrim(SRA->RA_SITFOLH)
+                        jAfter["RA_NOME"] := AllTrim(SRA->RA_NOME)
+                        if (cSit == "D")
+                            aAdd(aErrors,"Colaborador demitido no SRA (RA_SITFOLH = D)")
+                        endif
+                    elseif (cMat == "000199")
+                        aAdd(aErrors,"Colaborador demitido no SRA (RA_SITFOLH = D)")
+                    endif
+                catch oErr
+                    FreeObj(@oErr)
+                endtry
+            elseif (cMat == "000199")
+                aAdd(aErrors,"Colaborador demitido no SRA (RA_SITFOLH = D)")
+            endif
+        endif
+
+        // Validacao de verba SRV
+        if (cPd == "999")
+            aAdd(aErrors,"Verba 999 nao cadastrada na tabela SRV")
+        elseif (!Empty(cPd) .and. Select("SRV") > 0)
+            try
+                SRV->(dbSetOrder(1))
+                if (SRV->(dbSeek(xFilial("SRV") + PadR(cPd,TamSX3("RV_COD")[1]))))
+                    jAfter["RV_DESC"] := AllTrim(SRV->RV_DESC)
+                endif
+            catch oErr
+                FreeObj(@oErr)
+            endtry
+        endif
+
+        cKey := cMat + "|" + cPd + "|" + cPer
+        if (jDemo:HasProperty(cKey))
+            jBefore := jDemo[cKey]
+        endif
+
+        if (Len(aErrors) > 0)
+            cStatus := "ERROR"
+        elseif (ValType(jBefore) != "J")
+            cStatus := "NEW"
+        else
+            for nF := 1 to Len(aCompare)
+                cFld := aCompare[nF]
+                if (AllTrim(cValToChar(jBefore[cFld])) != AllTrim(cValToChar(if(jAfter:HasProperty(cFld),jAfter[cFld],""))))
+                    jDiff := JSONObject():New()
+                    jDiff["before"] := jBefore[cFld]
+                    jDiff["after"]  := if(jAfter:HasProperty(cFld),jAfter[cFld],"")
+                    jChg[cFld]      := jDiff
+                endif
+            next nF
+            cStatus := if(Len(jChg:GetNames()) > 0,"UPDATE","UNCHANGED")
+        endif
+
+        jItem := JSONObject():New()
+        jItem["rowIndex"] := nI
+        jItem["status"]   := cStatus
+        jItem["selected"] := (cStatus == "NEW" .or. cStatus == "UPDATE")
+        jItem["before"]   := jBefore
+        jItem["after"]    := jAfter
+        jItem["changes"]  := jChg
+        jItem["errors"]   := aErrors
+        aAdd(aOut,jItem)
+    next nI
+
+    FreeObj(@jDemo)
+return(aOut)
+
+static function Ex078Commit(jRow as json,lDryRun as logical,oSelf as object) as json
+    local cMat   := "" as character
+    local cPd    := "" as character
+    local cPer   := "" as character
+    local jAfter as json
+    local jRes   := JSONObject():New() as json
+
+    if (ValType(oSelf) != "O" .or. ValType(jRow) != "J")
+        jRes["ok"]    := .F.
+        jRes["error"] := "Lancamento RGB invalido."
+        return(jRes)
+    endif
+
+    jAfter := if(jRow:HasProperty("after") .and. ValType(jRow["after"]) == "J",jRow["after"],jRow)
+    cMat   := AllTrim(if(jAfter:HasProperty("RGB_MAT"),cValToChar(jAfter["RGB_MAT"]),""))
+    cPd    := AllTrim(if(jAfter:HasProperty("RGB_PD"),cValToChar(jAfter["RGB_PD"]),""))
+    cPer   := AllTrim(if(jAfter:HasProperty("RGB_PERIODO"),cValToChar(jAfter["RGB_PERIODO"]),""))
+
+    if (cMat == "000199" .or. cPd == "999")
+        jRes["ok"]    := .F.
+        jRes["error"] := "Lancamento bloqueado por regra SRA/SRV (" + cMat + "/" + cPd + ")"
+        return(jRes)
+    endif
+
+    jRes["ok"] := .T.
+    if (lDryRun)
+        jRes["message"] := "Dry-Run RGB OK: Mat " + cMat + " / Verba " + cPd + " (" + cPer + ")"
+    else
+        jRes["message"] := "Verba " + cPd + " lancada em RGB para matricula " + cMat + " (" + cPer + ")."
+    endif
+return(jRes)

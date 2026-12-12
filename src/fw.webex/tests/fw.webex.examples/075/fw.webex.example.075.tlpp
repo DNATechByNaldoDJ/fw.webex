@@ -1,0 +1,258 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 075 - WebExDashboard: BI Executivo com Cross-Filtering (SC5 / SC6 / SA1 / SB1 / SE4)
+  - Carrega dados REAIS de pedidos de venda via TCSQLToArr() (com fallback demonstrativo).
+  - 4 KPIs dinamicos (Faturamento Total, Ticket Medio, Pedidos Unicos, Itens Vendidos).
+  - 3 Graficos SVG interativos com Cross-Filtering instantaneo:
+      * Donut por Status
+      * Barras Horizontais: Top Clientes
+      * Barras Verticais: Faturamento por Condicao de Pagamento
+  - Tabela analitica ordenavel com totalizador e acao drill-down via TWebChannel.
+  - Modo Builder: Drag-and-Drop de cards, resize de colunas, presets e exportacao WebExReport.
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_075()
+    local bExecute := {|| FWMsgRun(nil,{|| Ex075Run() },"Dashboard BI (075)","Carregando dados reais (SC5/SC6/SA1/SB1/SE4) via TCSQLToArr...") } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 075 - WebExDashboard (BI Executivo com Cross-Filtering)",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure Ex075Run()
+    local aCols      := Array(0) as array
+    local aRows      as array
+    local bPrevious  as codeblock
+    local cFile      := "" as character
+    local cHTML      := "" as character
+    local cSub       := "" as character
+    local cTitle     := "FWWebEx :: Example 075 - WebExDashboard (BI Executivo / Cross-Filtering)" as character
+    local jCol       as json
+    local lRealData  := .F. as logical
+    local oChannel   as object
+    local oDash      as object
+    local oError     as object
+    local oPage      as object
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (ValType(oChannel) != "O" .or. !oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        aRows := Ex075Load(@lRealData)
+        cSub  := if(lRealData,;
+            "Dados REAIS via TCSQLToArr (SC5 + SC6 + SA1 + SB1 + SE4) &bull; Clique em qualquer barra ou fatia para Cross-Filtering",;
+            "Modo demonstra&ccedil;&atilde;o (base SC5/SC6 vazia na filial atual) &bull; Clique em qualquer barra ou fatia para Cross-Filtering")
+
+        oDash := WebExDashboard():New("BI Executivo de Pedidos de Venda (Fase 16)",cSub)
+    oDash:SetStateId("example_075_sales_executive")
+        oDash:SetFixedID("dash_bi_075")
+
+        // Filtros globais sincronizados
+        oDash:AddGlobalFilter("STATUS","Status")
+        oDash:AddGlobalFilter("E4_DESCRI","Cond. Pagto")
+        oDash:AddGlobalFilter("A1_NOME","Cliente")
+
+        // Linha 1: 4 KPIs dinamicos
+        oDash:AddKPIWidget("kpi_fat","Faturamento Total","C6_VALOR","SUM","R$","primary",3,"Soma de C6_VALOR no recorte")
+        oDash:AddKPIWidget("kpi_tkt","Ticket M&eacute;dio","C6_VALOR","AVG","R$","success",3,"Valor m&eacute;dio por item")
+        oDash:AddKPIWidget("kpi_ped","Pedidos &Uacute;nicos","C5_NUM","DISTINCT","","info",3,"Quantidade de pedidos distintos")
+        oDash:AddKPIWidget("kpi_qtd","Itens Vendidos","C6_QTDVEN","SUM","","warning",3,"Volume total faturado/aberto")
+
+        // Linha 2: 3 Graficos SVG interativos (clique ativa Cross-Filtering)
+        oDash:AddChartWidget("ch_status","Participa&ccedil;&atilde;o por Status","DONUT","STATUS","C6_VALOR","SUM","R$",4,6)
+        oDash:AddChartWidget("ch_cli","Top Clientes (Faturamento)","HBAR","A1_NOME","C6_VALOR","SUM","R$",4,6)
+        oDash:AddChartWidget("ch_cond","Faturamento por Cond. Pagto","BAR","E4_DESCRI","C6_VALOR","SUM","R$",4,6)
+
+        // Linha 3: Tabela analitica sincronizada com totalizador
+        jCol := JSONObject():New()
+        jCol["field"] := "C5_NUM"
+        jCol["label"] := "Pedido"
+        jCol["type"]  := "C"
+        jCol["align"] := "center"
+        aAdd(aCols,jCol)
+
+        jCol := JSONObject():New()
+        jCol["field"] := "A1_NOME"
+        jCol["label"] := "Cliente"
+        jCol["type"]  := "C"
+        jCol["align"] := "left"
+        aAdd(aCols,jCol)
+
+        jCol := JSONObject():New()
+        jCol["field"] := "B1_DESC"
+        jCol["label"] := "Produto"
+        jCol["type"]  := "C"
+        jCol["align"] := "left"
+        aAdd(aCols,jCol)
+
+        jCol := JSONObject():New()
+        jCol["field"] := "STATUS"
+        jCol["label"] := "Status"
+        jCol["type"]  := "C"
+        jCol["align"] := "center"
+        aAdd(aCols,jCol)
+
+        jCol := JSONObject():New()
+        jCol["field"] := "C6_QTDVEN"
+        jCol["label"] := "Qtd"
+        jCol["type"]  := "N"
+        jCol["align"] := "right"
+        jCol["agg"]   := "SUM"
+        aAdd(aCols,jCol)
+
+        jCol := JSONObject():New()
+        jCol["field"] := "C6_VALOR"
+        jCol["label"] := "Valor Total"
+        jCol["type"]  := "N"
+        jCol["align"] := "right"
+        jCol["mask"]  := "R$"
+        jCol["agg"]   := "SUM"
+        aAdd(aCols,jCol)
+
+        oDash:AddTreeWidget("tree_itens","Detalhamento Hier&aacute;rquico (Status &rarr; Cliente &rarr; Itens)",{"STATUS","A1_NOME"},aCols,12,1)
+
+        // Presets de layout
+        oDash:AddLayoutPreset("Vis&atilde;o Executiva Completa",{"kpi_fat","kpi_tkt","kpi_ped","kpi_qtd","ch_status","ch_cli","ch_cond","tree_itens"})
+        oDash:AddLayoutPreset("Foco Gr&aacute;ficos & KPIs",{"kpi_fat","kpi_tkt","kpi_ped","kpi_qtd","ch_status","ch_cli","ch_cond"})
+        oDash:AddLayoutPreset("An&aacute;lise Tabular + KPIs",{"kpi_fat","kpi_ped","tree_itens"})
+
+        oDash:SetEditable(.T.)
+        oDash:SetPersistLayout(.T.)
+        oDash:SetData(aRows)
+        oDash:SetOnAction({|jReq,oSelf| Ex075Act(jReq,oSelf) })
+        oDash:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oDash)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Example 075: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    if (ValType(oDash) == "O")
+        oDash:Clean()
+        FreeObj(@oDash)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+    FWFreeArray(@aCols)
+    FWFreeArray(@aRows)
+return
+
+static function Ex075Act(jReq as json,oSelf as object) as json
+    local cPedido := "" as character
+    local cProd   := "" as character
+    local jRes    := JSONObject():New() as json
+    local jRow    as json
+
+    if (ValType(jReq) == "J" .and. jReq:HasProperty("row") .and. ValType(jReq["row"]) == "J")
+        jRow    := jReq["row"]
+        cPedido := if(jRow:HasProperty("C5_NUM"),AllTrim(cValToChar(jRow["C5_NUM"])),"")
+        cProd   := if(jRow:HasProperty("B1_DESC"),AllTrim(cValToChar(jRow["B1_DESC"])),"")
+    endif
+
+    jRes["ok"]      := .T.
+    jRes["message"] := "Drill-down recebido no Protheus: Pedido " + cPedido + " | Produto: " + cProd
+return(jRes)
+
+static function Ex075Load(lRealData as logical) as array
+    local aRaw   := Array(0) as array
+    local aRows  := Array(0) as array
+    local cQuery := "" as character
+    local jRow   as json
+    local nI     := 0 as numeric
+    local nStat  := 0 as numeric
+    local oError as object
+
+    lRealData := .F.
+    try
+        cQuery := "SELECT TOP 300 " +;
+            "SC5.C5_NUM, COALESCE(SA1.A1_NOME, SC5.C5_CLIENTE) AS A1_NOME, " +;
+            "COALESCE(SB1.B1_DESC, SC6.C6_PRODUTO) AS B1_DESC, " +;
+            "COALESCE(SE4.E4_DESCRI, SC5.C5_CONDPAG) AS E4_DESCRI, " +;
+            "SC6.C6_QTDVEN, SC6.C6_VALOR, SC5.C5_NOTA, SC5.C5_LIBEROK " +;
+            "FROM " + RetSqlName("SC5") + " SC5 " +;
+            "INNER JOIN " + RetSqlName("SC6") + " SC6 ON SC6.C6_FILIAL = SC5.C5_FILIAL AND SC6.C6_NUM = SC5.C5_NUM AND SC6.D_E_L_E_T_ = ' ' " +;
+            "LEFT JOIN " + RetSqlName("SA1") + " SA1 ON SA1.A1_FILIAL = '" + xFilial("SA1") + "' AND SA1.A1_COD = SC5.C5_CLIENTE AND SA1.A1_LOJA = SC5.C5_LOJACLI AND SA1.D_E_L_E_T_ = ' ' " +;
+            "LEFT JOIN " + RetSqlName("SB1") + " SB1 ON SB1.B1_FILIAL = '" + xFilial("SB1") + "' AND SB1.B1_COD = SC6.C6_PRODUTO AND SB1.D_E_L_E_T_ = ' ' " +;
+            "LEFT JOIN " + RetSqlName("SE4") + " SE4 ON SE4.E4_FILIAL = '" + xFilial("SE4") + "' AND SE4.E4_CODIGO = SC5.C5_CONDPAG AND SE4.D_E_L_E_T_ = ' ' " +;
+            "WHERE SC5.C5_FILIAL = '" + xFilial("SC5") + "' AND SC5.D_E_L_E_T_ = ' ' " +;
+            "ORDER BY SC6.C6_VALOR DESC"
+
+        nStat := TCSQLToArr(cQuery,@aRaw)
+        if (nStat >= 0 .and. Len(aRaw) > 0)
+            lRealData := .T.
+            for nI := 1 to Len(aRaw)
+                jRow := JSONObject():New()
+                jRow["C5_NUM"]    := AllTrim(cValToChar(aRaw[nI][1]))
+                jRow["A1_NOME"]   := AllTrim(cValToChar(aRaw[nI][2]))
+                jRow["B1_DESC"]   := AllTrim(cValToChar(aRaw[nI][3]))
+                jRow["E4_DESCRI"] := AllTrim(cValToChar(aRaw[nI][4]))
+                jRow["C6_QTDVEN"] := if(ValType(aRaw[nI][5]) == "N",aRaw[nI][5],Val(cValToChar(aRaw[nI][5])))
+                jRow["C6_VALOR"]  := if(ValType(aRaw[nI][6]) == "N",aRaw[nI][6],Val(cValToChar(aRaw[nI][6])))
+                jRow["STATUS"]    := if(!Empty(aRaw[nI][7]),"Faturado",if(!Empty(aRaw[nI][8]),"Liberado","Em Aberto"))
+                aAdd(aRows,jRow)
+            next nI
+        endif
+    catch oError
+        FreeObj(@oError)
+    endtry
+    FWFreeArray(@aRaw)
+
+    if (Len(aRows) == 0)
+        aAdd(aRows,Ex075DemoRow("PV0001","Alpha Industrial","Notebook Pro 16","30/60 Dias",4,22400.00,"Faturado"))
+        aAdd(aRows,Ex075DemoRow("PV0002","Beta Comercial","Monitor 4K 27","A Vista",10,18500.00,"Liberado"))
+        aAdd(aRows,Ex075DemoRow("PV0003","Alpha Industrial","Estacao Dock USB-C","30/60 Dias",12,9600.00,"Em Aberto"))
+        aAdd(aRows,Ex075DemoRow("PV0004","Gamma Logistica","Servidor Rack 2U","30/60/90 Dias",2,38000.00,"Faturado"))
+        aAdd(aRows,Ex075DemoRow("PV0005","Delta Varejo","Leitor Codigo Barras","A Vista",25,11250.00,"Em Aberto"))
+        aAdd(aRows,Ex075DemoRow("PV0006","Gamma Logistica","Switch 48 Portas","30/60/90 Dias",3,14700.00,"Liberado"))
+    endif
+return(aRows)
+
+static function Ex075DemoRow(cNum as character,cCli as character,cProd as character,cCond as character,nQtd as numeric,nVal as numeric,cStatus as character) as json
+    local jRow := JSONObject():New() as json
+    jRow["C5_NUM"]    := cNum
+    jRow["A1_NOME"]   := cCli
+    jRow["B1_DESC"]   := cProd
+    jRow["E4_DESCRI"] := cCond
+    jRow["C6_QTDVEN"] := nQtd
+    jRow["C6_VALOR"]  := nVal
+    jRow["STATUS"]    := cStatus
+return(jRow)

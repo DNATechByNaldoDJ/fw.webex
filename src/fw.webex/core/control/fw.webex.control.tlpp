@@ -36,6 +36,7 @@ static __cTmpPathUserInfo as character
 static __lHasFeaturesEnabled:=.F. as logical
 
 static __jAssets:=JSONObject():New() as json
+static __jResourceCache:=JSONObject():New() as json
 static __jHeader:=JSONObject():New() as json
 static __jScripts:=JSONObject():New() as json
 
@@ -46,6 +47,8 @@ namespace FWWebEx
 class WebExControl from FWWebEx.ClassBase
 
     public data cID as character
+    public data cStateId  as character
+    public data cStateKey as character
     public data cHTML as character
     public data cType as character
     public data cFixedID as character
@@ -172,6 +175,15 @@ class WebExControl from FWWebEx.ClassBase
 
     public method StrReplace(cTemplate as character,vSubstitutions as variant)
     public method StrReplaceEx(cTemplate as character,vSubstitutions as variadic) as character
+
+    public method SetStateId(cStateId as character) as object
+    public method SetStateKey(cStateKey as character) as object
+    public method GetStateKey(cCompType as character,cSemanticTag as character) as character
+    public method GetRequiredResources() as array
+    public method HasRequiredResources() as logical
+    public method GetResourceContent(cResName as character) as character
+    public method GetMissingResources() as array
+    public method HasCompiledResources() as logical
 
 endclass
 
@@ -1004,70 +1016,10 @@ static function GetWebExBackURLButtonScript()
 
     local cBackURLButtonScript as character
 
-    beginContent var cBackURLButtonScript
-
-        /**
-         * FWWebEx Custom History Stack
-         * ----------------------------------------
-         * Sistema de navegacao reversa baseado em sessionStorage.
-         * Evita usar o historico nativo do browser (que o Protheus detona).
-         * Released to Public Domain, por NaldoDJ(TM) vibes.
-         */
-
-        (function(global) {
-            const STORAGE_KEY = "FWWebExHistoryStack";
-
-            const HistoryStack = {
-                push: function(url) {
-                    if (!url) return;
-                    let stack = HistoryStack._getStack();
-                    let current = window.location.href;
-                    if (stack.length === 0 || stack[stack.length - 1] !== current) {
-                        stack.push(current);
-                    }
-                    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(stack));
-                    if (url !== current) {
-                        window.location.href = url;
-                    }
-                },
-
-                pop: function() {
-                    let stack = HistoryStack._getStack();
-                    let current = stack.pop(); // tira o atual
-                    let back = stack.pop();    // pega o anterior
-                    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(stack));
-                    return back || "#"; // fallback
-                },
-
-                clear: function() {
-                    sessionStorage.removeItem(STORAGE_KEY);
-                },
-
-                _getStack: function() {
-                    try {
-                        return JSON.parse(sessionStorage.getItem(STORAGE_KEY)) || [];
-                    } catch (e) {
-                        return [];
-                    }
-                }
-            };
-
-            // Expoe globalmente
-            global.FWWebExHistory = HistoryStack;
-
-            // Atalho para uso direto no botao back
-            global.popFromCustomHistory = function() {
-                return HistoryStack.pop();
-            };
-
-            // Atalho de navegacao com empilhamento
-            global.navigateTo = function(url) {
-                HistoryStack.push(url);
-            };
-
-        })(window);
-
-    endContent
+    cBackURLButtonScript:=GetApoRes("fw.webex.backurlbutton.js")
+    if (Empty(cBackURLButtonScript))
+        ConOut("[FWWebEx][WARN] WebExBackURLButton: resource 'fw.webex.backurlbutton.js' nao encontrado no RPO.")
+    endif
 
 return(cBackURLButtonScript)
 
@@ -1374,3 +1326,159 @@ return(WebExHelper():StrReplace(cTemplate,vSubstitutions))
 
 function ___WebExControl____StrReplaceEx(cString as character,vSubstitutions as variadic) as character
 return(WebExHelper():StrReplaceEx(cString,vSubstitutions))
+
+method GetRequiredResources() class WebExControl
+return(Array(0))
+
+method HasRequiredResources() class WebExControl
+return(!Empty(::GetRequiredResources()))
+
+method GetResourceContent(cResName) class WebExControl
+    local cContent := "" as character
+    local cKey     := "" as character
+    paramtype 1 var cResName as character
+    cKey := AllTrim(cResName)
+    if (Empty(cKey))
+        return("")
+    endif
+    if (__jResourceCache:HasProperty(cKey))
+        return(__jResourceCache[cKey])
+    endif
+    cContent := GetApoRes(cKey)
+    if (!Empty(cContent))
+        __jResourceCache[cKey] := cContent
+    endif
+return(cContent)
+
+method GetMissingResources() class WebExControl
+    local aMissing := Array(0) as array
+    local aReq     := ::GetRequiredResources() as array
+    local cRes     := "" as character
+    local nIdx     := 0 as numeric
+    for nIdx := 1 to Len(aReq)
+        cRes := AllTrim(cValToChar(aReq[nIdx]))
+        if (!Empty(cRes) .and. Empty(::GetResourceContent(cRes)))
+            aAdd(aMissing,cRes)
+        endif
+    next nIdx
+return(aMissing)
+
+method HasCompiledResources() class WebExControl
+return(Empty(::GetMissingResources()))
+
+method SetStateId(cStateId) class WebExControl
+    paramtype 1 var cStateId as character
+    ::cStateId := Lower(AllTrim(cStateId))
+return(self)
+
+method SetStateKey(cStateKey) class WebExControl
+    paramtype 1 var cStateKey as character
+    ::cStateKey := Lower(AllTrim(cStateKey))
+return(self)
+
+method GetStateKey(cCompType,cSemanticTag) class WebExControl
+    local cClass  := "" as character
+    local cProg   := "" as character
+    local cFrame  := "" as character
+    local cComp   := "" as character
+    local cRaw    := "" as character
+    local cSlug   := "" as character
+    local cCh     := "" as character
+    local nIdx    := 0 as numeric
+    local nAsc    := 0 as numeric
+    local nLevel  := 0 as numeric
+    local nPos    := 0 as numeric
+
+    paramtype 1 var cCompType    as character optional default "control"
+    paramtype 2 var cSemanticTag as character optional default ""
+
+    if (!Empty(::cStateKey))
+        return(Lower(AllTrim(::cStateKey)))
+    endif
+
+    // Prefixo tecnico baseado na classe do componente (GetClassName sem namespace)
+    if (FindFunction("GetClassName"))
+        try
+            cClass := Lower(AllTrim(GetClassName(self)))
+        catch oErr
+            cClass := ""
+            FreeObj(@oErr)
+        endtry
+    endif
+    nPos := RAt(".",cClass)
+    if (nPos > 0)
+        cClass := SubStr(cClass,nPos + 1)
+    endif
+    if (Empty(cClass))
+        cClass := "webexcontrol"
+    endif
+
+    cComp := Lower(AllTrim(cCompType))
+    if (Empty(cComp))
+        cComp := "control"
+    endif
+
+    // Identificador unico do processo: SetStateId > cSemanticTag > FunName/ProcName > "main"
+    if (!Empty(::cStateId))
+        cRaw := AllTrim(::cStateId)
+    elseif (!Empty(cSemanticTag))
+        cRaw := AllTrim(cSemanticTag)
+    else
+        if (FindFunction("FunName"))
+            try
+                cProg := Lower(AllTrim(FunName()))
+            catch oErr
+                cProg := ""
+                FreeObj(@oErr)
+            endtry
+        endif
+        if (Empty(cProg) .or. cProg == "rpc" .or. cProg == "main" .or. cProg == "webapp" .or. cProg == "smartclient" .or. cProg == "app" .or. "example000" $ cProg .or. "example_000" $ cProg)
+            cProg := ""
+            if (FindFunction("ProcName"))
+                for nLevel := 1 to 25
+                    cFrame := Lower(AllTrim(ProcName(nLevel)))
+                    if (Empty(cFrame))
+                        exit
+                    endif
+                    nPos := RAt(":",cFrame)
+                    if (nPos > 0)
+                        cFrame := SubStr(cFrame,nPos + 1)
+                    endif
+                    if (Left(cFrame,1) == "{" .or. Left(cFrame,2) == "b_" .or.;
+                        Left(cFrame,5) == "webex" .or. Left(cFrame,7) == "fwwebex" .or.;
+                        cFrame == "rpc" .or. cFrame == "main" .or. cFrame == "webapp" .or.;
+                        cFrame == "smartclient" .or. "example000" $ cFrame .or. "example_000" $ cFrame .or.;
+                        cFrame == "getstatekey" .or. cFrame == "render" .or. cFrame == "activate" .or.;
+                        cFrame == "build" .or. cFrame == "addgrid" .or. cFrame == "new")
+                        loop
+                    endif
+                    cProg := cFrame
+                    exit
+                next nLevel
+            endif
+        endif
+        cRaw := if(!Empty(cProg),cProg,"main")
+    endif
+
+    for nIdx := 1 to Len(cRaw)
+        cCh  := SubStr(cRaw,nIdx,1)
+        nAsc := Asc(cCh)
+        if ((nAsc >= 48 .and. nAsc <= 57) .or.;
+            (nAsc >= 65 .and. nAsc <= 90) .or.;
+            (nAsc >= 97 .and. nAsc <= 122) .or.;
+            cCh == "_" .or. cCh == "-" .or. cCh == ".")
+            cSlug += Lower(cCh)
+        elseif (!Empty(cSlug) .and. Right(cSlug,1) != "_")
+            cSlug += "_"
+        endif
+    next nIdx
+    while (Right(cSlug,1) == "_")
+        cSlug := Left(cSlug,Len(cSlug) - 1)
+    enddo
+    if (Empty(cSlug))
+        cSlug := "main"
+    endif
+    if (Len(cSlug) > 48)
+        cSlug := Left(cSlug,48)
+    endif
+return(cClass + "." + cComp + "." + cSlug)

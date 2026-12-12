@@ -90,6 +90,7 @@ static procedure FWWebExBrowseExample047()
 
         // Browse lateral de compromissos
         oBrowse := WebExBrowse():New("Compromissos (Clique no dia ou evento)")
+    oBrowse:SetStateId("example_047_appointments")
         oBrowse:SetDataArray()
         oBrowse:SetArray(aAgenda)
         oBrowse:SetPageLength(7)

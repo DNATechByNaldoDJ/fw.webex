@@ -53,6 +53,7 @@ class WebExDataTableForm from WebExForm
     public method GetJSValidationScript() as character
     public method GetJSUpdateScript() as character
 
+    public method GetRequiredResources() as array
 endclass
 
 method New(cFormTitle,jDataTableFields,cMode,aReadOnlyFields,lFormButtonsFirst) class WebExDataTableForm
@@ -380,17 +381,10 @@ method BuildStandalonePage(cPageTitle,cFrameName) class WebExDataTableForm
             END WEBEXOBJECT
         END WEBEXOBJECT
         WITH WEBEXOBJECT CLASS WebExStyle
-            beginContent var cStyle
-                body {
-                    overflow-x: hidden;
-                }
-
-                form {
-                    border: 0 !important;
-                    border-radius: 0 !important;
-                    margin-bottom: 0 !important;
-                }
-            endContent
+            cStyle := ::GetResourceContent("fw.webex.datatable.form.css")
+            if (Empty(cStyle))
+                ConOut("[FWWebEx][WARN] WebExDataTableForm: resource 'fw.webex.datatable.form.css' nao encontrado no RPO.")
+            endif
             .:SetContent(cStyle)
         END WEBEXOBJECT
         WITH WEBEXOBJECT CLASS WebExScript
@@ -412,161 +406,10 @@ method GetJSFrameBridgeScript(cFrameName) class WebExDataTableForm
 
     paramtype 1 var cFrameName as character optional default ::GetFixedID()
 
-    beginContent var cScript
-        (function(){
-            const frameName = '__FRAME_NAME__';
-            const formId = '__FORM_ID__';
-
-            function getForm() {
-                return document.getElementById(formId);
-            }
-
-            function truthy(value) {
-                return value === true || value === 'true' || value === '1' || value === 'T' || value === 'S';
-            }
-
-            function normalizeElements(elements) {
-                if (!elements) {
-                    return [];
-                }
-
-                if (elements.tagName) {
-                    return [elements];
-                }
-
-                return Array.prototype.slice.call(elements);
-            }
-
-            function notifyParent(type, detail) {
-                if (!window.parent || window.parent === window) {
-                    return;
-                }
-
-                const message = {
-                    source: 'FWWebExDataTableForm',
-                    type: type,
-                    frameName: frameName,
-                    formId: formId
-                };
-
-                if (detail && typeof detail === 'object') {
-                    if (Object.prototype.hasOwnProperty.call(detail,'data')) {
-                        message.data = detail.data;
-                    }
-
-                    if (Object.prototype.hasOwnProperty.call(detail,'result')) {
-                        message.result = detail.result;
-                    }
-
-                    if (!Object.prototype.hasOwnProperty.call(message,'data')) {
-                        message.data = detail;
-                    }
-                }
-
-                window.parent.postMessage(message,'*');
-            }
-
-            function setField(form, name, value) {
-                const fields = normalizeElements(form.elements[name]);
-
-                fields.forEach(function(field) {
-                    if (field.type === 'checkbox') {
-                        field.checked = truthy(value);
-                    } else if (field.type === 'radio') {
-                        field.checked = String(field.value) === String(value == null ? '' : value);
-                    } else {
-                        field.value = value == null ? '' : value;
-                    }
-
-                    field.dispatchEvent(new Event('change',{ bubbles: true }));
-                });
-            }
-
-            function loadData(data) {
-                const form = getForm();
-
-                if (!form || !data) {
-                    return;
-                }
-
-                Object.keys(data).forEach(function(name) {
-                    setField(form,name,data[name]);
-                });
-
-                notifyParent('FWWebEx:datatable-form:loaded',{ data: data });
-            }
-
-            function bindParentMessages() {
-                if (window.__fwwebexDataTableFormParentMessagesBound) {
-                    return;
-                }
-
-                window.__fwwebexDataTableFormParentMessagesBound = true;
-
-                window.addEventListener('message',function(event) {
-                    const message = event.data || {};
-
-                    if (message.source !== 'FWWebExDataTableFormParent') {
-                        return;
-                    }
-
-                    if (message.frameName && message.frameName !== frameName) {
-                        return;
-                    }
-
-                    if (message.type === 'FWWebEx:datatable-form:load') {
-                        loadData(message.data || {});
-                    }
-                });
-            }
-
-            function bindCloseButtons() {
-                const form = getForm();
-
-                if (!form) {
-                    return;
-                }
-
-                form.querySelectorAll('[data-bs-dismiss="modal"]').forEach(function(button) {
-                    if (button.__fwwebexDataTableFormCloseBound) {
-                        return;
-                    }
-
-                    button.__fwwebexDataTableFormCloseBound = true;
-                    button.addEventListener('click',function(event) {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        notifyParent('FWWebEx:datatable-form:close',{});
-                    });
-                });
-            }
-
-            function bindSubmitEvents() {
-                if (!window.FWWebEx || !FWWebEx.Events || window.__fwwebexDataTableFormSubmitBridgeBound) {
-                    return;
-                }
-
-                window.__fwwebexDataTableFormSubmitBridgeBound = true;
-
-                FWWebEx.Events.on('FWWebEx:datatable-form:submit',function(event) {
-                    notifyParent('FWWebEx:datatable-form:submit',event.detail || {});
-                });
-            }
-
-            function boot() {
-                bindParentMessages();
-                bindCloseButtons();
-                bindSubmitEvents();
-                notifyParent('FWWebEx:datatable-form:ready',{});
-            }
-
-            if (window.FWWebEx && FWWebEx.ready) {
-                FWWebEx.ready(boot);
-            } else {
-                document.addEventListener('DOMContentLoaded',boot);
-            }
-        })();
-    endContent
+    cScript := ::GetResourceContent("fw.webex.datatable.form.frame.js")
+    if (Empty(cScript))
+        ConOut("[FWWebEx][WARN] WebExDataTableForm: resource 'fw.webex.datatable.form.frame.js' nao encontrado no RPO.")
+    endif
 
     cScript:=WebExHelper():StrReplaceEx(;
         cScript;
@@ -580,50 +423,10 @@ method GetJSValidationScript() class WebExDataTableForm
 
     local cScript as character
 
-    beginContent var cScript
-        (function(){
-            function bindValidation() {
-                const form = document.getElementById('__FORM_ID__');
-
-                if (!form || form.__fwwebexDataTableFormValidationBound) {
-                    return;
-                }
-
-                form.__fwwebexDataTableFormValidationBound = true;
-
-                form.addEventListener('submit',function(e) {
-                    let valid = true;
-                    const requiredFields = form.querySelectorAll('[required]');
-
-                    requiredFields.forEach(field => {
-                        const emptyValue = field.type === 'checkbox' ? !field.checked : !String(field.value || '').trim();
-
-                        if (emptyValue) {
-                            valid = false;
-                            field.classList.add('is-invalid');
-                        } else {
-                            field.classList.remove('is-invalid');
-                        }
-                    });
-
-                    if (!valid) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        if (e.stopImmediatePropagation) {
-                            e.stopImmediatePropagation();
-                        }
-                        FWWebExAlert('Preencha todos os campos obrigatorios!','Validacao','warning',{ dismissible: true });
-                    }
-                });
-            }
-
-            if (window.FWWebEx && FWWebEx.ready) {
-                FWWebEx.ready(bindValidation);
-            } else {
-                document.addEventListener('DOMContentLoaded',bindValidation);
-            }
-        })();
-    endContent
+    cScript := ::GetResourceContent("fw.webex.datatable.form.validation.js")
+    if (Empty(cScript))
+        ConOut("[FWWebEx][WARN] WebExDataTableForm: resource 'fw.webex.datatable.form.validation.js' nao encontrado no RPO.")
+    endif
 
     cScript:=WebExHelper():StrReplaceEx(cScript,{"__FORM_ID__",::GetFixedID()})
 
@@ -633,117 +436,10 @@ method GetJSUpdateScript() class WebExDataTableForm
 
     local cScript as character
 
-    beginContent var cScript
-        (function(){
-            function bindSubmit() {
-                const form = document.getElementById('__FORM_ID__');
-
-                if (!form || form.__fwwebexDataTableFormSubmitBound) {
-                    return;
-                }
-
-                form.__fwwebexDataTableFormSubmitBound = true;
-
-                form.addEventListener('submit',function(e) {
-                    e.preventDefault();
-
-                    const formData = new FormData(form);
-                    const payload = {};
-
-                    formData.forEach(function(value,key) {
-                        payload[key] = value;
-                    });
-
-                    form.querySelectorAll('input[type="checkbox"][name]').forEach(function(field) {
-                        payload[field.name] = field.checked;
-                    });
-
-                    function reloadDataTable() {
-                        const tableSelector = '#__DATATABLE_ID__';
-
-                        if (
-                            '__DATATABLE_ID__' &&
-                            window.jQuery &&
-                            $.fn &&
-                            $.fn.DataTable &&
-                            $.fn.DataTable.isDataTable(tableSelector)
-                        ) {
-                            const table = $(tableSelector).DataTable();
-                            const settings = table.settings ? table.settings()[0] : null;
-                            const hasAjax = !!(settings && settings.oInit && settings.oInit.ajax);
-
-                            if (hasAjax && table.ajax && table.ajax.reload) {
-                                table.ajax.reload(null,false);
-                            } else if (table.draw) {
-                                table.draw(false);
-                            }
-                        }
-                    }
-
-                    function closeModal() {
-                        const modalElement = document.getElementById('__MODAL_ID__');
-
-                        if (modalElement && window.bootstrap && bootstrap.Modal) {
-                            const modal = bootstrap.Modal.getInstance(modalElement) || new bootstrap.Modal(modalElement);
-                            modal.hide();
-                        }
-                    }
-
-                    function finish(result) {
-                        if (window.FWWebEx && FWWebEx.Events) {
-                            FWWebEx.Events.emit('FWWebEx:datatable-form:submit', {
-                                form: form,
-                                data: payload,
-                                result: result || {}
-                            });
-                        }
-
-                        reloadDataTable();
-                        closeModal();
-                    }
-
-                    function fail(error) {
-                        console.error('[FWWebEx] DataTable form update error:',error);
-                        FWWebExAlert('Erro ao atualizar: '+(error.message || error),'Erro','danger',{ dismissible: true });
-                    }
-
-                    const updateTarget = '__UPDATE_ENDPOINT__';
-                    let parentUpdateTarget = null;
-
-                    try {
-                        parentUpdateTarget = window.parent && window.parent !== window ? window.parent[updateTarget] : null;
-                    } catch (error) {
-                        parentUpdateTarget = null;
-                    }
-
-                    if (!updateTarget) {
-                        finish({ success: true, local: true });
-                    } else if (typeof window[updateTarget] === 'function') {
-                        Promise.resolve(window[updateTarget](payload,form)).then(finish).catch(fail);
-                    } else if (typeof parentUpdateTarget === 'function') {
-                        Promise.resolve(parentUpdateTarget(payload,form)).then(finish).catch(fail);
-                    } else {
-                        fetch(updateTarget,{
-                            method: 'POST',
-                            body: formData
-                        }).then(response => response.json()).then(function(data) {
-                            if (data && data.success === false) {
-                                throw new Error(data.error || 'Falha no processamento.');
-                            }
-
-                            finish(data || { success: true });
-                        }).catch(fail);
-                    }
-                });
-            }
-
-            if (window.FWWebEx && FWWebEx.ready) {
-                FWWebEx.ready(bindSubmit);
-            } else {
-                document.addEventListener('DOMContentLoaded',bindSubmit);
-            }
-        })();
-    endContent
+    cScript := ::GetResourceContent("fw.webex.datatable.form.update.js")
+    if (Empty(cScript))
+        ConOut("[FWWebEx][WARN] WebExDataTableForm: resource 'fw.webex.datatable.form.update.js' nao encontrado no RPO.")
+    endif
 
     cScript:=WebExHelper():StrReplaceEx(;
         cScript;
@@ -759,42 +455,10 @@ static function GetLookupScripts() as character
 
     local cScript as character
 
-    beginContent var cScript
-        function FWWebExDataTableFormLookup(button,fieldName,type,source) {
-            const scope = button && button.closest ? (button.closest('form') || document) : document;
-            const field = scope.querySelector('[name="'+fieldName+'"]');
-
-            if (!field) {
-                return;
-            }
-
-            if (type === 'fixed') {
-                const values = source.split(';').map(function(item) {
-                    const parts = item.split('=');
-                    return {
-                        value: (parts[0] || '').trim(),
-                        label: (parts[1] || parts[0] || '').trim()
-                    };
-                }).filter(function(item) {
-                    return item.value !== '';
-                });
-
-                const message = values.map(function(item) {
-                    return item.value+' - '+item.label;
-                }).join('\n');
-                const selected = window.prompt(message,field.value || '');
-
-                if (selected !== null) {
-                    field.value = selected;
-                    field.dispatchEvent(new Event('change',{ bubbles: true }));
-                }
-            } else if (type === 'url') {
-                window.open(source,'_blank','width=900,height=600');
-            } else {
-                FWWebExAlert('Lookup nao configurado para '+fieldName,'Lookup','info',{ dismissible: true });
-            }
-        }
-    endContent
+    cScript := GetApoRes("fw.webex.datatable.form.lookup.js")
+    if (Empty(cScript))
+        ConOut("[FWWebEx][WARN] WebExDataTableForm: resource 'fw.webex.datatable.form.lookup.js' nao encontrado no RPO.")
+    endif
 
 return(cScript)
 
@@ -1100,3 +764,6 @@ static function __DTFEncodeJS(cValue as character) as character
         ,{Chr(10),"\r"};
     )
 return(cValue)
+
+method GetRequiredResources() class WebExDataTableForm
+return({"fw.webex.datatable.form.css","fw.webex.datatable.form.frame.js","fw.webex.datatable.form.validation.js","fw.webex.datatable.form.update.js","fw.webex.datatable.form.lookup.js"})

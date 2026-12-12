@@ -1,0 +1,417 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExDashboard - Dashboard Builder / BI Interativo com Cross-Filtering (Fase 16 v4)
+  - Grade responsiva de widgets: KPIs, Graficos SVG vetoriais (BAR/HBAR/DONUT/LINE),
+    TreeView hierarquico expansivel com subtotais (TREE) e Tabela analitica (TABLE)
+  - Cross-Filtering instantaneo: clique em barras/fatias filtra todos os demais widgets
+  - Filtros globais sincronizados + busca livre + chips de filtros ativos
+  - Modo Builder discreto: Drag-and-Drop, resize de largura (3/4/6/8/12),
+    seletor de widgets, presets de layout e persistencia em localStorage
+  - Integracao nativa com WebExReport (Preview, PDF vetorial, .xlsx, .csv, .md)
+  - Runtime JS e CSS externos compilados no RPO como resources via GetApoRes():
+      src/resource/js/fw.webex.dashboard.js
+      src/resource/css/fw.webex.dashboard.css
+  - 100% offline, tema Dark/Light/SUNSET e ponte FWWebEx.TWebChannel
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+
+class WebExDashboard from WebExControl
+
+    public data aData          as array
+    public data aGlobalFilters as array
+    public data aPresets       as array
+    public data aReloadTargets as array
+    public data aWidgets       as array
+    public data bOnAction      as codeblock
+    public data cFeedbackMode  as character
+    public data cSubtitle      as character
+    public data cTitle         as character
+    public data lEditable      as logical
+    public data lPersistLayout as logical
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method SetTitle(cTitle as character,cSubtitle as character) as object
+    public method SetData(aRows as array) as object
+    public method AddGlobalFilter(cField as character,cLabel as character,cType as character) as object
+    public method AddKPIWidget(cWidgetID as character,cTitle as character,cField as character,cAgg as character,cMask as character,cColor as character,nColSpan as numeric,cSubtitle as character) as object
+    public method AddChartWidget(cWidgetID as character,cTitle as character,cChartType as character,cDimField as character,cValField as character,cAgg as character,cMask as character,nColSpan as numeric,nTopN as numeric) as object
+    public method AddTableWidget(cWidgetID as character,cTitle as character,aColumns as array,nColSpan as numeric,nMaxRows as numeric) as object
+    public method AddTreeWidget(cWidgetID as character,cTitle as character,aGroupFields as array,aColumns as array,nColSpan as numeric,nExpandedDepth as numeric) as object
+    public method AddLayoutPreset(cLabel as character,aWidgetOrder as array) as object
+    public method SetEditable(lEditable as logical) as object
+    public method SetPersistLayout(lPersist as logical) as object
+    public method SetFeedbackMode(cMode as character) as object
+    public method AddReloadTarget(cTargetID as character) as object
+    public method SetOnAction(bOnAction as codeblock) as object
+    public method Activate() as object
+    public method HandleDashboardRequest(jRequest as json) as json
+    public method GetRequiredResources() as array
+    public method GetDashboardJS() as character
+    public method GetDashboardCSS() as character
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExDashboard
+    paramtype 1 var cTitle    as character optional default "Dashboard Executivo"
+    paramtype 2 var cSubtitle as character optional default ""
+
+    _Super:New("div")
+    ::aData          := Array(0)
+    ::aGlobalFilters := Array(0)
+    ::aPresets       := Array(0)
+    ::aReloadTargets := Array(0)
+    ::aWidgets       := Array(0)
+    ::cFeedbackMode  := "HEADER"
+    ::cTitle         := cTitle
+    ::cSubtitle      := cSubtitle
+    ::lEditable      := .T.
+    ::lPersistLayout := .T.
+    ::AddClass("fwwebex-dashboard card border-0 shadow-sm")
+
+return(self)
+
+method SetTitle(cTitle,cSubtitle) class WebExDashboard
+    paramtype 1 var cTitle    as character
+    paramtype 2 var cSubtitle as character optional default ::cSubtitle
+    ::cTitle    := cTitle
+    ::cSubtitle := cSubtitle
+return(self)
+
+method SetData(aRows) class WebExDashboard
+    paramtype 1 var aRows as array
+    ::aData := aRows
+return(self)
+
+method AddGlobalFilter(cField,cLabel,cType) class WebExDashboard
+    local jFlt := JSONObject():New() as json
+    paramtype 1 var cField as character
+    paramtype 2 var cLabel as character optional default cField
+    paramtype 3 var cType  as character optional default "SELECT"
+    jFlt["field"] := cField
+    jFlt["label"] := cLabel
+    jFlt["type"]  := Upper(AllTrim(cType))
+    aAdd(::aGlobalFilters,jFlt)
+return(self)
+
+method AddKPIWidget(cWidgetID,cTitle,cField,cAgg,cMask,cColor,nColSpan,cSubtitle) class WebExDashboard
+    local jW := JSONObject():New() as json
+    paramtype 1 var cWidgetID as character
+    paramtype 2 var cTitle    as character
+    paramtype 3 var cField    as character
+    paramtype 4 var cAgg      as character optional default "SUM"
+    paramtype 5 var cMask     as character optional default ""
+    paramtype 6 var cColor    as character optional default "primary"
+    paramtype 7 var nColSpan  as numeric   optional default 3
+    paramtype 8 var cSubtitle as character optional default ""
+
+    jW["id"]       := cWidgetID
+    jW["kind"]     := "KPI"
+    jW["title"]    := cTitle
+    jW["subtitle"] := cSubtitle
+    jW["field"]    := cField
+    jW["agg"]      := Upper(AllTrim(cAgg))
+    jW["mask"]     := cMask
+    jW["color"]    := cColor
+    jW["colSpan"]  := nColSpan
+    aAdd(::aWidgets,jW)
+return(self)
+
+method AddChartWidget(cWidgetID,cTitle,cChartType,cDimField,cValField,cAgg,cMask,nColSpan,nTopN) class WebExDashboard
+    local jW := JSONObject():New() as json
+    paramtype 1 var cWidgetID  as character
+    paramtype 2 var cTitle     as character
+    paramtype 3 var cChartType as character optional default "BAR"
+    paramtype 4 var cDimField  as character
+    paramtype 5 var cValField  as character
+    paramtype 6 var cAgg       as character optional default "SUM"
+    paramtype 7 var cMask      as character optional default ""
+    paramtype 8 var nColSpan   as numeric   optional default 6
+    paramtype 9 var nTopN      as numeric   optional default 8
+
+    jW["id"]        := cWidgetID
+    jW["kind"]      := "CHART"
+    jW["title"]     := cTitle
+    jW["chartType"] := Upper(AllTrim(cChartType))
+    jW["dimField"]  := cDimField
+    jW["valField"]  := cValField
+    jW["agg"]       := Upper(AllTrim(cAgg))
+    jW["mask"]      := cMask
+    jW["colSpan"]   := nColSpan
+    jW["topN"]      := nTopN
+    aAdd(::aWidgets,jW)
+return(self)
+
+method AddTableWidget(cWidgetID,cTitle,aColumns,nColSpan,nMaxRows) class WebExDashboard
+    local jW := JSONObject():New() as json
+    paramtype 1 var cWidgetID as character
+    paramtype 2 var cTitle    as character
+    paramtype 3 var aColumns  as array
+    paramtype 4 var nColSpan  as numeric optional default 12
+    paramtype 5 var nMaxRows  as numeric optional default 15
+
+    jW["id"]      := cWidgetID
+    jW["kind"]    := "TABLE"
+    jW["title"]   := cTitle
+    jW["columns"] := aColumns
+    jW["colSpan"] := nColSpan
+    jW["maxRows"] := nMaxRows
+    aAdd(::aWidgets,jW)
+return(self)
+
+method AddTreeWidget(cWidgetID,cTitle,aGroupFields,aColumns,nColSpan,nExpandedDepth) class WebExDashboard
+    local jW := JSONObject():New() as json
+    paramtype 1 var cWidgetID      as character
+    paramtype 2 var cTitle         as character
+    paramtype 3 var aGroupFields   as array
+    paramtype 4 var aColumns       as array
+    paramtype 5 var nColSpan       as numeric optional default 12
+    paramtype 6 var nExpandedDepth as numeric optional default 1
+
+    jW["id"]            := cWidgetID
+    jW["kind"]          := "TREE"
+    jW["title"]         := cTitle
+    jW["groupFields"]   := aGroupFields
+    jW["columns"]       := aColumns
+    jW["colSpan"]       := nColSpan
+    jW["expandedDepth"] := nExpandedDepth
+    aAdd(::aWidgets,jW)
+return(self)
+
+method AddLayoutPreset(cLabel,aWidgetOrder) class WebExDashboard
+    local jPreset := JSONObject():New() as json
+    paramtype 1 var cLabel       as character
+    paramtype 2 var aWidgetOrder as array
+    jPreset["label"]   := cLabel
+    jPreset["widgets"] := aWidgetOrder
+    aAdd(::aPresets,jPreset)
+return(self)
+
+method SetEditable(lEditable) class WebExDashboard
+    paramtype 1 var lEditable as logical
+    ::lEditable := lEditable
+return(self)
+
+method SetPersistLayout(lPersist) class WebExDashboard
+    paramtype 1 var lPersist as logical
+    ::lPersistLayout := lPersist
+return(self)
+
+method SetFeedbackMode(cMode) class WebExDashboard
+    paramtype 1 var cMode as character
+    ::cFeedbackMode := Upper(AllTrim(cMode))
+return(self)
+
+method AddReloadTarget(cTargetID) class WebExDashboard
+    paramtype 1 var cTargetID as character
+    aAdd(::aReloadTargets,AllTrim(cTargetID))
+return(self)
+
+method SetOnAction(bOnAction) class WebExDashboard
+    paramtype 1 var bOnAction as block
+    ::bOnAction := bOnAction
+return(self)
+
+method Activate() class WebExDashboard
+    WebExBrowseDispatcher():Register(self)
+return(self)
+
+method HandleDashboardRequest(jRequest) class WebExDashboard
+    local jRes   := JSONObject():New() as json
+    local oError as object
+    local xRet   as variant
+
+    jRes["ok"]      := .T.
+    jRes["message"] := "A&ccedil;&atilde;o executada."
+    if (ValType(::bOnAction) == "B")
+        try
+            xRet := Eval(::bOnAction,jRequest,self)
+            if (ValType(xRet) == "J")
+                jRes := xRet
+            elseif (ValType(xRet) == "C")
+                jRes["message"] := xRet
+            elseif (ValType(xRet) == "L")
+                jRes["ok"] := xRet
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            jRes["ok"]      := .F.
+            jRes["message"] := "Erro na a&ccedil;&atilde;o do dashboard: " + oError:Description
+            FreeObj(@oError)
+        endtry
+    endif
+return(jRes)
+
+method GetRequiredResources() class WebExDashboard
+return({"fw.webex.dashboard.js","fw.webex.dashboard.css"})
+
+method GetDashboardJS() class WebExDashboard
+return(::GetResourceContent("fw.webex.dashboard.js"))
+
+method GetDashboardCSS() class WebExDashboard
+return(::GetResourceContent("fw.webex.dashboard.css"))
+
+method RenderHTML() class WebExDashboard
+    local cBodyHTML  := "" as character
+    local cCSS       := "" as character
+    local cCanvasExt := "" as character
+    local cCanvasJS  := "" as character
+    local cCanvasLoc := "" as character
+    local cHTML      := "" as character
+    local cID        := ::GetFixedID() as character
+    local cInitJS    := "" as character
+    local cJS        := "" as character
+    local cPDFExt    := "" as character
+    local cPDFJS     := "" as character
+    local cPDFLoc    := "" as character
+    local cPdfUrlJS  := "" as character
+    local cRptJS     := "" as character
+    local cTmpPath   := "" as character
+    local jCfg       := JSONObject():New() as json
+    local oBody      as object
+    local oHeader    as object
+    local oInitScr   as object
+    local oPdfCfgScr as object
+    local oRptRef    as object
+    local oRptScr    as object
+    local oScript    as object
+
+    if (Empty(cID))
+        cID := "fwwebex_dash_" + AllTrim(Str(Int(Seconds() * 100)))
+        ::SetFixedID(cID)
+    endif
+
+    cCSS := ::GetDashboardCSS()
+    cJS  := ::GetDashboardJS()
+
+    jCfg["id"]            := cID
+    jCfg["stateKey"]      := ::GetStateKey("dashboard","")
+    jCfg["title"]         := ::cTitle
+    jCfg["subtitle"]      := ::cSubtitle
+    jCfg["widgets"]       := ::aWidgets
+    jCfg["globalFilters"] := ::aGlobalFilters
+    jCfg["presets"]       := ::aPresets
+    jCfg["data"]          := ::aData
+    jCfg["editable"]      := ::lEditable
+    jCfg["persistLayout"] := ::lPersistLayout
+    jCfg["feedbackMode"]  := ::cFeedbackMode
+    jCfg["reloadTargets"] := ::aReloadTargets
+
+    oHeader := WebExDiv():New()
+    oHeader:AddClass("fwwebex-dash-hdr d-flex flex-wrap justify-content-between align-items-center gap-2")
+    oHeader:SetContent(;
+        '<div>' +;
+            '<div class="fw-bold fs-6">' + ::cTitle + '</div>' +;
+            if(!Empty(::cSubtitle),'<div class="small text-body-secondary">' + ::cSubtitle + '</div>','') +;
+        '</div>' +;
+        '<div class="d-flex flex-wrap align-items-center gap-2">' +;
+            '<span id="' + cID + '_meta" class="badge text-bg-secondary">0 registros</span>' +;
+            '<div class="dropdown">' +;
+                '<button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-label="Widgets visiveis" title="Widgets visiveis">Widgets</button>' +;
+                '<ul id="' + cID + '_widgets_menu" class="dropdown-menu dropdown-menu-end"></ul>' +;
+            '</div>' +;
+            '<div class="dropdown">' +;
+                '<button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-label="Presets de layout" title="Presets de layout">Layout</button>' +;
+                '<ul id="' + cID + '_presets_menu" class="dropdown-menu dropdown-menu-end"></ul>' +;
+            '</div>' +;
+            '<div class="dropdown">' +;
+                '<button type="button" class="btn btn-sm btn-outline-primary dropdown-toggle" data-bs-toggle="dropdown" aria-label="Exportar dashboard" title="Exportar dashboard">Relat&oacute;rio</button>' +;
+                '<ul class="dropdown-menu dropdown-menu-end">' +;
+                    '<li><button type="button" class="dropdown-item small" aria-label="Visualizar relatorio" title="Visualizar relatorio" data-dash-export="preview">Visualizar (QuickReport)</button></li>' +;
+                    '<li><button type="button" class="dropdown-item small" aria-label="Exportar PDF" title="Exportar PDF" data-dash-export="pdf">Exportar PDF</button></li>' +;
+                    '<li><button type="button" class="dropdown-item small" aria-label="Exportar Excel" title="Exportar Excel" data-dash-export="xlsx">Exportar Excel (.xlsx)</button></li>' +;
+                    '<li><button type="button" class="dropdown-item small" aria-label="Exportar CSV" title="Exportar CSV" data-dash-export="csv">Exportar CSV</button></li>' +;
+                    '<li><button type="button" class="dropdown-item small" aria-label="Exportar Markdown" title="Exportar Markdown" data-dash-export="md">Exportar Markdown (.md)</button></li>' +;
+                    '<li><hr class="dropdown-divider"></li>' +;
+                    '<li><button type="button" class="dropdown-item small" aria-label="Modo apresentacao carrossel" title="Modo apresentacao carrossel" data-dash-export="carousel">Apresenta&ccedil;&atilde;o (Carrossel)</button></li>' +;
+                    '<li><button type="button" class="dropdown-item small" aria-label="Exportar carrossel HTML" title="Exportar carrossel HTML" data-dash-export="carousel-html">Exportar Carrossel (.html)</button></li>' +;
+                '</ul>' +;
+            '</div>' +;
+        '</div>';
+    )
+    ::AddChild(oHeader)
+
+    if (!Empty(cCSS))
+        cBodyHTML += '<style id="' + cID + '_style">' + cCSS + '</style>'
+    else
+        ConOut("[FWWebEx.Dashboard][WARN] Resource fw.webex.dashboard.css nao encontrado no RPO.")
+    endif
+
+    if (Empty(cJS))
+        ConOut("[FWWebEx.Dashboard][ERROR] Resource fw.webex.dashboard.js nao encontrado no RPO.")
+        cBodyHTML += '<div class="alert alert-danger m-3" role="alert">' +;
+            '<strong>WebExDashboard:</strong> Resource <code>fw.webex.dashboard.js</code> n&atilde;o encontrado no RPO. ' +;
+            'Compile <code>src/resource/js/fw.webex.dashboard.js</code> e <code>src/resource/css/fw.webex.dashboard.css</code> no RPO.' +;
+        '</div>'
+    endif
+
+    cBodyHTML += '<div id="' + cID + '_feedback" class="px-3 pt-2"></div>' +;
+        '<div id="' + cID + '_filters" class="fwwebex-dash-filters"></div>' +;
+        '<div id="' + cID + '_activebar" class="fwwebex-dash-activebar"></div>' +;
+        '<div id="' + cID + '_grid" class="fwwebex-dash-grid"></div>'
+
+    oBody := WebExDiv():New()
+    oBody:SetContent(cBodyHTML)
+    ::AddChild(oBody)
+
+    oRptRef := WebExReport():New()
+    cRptJS  := oRptRef:ReportRuntimeJS()
+    oRptRef:Clean()
+    FreeObj(@oRptRef)
+    if (!Empty(cRptJS))
+        oRptScr := WebExScript():New()
+        oRptScr:SetContent(cRptJS)
+        ::AddChild(oRptScr)
+
+        cCanvasJS := ::GetResourceContent("html2canvas.min.js")
+        cPDFJS    := ::GetResourceContent("jspdf.umd.min.js")
+        if (!Empty(cCanvasJS) .and. !Empty(cPDFJS))
+            cTmpPath := ::GetFWWebExTmpPath()
+            if (WebFileTools():HTMLAssetsToFile("fwwebex_html2canvas","script",cCanvasJS,cTmpPath,@cCanvasExt,@cCanvasLoc) .and. ;
+                WebFileTools():HTMLAssetsToFile("fwwebex_jspdf","script",cPDFJS,cTmpPath,@cPDFExt,@cPDFLoc))
+                cPdfUrlJS := "window.FWWebEx && window.FWWebEx.Report && window.FWWebEx.Report.setPdfAssetUrls('" + cCanvasExt + "','" + cPDFExt + "','" + cCanvasLoc + "','" + cPDFLoc + "');"
+                oPdfCfgScr := WebExScript():New()
+                oPdfCfgScr:SetContent(cPdfUrlJS)
+                ::AddChild(oPdfCfgScr)
+            endif
+        endif
+    endif
+
+    if (!Empty(cJS))
+        oScript := WebExScript():New()
+        oScript:SetContent(cJS)
+        ::AddChild(oScript)
+
+        cInitJS := "(function(){ var _cfg = " + jCfg:ToJSON() + "; " +;
+            "if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', function(){ window.FWWebEx.Dashboard.mount(_cfg); }); } " +;
+            "else { window.FWWebEx.Dashboard.mount(_cfg); } })();"
+
+        oInitScr := WebExScript():New()
+        oInitScr:SetContent(cInitJS)
+        ::AddChild(oInitScr)
+    endif
+
+    cHTML := _Super:RenderHTML()
+    FreeObj(@jCfg)
+return(cHTML)
+
+method Clean() class WebExDashboard
+    FWFreeArray(@::aData)
+    FWFreeArray(@::aGlobalFilters)
+    FWFreeArray(@::aPresets)
+    FWFreeArray(@::aReloadTargets)
+    FWFreeArray(@::aWidgets)
+    _Super:Clean()
+return(self)

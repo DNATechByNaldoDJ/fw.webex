@@ -47,6 +47,7 @@ static procedure FWWebExExample060Run()
     oSignature:AddReloadTarget("brw_060_canhotos")
 
     oBrowse := WebExBrowse():New("Protocolos Assinados na Sessao")
+    oBrowse:SetStateId("example_060_signed_protocols")
     oBrowse:SetFixedID("brw_060_canhotos")
     oBrowse:SetDataArray()
     oBrowse:SetServerSide(.T.)

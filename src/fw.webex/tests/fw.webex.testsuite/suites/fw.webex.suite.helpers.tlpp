@@ -1,0 +1,339 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Suite Helpers & Core Tools (7 classes):
+  JSONObjectTools, WebFileTools, WebApp, ForEach, Switch,
+  WebExBranchHelper, WebExDictHelper
+*/
+
+namespace FWWebEx.Testing
+
+using namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+
+class WebExSuiteHelpers
+    static method Register(oRunner as object) as object
+    static method TestJSONTools(oAssert as object) as character
+    static method TestFileTools(oAssert as object) as character
+    static method TestWebApp(oAssert as object) as character
+    static method TestForEach(oAssert as object) as character
+    static method TestSwitch(oAssert as object) as character
+    static method TestBranchHelper(oAssert as object) as character
+    static method TestDictHelper(oAssert as object) as character
+    static method TestStateStore(oAssert as object) as character
+endclass
+
+method Register(oRunner) class WebExSuiteHelpers
+    paramtype 1 var oRunner as object
+
+    oRunner:AddCase("Helpers","JSONObjectTools",{|oA| WebExSuiteHelpers():TestJSONTools(oA) })
+    oRunner:AddCase("Helpers","WebFileTools",{|oA| WebExSuiteHelpers():TestFileTools(oA) })
+    oRunner:AddCase("Helpers","WebApp",{|oA| WebExSuiteHelpers():TestWebApp(oA) })
+    oRunner:AddCase("Helpers","ForEach",{|oA| WebExSuiteHelpers():TestForEach(oA) })
+    oRunner:AddCase("Helpers","Switch",{|oA| WebExSuiteHelpers():TestSwitch(oA) })
+    oRunner:AddCase("Helpers","WebExBranchHelper",{|oA| WebExSuiteHelpers():TestBranchHelper(oA) })
+    oRunner:AddCase("Helpers","WebExDictHelper",{|oA| WebExSuiteHelpers():TestDictHelper(oA) })
+    oRunner:AddCase("Helpers","WebExStateStore",{|oA| WebExSuiteHelpers():TestStateStore(oA) })
+return(oRunner)
+
+method TestJSONTools(oAssert) class WebExSuiteHelpers
+    local cJsObj  := "" as character
+    local cToken  := "" as character
+    local jClone  as json
+    local jMerged as json
+    local jOrig   := JSONObject():New() as json
+    local jSrc    := JSONObject():New() as json
+
+    jOrig["nome"]  := "FWWebEx"
+    jOrig["valor"] := 100
+    jClone := JSONObjectTools():CloneJSON(jOrig)
+    jClone["valor"] := 999
+    oAssert:AssertTrue(jOrig["valor"] == 100,"JSONObjectTools.CloneJSON deve isolar o JSON original")
+    oAssert:AssertTrue(jClone["valor"] == 999,"JSONObjectTools.CloneJSON deve preservar alteracao no clone")
+
+    jSrc["ativo"] := .T.
+    jSrc["valor"] := 250
+    jMerged := JSONObjectTools():MergeJSON(jOrig,jSrc)
+    oAssert:AssertTrue(jMerged["nome"] == "FWWebEx" .and. jMerged["ativo"] .and. jMerged["valor"] == 250,"JSONObjectTools.MergeJSON deve mesclar chaves preservando origem")
+
+    cToken := JSONObjectTools():GetJSFunctionToken()
+    oAssert:AssertNotEmpty(cToken,"JSONObjectTools.GetJSFunctionToken deve retornar marcador")
+    jMerged["onClick"] := JSONObjectTools():ToJSFunctionToken("function(){ return 42; }")
+    cJsObj := JSONObjectTools():ToJSObjectString(jMerged)
+    oAssert:AssertContains(cJsObj,"function(){ return 42; }","JSONObjectTools.ToJSObjectString deve manter funcao JS sem aspas")
+
+    FreeObj(@jOrig)
+    FreeObj(@jSrc)
+    FreeObj(@jClone)
+    FreeObj(@jMerged)
+return("")
+
+method TestFileTools(oAssert) class WebExSuiteHelpers
+    local aTmp     := Array(0) as array
+    local cHtmlOut := "" as character
+    local cRelUrl  := "" as character
+    local cTmpDir  := "\fwwebex\testsuite\tmp\" as character
+    local cTmpName := "helper_file_tmp.html" as character
+    local jSplit   as json
+    local lOk      := .F. as logical
+    local nI       := 0 as numeric
+    local oDiv     := WebExDiv():New() as object
+
+    // Limpa eventuais temporarios antigos deixados em \fwwebex\testsuite\
+    aTmp := Directory("\fwwebex\testsuite\helper_file_tmp*.html")
+    for nI := 1 to Len(aTmp)
+        fErase("\fwwebex\testsuite\" + aTmp[nI][1])
+    next nI
+    FWFreeArray(@aTmp)
+
+    jSplit := WebFileTools():SplitPath("\fwwebex\testsuite\sample_helper.html")
+    oAssert:AssertTrue(ValType(jSplit) == "J" .and. jSplit:HasProperty("file") .and. jSplit:HasProperty("ext"),"WebFileTools.SplitPath deve retornar JSON com file e ext")
+    oAssert:AssertTrue(Lower(AllTrim(jSplit["file"])) == "sample_helper","WebFileTools.SplitPath deve extrair nome do arquivo")
+    oAssert:AssertTrue(Lower(AllTrim(jSplit["ext"])) == ".html","WebFileTools.SplitPath deve extrair extensao .html")
+
+    cRelUrl := WebFileTools():CpyF2WebRelativeURL("\web\fwwebex\tmp\demo.html?v=1#top")
+    oAssert:AssertNotEmpty(cRelUrl,"WebFileTools.CpyF2WebRelativeURL deve retornar URL relativa")
+    oAssert:AssertTrue(At("?",cRelUrl) == 0 .and. At("#",cRelUrl) == 0,"WebFileTools.CpyF2WebRelativeURL deve remover query string e hash")
+
+    FWMakeDir(FWWEBEX_ROOT_PATH,.F.)
+    FWMakeDir(FWWEBEX_TESTSUITE_PATH,.F.)
+    FWMakeDir(cTmpDir,.F.)
+    oDiv:SetFixedID("helper_file_div")
+    oDiv:SetContent("WebFileTools Helper OK")
+    lOk := WebFileTools():HTMLFromControl(oDiv,@cTmpDir,@cTmpName,@cHtmlOut,.T.)
+    oAssert:AssertTrue(lOk,"WebFileTools.HTMLFromControl deve gerar HTML com sucesso")
+    oAssert:AssertContains(cHtmlOut,"WebFileTools Helper OK","WebFileTools.HTMLFromControl deve preencher conteudo HTML")
+
+    aTmp := Directory("\fwwebex\testsuite\tmp\*.html")
+    for nI := 1 to Len(aTmp)
+        fErase("\fwwebex\testsuite\tmp\" + aTmp[nI][1])
+    next nI
+    FWFreeArray(@aTmp)
+
+    oDiv:Clean()
+    FreeObj(@oDiv)
+    FreeObj(@jSplit)
+return("")
+
+method TestWebApp(oAssert) class WebExSuiteHelpers
+    local cTheme  := "" as character
+    local lIsDark := .F. as logical
+
+    oAssert:AssertContains(Lower(WebApp():GetMimeType("index.html")),"text/html","WebApp.GetMimeType(.html)")
+    oAssert:AssertContains(Lower(WebApp():GetMimeType("app.js")),"javascript","WebApp.GetMimeType(.js)")
+    oAssert:AssertContains(Lower(WebApp():GetMimeType("style.css")),"text/css","WebApp.GetMimeType(.css)")
+    oAssert:AssertContains(Lower(WebApp():GetMimeType("data.json")),"application/json","WebApp.GetMimeType(.json)")
+    oAssert:AssertContains(Lower(WebApp():GetMimeType("logo.png")),"image/png","WebApp.GetMimeType(.png)")
+    oAssert:AssertContains(Lower(WebApp():GetMimeType("pkg.7z")),"7z","WebApp.GetMimeType(.7z)")
+
+    lIsDark := WebApp():ThemeIsDark(@cTheme)
+    oAssert:AssertTrue(ValType(lIsDark) == "L","WebApp.ThemeIsDark deve retornar logico com seguranca em modo headless")
+    oAssert:AssertTrue(WebApp():GetTWebChannel(.F.) == nil,"WebApp.GetTWebChannel deve retornar nil com seguranca em JobThread/IsBlind")
+    oAssert:AssertContains(WebApp():ExtendUrlWithTotvsTecParams("http://localhost/app.html"),"http://localhost/app.html","WebApp.ExtendUrlWithTotvsTecParams deve preservar URL base em modo headless")
+return("")
+
+method TestForEach(oAssert) class WebExSuiteHelpers
+    local aItems := {"A","B","C"} as array
+    local cAcc   := "" as character
+    local nDesc  := 0 as numeric
+    local nSum   := 0 as numeric
+
+    ForEach():Evaluate(aItems,{|xKey,xVal,nIdx| cAcc += AllTrim(cValToChar(nIdx)) + ":" + xVal + "|" },.F.)
+    oAssert:AssertTrue(cAcc == "1:A|2:B|3:C|","ForEach.Evaluate deve iterar array em ordem crescente")
+
+    ForEach():ForNext(1,5,1,{|nIdx| nSum += nIdx })
+    oAssert:AssertTrue(nSum == 15,"ForEach.ForNext(1,5,1) deve somar 15")
+
+    ForEach():ForNext(5,1,-1,{|nIdx| nDesc += nIdx })
+    oAssert:AssertTrue(nDesc == 15,"ForEach.ForNext(5,1,-1) deve somar 15 em ordem decrescente")
+
+    FWFreeArray(@aItems)
+return("")
+
+method TestSwitch(oAssert) class WebExSuiteHelpers
+    local cResA := "" as character
+    local cResB := "" as character
+    local cResZ := "" as character
+    local oSw   := Switch():New("B") as object
+
+    oSw:AddCase("A",{|| "CASE_A" })
+    oSw:AddCase("B",{|| "CASE_B" })
+    oSw:SetDefault({|| "DEFAULT_VAL" })
+
+    cResB := oSw:Eval()
+    oAssert:AssertTrue(cResB == "CASE_B","Switch.Eval deve executar caso B")
+
+    oSw:Set("A")
+    cResA := oSw:Eval()
+    oAssert:AssertTrue(cResA == "CASE_A","Switch.Set('A') deve executar caso A")
+
+    oSw:Set("Z")
+    cResZ := oSw:Eval()
+    oAssert:AssertTrue(cResZ == "DEFAULT_VAL","Switch.Eval deve executar default para chave inexistente")
+
+    FreeObj(@oSw)
+return("")
+
+method TestBranchHelper(oAssert) class WebExSuiteHelpers
+    local aBranches as array
+    local cSqlFlt   := "" as character
+    local cUserID   := "" as character
+    local jLayout   as json
+    local lHasAcc   := .F. as logical
+
+    cUserID := WebExBranchHelper():GetUserID()
+    oAssert:AssertTrue(ValType(cUserID) == "C","WebExBranchHelper.GetUserID deve retornar caractere")
+
+    jLayout := WebExBranchHelper():GetSM0LayoutLevel()
+    oAssert:AssertTrue(ValType(jLayout) == "J","WebExBranchHelper.GetSM0LayoutLevel deve retornar JSON")
+
+    aBranches := WebExBranchHelper():GetUserAllowedBranches()
+    oAssert:AssertTrue(ValType(aBranches) == "A","WebExBranchHelper.GetUserAllowedBranches deve retornar array")
+
+    lHasAcc := WebExBranchHelper():HasBranchAccess(cFilAnt)
+    oAssert:AssertTrue(ValType(lHasAcc) == "L","WebExBranchHelper.HasBranchAccess deve retornar logico")
+
+    cSqlFlt := WebExBranchHelper():GetSQLBranchFilter("SC5","SC5")
+    oAssert:AssertTrue(ValType(cSqlFlt) == "C","WebExBranchHelper.GetSQLBranchFilter deve retornar expressao SQL")
+
+    FreeObj(@jLayout)
+    FWFreeArray(@aBranches)
+return("")
+
+method TestDictHelper(oAssert) class WebExSuiteHelpers
+    local aFolders as array
+    local jMeta    as json
+    local lTrig    := .F. as logical
+    local lVirt    := .F. as logical
+    local lVis     := .F. as logical
+    local xRel     as variant
+
+    lVirt := WebExDictHelper():IsVirtualField("C5_NUM")
+    oAssert:AssertTrue(ValType(lVirt) == "L","WebExDictHelper.IsVirtualField deve retornar logico")
+
+    lVis := WebExDictHelper():IsVisualOnly("C5_NUM")
+    oAssert:AssertTrue(ValType(lVis) == "L","WebExDictHelper.IsVisualOnly deve retornar logico")
+
+    lTrig := WebExDictHelper():HasTrigger("C5_NUM")
+    oAssert:AssertTrue(ValType(lTrig) == "L","WebExDictHelper.HasTrigger deve retornar logico")
+
+    jMeta := WebExDictHelper():GetFieldDictMeta("C5_NUM")
+    oAssert:AssertTrue(ValType(jMeta) == "J","WebExDictHelper.GetFieldDictMeta deve retornar JSON")
+
+    aFolders := WebExDictHelper():LoadFoldersFromSXA("SC5")
+    oAssert:AssertTrue(ValType(aFolders) == "A","WebExDictHelper.LoadFoldersFromSXA deve retornar array")
+
+    xRel := WebExDictHelper():EvalRelacao("C5_OBS",'"INIT_CLI_OK"',3,JSONObject():New(),"C",20)
+    oAssert:AssertTrue(AllTrim(cValToChar(xRel)) == "INIT_CLI_OK","WebExDictHelper.EvalRelacao deve avaliar inicializador padrao")
+
+    FreeObj(@jMeta)
+    FWFreeArray(@aFolders)
+return("")
+
+method TestStateStore(oAssert) class WebExSuiteHelpers
+    local oStore     := WebExStateStore():New("FILE","\fwwebex\testsuite\state_test\") as object
+    local oCtrl      := WebExDiv():New() as object
+    local jGlobal    := JSONObject():New() as json
+    local jUser      := JSONObject():New() as json
+    local jReq       := JSONObject():New() as json
+    local jCoords    as json
+    local jBucket    as json
+    local jE1        := JSONObject():New() as json
+    local jE2        := JSONObject():New() as json
+    local jRead1     as json
+    local jRead2     as json
+    local jRes       as json
+    local aKeys      := Array(0) as array
+    local cSanitized := "" as character
+    local cAutoKey   := "" as character
+    local cHash      := "" as character
+
+    oStore:SetContext("99","01","cli_user_01","cli_grp_01")
+
+    // 1) Identidade logica estavel em WebExControl (<GetClassName>.<type>.<state_id>)
+    cAutoKey := oCtrl:GetStateKey("browse","orders_default")
+    oAssert:AssertTrue("webexdiv.browse.orders_default" == cAutoKey, "GetStateKey deve compor <classe>.<tipo>.<id> (got=" + cAutoKey + ")")
+    oCtrl:SetStateId("example_071_orders")
+    cAutoKey := oCtrl:GetStateKey("browse","")
+    oAssert:AssertTrue("webexdiv.browse.example_071_orders" == cAutoKey, "SetStateId deve compor <classe>.<tipo>.<state_id> (got=" + cAutoKey + ")")
+    oCtrl:SetStateKey("webexformbrowse.browse.mata410_orders")
+    oAssert:AssertTrue(oCtrl:GetStateKey("browse","") == "webexformbrowse.browse.mata410_orders", "SetStateKey explicito deve prevalecer")
+    oAssert:AssertTrue("\webexformbrowse.browse.mata410_orders.json" $ oStore:BuildFilePath("webexformbrowse.browse.mata410_orders","USER","000000"), "BuildFilePath deve gerar nome limpo para chaves tecnicas")
+
+    // 2) Sanitizacao anti path-traversal + Hash SHA256/MD5 + Coordenadas 10+10+10 do FWProfile
+    cSanitized := oStore:SanitizeSegment("../../etc/passwd:evil*")
+    oAssert:AssertTrue(!(".." $ cSanitized) .and. !("/" $ cSanitized) .and. !("\" $ cSanitized), "SanitizeSegment deve bloquear path traversal")
+    cHash := oStore:ComputeHash("u_fwwebexexample_071.browse.sc5")
+    oAssert:AssertTrue(Len(cHash) >= 32, "ComputeHash deve gerar digest deterministico >= 32 chars")
+    jCoords := oStore:BuildProfileCoords("u_fwwebexexample_071.browse.sc5")
+    oAssert:AssertTrue(Len(jCoords["prog"]) == 10 .and. Left(jCoords["prog"],3) == "FWX", "FWProfile P_PROG deve ter exatamente 10 chars com prefixo FWX")
+    oAssert:AssertTrue(Len(jCoords["task"]) == 10 .and. Len(jCoords["type"]) == 10, "FWProfile P_TASK e P_TYPE devem ter exatamente 10 chars")
+    FreeObj(@jCoords)
+
+    // 3) Separate Chaining: 2 chaves distintas no mesmo bucket jamais colidem
+    jE1["state"] := JSONObject():New()
+    jE1["state"]["density"] := "compact"
+    jE2["state"] := JSONObject():New()
+    jE2["state"]["density"] := "comfortable"
+    jBucket := oStore:BucketPut(nil,"rotina_a.browse.sc5",jE1)
+    jBucket := oStore:BucketPut(jBucket,"rotina_b.browse.sc5",jE2)
+    jRead1  := oStore:BucketGet(jBucket,"rotina_a.browse.sc5")
+    jRead2  := oStore:BucketGet(jBucket,"rotina_b.browse.sc5")
+    oAssert:AssertTrue(ValType(jRead1) == "J" .and. jRead1["state"]["density"] == "compact", "Chaining deve ler chave A sem interferencia")
+    oAssert:AssertTrue(ValType(jRead2) == "J" .and. jRead2["state"]["density"] == "comfortable", "Chaining deve ler chave B no mesmo bucket sem colisao")
+    oAssert:AssertTrue(oStore:BucketDel(jBucket,"rotina_a.browse.sc5") .and. ValType(oStore:BucketGet(jBucket,"rotina_b.browse.sc5")) == "J", "Delete de A deve preservar B intacta no mesmo bucket")
+    FreeObj(@jBucket)
+
+    // 4) Persistencia real FILE + Cascata USER -> GLOBAL + ListKeys + HandleRequest
+    jGlobal["density"] := "normal"
+    jGlobal["striped"] := .T.
+    jRes := oStore:Save("u_ex071.browse.sc5",jGlobal,"GLOBAL")
+    oAssert:AssertTrue(jRes["ok"], "WebExStateStore Save GLOBAL deve retornar ok=.T.")
+    FreeObj(@jRes)
+
+    jUser["density"] := "compact"
+    jUser["striped"] := .F.
+    jRes := oStore:Save("u_ex071.browse.sc5",jUser,"USER")
+    oAssert:AssertTrue(jRes["ok"], "WebExStateStore Save USER deve retornar ok=.T.")
+    FreeObj(@jRes)
+
+    jRes := oStore:Resolve("u_ex071.browse.sc5")
+    oAssert:AssertTrue(jRes["found"] .and. jRes["scope"] == "USER" .and. jRes["state"]["density"] == "compact", "Resolve deve priorizar escopo USER")
+    FreeObj(@jRes)
+
+    aKeys := oStore:ListKeys("u_ex071","USER")
+    oAssert:AssertTrue(Len(aKeys) >= 1, "ListKeys deve retornar a chave logica completa salva no bucket")
+
+    jRes := oStore:Delete("u_ex071.browse.sc5","USER")
+    oAssert:AssertTrue(jRes["deleted"], "Delete USER deve remover o estado")
+    FreeObj(@jRes)
+
+    jRes := oStore:Resolve("u_ex071.browse.sc5")
+    oAssert:AssertTrue(jRes["found"] .and. jRes["scope"] == "GLOBAL" .and. jRes["state"]["density"] == "normal", "Resolve deve cair em cascata para GLOBAL apos Delete USER")
+    FreeObj(@jRes)
+
+    jReq["op"]  := "RESOLVE"
+    jReq["key"] := "u_ex071.browse.sc5"
+    jRes := oStore:HandleRequest(jReq)
+    oAssert:AssertTrue(jRes["ok"] .and. jRes["found"] .and. jRes["scope"] == "GLOBAL", "HandleRequest RESOLVE deve retornar estado GLOBAL")
+    FreeObj(@jRes)
+
+    jRes := oStore:Delete("u_ex071.browse.sc5","GLOBAL")
+    oAssert:AssertTrue(jRes["deleted"], "Delete GLOBAL deve limpar o arquivo de teste")
+    FreeObj(@jRes)
+    FreeObj(@jE1)
+    FreeObj(@jE2)
+    FreeObj(@jReq)
+    FreeObj(@jUser)
+    FreeObj(@jGlobal)
+    oCtrl:Clean()
+    FreeObj(@oCtrl)
+    FreeObj(@oStore)
+return("")

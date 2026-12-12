@@ -14,6 +14,7 @@ Released to Public Domain.
 namespace FWWebEx
 
 #include "fw.webex.browse.th"
+#include "fw.webex.object.context.th"
 
 static __jBrowseRegistry := JSONObject():New() as json
 
@@ -27,6 +28,9 @@ class WebExBrowseDispatcher
     static method Callback(oTWebChannel as object,cCodeType as character,cCodeContent as character) as logical
     static method BindChannel(oTWebChannel as object) as codeblock
     static method LogError(cContext as character,oError as object) as logical
+    static method RegisterCustomRoute(cEvent as character,xHandler as variant,cReplyEvent as character,cTargetId as character) as logical
+    static method UnregisterCustomRoute(cEvent as character,cTargetId as character) as logical
+    static method SetCustomFallback(bFallback as codeblock) as logical
 
 endclass
 
@@ -141,9 +145,23 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
             cReplyEvent := FWWEBEX_RICHEDITOR_EVT_ACTION_RESULT
         case (cEvent == FWWEBEX_NOTIFY_EVT_ACTION)
             cReplyEvent := FWWEBEX_NOTIFY_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_GROUPGRID_EVT_ACTION)
+            cReplyEvent := FWWEBEX_GROUPGRID_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_DASHBOARD_EVT_ACTION)
+            cReplyEvent := FWWEBEX_DASHBOARD_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_STATE_EVT_ACTION)
+            cReplyEvent := FWWEBEX_STATE_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_IMPORT_EVT_ACTION)
+            cReplyEvent := FWWEBEX_IMPORT_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_CONVERTER_EVT_ACTION)
+            cReplyEvent := FWWEBEX_CONVERTER_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_DATASTUDIO_EVT_ACTION)
+            cReplyEvent := FWWEBEX_DATASTUDIO_EVT_ACTION_RESULT
+        case (cEvent == FWWEBEX_DBSTUDIO_EVT_ACTION)
+            cReplyEvent := FWWEBEX_DBSTUDIO_EVT_ACTION_RESULT
         otherwise
             FreeObj(@jRequest)
-            return(.F.)
+            return(WebExCustomDispatcher():Dispatch(oTWebChannel,cCodeType,cCodeContent))
     end case
 
     lHandled := .T.
@@ -166,6 +184,10 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
             oBrowse := WebExBrowseDispatcher():Get(cBrowseID)
             if (cEvent == FWWEBEX_FORMVIEW_EVT_HELP)
                 jResponse := WebExFormView():BuildFieldHelp(jRequest,oBrowse)
+            elseif (cEvent == FWWEBEX_STATE_EVT_ACTION)
+                WITH OBJECT WebExStateStore():New()
+                    jResponse := .:self:HandleRequest(jRequest)
+                END OBJECT .:self FREE
             elseif (ValType(oBrowse) != "O")
                 jResponse := JSONObject():New()
                 jResponse["ok"]    := .F.
@@ -226,6 +248,18 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
                         jResponse := oBrowse:HandleRichEditorRequest(jRequest)
                     case (cEvent == FWWEBEX_NOTIFY_EVT_ACTION)
                         jResponse := oBrowse:HandleNotificationRequest(jRequest)
+                    case (cEvent == FWWEBEX_GROUPGRID_EVT_ACTION)
+                        jResponse := oBrowse:HandleGroupGridRequest(jRequest)
+                    case (cEvent == FWWEBEX_DASHBOARD_EVT_ACTION)
+                        jResponse := oBrowse:HandleDashboardRequest(jRequest)
+                    case (cEvent == FWWEBEX_IMPORT_EVT_ACTION)
+                        jResponse := oBrowse:HandleImportRequest(jRequest)
+                    case (cEvent == FWWEBEX_CONVERTER_EVT_ACTION)
+                        jResponse := oBrowse:HandleConverterRequest(jRequest)
+                    case (cEvent == FWWEBEX_DATASTUDIO_EVT_ACTION)
+                        jResponse := oBrowse:HandleStudioRequest(jRequest)
+                    case (cEvent == FWWEBEX_DBSTUDIO_EVT_ACTION)
+                        jResponse := oBrowse:HandleDBStudioRequest(jRequest)
                 end case
             endif
         endif
@@ -282,3 +316,19 @@ static method LogError(cContext,oError) class WebExBrowseDispatcher
 
     ConOut(cOut)
 return(.T.)
+
+static method RegisterCustomRoute(cEvent,xHandler,cReplyEvent,cTargetId) class WebExBrowseDispatcher
+    paramtype 1 var cEvent      as character
+    paramtype 2 var xHandler    as block,character,object
+    paramtype 3 var cReplyEvent as character optional default ""
+    paramtype 4 var cTargetId   as character optional default ""
+return(WebExCustomDispatcher():RegisterRoute(cEvent,xHandler,cReplyEvent,cTargetId))
+
+static method UnregisterCustomRoute(cEvent,cTargetId) class WebExBrowseDispatcher
+    paramtype 1 var cEvent    as character
+    paramtype 2 var cTargetId as character optional default ""
+return(WebExCustomDispatcher():UnregisterRoute(cEvent,cTargetId))
+
+static method SetCustomFallback(bFallback) class WebExBrowseDispatcher
+    paramtype 1 var bFallback as block optional
+return(WebExCustomDispatcher():SetFallbackHandler(bFallback))

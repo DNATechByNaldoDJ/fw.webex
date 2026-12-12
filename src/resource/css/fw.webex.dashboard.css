@@ -1,0 +1,111 @@
+/*
+ * FWWebEx :: WebExDashboard Stylesheet (Fase 16)
+ * Compilar no RPO como resource: fw.webex.dashboard.css
+ * Released to Public Domain.
+ */
+.fwwebex-dashboard { background: var(--bs-body-bg); color: var(--bs-body-color); border: 1px solid var(--bs-border-color); border-radius: .85rem; overflow: hidden; }
+.fwwebex-dash-hdr { background: linear-gradient(180deg, var(--bs-tertiary-bg) 0%, var(--bs-body-bg) 100%); border-bottom: 1px solid var(--bs-border-color); padding: 1rem 1.25rem; }
+.fwwebex-dash-hdr .badge { display: inline-flex; align-items: center; gap: .4rem; height: 31px; padding: 0 .75rem; background: var(--bs-body-bg) !important; color: var(--bs-secondary-color) !important; border: 1px solid var(--bs-border-color); border-radius: .375rem; font-size: .78rem; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.fwwebex-dash-hdr .badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--bs-primary); opacity: .85; flex-shrink: 0; }
+.fwwebex-dash-filters { background: var(--bs-body-bg); border-bottom: 1px solid var(--bs-border-color); padding: .7rem 1.25rem; display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.fwwebex-dash-filters .form-select, .fwwebex-dash-filters .form-control { width: auto !important; min-width: 155px; max-width: 260px; border-radius: .5rem; font-size: .82rem; }
+.fwwebex-dash-filters .form-control { min-width: 220px; }
+.fwwebex-dash-activebar { padding: .5rem 1.25rem; background: rgba(var(--bs-primary-rgb, 13, 110, 253), .09); border-bottom: 1px solid var(--bs-border-color); display: none; flex-wrap: wrap; align-items: center; gap: .45rem; font-size: .8rem; }
+.fwwebex-dash-activebar.has-filters { display: flex; }
+.fwwebex-dash-chip { display: inline-flex; align-items: center; gap: .35rem; background: var(--bs-primary); color: #fff; padding: .2rem .6rem; border-radius: 999px; font-size: .75rem; font-weight: 600; }
+.fwwebex-dash-chip button { background: none; border: 0; color: inherit; padding: 0; line-height: 1; font-size: .9rem; cursor: pointer; opacity: .8; }
+.fwwebex-dash-chip button:hover { opacity: 1; }
+.fwwebex-dash-grid { padding: 1.1rem 1.25rem 1.35rem; background: var(--bs-body-bg); }
+.fwwebex-dash-widget { position: relative; background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color); border-radius: .75rem; height: 100%; display: flex; flex-direction: column; overflow: hidden; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.fwwebex-dash-widget:hover { border-color: rgba(var(--bs-primary-rgb, 13, 110, 253), .45); box-shadow: 0 6px 20px rgba(0, 0, 0, .14); }
+.fwwebex-dash-widget.is-dragging { opacity: .45; border-style: dashed; }
+.fwwebex-dash-widget.drag-over { border-color: var(--bs-primary); box-shadow: 0 0 0 2px rgba(var(--bs-primary-rgb, 13, 110, 253), .3); }
+.fwwebex-dash-kpi-accent { height: 3px; width: 100%; flex-shrink: 0; }
+.fwwebex-dash-w-hdr { padding: .65rem .95rem; border-bottom: 1px solid var(--bs-border-color); display: flex; justify-content: space-between; align-items: center; gap: .5rem; min-height: 40px; }
+.fwwebex-dash-w-title { font-size: .82rem; font-weight: 600; letter-spacing: .01em; color: var(--bs-body-color); display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.fwwebex-dash-w-title-kpi { text-transform: uppercase; font-size: .72rem; letter-spacing: .05em; color: var(--bs-secondary-color); }
+.fwwebex-dash-drag { cursor: grab; opacity: .35; font-size: .8rem; user-select: none; letter-spacing: -1px; }
+.fwwebex-dash-widget:hover .fwwebex-dash-drag { opacity: .8; }
+.fwwebex-dash-w-tools { display: inline-flex; align-items: center; gap: .2rem; opacity: .32; transition: opacity .15s; flex-shrink: 0; }
+.fwwebex-dash-widget:hover .fwwebex-dash-w-tools, .fwwebex-dash-w-tools:focus-within { opacity: 1; }
+.fwwebex-dash-w-btn { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid transparent; color: var(--bs-secondary-color); border-radius: .35rem; padding: 0; font-size: .78rem; line-height: 1; cursor: pointer; transition: background .12s, color .12s, border-color .12s; }
+.fwwebex-dash-w-btn:hover { background: var(--bs-body-bg); border-color: var(--bs-border-color); color: var(--bs-body-color); }
+.fwwebex-dash-w-pillbtn { background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); color: var(--bs-body-color); border-radius: .4rem; padding: .15rem .5rem; font-size: .72rem; font-weight: 500; cursor: pointer; line-height: 1.3; }
+.fwwebex-dash-w-pillbtn:hover { border-color: var(--bs-primary); color: var(--bs-primary); }
+.fwwebex-dash-w-pillbtn.active { background: var(--bs-primary); border-color: var(--bs-primary); color: #fff; }
+.fwwebex-dash-w-body { padding: .9rem 1rem; flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.fwwebex-dash-kpi-val { font-size: 1.62rem; font-weight: 700; line-height: 1.2; letter-spacing: -.015em; font-variant-numeric: tabular-nums; }
+.fwwebex-dash-kpi-sub { font-size: .76rem; color: var(--bs-secondary-color); margin-top: .3rem; }
+.fwwebex-dash-svg { width: 100%; height: auto; max-height: 250px; display: block; overflow: visible; }
+.fwwebex-dash-bar-item { cursor: pointer; transition: opacity .15s; }
+.fwwebex-dash-bar-item:hover { opacity: .86; }
+.fwwebex-dash-bar-item.is-dimmed { opacity: .28; }
+.fwwebex-dash-bar-item.is-selected { filter: drop-shadow(0 0 5px rgba(var(--bs-primary-rgb, 13, 110, 253), .65)); }
+.fwwebex-dash-donut-wrap { display: flex; align-items: center; justify-content: center; gap: 1rem; flex-wrap: wrap; }
+.fwwebex-dash-legend { display: flex; flex-direction: column; gap: .38rem; font-size: .78rem; min-width: 145px; flex: 1; }
+.fwwebex-dash-leg-item { display: flex; align-items: center; justify-content: space-between; gap: .5rem; cursor: pointer; padding: .22rem .45rem; border-radius: .4rem; transition: background .15s, opacity .15s; }
+.fwwebex-dash-leg-item:hover { background: var(--bs-body-bg); }
+.fwwebex-dash-leg-item.is-dimmed { opacity: .38; }
+.fwwebex-dash-leg-left { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; }
+.fwwebex-dash-leg-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.fwwebex-dash-tbl { width: 100%; font-size: .82rem; border-collapse: collapse; border: 1px solid var(--bs-border-color); }
+.fwwebex-dash-tbl th { font-weight: 600; font-size: .74rem; text-transform: uppercase; letter-spacing: .04em; color: var(--bs-secondary-color); border-bottom: 1px solid var(--bs-border-color); border-right: 1px solid var(--bs-border-color); padding: .5rem .65rem; white-space: nowrap; cursor: pointer; user-select: none; background: var(--bs-body-bg); }
+.fwwebex-dash-tbl td { border-bottom: 1px solid var(--bs-border-color); border-right: 1px solid var(--bs-border-color); padding: .48rem .65rem; vertical-align: middle; }
+.fwwebex-dash-tbl th:last-child, .fwwebex-dash-tbl td:last-child { border-right: 0; }
+.fwwebex-dash-tbl tbody tr.fwwebex-dash-row-selected { background: rgba(var(--bs-primary-rgb, 13, 110, 253), .12) !important; }
+.fwwebex-dash-tbl td.fwwebex-dash-cell-selected { outline: 2px solid var(--bs-primary, #0d6efd); outline-offset: -2px; background: rgba(var(--bs-primary-rgb, 13, 110, 253), .22) !important; }
+.fwwebex-dash-tbl tbody tr { cursor: pointer; transition: background .12s; }
+.fwwebex-dash-tbl tbody tr:nth-child(even) { background: rgba(128, 128, 128, .04); }
+.fwwebex-dash-tbl tbody tr:hover { background: rgba(var(--bs-primary-rgb, 13, 110, 253), .1); }
+.fwwebex-dash-tbl tfoot td { font-weight: 700; border-top: 2px solid var(--bs-border-color); padding: .55rem .65rem; background: var(--bs-body-bg); font-variant-numeric: tabular-nums; }
+.fwwebex-dash-tree { display: flex; flex-direction: column; gap: .35rem; }
+.fwwebex-dash-tree-node { border: 1px solid var(--bs-border-color); border-radius: .55rem; background: var(--bs-body-bg); overflow: hidden; }
+.fwwebex-dash-tree-node.depth-1 { border-color: rgba(var(--bs-border-color-rgb, 128, 128, 128), .25); background: var(--bs-tertiary-bg); margin: .25rem .6rem .35rem 1.4rem; }
+.fwwebex-dash-tree-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .55rem .8rem; cursor: pointer; user-select: none; transition: background .12s; }
+.fwwebex-dash-tree-row:hover { background: rgba(var(--bs-primary-rgb, 13, 110, 253), .08); }
+.fwwebex-dash-tree-left { display: flex; align-items: center; gap: .5rem; min-width: 0; flex: 1; }
+.fwwebex-dash-tree-chev { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; font-size: .72rem; color: var(--bs-secondary-color); transition: transform .15s; flex-shrink: 0; }
+.fwwebex-dash-tree-chev.open { transform: rotate(90deg); color: var(--bs-primary); }
+.fwwebex-dash-tree-label { font-weight: 600; font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fwwebex-dash-tree-right { display: flex; align-items: center; gap: .85rem; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.fwwebex-dash-tree-bar { width: 72px; height: 6px; border-radius: 999px; background: rgba(128, 128, 128, .2); overflow: hidden; }
+.fwwebex-dash-tree-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--bs-primary); }
+.fwwebex-dash-tree-val { font-weight: 700; font-size: .84rem; min-width: 122px; text-align: right; font-variant-numeric: tabular-nums; }
+.fwwebex-dash-tree-children { border-top: 1px solid var(--bs-border-color); padding: .35rem .5rem .45rem; }
+.fwwebex-dash-tree-leaf { display: flex; align-items: center; justify-content: space-between; gap: 0; padding: .36rem .7rem .36rem 1.4rem; border-bottom: 1px solid rgba(148, 163, 184, 0.18); font-size: .8rem; cursor: pointer; transition: background .12s; }
+.fwwebex-dash-tree-leaf:last-child { border-bottom: 0; }
+.fwwebex-dash-tree-leaf:nth-child(even) { background: rgba(148, 163, 184, 0.045); }
+.fwwebex-dash-tree-leaf:hover { background: rgba(var(--bs-primary-rgb, 13, 110, 253), .12); }
+.fwwebex-dash-tree-leaf-meta { display: flex; align-items: center; min-width: 0; flex: 1; }
+.fwwebex-dash-tree-leaf-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .76rem; color: var(--bs-primary); font-weight: 600; flex-shrink: 0; min-width: 72px; padding: .08rem .55rem .08rem .2rem; border-right: 1px solid rgba(148, 163, 184, 0.22); }
+.fwwebex-dash-tree-leaf-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--bs-body-color); padding: .08rem .65rem; flex: 1; min-width: 0; }
+.fwwebex-dash-tree-leaf .fwwebex-dash-tree-right { gap: 0; }
+.fwwebex-dash-tree-leaf .fwwebex-dash-tree-right > * { padding: .08rem .65rem; border-left: 1px solid rgba(148, 163, 184, 0.22); }
+.fwwebex-dash-tree-row.fwwebex-dash-tree-item-selected, .fwwebex-dash-tree-leaf.fwwebex-dash-tree-item-selected { background: rgba(var(--bs-primary-rgb, 13, 110, 253), .15) !important; }
+[data-dash-tree-cell].fwwebex-dash-tree-cell-selected { outline: 2px solid var(--bs-primary, #0d6efd); outline-offset: -1px; border-radius: 4px; background: rgba(var(--bs-primary-rgb, 13, 110, 253), .24) !important; }
+.fwwebex-dash-tree-summary { display: flex; justify-content: space-between; align-items: center; padding: .55rem .85rem; margin-top: .4rem; border-radius: .5rem; background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); font-size: .83rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fwwebex-dash-pill { display: inline-block; padding: .14rem .5rem; border-radius: 999px; font-size: .71rem; font-weight: 600; }
+.fwwebex-dash-pill.ok { background: rgba(16, 185, 129, .18); color: #34d399; }
+.fwwebex-dash-pill.warn { background: rgba(245, 158, 11, .18); color: #fbbf24; }
+.fwwebex-dash-pill.info { background: rgba(59, 130, 246, .18); color: #60a5fa; }
+.fwwebex-dash-modal .btn-close { font-size: 0.65rem; width: 0.65rem; height: 0.65rem; padding: 0.25rem; opacity: 0.65; }
+.fwwebex-dash-modal .btn-close:hover { opacity: 1; }
+.fwwebex-dash-tree-row .text-body-secondary.small { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+.fwwebex-dash-tree-leaf .fwwebex-dash-pill { min-width: 84px; text-align: center; }
+.fwwebex-dash-tree-leaf .text-body-secondary.small { min-width: 108px; text-align: right; font-variant-numeric: tabular-nums; }
+.fwwebex-dash-carousel-overlay { position: fixed; inset: 0; z-index: 2160; background: rgba(10, 14, 22, .94); backdrop-filter: blur(8px); display: flex; flex-direction: column; color: #f1f5f9; }
+.fwwebex-dash-carousel-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem 1.5rem; border-bottom: 1px solid rgba(255, 255, 255, .1); background: rgba(15, 23, 42, .85); }
+.fwwebex-dash-carousel-stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 1.5rem 4.25rem; position: relative; overflow: auto; }
+.fwwebex-dash-carousel-slide { width: 100%; max-width: 1180px; background: var(--bs-body-bg); color: var(--bs-body-color); border: 1px solid var(--bs-border-color); border-radius: 1rem; padding: 1.75rem 2rem; box-shadow: 0 24px 60px rgba(0, 0, 0, .45); }
+.fwwebex-dash-carousel-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .2); background: rgba(30, 41, 59, .85); color: #fff; font-size: 1.2rem; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background .15s, transform .15s; }
+.fwwebex-dash-carousel-nav:hover { background: var(--bs-primary); border-color: var(--bs-primary); }
+.fwwebex-dash-carousel-nav.prev { left: 1rem; }
+.fwwebex-dash-carousel-nav.next { right: 1rem; }
+.fwwebex-dash-carousel-foot { display: flex; align-items: center; justify-content: center; gap: .5rem; padding: .85rem 1.5rem; border-top: 1px solid rgba(255, 255, 255, .08); }
+.fwwebex-dash-carousel-dot { width: 10px; height: 10px; border-radius: 999px; border: 0; background: rgba(255, 255, 255, .28); cursor: pointer; padding: 0; transition: width .18s, background .18s; }
+.fwwebex-dash-carousel-dot.active { width: 28px; background: var(--bs-primary); }
+.fwwebex-dash-carousel-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; margin-top: 1.25rem; }
+.fwwebex-dash-carousel-kpi { background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color); border-radius: .75rem; overflow: hidden; }
+.fwwebex-dash-carousel-kpi-body { padding: 1.1rem 1.25rem; }
+.fwwebex-dash-carousel-split { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(260px, 1fr); gap: 1.5rem; align-items: center; margin-top: 1rem; }
+@media (max-width: 900px) { .fwwebex-dash-carousel-split { grid-template-columns: 1fr; } .fwwebex-dash-carousel-stage { padding: 1rem; } }

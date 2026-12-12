@@ -1,0 +1,138 @@
+.fwwebex-fb-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.72);
+    z-index: 2060;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+.fwwebex-fb-modal {
+    width: min(920px, 94vw);
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--bs-body-bg, #0f172a);
+    color: var(--bs-body-color, #e2e8f0);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+}
+.fwwebex-fb-modal.fwwebex-fb-modal-max {
+    width: 96vw;
+    height: 92vh;
+    max-height: 92vh;
+}
+.fwwebex-fb-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.95));
+    cursor: move;
+    user-select: none;
+}
+.fwwebex-fb-modal.fwwebex-fb-modal-max .fwwebex-fb-header {
+    cursor: default;
+}
+.fwwebex-fb-body {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    overflow: hidden;
+}
+.fwwebex-fb-split {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 10px;
+    min-height: 300px;
+    overflow: hidden;
+}
+@media (max-width: 767.98px) {
+    .fwwebex-fb-split {
+        grid-template-columns: 1fr;
+    }
+}
+.fwwebex-fb-pane {
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.28));
+    border-radius: 8px;
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.65));
+    overflow: auto;
+    min-height: 240px;
+    max-height: 55vh;
+}
+.fwwebex-fb-modal.fwwebex-fb-modal-max .fwwebex-fb-pane {
+    max-height: none;
+}
+.fwwebex-fb-dir-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    background: transparent;
+    color: inherit;
+    padding: 6px 10px;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+.fwwebex-fb-dir-item:hover {
+    background: rgba(59, 130, 246, 0.14);
+}
+.fwwebex-fb-dir-item.active {
+    background: rgba(59, 130, 246, 0.24);
+    font-weight: 600;
+}
+.fwwebex-fb-file-row {
+    cursor: pointer;
+}
+.fwwebex-fb-file-row.active td {
+    background: rgba(59, 130, 246, 0.24) !important;
+}
+.fwwebex-fb-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.95));
+}
+
+.fwwebex-fb-header .fwwebex-modal-expand-btn {
+    width: 1.5rem;
+    height: 1.5rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 !important;
+    color: var(--totvs-text, var(--bs-body-color, inherit)) !important;
+    opacity: 0.7;
+    text-decoration: none !important;
+    line-height: 1;
+    font-size: 0.85rem;
+}
+.fwwebex-fb-header .btn-close {
+    width: 0.65rem;
+    height: 0.65rem;
+    padding: 0.42rem;
+    background-size: 0.65rem 0.65rem;
+    opacity: 0.65;
+    margin: 0;
+}
+.fwwebex-fb-header .fwwebex-modal-expand-btn:hover,
+.fwwebex-fb-header .btn-close:hover {
+    opacity: 1;
+}

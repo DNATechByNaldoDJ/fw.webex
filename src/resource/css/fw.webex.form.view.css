@@ -1,0 +1,328 @@
+/*
+ * FWWebEx :: WebExFormView Stylesheet (Fase 17)
+ * Compilar no RPO como resource: fw.webex.form.view.css
+ * Released to Public Domain.
+ */
+:root {
+            --fwwebex-browse-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
+            --fwwebex-browse-text: var(--totvs-text, var(--bs-body-color, inherit));
+            --fwwebex-fv-main-hdr-bg: linear-gradient(90deg, rgba(14, 165, 233, 0.12) 0%, rgba(14, 165, 233, 0.02) 100%);
+            --fwwebex-fv-main-hdr-border: #bae6fd;
+            --fwwebex-fv-main-title: #0369a1;
+            --fwwebex-fv-group-bg: #f8fafc;
+            --fwwebex-fv-group-border: #bae6fd;
+            --fwwebex-fv-group-hdr-bg: #e0f2fe;
+            --fwwebex-fv-group-hdr-accent: #0284c7;
+            --fwwebex-fv-group-hdr-border: #bae6fd;
+            --fwwebex-fv-group-hdr-color: #0369a1;
+            --fwwebex-fv-grid-bg: #f8fafc;
+            --fwwebex-fv-grid-border: #a7f3d0;
+            --fwwebex-fv-grid-hdr-bg: #d1fae5;
+            --fwwebex-fv-grid-hdr-accent: #059669;
+            --fwwebex-fv-grid-hdr-border: #a7f3d0;
+            --fwwebex-fv-grid-hdr-color: #047857;
+            --fwwebex-fv-label-color: #334155;
+            --fwwebex-fv-req-color: #dc2626;
+            --fwwebex-fv-overflow-bg: #ffffff;
+            --fwwebex-fv-overflow-border: #cbd5e1;
+            --fwwebex-fv-overflow-shadow: 0 8px 22px rgba(15, 23, 42, 0.14);
+            --fwwebex-fv-scroll-track: #e2e8f0;
+            --fwwebex-fv-scroll-thumb: #94a3b8;
+        }
+        [data-bs-theme="dark"] {
+            --fwwebex-fv-main-hdr-bg: linear-gradient(90deg, rgba(14, 165, 233, 0.14) 0%, rgba(14, 165, 233, 0.03) 100%);
+            --fwwebex-fv-main-hdr-border: rgba(56, 189, 248, 0.35);
+            --fwwebex-fv-main-title: #38bdf8;
+            --fwwebex-fv-group-bg: rgba(15, 23, 42, 0.22);
+            --fwwebex-fv-group-border: rgba(56, 189, 248, 0.28);
+            --fwwebex-fv-group-hdr-bg: rgba(14, 165, 233, 0.14);
+            --fwwebex-fv-group-hdr-accent: #38bdf8;
+            --fwwebex-fv-group-hdr-border: rgba(56, 189, 248, 0.25);
+            --fwwebex-fv-group-hdr-color: #7dd3fc;
+            --fwwebex-fv-grid-bg: rgba(6, 78, 59, 0.08);
+            --fwwebex-fv-grid-border: rgba(16, 185, 129, 0.32);
+            --fwwebex-fv-grid-hdr-bg: rgba(16, 185, 129, 0.15);
+            --fwwebex-fv-grid-hdr-accent: #10b981;
+            --fwwebex-fv-grid-hdr-border: rgba(16, 185, 129, 0.28);
+            --fwwebex-fv-grid-hdr-color: #6ee7b7;
+            --fwwebex-fv-label-color: rgba(226, 232, 240, 0.82);
+            --fwwebex-fv-req-color: #f87171;
+            --fwwebex-fv-overflow-bg: #161b22;
+            --fwwebex-fv-overflow-border: #30363d;
+            --fwwebex-fv-overflow-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+            --fwwebex-fv-scroll-track: #0f172a;
+            --fwwebex-fv-scroll-thumb: #475569;
+        }
+        .modal-header.fwwebex-fv-has-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            row-gap: 6px;
+            column-gap: 10px;
+        }
+        .modal-header.fwwebex-fv-has-actions .modal-title {
+            margin-right: auto;
+            min-width: 0;
+        }
+        .fwwebex-fv-header-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 6px;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: 0 !important;
+            max-width: 100%;
+        }
+        .fwwebex-fv-header-actions .btn {
+            padding: 0.2rem 0.55rem;
+            font-size: 0.8rem;
+            white-space: nowrap;
+        }
+        .fwwebex-fv-overflow-wrap {
+            position: relative;
+            display: inline-flex;
+        }
+        .fwwebex-fv-overflow-menu {
+            position: absolute;
+            top: calc(100% + 4px);
+            right: 0;
+            z-index: 2190;
+            min-width: 190px;
+            padding: 6px;
+            border-radius: 6px;
+            background: var(--fwwebex-fv-overflow-bg);
+            border: 1px solid var(--fwwebex-fv-overflow-border);
+            box-shadow: var(--fwwebex-fv-overflow-shadow);
+            display: none;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .fwwebex-fv-overflow-menu.show {
+            display: flex;
+        }
+        .fwwebex-fv-overflow-menu .btn {
+            width: 100%;
+            text-align: left;
+        }
+        .fwwebex-formview,
+        .fwwebex-formview h1, .fwwebex-formview h2, .fwwebex-formview h3,
+        .fwwebex-formview h4, .fwwebex-formview h5, .fwwebex-formview h6,
+        .fwwebex-formview .card-header,
+        .fwwebex-formview .form-label,
+        .fwwebex-formview .fwwebex-fv-tabs .nav-link {
+            color: var(--fwwebex-browse-text) !important;
+        }
+        .fwwebex-formview .fwwebex-fv-tabs .nav-link.active {
+            border-top: 3px solid var(--fwwebex-browse-accent) !important;
+            color: var(--fwwebex-browse-accent) !important;
+            font-weight: 600;
+        }
+        .fwwebex-f1-popover {
+            position: fixed;
+            z-index: 2150;
+            width: 360px;
+            max-width: 92vw;
+            background: #23272e;
+            color: #e6edf3;
+            border: 1px solid #f59e0b;
+            border-radius: 6px;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+            font-size: 0.82rem;
+            line-height: 1.4;
+            overflow: hidden;
+        }
+        .fwwebex-f1-hdr {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 10px;
+            background: #2d333b;
+            border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+        }
+        .fwwebex-f1-field {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-weight: 700;
+            color: #fbbf24;
+            font-size: 0.82rem;
+        }
+        .fwwebex-f1-sec-lbl {
+            padding: 5px 10px 3px 10px;
+            font-weight: 600;
+            color: #93c5fd;
+            font-size: 0.78rem;
+            background: #23272e;
+        }
+        .fwwebex-f1-body {
+            padding: 8px 10px 10px 10px;
+            background: #161b22;
+            color: #e6edf3;
+            max-height: 240px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .fwwebex-f1-meta-line {
+            margin-bottom: 6px;
+            font-weight: 600;
+            color: #f8fafc;
+        }
+        .fwwebex-f1-expr {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 0.78rem;
+            color: #93c5fd;
+            background: rgba(59, 130, 246, 0.1);
+            padding: 4px 6px;
+            border-radius: 4px;
+            margin-bottom: 6px;
+        }
+        .fwwebex-f1-desc {
+            color: #cbd5e1;
+            font-size: 0.8rem;
+        }
+        .fwwebex-formview .fwwebex-fv-btn-primary,
+        .fwwebex-fv-header-actions .fwwebex-fv-btn-primary,
+        .fwwebex-fv-btn-primary {
+            background-color: var(--fwwebex-browse-accent) !important;
+            border-color: var(--fwwebex-browse-accent) !important;
+            color: #ffffff !important;
+            font-weight: 600;
+        }
+        .fwwebex-formview .fwwebex-fv-btn-primary:hover,
+        .fwwebex-fv-header-actions .fwwebex-fv-btn-primary:hover,
+        .fwwebex-fv-btn-primary:hover {
+            filter: brightness(0.92);
+        }
+        .fwwebex-formview .form-control:focus,
+        .fwwebex-formview .form-select:focus {
+            border-color: var(--fwwebex-browse-accent) !important;
+            box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--fwwebex-browse-accent) 25%, transparent) !important;
+        }
+        .fwwebex-formview .fwwebex-fv-badge {
+            font-size: 0.78rem;
+            font-weight: 600;
+            padding: 0.35em 0.8em;
+            border-radius: 999px;
+            letter-spacing: 0.02em;
+            background-color: color-mix(in srgb, var(--fwwebex-browse-accent) 16%, transparent);
+            color: var(--fwwebex-browse-accent);
+            border: 1px solid color-mix(in srgb, var(--fwwebex-browse-accent) 45%, transparent);
+        }
+        .fwwebex-formview .fwwebex-fv-badge.fwwebex-fv-badge--view {
+            background-color: rgba(108, 117, 125, 0.16) !important;
+            color: var(--bs-secondary-color, #adb5bd) !important;
+            border: 1px solid rgba(108, 117, 125, 0.42) !important;
+        }
+        .fwwebex-formview .fwwebex-fv-badge.fwwebex-fv-badge--insert {
+            background-color: rgba(25, 135, 84, 0.14) !important;
+            color: #146c43 !important;
+            border: 1px solid rgba(25, 135, 84, 0.42) !important;
+        }
+        .fwwebex-formview .fwwebex-fv-badge.fwwebex-fv-badge--update {
+            background-color: rgba(13, 110, 253, 0.14) !important;
+            color: #0a58ca !important;
+            border: 1px solid rgba(13, 110, 253, 0.42) !important;
+        }
+        .fwwebex-formview .fwwebex-fv-badge.fwwebex-fv-badge--delete {
+            background-color: rgba(220, 53, 69, 0.14) !important;
+            color: #b02a37 !important;
+            border: 1px solid rgba(220, 53, 69, 0.42) !important;
+        }
+        [data-bs-theme="dark"] .fwwebex-formview .fwwebex-fv-badge.fwwebex-fv-badge--insert { color: #34d399 !important; }
+        [data-bs-theme="dark"] .fwwebex-formview .fwwebex-fv-badge.fwwebex-fv-badge--update { color: #60a5fa !important; }
+        [data-bs-theme="dark"] .fwwebex-formview .fwwebex-fv-badge.fwwebex-fv-badge--delete { color: #f87171 !important; }
+        .fwwebex-formview .fwwebex-fv-main-hdr {
+            background: var(--fwwebex-fv-main-hdr-bg) !important;
+            border-bottom: 1px solid var(--fwwebex-fv-main-hdr-border) !important;
+        }
+        .fwwebex-formview .fwwebex-fv-main-title {
+            color: var(--fwwebex-fv-main-title) !important;
+            letter-spacing: 0.01em;
+        }
+        .fwwebex-formview .fwwebex-fv-group-card {
+            border-color: var(--fwwebex-fv-group-border) !important;
+            background-color: var(--fwwebex-fv-group-bg);
+        }
+        .fwwebex-formview .fwwebex-fv-group-hdr {
+            background: var(--fwwebex-fv-group-hdr-bg) !important;
+            border-left: 4px solid var(--fwwebex-fv-group-hdr-accent) !important;
+            border-bottom: 1px solid var(--fwwebex-fv-group-hdr-border) !important;
+            color: var(--fwwebex-fv-group-hdr-color) !important;
+            font-size: 0.82rem !important;
+            letter-spacing: 0.01em;
+        }
+        .fwwebex-formview,
+        .modal-body {
+            scrollbar-width: thin;
+            scrollbar-color: var(--fwwebex-fv-scroll-thumb) var(--fwwebex-fv-scroll-track);
+        }
+        .fwwebex-formview::-webkit-scrollbar,
+        .modal-body::-webkit-scrollbar {
+            height: 7px;
+            width: 7px;
+        }
+        .fwwebex-formview::-webkit-scrollbar-track,
+        .modal-body::-webkit-scrollbar-track {
+            background: var(--fwwebex-fv-scroll-track);
+            border-radius: 4px;
+        }
+        .fwwebex-formview::-webkit-scrollbar-thumb,
+        .modal-body::-webkit-scrollbar-thumb {
+            background: var(--fwwebex-fv-scroll-thumb);
+            border-radius: 4px;
+        }
+        .fwwebex-formview .fwwebex-fv-grid-card {
+            border-color: var(--fwwebex-fv-grid-border) !important;
+            background-color: var(--fwwebex-fv-grid-bg);
+        }
+        .fwwebex-formview .fwwebex-fv-grid-hdr {
+            background: var(--fwwebex-fv-grid-hdr-bg) !important;
+            border-left: 4px solid var(--fwwebex-fv-grid-hdr-accent) !important;
+            border-bottom: 1px solid var(--fwwebex-fv-grid-hdr-border) !important;
+            color: var(--fwwebex-fv-grid-hdr-color) !important;
+            font-size: 0.82rem !important;
+            letter-spacing: 0.01em;
+        }
+        .fwwebex-formview .form-label {
+            color: var(--fwwebex-fv-label-color) !important;
+            font-size: 0.78rem !important;
+        }
+        .fwwebex-formview .fwwebex-fv-req {
+            color: var(--fwwebex-fv-req-color) !important;
+            font-weight: 700;
+            margin-left: 2px;
+        }
+        .fwwebex-formview .form-control[readonly],
+        .fwwebex-formview .form-select:disabled {
+            background-color: rgba(148, 163, 184, 0.14) !important;
+            border-style: dashed;
+            opacity: 0.86;
+        }
+        [data-bs-theme="dark"] .fwwebex-formview .form-control[readonly],
+        [data-bs-theme="dark"] .fwwebex-formview .form-select:disabled {
+            background-color: rgba(148, 163, 184, 0.09) !important;
+            opacity: 0.82;
+        }
+
+        .fwwebex-formview .fwwebex-fv-search-hidden {
+            display: none !important;
+        }
+        .fwwebex-formview .fwwebex-fv-search-wrap {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            min-width: 190px;
+            max-width: 260px;
+        }
+        .fwwebex-formview .fwwebex-fv-search-input {
+            font-size: 0.78rem !important;
+            padding: 2px 8px !important;
+            height: 26px !important;
+        }
+        .fwwebex-formview .fwwebex-fv-search-clear {
+            padding: 0 6px !important;
+            height: 26px !important;
+            line-height: 1 !important;
+        }

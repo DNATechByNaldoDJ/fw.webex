@@ -60,6 +60,9 @@ class WebExParamBox from WebExControl
     protected method __DateToISO(dVal as date) as character
     protected method __ResetDefaults() as logical
 
+
+    public method GetRequiredResources() as array
+
 endclass
 
 method New(cTitle,cMode) class WebExParamBox
@@ -417,262 +420,19 @@ return('<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria
 method __BuildStyles() class WebExParamBox
     local cCSS as character
 
-    beginContent var cCSS
-.fwwebex-pb-card {
-    background: var(--bs-body-bg, #1c1f24);
-    border: 1px solid var(--bs-border-color, #373b3e);
-    border-radius: 0.375rem;
-}
-.fwwebex-pb-header {
-    padding: 0.55rem 0.85rem;
-    border-bottom: 1px solid var(--bs-border-color, #373b3e);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-}
-.fwwebex-pb-body {
-    padding: 0.85rem;
-}
-.fwwebex-pb-footer {
-    padding: 0.55rem 0.85rem;
-    border-top: 1px solid var(--bs-border-color, #373b3e);
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-}
-.fwwebex-pb-range-sep {
-    display: inline-flex;
-    align-items: center;
-    padding: 0 0.35rem;
-    font-size: 0.78rem;
-    color: var(--bs-secondary-color, #adb5bd);
-}
-.fwwebex-pb-radio-group {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-    padding-top: 0.25rem;
-}
-    endContent
+    cCSS := ::GetResourceContent("fw.webex.parambox.css")
+    if (Empty(cCSS))
+        ConOut("[FWWebEx][WARN] WebExParamBox: resource 'fw.webex.parambox.css' nao encontrado no RPO.")
+    endif
 return(cCSS)
 
 method __BuildRuntimeScript() class WebExParamBox
     local cJS as character
 
-    beginContent var cJS
-(function (root) {
-    'use strict';
-    root.FWWebEx = root.FWWebEx || {};
-    if (root.FWWebEx.ParamBox) return;
-
-    const registries = {};
-    let seq = 0;
-
-    function esc(str) {
-        return String(str === null || str === undefined ? '' : str)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
-    }
-
-    function sendAction(pbId, payload) {
-        const reqId = 'pb_' + (++seq) + '_' + Date.now();
-        const body = Object.assign({ id: reqId, targetId: pbId }, payload || {});
-        const bridge = root.FWWebEx && root.FWWebEx.TWebChannel;
-        if (!bridge || typeof bridge.send !== 'function' || typeof bridge.onAdvplToJs !== 'function') {
-            return Promise.reject(new Error('FWWebEx.TWebChannel nao esta disponivel.'));
-        }
-        return new Promise(function (resolve, reject) {
-            let settled = false;
-            let unsubscribe = function () {};
-            const finish = function (err, data) {
-                if (settled) return;
-                settled = true;
-                clearTimeout(timer);
-                unsubscribe();
-                if (err) reject(err); else resolve(data);
-            };
-            unsubscribe = bridge.onAdvplToJs(function (codeType, codeContent) {
-                if (codeType !== 'FWWEBEX_PARAMBOX_ACTION_RESULT') return false;
-                let parsed;
-                try {
-                    parsed = typeof codeContent === 'string' ? JSON.parse(codeContent) : codeContent;
-                } catch (_) {
-                    return false;
-                }
-                if (!parsed || parsed.id !== reqId) return false;
-                finish(null, parsed);
-                return true;
-            });
-            const timer = setTimeout(function () {
-                finish(new Error('Timeout aguardando FWWEBEX_PARAMBOX_ACTION_RESULT'));
-            }, 15000);
-            Promise.resolve(bridge.send('FWWEBEX_PARAMBOX_ACTION', JSON.stringify(body))).catch(function (err) {
-                finish(err);
-            });
-        });
-    }
-
-    function showFeedback(pbId, message, type) {
-        const doc = root.document;
-        if (!doc || !message) return false;
-        const slot = doc.getElementById ? doc.getElementById(pbId + '_feedback') : null;
-        if (!slot) return false;
-        const bsType = (type === 'danger' || type === 'warning' || type === 'success' || type === 'info') ? type : 'info';
-        slot.innerHTML = '<div class="alert alert-' + bsType + ' fade show d-flex align-items-center justify-content-between gap-2 py-1 px-2 mb-2 small" role="alert">'
-            + '<span>' + esc(message) + '</span>'
-            + '<button type="button" class="btn-close flex-shrink-0" style="width:0.65em;height:0.65em;padding:0.25rem;" data-bs-dismiss="alert" aria-label="Fechar"></button></div>';
-        return true;
-    }
-
-    function collectValues(pbId) {
-        const doc = root.document;
-        const values = {};
-        if (!doc) return values;
-        const container = doc.getElementById(pbId + '_fields');
-        if (!container || !container.querySelectorAll) return values;
-        container.querySelectorAll('[data-fwwebex-pb-field]').forEach(function (el) {
-            const key = el.getAttribute('data-fwwebex-pb-field');
-            const ptype = el.getAttribute('data-fwwebex-pb-type') || 'GET';
-            if (ptype === 'CHECK') {
-                values[key] = !!el.checked;
-            } else if (ptype === 'RADIO') {
-                if (el.checked) values[key] = el.value;
-            } else if (ptype === 'NUMBER') {
-                const parsed = parseFloat(el.value);
-                values[key] = isNaN(parsed) ? 0 : parsed;
-            } else {
-                values[key] = el.value;
-            }
-        });
-        return values;
-    }
-
-    function applyValues(pbId, values) {
-        const doc = root.document;
-        if (!doc || !values || typeof values !== 'object') return;
-        const container = doc.getElementById(pbId + '_fields');
-        if (!container || !container.querySelectorAll) return;
-        container.querySelectorAll('[data-fwwebex-pb-field]').forEach(function (el) {
-            const key = el.getAttribute('data-fwwebex-pb-field');
-            const ptype = el.getAttribute('data-fwwebex-pb-type') || 'GET';
-            if (!(key in values)) return;
-            if (ptype === 'CHECK') {
-                el.checked = !!values[key];
-            } else if (ptype === 'RADIO') {
-                el.checked = (String(el.value) === String(values[key]));
-            } else {
-                el.value = values[key] === null || values[key] === undefined ? '' : String(values[key]);
-            }
-        });
-    }
-
-    function openModal(pbId) {
-        const doc = root.document;
-        const modalEl = doc && doc.getElementById ? doc.getElementById(pbId + '_modal') : null;
-        if (!modalEl) return false;
-        if (root.bootstrap && root.bootstrap.Modal) {
-            root.bootstrap.Modal.getOrCreateInstance(modalEl).show();
-        } else {
-            modalEl.classList.add('show');
-            modalEl.style.display = 'block';
-        }
-        return true;
-    }
-
-    function hideModal(pbId) {
-        const doc = root.document;
-        const modalEl = doc && doc.getElementById ? doc.getElementById(pbId + '_modal') : null;
-        if (!modalEl) return;
-        if (root.bootstrap && root.bootstrap.Modal) {
-            const inst = root.bootstrap.Modal.getInstance(modalEl);
-            if (inst) inst.hide();
-        } else {
-            modalEl.classList.remove('show');
-            modalEl.style.display = 'none';
-        }
-    }
-
-    function confirm(pbId) {
-        const cfg = registries[pbId];
-        const values = collectValues(pbId);
-        return sendAction(pbId, { action: 'confirm', values: values }).then(function (res) {
-            if (!res || res.ok === false) {
-                showFeedback(pbId, (res && (res.error || res.message)) || 'Verifique os parametros informados.', 'danger');
-                return res;
-            }
-            if (res.message) {
-                showFeedback(pbId, res.message, res.type || 'success');
-            }
-            if (cfg && cfg.mode === 'MODAL') {
-                hideModal(pbId);
-            }
-            if (Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
-                root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
-            }
-            return res;
-        }).catch(function (err) {
-            showFeedback(pbId, err && err.message ? err.message : 'Erro ao aplicar parametros.', 'danger');
-            return { ok: false };
-        });
-    }
-
-    function reset(pbId) {
-        return sendAction(pbId, { action: 'reset' }).then(function (res) {
-            if (res && res.values) {
-                applyValues(pbId, res.values);
-            }
-            if (res && res.message) {
-                showFeedback(pbId, res.message, 'info');
-            }
-            if (res && Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
-                root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
-            }
-            return res;
-        });
-    }
-
-    function mount(config) {
-        if (!config || !config.id) return;
-        const pbId = config.id;
-        registries[pbId] = config;
-        const doc = root.document;
-        if (!doc) return;
-
-        const btnConfirm = doc.getElementById(pbId + '_confirm');
-        const btnReset = doc.getElementById(pbId + '_reset');
-        const btnTrigger = doc.getElementById(pbId + '_trigger');
-
-        if (btnConfirm) btnConfirm.addEventListener('click', function () { confirm(pbId); });
-        if (btnReset) btnReset.addEventListener('click', function () { reset(pbId); });
-        if (btnTrigger) btnTrigger.addEventListener('click', function () { openModal(pbId); });
-
-        if (config.bindF12 && typeof doc.addEventListener === 'function') {
-            doc.addEventListener('keydown', function (ev) {
-                if (ev.key === 'F12') {
-                    ev.preventDefault();
-                    openModal(pbId);
-                }
-            });
-        }
-    }
-
-    root.FWWebEx.ParamBox = {
-        mount: mount,
-        collectValues: collectValues,
-        applyValues: applyValues,
-        confirm: confirm,
-        reset: reset,
-        openModal: openModal,
-        sendAction: sendAction,
-        showFeedback: showFeedback,
-        registries: registries
-    };
-})(typeof window !== 'undefined' ? window : globalThis);
-    endContent
+    cJS := ::GetResourceContent("fw.webex.parambox.js")
+    if (Empty(cJS))
+        ConOut("[FWWebEx][WARN] WebExParamBox: resource 'fw.webex.parambox.js' nao encontrado no RPO.")
+    endif
 return(cJS)
 
 method __BuildFieldsContainer(cID) class WebExParamBox
@@ -964,12 +724,14 @@ method Activate() class WebExParamBox
     oBtnReset:SetFixedID(cID + "_reset")
     oBtnReset:SetAttr("type","button")
     oBtnReset:AddClass("btn btn-outline-secondary btn-sm")
+    oBtnReset:SetAttr("aria-label","Limpar parametros")
     oBtnReset:SetContent(::cResetLabel)
 
     oBtnConfirm := WebExControl():New("button")
     oBtnConfirm:SetFixedID(cID + "_confirm")
     oBtnConfirm:SetAttr("type","button")
     oBtnConfirm:AddClass("btn btn-primary btn-sm")
+    oBtnConfirm:SetAttr("aria-label","Aplicar parametros")
     oBtnConfirm:SetContent(::cConfirmLabel)
 
     if (::cMode == "MODAL")
@@ -1063,3 +825,6 @@ method Activate() class WebExParamBox
 
     FreeObj(@jConfig)
 return(self)
+
+method GetRequiredResources() class WebExParamBox
+return({"fw.webex.parambox.css","fw.webex.parambox.js"})

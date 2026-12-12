@@ -70,6 +70,9 @@ class WebExFormBrowse from WebExBrowse
     public method RenderHTML() as character
     public method Clean() as object
 
+
+    public method GetRequiredResources() as array
+
 endclass
 
 method New(cDescription) class WebExFormBrowse
@@ -396,6 +399,7 @@ method RenderHTML() class WebExFormBrowse
     ::oLayer:AddCollumn("CENTER",nCenterPerc,.F.,"MAIN")
 
     ::oPanelBrowse := ::oLayer:AddWindow("CENTER","BROWSE",if(!Empty(::cDescription),::cDescription,"Browse"),80,.T.,.T.,"MAIN")
+    ::oPanelBrowse:AddChild(::__BuildPrefsDropdown(cBrowseID))
 
     // Barra de pesquisa (WebExBrowseSeek)
     if (::lSeek .and. ValType(::oSeek) == "O")
@@ -472,61 +476,10 @@ method RenderHTML() class WebExFormBrowse
     ::AddChild(oRuntimeScript)
 
     if (::lBranchTree)
-        beginContent var cBranchJS
-(function () {
-    const bId = "__BROWSE_ID__";
-    const expCls = "__EXP_CLS__";
-    function bindBranchToggle() {
-        const host = document.getElementById(bId);
-        if (!host) return;
-        const btn = host.querySelector('[data-fwwebex-branch-toggle="' + bId + '"]');
-        const leftCol = host.querySelector('[data-fwwebex-layer-col="LEFT"]');
-        const centerCol = host.querySelector('[data-fwwebex-layer-col="CENTER"]');
-        if (!btn || !leftCol || !centerCol || btn.__fwwebexBranchToggleBound) return;
-        btn.__fwwebexBranchToggleBound = true;
-        const origMd = Array.from(centerCol.classList || []).filter(function (c) { return /^col-md-\d+$/.test(c); });
-        const baseCls = origMd.length ? origMd[0] : "__BASE_CLS__";
-        btn.addEventListener("click", function () {
-            const willHide = !leftCol.classList.contains("d-none");
-            if (willHide) {
-                leftCol.classList.add("d-none");
-                leftCol.classList.remove("d-flex");
-                if (leftCol.style && leftCol.style.setProperty) {
-                    leftCol.style.setProperty("display", "none", "important");
-                }
-                centerCol.classList.remove(baseCls);
-                centerCol.classList.add(expCls);
-                btn.textContent = "Exibir Filiais";
-            } else {
-                leftCol.classList.remove("d-none");
-                leftCol.classList.add("d-flex");
-                if (leftCol.style && leftCol.style.removeProperty) {
-                    leftCol.style.removeProperty("display");
-                }
-                centerCol.classList.remove(expCls);
-                centerCol.classList.add(baseCls);
-                btn.textContent = "Ocultar Filiais";
-            }
-            try {
-                if (window.jQuery && window.jQuery.fn && window.jQuery.fn.DataTable) {
-                    const tbl = host.querySelector("table.dataTable");
-                    if (tbl && window.jQuery.fn.DataTable.isDataTable(tbl)) {
-                        window.jQuery(tbl).DataTable().columns.adjust();
-                    }
-                }
-                if (typeof window.dispatchEvent === "function" && typeof Event === "function") {
-                    window.dispatchEvent(new Event("resize"));
-                }
-            } catch (e) {}
-        });
-    }
-    if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", bindBranchToggle);
-    } else {
-        bindBranchToggle();
-    }
-})();
-        endContent
+        cBranchJS:=::GetResourceContent("fw.webex.form.browse.branch.js")
+        if (Empty(cBranchJS))
+            ConOut("[FWWebEx][WARN] WebExFormBrowse: resource 'fw.webex.form.browse.branch.js' nao encontrado no RPO.")
+        endif
         cBranchJS := StrTran(cBranchJS,"__BROWSE_ID__",cBrowseID)
         cBranchJS := StrTran(cBranchJS,"__EXP_CLS__",if(lHasRightOptions,"col-md-10","col-md-12"))
         cBranchJS := StrTran(cBranchJS,"__BASE_CLS__",if(lHasRightOptions,"col-md-7","col-md-9"))
@@ -554,3 +507,6 @@ method Clean() class WebExFormBrowse
     ::bDetails    := NIL
     _Super:Clean()
 return(self)
+
+method GetRequiredResources() class WebExFormBrowse
+return({"fw.webex.browse.css","fw.webex.browse.js","fw.webex.form.browse.branch.js"})

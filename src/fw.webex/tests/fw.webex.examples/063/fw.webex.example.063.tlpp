@@ -48,6 +48,7 @@ static procedure FWWebExExample063Run()
     oNotify:AddReloadTarget("brw_063_eventos")
 
     oBrowse := WebExBrowse():New("Auditoria de Eventos da Central (TWebChannel)")
+    oBrowse:SetStateId("example_063_notification_audit")
     oBrowse:SetFixedID("brw_063_eventos")
     oBrowse:SetDataArray()
     oBrowse:SetServerSide(.T.)

@@ -32,6 +32,9 @@ class WebExTabs from WebExDiv
     public method Count() as numeric
     public method Clean() as object
 
+
+    public method GetRequiredResources() as array
+
 endclass
 
 method New(cTabsID,cVariant) class WebExTabs
@@ -68,30 +71,10 @@ method __StyleTag() class WebExTabs
     local cCss as character
     local oStyle as object
 
-    beginContent var cCss
-        :root {
-            --fwwebex-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
-            --fwwebex-text: var(--totvs-text, var(--bs-body-color, inherit));
-        }
-        .fwwebex-tabs .nav-link {
-            color: var(--fwwebex-text) !important;
-            background-color: transparent !important;
-            border-color: transparent transparent var(--bs-border-color) transparent !important;
-        }
-        .fwwebex-tabs .nav-tabs .nav-link.active {
-            background-color: var(--bs-body-bg) !important;
-            border-color: var(--bs-border-color) var(--bs-border-color) transparent var(--bs-border-color) !important;
-            border-top: 3px solid var(--fwwebex-accent) !important;
-            color: var(--fwwebex-accent) !important;
-            font-weight: 600;
-        }
-        .fwwebex-tabs .nav-pills .nav-link.active {
-            background-color: var(--fwwebex-accent) !important;
-            border-color: var(--fwwebex-accent) !important;
-            color: #ffffff !important;
-            font-weight: 600;
-        }
-    endContent
+    cCss:=::GetResourceContent("fw.webex.tabs.css")
+    if (Empty(cCss))
+        ConOut("[FWWebEx][WARN] WebExTabs: resource 'fw.webex.tabs.css' nao encontrado no RPO.")
+    endif
 
     oStyle := WebExStyle():New()
     oStyle:SetFixedID("fwwebex_core_tabs_style")
@@ -160,3 +143,6 @@ method Clean() class WebExTabs
     aSize(::aTabs,0)
     _Super:Clean()
 return(self)
+
+method GetRequiredResources() class WebExTabs
+return({"fw.webex.tabs.css"})

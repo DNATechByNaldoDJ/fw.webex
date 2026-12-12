@@ -1,0 +1,302 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+FWWebEx.Testing.WebExHtmlTestRunner
+  - Orquestrador CLI headless (zero UI) para validacao de classes e componentes FWWebEx.
+  - Cria diretorio no RootPath do servidor Protheus via FWMakeDir(cOutDir,.F.) e salva
+    os arquivos .html gerados + manifest.json para validacao complementar em Python.
+  - Emite log estruturado no ConOut() no padrao hb.bridge (PASS/FAIL por caso,
+    mapa JSON de resultados e resumo final).
+*/
+
+namespace FWWebEx.Testing
+using namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExHtmlTestRunner from ClassBase
+
+    public data aCases       as array
+    public data aManifest    as array
+    public data cOutDir      as character
+    public data cSuiteFilter as character
+    public data cThemeFilter as character
+    public data jResults     as json
+    public data lSaveAll     as logical
+    public data nFailed      as numeric
+    public data nPassed      as numeric
+    public data nSavedFiles  as numeric
+    public data nTotalChecks as numeric
+
+    public method New() as object
+    public method SetSuiteFilter(cFilter as character) as object
+    public method SetThemeFilter(cTheme as character) as object
+    public method SetOutDir(cDir as character) as object
+    public method SetSaveAll(lSave as logical) as object
+    public method EnsureOutDir() as logical
+    public method CleanOutDir() as logical
+    public method AddCase(cSuite as character,cName as character,bTest as codeblock) as object
+    public method Run() as logical
+    public method SaveHtmlArtifact(cKey as character,cHTML as character) as character
+    public method WriteManifest() as logical
+    public method Clean() as object
+
+endclass
+
+method New() class WebExHtmlTestRunner
+    _Super:New()
+    ::aCases       := Array(0)
+    ::aManifest    := Array(0)
+    ::cOutDir      := "\fwwebex\testsuite\"
+    ::cSuiteFilter := ""
+    ::cThemeFilter := ""
+    ::jResults     := JSONObject():New()
+    ::lSaveAll     := .T.
+    ::nFailed      := 0
+    ::nPassed      := 0
+    ::nSavedFiles  := 0
+    ::nTotalChecks := 0
+return(self)
+
+method SetSuiteFilter(cFilter) class WebExHtmlTestRunner
+    paramtype 1 var cFilter as character optional default ""
+    ::cSuiteFilter := Upper(AllTrim(cFilter))
+    if (::cSuiteFilter == "ALL")
+        ::cSuiteFilter := ""
+    endif
+return(self)
+
+method SetThemeFilter(cTheme) class WebExHtmlTestRunner
+    paramtype 1 var cTheme as character optional default ""
+    ::cThemeFilter := Upper(AllTrim(cTheme))
+return(self)
+
+method SetOutDir(cDir) class WebExHtmlTestRunner
+    local cNorm := "" as character
+    paramtype 1 var cDir as character optional default ""
+    cNorm := AllTrim(cDir)
+    if (!Empty(cNorm))
+        if (!(Right(cNorm,1) $ "\/"))
+            cNorm += "\"
+        endif
+        ::cOutDir := cNorm
+    endif
+return(self)
+
+method SetSaveAll(lSave) class WebExHtmlTestRunner
+    paramtype 1 var lSave as logical optional default .T.
+    ::lSaveAll := lSave
+return(self)
+
+method EnsureOutDir() class WebExHtmlTestRunner
+    local lOk := .F. as logical
+    if (Empty(::cOutDir))
+        return(.F.)
+    endif
+    if (lIsDir(::cOutDir))
+        return(.T.)
+    endif
+    lOk := (FWMakeDir(FWWEBEX_ROOT_PATH,.F.), FWMakeDir(::cOutDir,.F.))
+return(lOk)
+
+method CleanOutDir() class WebExHtmlTestRunner
+    local aFiles  := Array(0) as array
+    local cFile   := "" as character
+    local nFile   := 0 as numeric
+    local nFiles  := 0 as numeric
+
+    if (Empty(::cOutDir) .or. !lIsDir(::cOutDir))
+        return(.F.)
+    endif
+
+    cFile := ::cOutDir + "manifest.json"
+    if (File(cFile))
+        FErase(cFile)
+    endif
+
+    if (Empty(::cSuiteFilter) .and. Empty(::cThemeFilter))
+        aFiles := Directory(::cOutDir + "*.html")
+        nFiles := Len(aFiles)
+        for nFile := 1 to nFiles
+            FErase(::cOutDir + aFiles[nFile][1])
+        next nFile
+        FWFreeArray(@aFiles)
+    endif
+return(.T.)
+
+method AddCase(cSuite,cName,bTest) class WebExHtmlTestRunner
+    local jCase := JSONObject():New() as json
+    paramtype 1 var cSuite as character
+    paramtype 2 var cName  as character
+    paramtype 3 var bTest  as block
+
+    jCase["suite"] := AllTrim(cSuite)
+    jCase["name"]  := AllTrim(cName)
+    jCase["block"] := bTest
+    aAdd(::aCases,jCase)
+return(self)
+
+method SaveHtmlArtifact(cKey,cHTML) class WebExHtmlTestRunner
+    local cFile := "" as character
+    local cName := "" as character
+    local cSafe := "" as character
+    paramtype 1 var cKey  as character
+    paramtype 2 var cHTML as character optional default ""
+    if (Empty(::cOutDir) .or. Empty(cHTML))
+        return("")
+    endif
+    if (!::EnsureOutDir())
+        return("")
+    endif
+    cSafe := Lower(StrTran(StrTran(cKey,".","_")," ","_"))
+    cName := cSafe + ".html"
+    cFile := ::cOutDir + cName
+    if (MemoWrite(cFile,cHTML))
+        ::nSavedFiles++
+        return(cName)
+    endif
+return("")
+
+method WriteManifest() class WebExHtmlTestRunner
+    local cFile   := "" as character
+    local jMan    := JSONObject():New() as json
+    local lOk     := .F. as logical
+
+    if (Empty(::cOutDir) .or. !::EnsureOutDir())
+        FreeObj(@jMan)
+        return(.F.)
+    endif
+
+    jMan["fwWebExVersion"]   := FWWEBEX_VERSION
+    jMan["testSuiteVersion"] := FWWEBEX_TESTSUITE_VERSION
+    jMan["generatedAt"]      := DToS(Date()) + "T" + Time()
+    jMan["outDir"]      := ::cOutDir
+    jMan["suiteFilter"] := ::cSuiteFilter
+    jMan["themeFilter"] := ::cThemeFilter
+    jMan["passed"]      := ::nPassed
+    jMan["failed"]      := ::nFailed
+    jMan["assertions"]  := ::nTotalChecks
+    jMan["savedFiles"]  := ::nSavedFiles
+    jMan["cases"]       := ::aManifest
+
+    cFile := ::cOutDir + "manifest.json"
+    lOk   := MemoWrite(cFile,jMan:ToJSON())
+    FreeObj(@jMan)
+return(lOk)
+
+method Run() class WebExHtmlTestRunner
+    local cFile   := "" as character
+    local cHtml   := "" as character
+    local cKey    := "" as character
+    local cName   := "" as character
+    local cSuite  := "" as character
+    local jCase   as json
+    local jEntry  as json
+    local lDirOk  := .F. as logical
+    local lOk     := .F. as logical
+    local nI      := 0 as numeric
+    local oAssert as object
+    local oError  as object
+
+    ::nPassed      := 0
+    ::nFailed      := 0
+    ::nSavedFiles  := 0
+    ::nTotalChecks := 0
+    FWFreeArray(@::aManifest)
+    ::aManifest := Array(0)
+    FreeObj(@::jResults)
+    ::jResults := JSONObject():New()
+
+    ConOut("FWWebEx U_FWWebExHtmlTestCli Start: " + DToS(Date()) + "/" + Time() + " | Version=" + FWWEBEX_VERSION + " | TestSuite=" + FWWEBEX_TESTSUITE_VERSION)
+    if (::lSaveAll)
+        lDirOk := ::EnsureOutDir()
+        if (lDirOk)
+            ::CleanOutDir()
+        endif
+        ConOut("FWWebEx HTML outDir=" + ::cOutDir + " (FWMakeDir=" + if(lDirOk,"OK","FAIL") + ")")
+    endif
+    if (!Empty(::cSuiteFilter))
+        ConOut("FWWebEx HTML filter suite=" + ::cSuiteFilter)
+    endif
+    if (!Empty(::cThemeFilter))
+        ConOut("FWWebEx HTML filter theme=" + ::cThemeFilter)
+    endif
+
+    for nI := 1 to Len(::aCases)
+        jCase  := ::aCases[nI]
+        cSuite := jCase["suite"]
+        cName  := jCase["name"]
+        if (!Empty(::cSuiteFilter) .and. At(::cSuiteFilter,Upper(cSuite + "." + cName)) == 0)
+            loop
+        endif
+
+        cKey    := cSuite + "." + cName
+        cHtml   := ""
+        cFile   := ""
+        oAssert := WebExHtmlAssert():New()
+        lOk     := .F.
+
+        try
+            cHtml := Eval(jCase["block"],oAssert,self)
+            if (ValType(cHtml) != "C")
+                cHtml := ""
+            endif
+            lOk := (!oAssert:HasFailures())
+        catch oError
+            oAssert:Record(.F.,"EXCEPTION: " + oError:Description)
+            lOk := .F.
+            FreeObj(@oError)
+        endtry
+
+        if (::lSaveAll .and. !Empty(cHtml))
+            cFile := ::SaveHtmlArtifact(cKey,cHtml)
+        endif
+
+        ::nTotalChecks += oAssert:nPassed + Len(oAssert:aFailures)
+        ::jResults[cKey] := lOk
+
+        jEntry := JSONObject():New()
+        jEntry["key"]        := cKey
+        jEntry["suite"]      := cSuite
+        jEntry["name"]       := cName
+        jEntry["ok"]         := lOk
+        jEntry["assertions"] := oAssert:nPassed + Len(oAssert:aFailures)
+        jEntry["file"]       := cFile
+        jEntry["error"]      := oAssert:GetSummary()
+        aAdd(::aManifest,jEntry)
+
+        if (lOk)
+            ::nPassed++
+            ConOut("FWWebEx HTML check " + cKey + ": PASS (" + AllTrim(Str(oAssert:nPassed)) + " asserts)")
+        else
+            ::nFailed++
+            ConOut("FWWebEx HTML check " + cKey + ": FAIL -> " + oAssert:GetSummary())
+        endif
+
+        oAssert:Clean()
+        FreeObj(@oAssert)
+    next nI
+
+    if (::lSaveAll)
+        ::WriteManifest()
+    endif
+
+    ConOut("FWWebEx HTML checks: " + ::jResults:ToJSON())
+    if (::nFailed == 0)
+        ConOut("FWWebEx HTML Protheus OK; cases=" + AllTrim(Str(::nPassed)) + "; assertions=" + AllTrim(Str(::nTotalChecks)) + "; savedHtml=" + AllTrim(Str(::nSavedFiles)) + "; outDir=" + ::cOutDir + "; failures=0")
+    else
+        ConOut("FWWebEx HTML Protheus FAIL; passed=" + AllTrim(Str(::nPassed)) + "; failed=" + AllTrim(Str(::nFailed)) + "; assertions=" + AllTrim(Str(::nTotalChecks)) + "; savedHtml=" + AllTrim(Str(::nSavedFiles)) + "; outDir=" + ::cOutDir)
+    endif
+return(::nFailed == 0)
+
+method Clean() class WebExHtmlTestRunner
+    FWFreeArray(@::aCases)
+    FWFreeArray(@::aManifest)
+    FreeObj(@::jResults)
+return(self)

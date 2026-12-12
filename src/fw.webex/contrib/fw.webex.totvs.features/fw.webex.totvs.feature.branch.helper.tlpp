@@ -38,8 +38,12 @@ static method GetUserID() class WebExBranchHelper
         try
             cUserID := AllTrim(cValToChar(RetCodUsr()))
         catch oError
-            cUserID := ""
+            cUserID := "000000"
             FreeObj(@oError)
+        finally
+            if (Empty(cUserID))
+                cUserID:="000000"
+            endif
         endtry
     endif
 
@@ -50,6 +54,11 @@ static method GetUserID() class WebExBranchHelper
     if (Empty(cUserID) .and. Type("oApp") == "O" .and. AttIsMemberOf(oApp,"cUserID",.T.))
         cUserID := AllTrim(cValToChar(oApp:cUserID))
     endif
+
+    if (Empty(cUserID))
+        cUserID:="000000"
+    endif
+
 return(cUserID)
 
 static method GetSM0LayoutLevel(cGrpEmp,cFil) class WebExBranchHelper

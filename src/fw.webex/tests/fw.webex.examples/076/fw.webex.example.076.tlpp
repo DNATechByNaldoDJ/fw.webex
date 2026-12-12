@@ -1,0 +1,303 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 076 - WebExImportWizard & WebExReconciler: Cadastro de Produtos (SB1)
+  - Importa planilhas/arquivos .xlsx, .csv, .txt, .xml, .json, .dbf e .sqlite.
+  - Mapeamento assistido SX3 (B1_COD, B1_DESC, B1_TIPO, B1_UM, B1_LOCPAD, B1_GRUPO,
+    B1_POSIPI, B1_PRV1) com templates persistidos em WebExStateStore.
+  - Conciliacao Visual (Diff Antes x Depois) cruzando a tabela real SB1 (ou catalogo
+    demonstrativo quando a filial atual nao possuir os codigos de exemplo).
+  - Simulacao segura (Dry-Run), Commit transacional via MATA010 e exportacao .xlsx
+    de linhas rejeitadas com MOTIVO_ERRO.
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_076()
+    local bExecute := {|| FWMsgRun(nil,{|| Ex076Run() },"Importador SB1 (076)","Preparando WebExImportWizard para Cadastro de Produtos (SB1)...") } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 076 - WebExImportWizard (Produtos SB1 com Diff Antes x Depois)",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure Ex076Run()
+    local aSamples  := Array(0) as array
+    local bPrevious as codeblock
+    local cFile     := "" as character
+    local cHTML     := "" as character
+    local cTitle    := "FWWebEx :: Example 076 - WebExImportWizard (SB1 Produtos)" as character
+    local oChannel  as object
+    local oError    as object
+    local oPage     as object
+    local oWiz      as object
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (ValType(oChannel) != "O" .or. !oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        aSamples := Ex076Samples()
+
+        oWiz := WebExImportWizard():New(;
+            "Importador & Conciliador de Produtos (SB1)",;
+            "Arraste .xlsx, .csv, .txt, .xml, .json, .dbf ou .sqlite &bull; Diff Antes x Depois contra SB1 + Dry-Run + MATA010")
+        oWiz:SetFixedID("imp_sb1_076")
+        oWiz:SetStateId("example_076_import_sb1")
+        oWiz:SetTargetAlias("SB1")
+        oWiz:AddTargetField("B1_COD","Codigo Produto","C",15,.T.)
+        oWiz:AddTargetField("B1_DESC","Descricao","C",60,.T.)
+        oWiz:AddTargetField("B1_TIPO","Tipo","C",2,.T.)
+        oWiz:AddTargetField("B1_UM","Unid. Medida","C",2,.T.)
+        oWiz:AddTargetField("B1_LOCPAD","Armazem Padrao","C",2,.T.)
+        oWiz:AddTargetField("B1_GRUPO","Grupo","C",4,.F.)
+        oWiz:AddTargetField("B1_POSIPI","NCM / Pos. IPI","C",8,.F.)
+        oWiz:AddTargetField("B1_PRV1","Preco Venda","N",12,.F.)
+        oWiz:SetKeyFields({"B1_COD"})
+        oWiz:SetSampleRows(aSamples)
+        oWiz:SetReconcileBlock({|aRows,jReq,oSelf| Ex076Reconcile(aRows,jReq,oSelf) })
+        oWiz:SetCommitBlock({|jRow,lDryRun,oSelf| Ex076Commit(jRow,lDryRun,oSelf) })
+        oWiz:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oWiz)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Example 076: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    if (ValType(oWiz) == "O")
+        oWiz:Clean()
+        FreeObj(@oWiz)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+    FWFreeArray(@aSamples)
+return
+
+static function Ex076Samples() as array
+    local aRows := Array(0) as array
+    aAdd(aRows,Ex076Row("IMP-001","NOTEBOOK ULTRABOOK 16 POL","PA","UN","01","0001","84713012",6490.00))
+    aAdd(aRows,Ex076Row("IMP-002","MONITOR 4K IPS 27 POL","PA","UN","01","0001","85285200",2190.00))
+    aAdd(aRows,Ex076Row("IMP-003","TECLADO MECANICO ABNT2","PA","UN","01","0002","84716052",349.90))
+    aAdd(aRows,Ex076Row("IMP-004","MOUSE OPTICO SEM FIO","PA","UN","01","0002","84716053",149.90))
+    aAdd(aRows,Ex076Row("IMP-ERR","PRODUTO COM NCM INVALIDO","PA","UN","01","0002","123",-50.00))
+return(aRows)
+
+static function Ex076Row(cCod as character,cDesc as character,cTipo as character,cUm as character,cLoc as character,cGrp as character,cNcm as character,nPrv as numeric) as json
+    local jRow := JSONObject():New() as json
+    jRow["B1_COD"]    := cCod
+    jRow["B1_DESC"]   := cDesc
+    jRow["B1_TIPO"]   := cTipo
+    jRow["B1_UM"]     := cUm
+    jRow["B1_LOCPAD"] := cLoc
+    jRow["B1_GRUPO"]  := cGrp
+    jRow["B1_POSIPI"] := cNcm
+    jRow["B1_PRV1"]   := nPrv
+return(jRow)
+
+static function Ex076DemoBase() as json
+    local jBase := JSONObject():New() as json
+    jBase["IMP-002"] := Ex076Row("IMP-002","MONITOR 4K IPS 27 POL","PA","UN","01","0001","85285200",1990.00)
+    jBase["IMP-003"] := Ex076Row("IMP-003","TECLADO MECANICO ABNT2","PA","UN","01","0002","84716052",349.90)
+return(jBase)
+
+static function Ex076Reconcile(aRows as array,jReq as json,oSelf as object) as array
+    local aCompare := {"B1_DESC","B1_TIPO","B1_UM","B1_LOCPAD","B1_GRUPO","B1_POSIPI","B1_PRV1"} as array
+    local aErrors  as array
+    local aOut     := Array(0) as array
+    local cCod     := "" as character
+    local cFld     := "" as character
+    local cNcm     := "" as character
+    local cStatus  := "" as character
+    local jAfter   as json
+    local jBefore  as json
+    local jChg     as json
+    local jDemo    := Ex076DemoBase() as json
+    local jDiff    as json
+    local jItem    as json
+    local lFound   := .F. as logical
+    local nF       := 0 as numeric
+    local nI       := 0 as numeric
+    local nPrv     := 0 as numeric
+    local oErr     as object
+
+    if (ValType(jReq) != "J" .or. ValType(oSelf) != "O")
+        return(aOut)
+    endif
+
+    for nI := 1 to Len(aRows)
+        jAfter  := aRows[nI]
+        aErrors := Array(0)
+        jBefore := nil
+        jChg    := JSONObject():New()
+        lFound  := .F.
+
+        cCod := Upper(AllTrim(if(jAfter:HasProperty("B1_COD"),cValToChar(jAfter["B1_COD"]),"")))
+        cNcm := AllTrim(if(jAfter:HasProperty("B1_POSIPI"),cValToChar(jAfter["B1_POSIPI"]),""))
+        nPrv := if(jAfter:HasProperty("B1_PRV1"),if(ValType(jAfter["B1_PRV1"]) == "N",jAfter["B1_PRV1"],Val(StrTran(cValToChar(jAfter["B1_PRV1"]),",","."))),0)
+
+        if (Empty(cCod))
+            aAdd(aErrors,"B1_COD obrigatorio")
+        endif
+        if (!jAfter:HasProperty("B1_DESC") .or. Empty(AllTrim(cValToChar(jAfter["B1_DESC"]))))
+            aAdd(aErrors,"B1_DESC obrigatorio")
+        endif
+        if (!Empty(cNcm) .and. Len(cNcm) != 8)
+            aAdd(aErrors,"B1_POSIPI (NCM) deve conter 8 digitos")
+        endif
+        if (nPrv < 0)
+            aAdd(aErrors,"B1_PRV1 nao pode ser negativo")
+        endif
+
+        if (!Empty(cCod) .and. Select("SB1") > 0)
+            try
+                SB1->(dbSetOrder(1))
+                if (SB1->(dbSeek(xFilial("SB1") + PadR(cCod,TamSX3("B1_COD")[1]))))
+                    lFound  := .T.
+                    jBefore := Ex076Row(AllTrim(SB1->B1_COD),AllTrim(SB1->B1_DESC),AllTrim(SB1->B1_TIPO),AllTrim(SB1->B1_UM),AllTrim(SB1->B1_LOCPAD),AllTrim(SB1->B1_GRUPO),AllTrim(SB1->B1_POSIPI),SB1->B1_PRV1)
+                endif
+            catch oErr
+                FreeObj(@oErr)
+            endtry
+        endif
+
+        if (!lFound .and. !Empty(cCod) .and. jDemo:HasProperty(cCod))
+            lFound  := .T.
+            jBefore := jDemo[cCod]
+        endif
+
+        if (Len(aErrors) > 0)
+            cStatus := "ERROR"
+        elseif (!lFound)
+            cStatus := "NEW"
+        else
+            for nF := 1 to Len(aCompare)
+                cFld := aCompare[nF]
+                if (AllTrim(cValToChar(jBefore[cFld])) != AllTrim(cValToChar(if(jAfter:HasProperty(cFld),jAfter[cFld],""))))
+                    jDiff := JSONObject():New()
+                    jDiff["before"] := jBefore[cFld]
+                    jDiff["after"]  := if(jAfter:HasProperty(cFld),jAfter[cFld],"")
+                    jChg[cFld]      := jDiff
+                endif
+            next nF
+            cStatus := if(Len(jChg:GetNames()) > 0,"UPDATE","UNCHANGED")
+        endif
+
+        jItem := JSONObject():New()
+        jItem["rowIndex"] := nI
+        jItem["status"]   := cStatus
+        jItem["selected"] := (cStatus == "NEW" .or. cStatus == "UPDATE")
+        jItem["before"]   := jBefore
+        jItem["after"]    := jAfter
+        jItem["changes"]  := jChg
+        jItem["errors"]   := aErrors
+        aAdd(aOut,jItem)
+    next nI
+
+    FreeObj(@jDemo)
+return(aOut)
+
+static function Ex076Commit(jRow as json,lDryRun as logical,oSelf as object) as json
+    local aAuto  := Array(0) as array
+    local cCod   := "" as character
+    local cStat  := "" as character
+    local jAfter as json
+    local jRes   := JSONObject():New() as json
+    local nOpc   := 3 as numeric
+    local oErr   as object
+
+    private lMsErroAuto := .F. as logical
+
+    if (ValType(oSelf) != "O" .or. ValType(jRow) != "J")
+        jRes["ok"]    := .F.
+        jRes["error"] := "Linha invalida para gravacao."
+        return(jRes)
+    endif
+
+    cStat  := Upper(AllTrim(if(jRow:HasProperty("status"),cValToChar(jRow["status"]),"NEW")))
+    jAfter := if(jRow:HasProperty("after") .and. ValType(jRow["after"]) == "J",jRow["after"],jRow)
+    cCod   := Upper(AllTrim(if(jAfter:HasProperty("B1_COD"),cValToChar(jAfter["B1_COD"]),"")))
+
+    if (Empty(cCod))
+        jRes["ok"]    := .F.
+        jRes["error"] := "B1_COD vazio na gravacao."
+        return(jRes)
+    endif
+
+    if (lDryRun)
+        jRes["ok"]      := .T.
+        jRes["message"] := "Dry-Run SB1 OK: " + cCod + " (" + cStat + ")"
+        return(jRes)
+    endif
+
+    nOpc := if(cStat == "UPDATE",4,3)
+    try
+        if (FindFunction("MATA010") .and. Select("SB1") > 0)
+            aAdd(aAuto,{"B1_COD",PadR(cCod,TamSX3("B1_COD")[1]),nil})
+            aAdd(aAuto,{"B1_DESC",AllTrim(cValToChar(jAfter["B1_DESC"])),nil})
+            aAdd(aAuto,{"B1_TIPO",AllTrim(cValToChar(jAfter["B1_TIPO"])),nil})
+            aAdd(aAuto,{"B1_UM",AllTrim(cValToChar(jAfter["B1_UM"])),nil})
+            aAdd(aAuto,{"B1_LOCPAD",AllTrim(cValToChar(jAfter["B1_LOCPAD"])),nil})
+            if (jAfter:HasProperty("B1_GRUPO") .and. !Empty(jAfter["B1_GRUPO"]))
+                aAdd(aAuto,{"B1_GRUPO",AllTrim(cValToChar(jAfter["B1_GRUPO"])),nil})
+            endif
+            if (jAfter:HasProperty("B1_POSIPI") .and. !Empty(jAfter["B1_POSIPI"]))
+                aAdd(aAuto,{"B1_POSIPI",AllTrim(cValToChar(jAfter["B1_POSIPI"])),nil})
+            endif
+            if (jAfter:HasProperty("B1_PRV1"))
+                aAdd(aAuto,{"B1_PRV1",Val(StrTran(cValToChar(jAfter["B1_PRV1"]),",",".")),nil})
+            endif
+
+            MSExecAuto({|x,y| MATA010(x,y) },aAuto,nOpc)
+            if (lMsErroAuto)
+                jRes["ok"]    := .F.
+                jRes["error"] := "Erro MATA010 ao gravar produto " + cCod
+            else
+                jRes["ok"]      := .T.
+                jRes["message"] := "Produto " + cCod + " gravado via MATA010."
+            endif
+        else
+            jRes["ok"]      := .T.
+            jRes["message"] := "Produto " + cCod + " validado em modo demonstracao."
+        endif
+    catch oErr
+        jRes["ok"]    := .F.
+        jRes["error"] := oErr:Description
+        FreeObj(@oErr)
+    endtry
+    FWFreeArray(@aAuto)
+return(jRes)

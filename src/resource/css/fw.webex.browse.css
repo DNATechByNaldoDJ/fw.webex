@@ -1,0 +1,384 @@
+/*
+ * FWWebEx :: WebExBrowse Stylesheet (Fase 17)
+ * Compilar no RPO como resource: fw.webex.browse.css
+ * Released to Public Domain.
+ */
+:root {
+            --fwwebex-browse-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
+            --fwwebex-browse-selected-bg: color-mix(in srgb, var(--fwwebex-browse-accent) 18%, transparent);
+            --fwwebex-browse-text: var(--totvs-text, var(--bs-body-color, inherit));
+            --fwwebex-browse-th-bg: #e8f1fb;
+            --fwwebex-browse-th-color: #0f172a;
+            --fwwebex-browse-th-border: #93c5fd;
+            --fwwebex-browse-actions-bg: var(--bs-body-bg, #ffffff);
+            --fwwebex-browse-actions-selected-bg: color-mix(in srgb, var(--fwwebex-browse-accent) 18%, var(--bs-body-bg, #ffffff));
+            --fwwebex-browse-scroll-track: #e2e8f0;
+            --fwwebex-browse-scroll-thumb: #94a3b8;
+            --fwwebex-browse-scroll-thumb-hover: #64748b;
+            --fwwebex-browse-menu-bg: var(--bs-body-bg, #ffffff);
+            --fwwebex-browse-menu-border: var(--bs-border-color, #dee2e6);
+            --fwwebex-browse-menu-shadow: 0 8px 22px rgba(15, 23, 42, 0.14);
+        }
+        [data-bs-theme="dark"] {
+            --fwwebex-browse-th-bg: #182334;
+            --fwwebex-browse-th-color: #93c5fd;
+            --fwwebex-browse-th-border: rgba(56, 189, 248, 0.38);
+            --fwwebex-browse-actions-bg: var(--bs-body-bg, #212529);
+            --fwwebex-browse-actions-selected-bg: #163a70;
+            --fwwebex-browse-scroll-track: #0f172a;
+            --fwwebex-browse-scroll-thumb: #475569;
+            --fwwebex-browse-scroll-thumb-hover: #64748b;
+            --fwwebex-browse-menu-bg: var(--bs-body-bg, #212529);
+            --fwwebex-browse-menu-border: var(--bs-border-color, rgba(255,255,255,0.18));
+            --fwwebex-browse-menu-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+        }
+        .fwwebex-browse,
+        .fwwebex-browse h1, .fwwebex-browse h2, .fwwebex-browse h3,
+        .fwwebex-browse h4, .fwwebex-browse h5, .fwwebex-browse h6,
+        .fwwebex-browse .modal-title,
+        .fwwebex-browse .form-label,
+        .fwwebex-layer .card-header,
+        .fwwebex-layer h1, .fwwebex-layer h2, .fwwebex-layer h3,
+        .fwwebex-layer h4, .fwwebex-layer h5, .fwwebex-layer h6,
+        .fwwebex-chart,
+        .fwwebex-chart .card-header,
+        .modal .modal-title,
+        .modal .modal-header,
+        .modal h1, .modal h2, .modal h3, .modal h4, .modal h5, .modal h6 {
+            color: var(--fwwebex-browse-text) !important;
+            font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important;
+        }
+        .fwwebex-browse table.dataTable tbody tr {
+            cursor: pointer;
+            transition: background-color 0.12s ease-in-out;
+        }
+        .fwwebex-browse table.dataTable tbody tr.fwwebex-row-selected,
+        .fwwebex-browse table.dataTable tbody tr.fwwebex-row-selected:hover {
+            background-color: var(--fwwebex-browse-selected-bg) !important;
+        }
+        .fwwebex-browse table.dataTable tbody tr.fwwebex-row-selected > td,
+        .fwwebex-browse table.dataTable tbody tr.fwwebex-row-selected:hover > td {
+            box-shadow: inset 0 0 0 9999px var(--fwwebex-browse-selected-bg) !important;
+            color: var(--totvs-text, var(--bs-emphasis-color, inherit)) !important;
+            font-weight: 600;
+        }
+        .fwwebex-browse table.dataTable tbody tr.fwwebex-row-selected > td:first-child {
+            border-left: 4px solid var(--fwwebex-browse-accent) !important;
+        }
+        .fwwebex-browse table.dataTable tbody td.fwwebex-cell-selected,
+        .fwwebex-browse table.dataTable tbody td.fwwebex-cell-selected:focus {
+            outline: 2px solid var(--fwwebex-browse-accent) !important;
+            outline-offset: -2px !important;
+            box-shadow: inset 0 0 0 9999px color-mix(in srgb, var(--fwwebex-browse-accent) 22%, transparent) !important;
+            position: relative;
+            z-index: 1;
+        }
+        .fwwebex-browse table.dataTable tbody td input[data-fwwebex-grid-edit="true"]:disabled {
+            pointer-events: none;
+        }
+        .fwwebex-browse .form-check-input {
+            cursor: pointer;
+            accent-color: var(--fwwebex-browse-accent);
+        }
+        .fwwebex-browse .form-check-input:checked,
+        .fwwebex-browse .form-check-input[type="checkbox"]:indeterminate {
+            background-color: var(--fwwebex-browse-accent) !important;
+            border-color: var(--fwwebex-browse-accent) !important;
+        }
+        .fwwebex-browse .form-check-input:focus {
+            border-color: var(--fwwebex-browse-accent) !important;
+            box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--fwwebex-browse-accent) 28%, transparent) !important;
+        }
+        .fwwebex-legend-tabs .nav-link {
+            color: var(--fwwebex-browse-text) !important;
+            background-color: transparent !important;
+            border-color: transparent transparent var(--bs-border-color) transparent !important;
+        }
+        .fwwebex-legend-tabs .nav-link.active {
+            background-color: var(--bs-body-bg) !important;
+            border-color: var(--bs-border-color) var(--bs-border-color) transparent var(--bs-border-color) !important;
+            border-top: 3px solid var(--fwwebex-browse-accent) !important;
+            color: var(--fwwebex-browse-accent) !important;
+            font-weight: 600;
+        }
+        table.dataTable thead th {
+            background-color: var(--fwwebex-browse-th-bg) !important;
+            color: var(--fwwebex-browse-th-color) !important;
+            font-size: 0.78rem !important;
+            font-weight: 600 !important;
+            letter-spacing: 0.01em;
+            white-space: nowrap;
+            border-bottom: 2px solid var(--fwwebex-browse-th-border) !important;
+            padding-top: 0.48rem !important;
+            padding-bottom: 0.48rem !important;
+        }
+        .fwwebex-browse .fwwebex-dt-topbar .dt-buttons,
+        .fwwebex-browse .fwwebex-dt-topbar .dataTables_length,
+        .fwwebex-browse .fwwebex-dt-topbar .dataTables_filter {
+            margin: 0 !important;
+        }
+        .fwwebex-browse .dataTables_scrollBody,
+        .fwwebex-browse .table-responsive {
+            scrollbar-width: thin;
+            scrollbar-color: var(--fwwebex-browse-scroll-thumb) var(--fwwebex-browse-scroll-track);
+        }
+        [data-bs-theme="dark"] .fwwebex-browse .dataTables_scrollBody,
+        [data-bs-theme="dark"] .fwwebex-browse .table-responsive {
+            scrollbar-color: #475569 #0f172a;
+        }
+        .fwwebex-browse .dataTables_scrollBody::-webkit-scrollbar,
+        .fwwebex-browse .table-responsive::-webkit-scrollbar {
+            height: 7px;
+            width: 7px;
+        }
+        .fwwebex-browse .dataTables_scrollBody::-webkit-scrollbar-track,
+        .fwwebex-browse .table-responsive::-webkit-scrollbar-track {
+            background: var(--fwwebex-browse-scroll-track);
+            border-radius: 4px;
+        }
+        .fwwebex-browse .dataTables_scrollBody::-webkit-scrollbar-thumb,
+        .fwwebex-browse .table-responsive::-webkit-scrollbar-thumb {
+            background: var(--fwwebex-browse-scroll-thumb);
+            border-radius: 4px;
+        }
+        .fwwebex-browse .dataTables_scrollBody::-webkit-scrollbar-thumb:hover,
+        .fwwebex-browse .table-responsive::-webkit-scrollbar-thumb:hover {
+            background: var(--fwwebex-browse-scroll-thumb-hover);
+        }
+        table.dataTable td.fwwebex-actions-col,
+        table.dataTable th.fwwebex-actions-col {
+            position: sticky;
+            right: 0;
+            z-index: 4;
+            background-color: var(--fwwebex-browse-actions-bg) !important;
+            border-left: 1px solid rgba(148, 163, 184, 0.25) !important;
+            box-shadow: -8px 0 12px -6px rgba(0, 0, 0, 0.18);
+        }
+        [data-bs-theme="dark"] table.dataTable td.fwwebex-actions-col,
+        [data-bs-theme="dark"] table.dataTable th.fwwebex-actions-col {
+            box-shadow: -8px 0 12px -6px rgba(0, 0, 0, 0.45);
+        }
+        table.dataTable tbody tr.fwwebex-row-selected td.fwwebex-actions-col {
+            background-color: var(--fwwebex-browse-actions-selected-bg) !important;
+        }
+        table.dataTable thead th.fwwebex-actions-col {
+            z-index: 5;
+            background-color: var(--fwwebex-browse-th-bg) !important;
+        }
+        .fwwebex-grid-input {
+            min-width: 72px;
+            padding: 0.15rem 0.4rem !important;
+            font-size: 0.78rem !important;
+            height: 1.7rem !important;
+        }
+        .fwwebex-grid-input[type="date"] {
+            min-width: 132px;
+        }
+        .fwwebex-grid-date-grp {
+            min-width: 132px;
+            position: relative;
+            flex-wrap: nowrap !important;
+        }
+        .fwwebex-grid-date-input {
+            min-width: 96px;
+            font-variant-numeric: tabular-nums;
+        }
+        .fwwebex-grid-date-btn {
+            height: 1.7rem !important;
+            line-height: 1 !important;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .fwwebex-grid-date-picker-proxy {
+            position: absolute;
+            right: 0;
+            bottom: 0;
+            width: 1px;
+            height: 1px;
+            opacity: 0;
+            pointer-events: none;
+            border: 0;
+            padding: 0;
+        }
+        .fwwebex-grid-lkp-grp {
+            min-width: 112px;
+            flex-wrap: nowrap !important;
+        }
+        .fwwebex-grid-lkp-grp .btn {
+            height: 1.7rem !important;
+            line-height: 1 !important;
+        }
+        .fwwebex-row-actions-btn {
+            padding: 0.2rem 0.65rem;
+            font-size: 0.78rem;
+            border-radius: 6px;
+        }
+        table.dataTable td.fwwebex-actions-col:has(.dropdown-menu.show),
+        table.dataTable td.fwwebex-actions-col.fwwebex-actions-open {
+            z-index: 1020 !important;
+        }
+        .fwwebex-row-actions-menu {
+            z-index: 1025 !important;
+            min-width: 160px;
+            border-radius: 8px;
+            background-color: var(--fwwebex-browse-menu-bg) !important;
+            border: 1px solid var(--fwwebex-browse-menu-border) !important;
+            box-shadow: var(--fwwebex-browse-menu-shadow) !important;
+        }
+        .fwwebex-browse .dt-buttons .btn,
+        .fwwebex-browse .dt-buttons button.dt-button {
+            font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important;
+            font-size: 0.78rem !important;
+            font-weight: 500 !important;
+            line-height: 1.25 !important;
+            padding: 0.2rem 0.65rem !important;
+            min-height: 26px !important;
+            background-color: var(--bs-body-bg, #212529) !important;
+            color: var(--fwwebex-browse-text, var(--bs-body-color, #e9ecef)) !important;
+            border: 1px solid var(--bs-border-color, rgba(255,255,255,0.22)) !important;
+            box-shadow: none !important;
+        }
+        .fwwebex-browse .dt-buttons .btn:hover,
+        .fwwebex-browse .dt-buttons button.dt-button:hover {
+            background-color: color-mix(in srgb, var(--fwwebex-browse-accent) 16%, var(--bs-body-bg, #212529)) !important;
+            border-color: color-mix(in srgb, var(--fwwebex-browse-accent) 55%, var(--bs-border-color, rgba(255,255,255,0.22))) !important;
+            color: var(--fwwebex-browse-accent) !important;
+        }
+        div.dt-button-collection {
+            background: transparent !important;
+            border: 0 !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+            z-index: 1040 !important;
+        }
+        div.dt-button-collection > .dropdown-menu {
+            background-color: var(--bs-body-bg, #212529) !important;
+            border: 1px solid var(--bs-border-color, rgba(255,255,255,0.18)) !important;
+            border-radius: 6px !important;
+            padding: 0.25rem 0 !important;
+            min-width: 195px !important;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48) !important;
+            margin-top: 2px !important;
+        }
+        div.dt-button-collection .dropdown-item,
+        div.dt-button-collection .dt-button,
+        div.dt-button-collection button.dt-button {
+            font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important;
+            font-size: 0.78rem !important;
+            font-weight: 500 !important;
+            line-height: 1.35 !important;
+            padding: 0.32rem 0.75rem !important;
+            color: var(--fwwebex-browse-text, var(--bs-body-color, #e9ecef)) !important;
+            background-color: transparent !important;
+            border: 0 !important;
+        }
+        div.dt-button-collection .dropdown-item > *,
+        div.dt-button-collection .dt-button > *,
+        div.dt-button-collection .dropdown-item:hover > *,
+        div.dt-button-collection .dt-button:hover > * {
+            background: transparent !important;
+            background-color: transparent !important;
+            border: 0 !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            box-shadow: none !important;
+        }
+        div.dt-button-collection .dropdown-item:hover,
+        div.dt-button-collection .dt-button:hover,
+        div.dt-button-collection button.dt-button:hover {
+            background-color: color-mix(in srgb, var(--fwwebex-browse-accent) 22%, var(--bs-body-bg, #212529)) !important;
+            color: var(--totvs-text, var(--bs-emphasis-color, #ffffff)) !important;
+        }
+
+/* Densidade configuravel da tabela (Compacto default / Padrao / Confortavel) */
+.fwwebex-browse.fwwebex-density-compact table.dataTable thead th {
+    padding: 0.34rem 0.5rem !important;
+    font-size: 0.76rem !important;
+}
+.fwwebex-browse.fwwebex-density-compact table.dataTable tbody td {
+    padding: 0.25rem 0.5rem !important;
+    font-size: 0.78rem !important;
+    line-height: 1.25 !important;
+    vertical-align: middle;
+}
+.fwwebex-browse.fwwebex-density-compact .fwwebex-cell-input,
+.fwwebex-browse.fwwebex-density-compact input.form-control-sm {
+    min-height: 28px;
+    padding: 0.14rem 0.4rem;
+    font-size: 0.78rem;
+}
+.fwwebex-browse.fwwebex-density-normal table.dataTable tbody td {
+    padding: 0.45rem 0.65rem !important;
+    font-size: 0.85rem !important;
+    line-height: 1.38 !important;
+    vertical-align: middle;
+}
+.fwwebex-browse.fwwebex-density-comfortable table.dataTable tbody td {
+    padding: 0.65rem 0.8rem !important;
+    font-size: 0.92rem !important;
+    line-height: 1.48 !important;
+    vertical-align: middle;
+}
+
+/* Botao discreto de configuracoes (engrenagem) e opcoes visuais da grade */
+.fwwebex-browse .fwwebex-browse-prefs-btn {
+    padding: 0.25rem 0.45rem;
+    line-height: 1.2;
+    opacity: 0.82;
+}
+.fwwebex-browse .fwwebex-browse-prefs-btn:hover,
+.fwwebex-browse .fwwebex-browse-prefs-btn[aria-expanded="true"] {
+    opacity: 1;
+}
+.fwwebex-browse .fwwebex-browse-prefs-menu {
+    min-width: 245px;
+    z-index: 1060;
+}
+.fwwebex-browse .fwwebex-browse-prefs-menu .btn-group .btn {
+    font-size: 0.74rem;
+    padding: 0.18rem 0.4rem;
+}
+.fwwebex-browse.fwwebex-browse-no-striped table.dataTable.table-striped > tbody > tr:nth-of-type(odd) > * {
+    --bs-table-bg-type: transparent;
+    background-color: transparent !important;
+}
+.fwwebex-browse.fwwebex-browse-bordered table.dataTable th,
+.fwwebex-browse.fwwebex-browse-bordered table.dataTable td {
+    border-right: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.22)) !important;
+}
+.fwwebex-browse.fwwebex-browse-bordered table.dataTable th:last-child,
+.fwwebex-browse.fwwebex-browse-bordered table.dataTable td:last-child {
+    border-right: none !important;
+}
+.fwwebex-browse.fwwebex-browse-nowrap table.dataTable tbody td {
+    white-space: nowrap;
+}
+.fwwebex-browse.fwwebex-browse-wrap table.dataTable tbody td {
+    white-space: normal;
+    word-break: break-word;
+}
+
+.fwwebex-browse-prefs-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 6px !important;
+    line-height: 1;
+}
+.fwwebex-prefs-docked .fwwebex-browse-prefs-btn {
+    min-width: 26px;
+    height: 24px;
+    padding: 0 6px !important;
+    opacity: 0.85;
+}
+.fwwebex-prefs-docked .fwwebex-browse-prefs-btn:hover,
+.fwwebex-prefs-docked .fwwebex-browse-prefs-btn[aria-expanded="true"] {
+    opacity: 1;
+}
+.fwwebex-prefs-docked .fwwebex-browse-prefs-menu {
+    font-weight: 400;
+    text-align: left;
+}

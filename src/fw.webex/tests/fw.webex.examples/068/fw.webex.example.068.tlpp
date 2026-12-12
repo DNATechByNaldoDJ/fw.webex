@@ -186,6 +186,7 @@ static procedure FWWebExExample068Run()
         jInit["P_LOG_Y"]   := "Y"
 
         oBrowse := WebExBrowse():New("Auditoria de Valores Recebidos no AppServer (TL++ ValType e Valor Cru)")
+    oBrowse:SetStateId("example_068_picture_audit")
         oBrowse:SetDataArray()
         oBrowse:SetArray(aAudit)
         oBrowse:SetPageLength(25)

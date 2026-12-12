@@ -66,6 +66,7 @@ static procedure FWWebExExample048Run()
     try
         // Grid sincronizado com o no selecionado na arvore
         oBrowse := WebExBrowse():New("Componentes da Estrutura (SG1)")
+    oBrowse:SetStateId("example_048_bom_components")
         oBrowse:SetDataArray()
         oBrowse:SetArray(aItensAtuais)
         oBrowse:SetPageLength(10)

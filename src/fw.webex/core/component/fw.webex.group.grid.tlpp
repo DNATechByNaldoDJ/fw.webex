@@ -1,0 +1,720 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExGroupGrid - Grade Analitica Enterprise com Agrupamento Multinivel (Fase 14 v8)
+  - Agrupamento multinivel dinamico: drag-and-drop, setas, presets, clique no cabecalho,
+    Padrao e Limpar.
+  - Ordenacao (Sort) por coluna e por subtotal de grupo (asc/desc).
+  - Subtotais automaticos com troca dinamica de agregador na UI (SUM/AVG/MIN/MAX/COUNT).
+  - Seletor de colunas (Column Chooser) refletido na visualizacao e exportacoes.
+  - Filtros rapidos por coluna/badge + busca textual instantanea.
+  - Expansao por nivel especifico + Modo Somente Resumo (Summary-Only).
+  - Selecao em lote com checkboxes em cascata (grupo/folha/todos) + acoes em massa.
+  - Acoes contextuais no nivel de Grupo (AddGroupAction) e Linha (AddRowAction)
+    via FWWebEx.TWebChannel com modal arrastavel, redimensionavel e expansivel.
+  - Persistencia automatica de layout do usuario em localStorage.
+  - Paginacao inteligente para grandes volumes preservando Total Geral global.
+  - Integracao nativa com WebExReport (.xlsx, PDF Vetorial, .csv, .md, Preview)
+    e respeito integral aos temas Dark, Light e SUNSET.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+#include "fw.webex.object.context.th"
+
+class WebExGroupGrid from WebExDiv
+
+    public data aBulkActions   as array
+    public data aColumns       as array
+    public data aData          as array
+    public data aGroupActions  as array
+    public data aGroupLevels   as array
+    public data aGroupOptions  as array
+    public data aGroupPresets  as array
+    public data aQuickFilters  as array
+    public data aReloadTargets as array
+    public data aRowActions    as array
+    public data bOnAction      as codeblock
+    public data cFeedbackMode  as character
+    public data cSubtitle      as character
+    public data cTitle         as character
+    public data lPersistState  as logical
+    public data lSelection     as logical
+    public data nExpandedDepth as numeric
+    public data nPageSize      as numeric
+
+    protected method __AttachReportAssets() as object
+    protected method __ReportRuntimeJS() as character
+    protected method __ResolveCurrentUserName() as character
+    protected method __RuntimeScript() as character
+    protected method __StyleTag() as object
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method SetTitle(cTitle as character,cSubtitle as character) as object
+    public method AddColumn(cField as character,cLabel as character,cType as character,cAlign as character,cMask as character,cAgg as character,jBadgeMap as json) as object
+    public method AddGroupLevel(cField as character,cLabel as character) as object
+    public method AddGroupOption(cField as character,cLabel as character) as object
+    public method AddGroupPreset(cLabel as character,aLevels as array) as object
+    public method AddQuickFilter(cField as character,cLabel as character) as object
+    public method AddRowAction(cActionID as character,cLabel as character,cVariant as character,cIcon as character) as object
+    public method AddGroupAction(cActionID as character,cLabel as character,cVariant as character,cIcon as character) as object
+    public method AddBulkAction(cActionID as character,cLabel as character,cVariant as character) as object
+    public method EnableSelection(lEnable as logical) as object
+    public method SetPersistState(lPersist as logical) as object
+    public method SetPageSize(nSize as numeric) as object
+    public method SetData(aRows as array) as object
+    public method SetExpandedDepth(nDepth as numeric) as object
+    public method SetFeedbackMode(cMode as character) as object
+    public method AddReloadTarget(cTargetID as character) as object
+    public method SetOnAction(bOnAction as codeblock) as object
+
+    public method Activate() as object
+    public method HandleGroupGridRequest(jRequest as json) as json
+    public method GetRequiredResources() as array
+    public method RenderHTML() as character
+    public method Clean() as object
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExGroupGrid
+    paramtype 1 var cTitle    as character optional default "Grade Agrupada"
+    paramtype 2 var cSubtitle as character optional default ""
+    _Super:New()
+    ::aBulkActions   := Array(0)
+    ::aColumns       := Array(0)
+    ::aData          := Array(0)
+    ::aGroupActions  := Array(0)
+    ::aGroupLevels   := Array(0)
+    ::aGroupOptions  := Array(0)
+    ::aGroupPresets  := Array(0)
+    ::aQuickFilters  := Array(0)
+    ::aReloadTargets := Array(0)
+    ::aRowActions    := Array(0)
+    ::cTitle         := cTitle
+    ::cSubtitle      := cSubtitle
+    ::cFeedbackMode  := "both"
+    ::lPersistState  := .T.
+    ::lSelection     := .F.
+    ::nExpandedDepth := 1
+    ::nPageSize      := 100
+    ::AddClass("fwwebex-groupgrid card shadow-sm mb-3")
+return(self)
+
+method SetTitle(cTitle,cSubtitle) class WebExGroupGrid
+    paramtype 1 var cTitle    as character
+    paramtype 2 var cSubtitle as character optional default ""
+    ::cTitle    := cTitle
+    ::cSubtitle := cSubtitle
+return(self)
+
+method AddColumn(cField,cLabel,cType,cAlign,cMask,cAgg,jBadgeMap) class WebExGroupGrid
+    local jCol := JSONObject():New() as json
+    paramtype 1 var cField    as character
+    paramtype 2 var cLabel    as character optional default cField
+    paramtype 3 var cType     as character optional default "C"
+    paramtype 4 var cAlign    as character optional default ""
+    paramtype 5 var cMask     as character optional default ""
+    paramtype 6 var cAgg      as character optional default ""
+    paramtype 7 var jBadgeMap as json optional
+
+    jCol["field"] := cField
+    jCol["label"] := cLabel
+    jCol["type"]  := Upper(AllTrim(cType))
+    if (Empty(cAlign))
+        jCol["align"] := if(jCol["type"] == "N","right","left")
+    else
+        jCol["align"] := Lower(AllTrim(cAlign))
+    endif
+    jCol["mask"] := cMask
+    jCol["agg"]  := Upper(AllTrim(cAgg))
+    if (ValType(jBadgeMap) == "J")
+        jCol["badgeMap"] := jBadgeMap
+    endif
+    aAdd(::aColumns,jCol)
+return(self)
+
+method AddGroupLevel(cField,cLabel) class WebExGroupGrid
+    paramtype 1 var cField as character
+    paramtype 2 var cLabel as character optional default cField
+    if (aScan(::aGroupLevels,{|cItem| cItem == cField }) == 0)
+        aAdd(::aGroupLevels,cField)
+    endif
+    ::AddGroupOption(cField,cLabel)
+return(self)
+
+method AddGroupOption(cField,cLabel) class WebExGroupGrid
+    local jOpt := JSONObject():New() as json
+    paramtype 1 var cField as character
+    paramtype 2 var cLabel as character optional default cField
+    if (aScan(::aGroupOptions,{|jItem| jItem["field"] == cField }) == 0)
+        jOpt["field"] := cField
+        jOpt["label"] := cLabel
+        aAdd(::aGroupOptions,jOpt)
+    endif
+return(self)
+
+method AddGroupPreset(cLabel,aLevels) class WebExGroupGrid
+    local jPreset := JSONObject():New() as json
+    paramtype 1 var cLabel  as character
+    paramtype 2 var aLevels as array
+    jPreset["label"]  := cLabel
+    jPreset["levels"] := aClone(aLevels)
+    aAdd(::aGroupPresets,jPreset)
+return(self)
+
+method AddQuickFilter(cField,cLabel) class WebExGroupGrid
+    local jFlt := JSONObject():New() as json
+    paramtype 1 var cField as character
+    paramtype 2 var cLabel as character optional default cField
+    if (aScan(::aQuickFilters,{|jItem| jItem["field"] == cField }) == 0)
+        jFlt["field"] := cField
+        jFlt["label"] := cLabel
+        aAdd(::aQuickFilters,jFlt)
+    endif
+return(self)
+
+method AddRowAction(cActionID,cLabel,cVariant,cIcon) class WebExGroupGrid
+    local jAct := JSONObject():New() as json
+    paramtype 1 var cActionID as character
+    paramtype 2 var cLabel    as character
+    paramtype 3 var cVariant  as character optional default "outline-primary"
+    paramtype 4 var cIcon     as character optional default ""
+    jAct["id"]      := Upper(AllTrim(cActionID))
+    jAct["label"]   := cLabel
+    jAct["variant"] := cVariant
+    jAct["icon"]    := cIcon
+    aAdd(::aRowActions,jAct)
+return(self)
+
+method AddGroupAction(cActionID,cLabel,cVariant,cIcon) class WebExGroupGrid
+    local jAct := JSONObject():New() as json
+    paramtype 1 var cActionID as character
+    paramtype 2 var cLabel    as character
+    paramtype 3 var cVariant  as character optional default "outline-secondary"
+    paramtype 4 var cIcon     as character optional default ""
+    jAct["id"]      := Upper(AllTrim(cActionID))
+    jAct["label"]   := cLabel
+    jAct["variant"] := cVariant
+    jAct["icon"]    := cIcon
+    aAdd(::aGroupActions,jAct)
+return(self)
+
+method AddBulkAction(cActionID,cLabel,cVariant) class WebExGroupGrid
+    local jAct := JSONObject():New() as json
+    paramtype 1 var cActionID as character
+    paramtype 2 var cLabel    as character
+    paramtype 3 var cVariant  as character optional default "primary"
+    jAct["id"]      := Upper(AllTrim(cActionID))
+    jAct["label"]   := cLabel
+    jAct["variant"] := cVariant
+    aAdd(::aBulkActions,jAct)
+    ::lSelection := .T.
+return(self)
+
+method EnableSelection(lEnable) class WebExGroupGrid
+    paramtype 1 var lEnable as logical optional default .T.
+    ::lSelection := lEnable
+return(self)
+
+method SetPersistState(lPersist) class WebExGroupGrid
+    paramtype 1 var lPersist as logical optional default .T.
+    ::lPersistState := lPersist
+return(self)
+
+method SetPageSize(nSize) class WebExGroupGrid
+    paramtype 1 var nSize as numeric
+    ::nPageSize := Max(0,Int(nSize))
+return(self)
+
+method SetData(aRows) class WebExGroupGrid
+    paramtype 1 var aRows as array
+    ::aData := aRows
+return(self)
+
+method SetExpandedDepth(nDepth) class WebExGroupGrid
+    paramtype 1 var nDepth as numeric
+    ::nExpandedDepth := Max(0,Int(nDepth))
+return(self)
+
+method SetFeedbackMode(cMode) class WebExGroupGrid
+    paramtype 1 var cMode as character
+    ::cFeedbackMode := Lower(AllTrim(cMode))
+return(self)
+
+method AddReloadTarget(cTargetID) class WebExGroupGrid
+    paramtype 1 var cTargetID as character
+    if (!Empty(cTargetID) .and. aScan(::aReloadTargets,{|cID| cID == cTargetID }) == 0)
+        aAdd(::aReloadTargets,cTargetID)
+    endif
+return(self)
+
+method SetOnAction(bOnAction) class WebExGroupGrid
+    paramtype 1 var bOnAction as block
+    ::bOnAction := bOnAction
+return(self)
+
+method Activate() class WebExGroupGrid
+    WebExBrowseDispatcher():Register(self)
+return(self)
+
+method HandleGroupGridRequest(jRequest) class WebExGroupGrid
+    local jRes   := JSONObject():New() as json
+    local oError as object
+    local xRet   as variant
+
+    jRes["ok"]      := .T.
+    jRes["message"] := "A&ccedil;&atilde;o executada."
+    if (ValType(::bOnAction) == "B")
+        try
+            xRet := Eval(::bOnAction,jRequest,self)
+            if (ValType(xRet) == "J")
+                jRes := xRet
+            elseif (ValType(xRet) == "C")
+                jRes["message"] := xRet
+            elseif (ValType(xRet) == "L")
+                jRes["ok"] := xRet
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            jRes["ok"]      := .F.
+            jRes["message"] := "Erro na a&ccedil;&atilde;o da grade agrupada: " + oError:Description
+            FreeObj(@oError)
+        endtry
+    endif
+return(jRes)
+
+method __ResolveCurrentUserName() class WebExGroupGrid
+    local aFields := {"USR_CODIGO","USR_NOME"} as array
+    local aUsers  := Array(0) as array
+    local cUser   := "" as character
+    local cUserID := "" as character
+    local nPos    := 0 as numeric
+    local oError  as object
+
+    cUserID := WebExBranchHelper():GetUserID()
+    if (!Empty(cUserID) .and. FindFunction("FWSFAllUsers"))
+        try
+            aUsers := FWSFAllUsers({cUserID},aFields)
+            if (ValType(aUsers) == "A" .and. !Empty(aUsers))
+                nPos := aScan(aUsers,{|aRow| ValType(aRow) == "A" .and. Len(aRow) >= 2 .and. AllTrim(cValToChar(aRow[2])) == cUserID})
+                if (nPos == 0 .and. Len(aUsers) == 1 .and. ValType(aUsers[1]) == "A")
+                    nPos := 1
+                endif
+                if (nPos > 0)
+                    if (Len(aUsers[nPos]) >= 4 .and. !Empty(aUsers[nPos][4]))
+                        cUser := AllTrim(cValToChar(aUsers[nPos][4]))
+                    elseif (Len(aUsers[nPos]) >= 3 .and. !Empty(aUsers[nPos][3]))
+                        cUser := AllTrim(cValToChar(aUsers[nPos][3]))
+                    endif
+                endif
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            FreeObj(@oError)
+        endtry
+        FWFreeArray(@aUsers)
+    endif
+    if (Empty(cUser) .and. Type("cUserName") == "C" .and. !Empty(cUserName))
+        cUser := AllTrim(cUserName)
+    elseif (Empty(cUser) .and. !Empty(cUserID) .and. FindFunction("UsrFullName"))
+        cUser := AllTrim(cValToChar(UsrFullName(cUserID)))
+    elseif (Empty(cUser) .and. !Empty(cUserID) .and. FindFunction("UsrRetName"))
+        cUser := AllTrim(cValToChar(UsrRetName(cUserID)))
+    endif
+return(cUser)
+
+method __ReportRuntimeJS() class WebExGroupGrid
+    local cJS  := "" as character
+    local oRpt as object
+    oRpt := WebExReport():New()
+    cJS  := oRpt:ReportRuntimeJS()
+    FreeObj(@oRpt)
+return(cJS)
+
+method __AttachReportAssets() class WebExGroupGrid
+    local cCanvasExt    := "" as character
+    local cCanvasJS     := "" as character
+    local cCanvasLoc    := "" as character
+    local cPDFExt       := "" as character
+    local cPDFJS        := "" as character
+    local cPDFLoc       := "" as character
+    local cPdfUrlJS     := "" as character
+    local cTmpPath      := "" as character
+    local oPdfCfgScript as object
+    local oReportScript as object
+
+    oReportScript := WebExScript():New()
+    oReportScript:SetContent(::__ReportRuntimeJS())
+    ::AddChild(oReportScript)
+
+    cCanvasJS := GetApoRes("html2canvas.min.js")
+    cPDFJS    := GetApoRes("jspdf.umd.min.js")
+    if (!Empty(cCanvasJS) .and. !Empty(cPDFJS))
+        cTmpPath := ::GetFWWebExTmpPath()
+        if (WebFileTools():HTMLAssetsToFile("fwwebex_html2canvas","script",cCanvasJS,cTmpPath,@cCanvasExt,@cCanvasLoc) .and. ;
+            WebFileTools():HTMLAssetsToFile("fwwebex_jspdf","script",cPDFJS,cTmpPath,@cPDFExt,@cPDFLoc))
+            cPdfUrlJS := "window.FWWebEx && window.FWWebEx.Report && window.FWWebEx.Report.setPdfAssetUrls('" + cCanvasExt + "','" + cPDFExt + "','" + cCanvasLoc + "','" + cPDFLoc + "');"
+            oPdfCfgScript := WebExScript():New()
+            oPdfCfgScript:SetContent(cPdfUrlJS)
+            ::AddChild(oPdfCfgScript)
+        endif
+    endif
+return(self)
+
+method RenderHTML() class WebExGroupGrid
+    local cID        as character
+    local cInitJS    as character
+    local jCfg       := JSONObject():New() as json
+    local oAddSel    as object
+    local oBody      as object
+    local oBulkBar   as object
+    local oColsGrp   as object
+    local oColsMenu  as object
+    local oControls  as object
+    local oExpGrp    as object
+    local oExpMenu   as object
+    local oFeedback  as object
+    local oGrpAct    as object
+    local oGrpBar    as object
+    local oHeader    as object
+    local oHost      as object
+    local oItem      as object
+    local oLvlBar    as object
+    local oPager     as object
+    local oPrsGrp    as object
+    local oPrsMenu   as object
+    local oQfBar     as object
+    local oScript    as object
+    local oSearch    as object
+    local oSub       as object
+    local oTitleEl   as object
+    local oTitleWrp  as object
+
+    WebExBrowseDispatcher():Register(self)
+    cID := ::GetFixedID()
+
+    ::AddInHeader(::__StyleTag())
+
+    oHeader := WebExDiv():New()
+    oHeader:AddClass("card-header d-flex flex-wrap justify-content-between align-items-center gap-2 py-2")
+
+    oTitleWrp := WebExDiv():New()
+    oTitleEl := WebExControl():New("h6")
+    oTitleEl:AddClass("mb-0 fw-semibold")
+    oTitleEl:SetContent(::cTitle)
+    oTitleWrp:AddChild(oTitleEl)
+    if (!Empty(::cSubtitle))
+        oSub := WebExControl():New("div")
+        oSub:AddClass("small text-body-secondary")
+        oSub:SetContent(::cSubtitle)
+        oTitleWrp:AddChild(oSub)
+    endif
+
+    oControls := WebExDiv():New()
+    oControls:AddClass("d-flex flex-wrap align-items-center gap-2")
+
+    oSearch := WebExControl():New("input")
+    oSearch:SetFixedID(cID + "_search")
+    oSearch:SetAttr("type","search")
+    oSearch:SetAttr("placeholder","Filtrar registros...")
+    oSearch:SetAttr("aria-label","Filtrar registros da grade agrupada")
+    oSearch:AddClass("form-control form-control-sm")
+    oSearch:SetAttr("style","width: 180px;")
+    oControls:AddChild(oSearch)
+
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetFixedID(cID + "_summary_btn")
+        .:self:SetAttr("type","button")
+        .:self:SetAttr("title","Alternar vis&atilde;o executiva somente subtotais")
+        .:self:AddClass("btn btn-sm btn-outline-secondary")
+        .:self:SetContent("Somente resumo")
+        oControls:AddChild(.:self)
+    END OBJECT
+
+    oColsGrp := WebExDiv():New()
+    oColsGrp:AddClass("dropdown")
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetFixedID(cID + "_cols_btn")
+        .:self:SetAttr("type","button")
+        .:self:SetAttr("data-bs-toggle","dropdown")
+        .:self:SetAttr("data-bs-auto-close","outside")
+        .:self:SetAttr("aria-expanded","false")
+        .:self:AddClass("btn btn-sm btn-outline-secondary dropdown-toggle")
+        .:self:SetContent("Colunas")
+        oColsGrp:AddChild(.:self)
+    END OBJECT
+    oColsMenu := WebExControl():New("div")
+    oColsMenu:SetFixedID(cID + "_cols_menu")
+    oColsMenu:AddClass("dropdown-menu dropdown-menu-end p-2")
+    oColsMenu:SetAttr("style","min-width: 210px;")
+    oColsGrp:AddChild(oColsMenu)
+    oControls:AddChild(oColsGrp)
+
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetFixedID(cID + "_expand_all")
+        .:self:SetAttr("type","button")
+        .:self:AddClass("btn btn-sm btn-outline-secondary")
+        .:self:SetContent("Expandir")
+        oControls:AddChild(.:self)
+    END OBJECT
+
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetFixedID(cID + "_collapse_all")
+        .:self:SetAttr("type","button")
+        .:self:AddClass("btn btn-sm btn-outline-secondary")
+        .:self:SetContent("Recolher")
+        oControls:AddChild(.:self)
+    END OBJECT
+
+    oExpGrp := WebExDiv():New()
+    oExpGrp:AddClass("btn-group btn-group-sm")
+
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetFixedID(cID + "_print")
+        .:self:SetAttr("type","button")
+        .:self:AddClass("btn btn-sm btn-primary")
+        .:self:SetContent("Imprimir")
+        oExpGrp:AddChild(.:self)
+    END OBJECT
+
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetAttr("type","button")
+        .:self:SetAttr("data-bs-toggle","dropdown")
+        .:self:SetAttr("aria-expanded","false")
+        .:self:SetAttr("aria-label","Op&ccedil;&otilde;es de impress&atilde;o e exporta&ccedil;&atilde;o")
+        .:self:AddClass("btn btn-sm btn-primary dropdown-toggle dropdown-toggle-split")
+        .:self:SetContent('<span class="visually-hidden">Op&ccedil;&otilde;es</span>')
+        oExpGrp:AddChild(.:self)
+    END OBJECT
+
+    oExpMenu := WebExControl():New("ul")
+    oExpMenu:AddClass("dropdown-menu dropdown-menu-end")
+
+    oItem := WebExControl():New("li")
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetFixedID(cID + "_qrep")
+        .:self:SetAttr("type","button")
+        .:self:AddClass("dropdown-item")
+        .:self:SetContent("Relat&oacute;rio / Preview")
+        oItem:AddChild(.:self)
+    END OBJECT
+    oExpMenu:AddChild(oItem)
+
+    oItem := WebExControl():New("li")
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetFixedID(cID + "_pdf")
+        .:self:SetAttr("type","button")
+        .:self:AddClass("dropdown-item")
+        .:self:SetContent("PDF Vetorial (.pdf)")
+        oItem:AddChild(.:self)
+    END OBJECT
+    oExpMenu:AddChild(oItem)
+
+    oItem := WebExControl():New("li")
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetFixedID(cID + "_xlsx")
+        .:self:SetAttr("type","button")
+        .:self:AddClass("dropdown-item")
+        .:self:SetContent("Excel (.xlsx)")
+        oItem:AddChild(.:self)
+    END OBJECT
+    oExpMenu:AddChild(oItem)
+
+    oItem := WebExControl():New("li")
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetFixedID(cID + "_csv")
+        .:self:SetAttr("type","button")
+        .:self:AddClass("dropdown-item")
+        .:self:SetContent("CSV (.csv)")
+        oItem:AddChild(.:self)
+    END OBJECT
+    oExpMenu:AddChild(oItem)
+
+    oItem := WebExControl():New("li")
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetFixedID(cID + "_md")
+        .:self:SetAttr("type","button")
+        .:self:AddClass("dropdown-item")
+        .:self:SetContent("Markdown (.md)")
+        oItem:AddChild(.:self)
+    END OBJECT
+    oExpMenu:AddChild(oItem)
+
+    oExpGrp:AddChild(oExpMenu)
+    oControls:AddChild(oExpGrp)
+
+    oHeader:AddChild(oTitleWrp)
+    oHeader:AddChild(oControls)
+    ::AddChild(oHeader)
+
+    oBody := WebExDiv():New()
+    oBody:AddClass("card-body p-3")
+
+    oGrpBar := WebExDiv():New()
+    oGrpBar:AddClass("d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2 pb-2 border-bottom fwwebex-gg-grpbar")
+
+    WITH OBJECT WebExDiv():New()
+        .:self:SetFixedID(cID + "_chips")
+        .:self:AddClass("d-flex flex-wrap align-items-center gap-2")
+        oGrpBar:AddChild(.:self)
+    END OBJECT
+
+    oGrpAct := WebExDiv():New()
+    oGrpAct:AddClass("d-flex flex-wrap align-items-center gap-2")
+
+    oLvlBar := WebExDiv():New()
+    oLvlBar:SetFixedID(cID + "_lvl_bar")
+    oLvlBar:AddClass("btn-group btn-group-sm")
+    oGrpAct:AddChild(oLvlBar)
+
+    oPrsGrp := WebExDiv():New()
+    oPrsGrp:AddClass("dropdown")
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetFixedID(cID + "_presets_btn")
+        .:self:SetAttr("type","button")
+        .:self:SetAttr("data-bs-toggle","dropdown")
+        .:self:SetAttr("aria-expanded","false")
+        .:self:AddClass("btn btn-sm btn-outline-secondary dropdown-toggle")
+        .:self:SetContent("Reagrupar")
+        oPrsGrp:AddChild(.:self)
+    END OBJECT
+    oPrsMenu := WebExControl():New("ul")
+    oPrsMenu:SetFixedID(cID + "_presets_menu")
+    oPrsMenu:AddClass("dropdown-menu dropdown-menu-end")
+    oPrsGrp:AddChild(oPrsMenu)
+    oGrpAct:AddChild(oPrsGrp)
+
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetFixedID(cID + "_reset_grp")
+        .:self:SetAttr("type","button")
+        .:self:SetAttr("title","Restaurar layout padr&atilde;o")
+        .:self:AddClass("btn btn-sm btn-outline-secondary")
+        .:self:SetContent("Padr&atilde;o")
+        oGrpAct:AddChild(.:self)
+    END OBJECT
+
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetFixedID(cID + "_clear_grp")
+        .:self:SetAttr("type","button")
+        .:self:SetAttr("title","Remover todos os agrupamentos (lista plana)")
+        .:self:AddClass("btn btn-sm btn-outline-secondary")
+        .:self:SetContent("Limpar")
+        oGrpAct:AddChild(.:self)
+    END OBJECT
+
+    oAddSel := WebExControl():New("select")
+    oAddSel:SetFixedID(cID + "_add_grp")
+    oAddSel:SetAttr("aria-label","Adicionar n&iacute;vel de agrupamento")
+    oAddSel:AddClass("form-select form-select-sm")
+    oAddSel:SetAttr("style","min-width: 235px; width: auto;")
+    oGrpAct:AddChild(oAddSel)
+
+    oGrpBar:AddChild(oGrpAct)
+    oBody:AddChild(oGrpBar)
+
+    oQfBar := WebExDiv():New()
+    oQfBar:SetFixedID(cID + "_qfilters")
+    oQfBar:AddClass("d-none flex-wrap align-items-center gap-2 mb-2")
+    oBody:AddChild(oQfBar)
+
+    oBulkBar := WebExDiv():New()
+    oBulkBar:SetFixedID(cID + "_bulkbar")
+    oBulkBar:AddClass("d-none align-items-center justify-content-between flex-wrap gap-2 mb-2 px-2 py-1 rounded border fwwebex-gg-bulkbar")
+    oBody:AddChild(oBulkBar)
+
+    oFeedback := WebExDiv():New()
+    oFeedback:SetFixedID(cID + "_feedback")
+    oFeedback:AddClass("mb-2")
+    oBody:AddChild(oFeedback)
+
+    oHost := WebExDiv():New()
+    oHost:SetFixedID(cID + "_host")
+    oHost:AddClass("table-responsive fwwebex-gg-host")
+    oBody:AddChild(oHost)
+
+    oPager := WebExDiv():New()
+    oPager:SetFixedID(cID + "_pager")
+    oPager:AddClass("d-none flex-wrap align-items-center justify-content-between gap-2 mt-2 pt-2 border-top small")
+    oBody:AddChild(oPager)
+
+    ::AddChild(oBody)
+
+    ::__AttachReportAssets()
+
+    jCfg["id"]            := cID
+    jCfg["stateKey"]      := ::GetStateKey("groupgrid","")
+    jCfg["title"]         := ::cTitle
+    jCfg["subtitle"]      := ::cSubtitle
+    jCfg["company"]       := if(Type("cEmpAnt") == "C","Empresa " + AllTrim(cEmpAnt),"TOTVS Protheus")
+    jCfg["branch"]        := if(Type("cFilAnt") == "C",AllTrim(cFilAnt),"")
+    jCfg["user"]          := ::__ResolveCurrentUserName()
+    jCfg["columns"]       := ::aColumns
+    jCfg["groupLevels"]   := ::aGroupLevels
+    jCfg["groupOptions"]  := ::aGroupOptions
+    jCfg["groupPresets"]  := ::aGroupPresets
+    jCfg["quickFilters"]  := ::aQuickFilters
+    jCfg["rowActions"]    := ::aRowActions
+    jCfg["groupActions"]  := ::aGroupActions
+    jCfg["bulkActions"]   := ::aBulkActions
+    jCfg["selection"]     := ::lSelection
+    jCfg["persistState"]  := ::lPersistState
+    jCfg["pageSize"]      := ::nPageSize
+    jCfg["data"]          := ::aData
+    jCfg["expandedDepth"] := ::nExpandedDepth
+    jCfg["feedbackMode"]  := ::cFeedbackMode
+    jCfg["reloadTargets"] := ::aReloadTargets
+
+    cInitJS := "(function(){ if(window.FWWebEx && window.FWWebEx.GroupGrid){ window.FWWebEx.GroupGrid.mount(" + jCfg:ToJSON() + "); } })();"
+
+    oScript := WebExScript():New()
+    oScript:SetContent(::__RuntimeScript() + CRLF + cInitJS)
+    ::AddChild(oScript)
+return(_Super:RenderHTML())
+
+method __StyleTag() class WebExGroupGrid
+    local cCss   as character
+    local oStyle as object
+
+    cCss := ::GetResourceContent("fw.webex.group.grid.css")
+    if (Empty(cCss))
+        ConOut("[FWWebEx.WebExGroupGrid][WARN] Resource fw.webex.group.grid.css nao encontrado no RPO.")
+    endif
+
+    oStyle := WebExStyle():New()
+    oStyle:SetFixedID("fwwebex_groupgrid_style")
+    oStyle:SetContent(cCss)
+return(oStyle)
+
+
+method GetRequiredResources() class WebExGroupGrid
+return({"fw.webex.group.grid.css","fw.webex.group.grid.js"})
+
+method __RuntimeScript() class WebExGroupGrid
+    local cJS as character
+
+    cJS := ::GetResourceContent("fw.webex.group.grid.js")
+    if (Empty(cJS))
+        ConOut("[FWWebEx.WebExGroupGrid][ERROR] Resource fw.webex.group.grid.js nao encontrado no RPO.")
+    endif
+return(cJS)
+
+method Clean() class WebExGroupGrid
+    FWFreeArray(@::aBulkActions)
+    FWFreeArray(@::aColumns)
+    FWFreeArray(@::aData)
+    FWFreeArray(@::aGroupActions)
+    FWFreeArray(@::aGroupLevels)
+    FWFreeArray(@::aGroupOptions)
+    FWFreeArray(@::aGroupPresets)
+    FWFreeArray(@::aQuickFilters)
+    FWFreeArray(@::aReloadTargets)
+    FWFreeArray(@::aRowActions)
+    ::bOnAction := Nil
+return(_Super:Clean())

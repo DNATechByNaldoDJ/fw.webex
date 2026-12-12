@@ -1,0 +1,988 @@
+.fwwebex-dbsdu-host {
+    font-family: inherit;
+    color: var(--totvs-text, var(--bs-body-color));
+}
+.fwwebex-dbsdu-card {
+    background: var(--bs-tertiary-bg, var(--bs-body-bg));
+    color: var(--totvs-text, var(--bs-body-color));
+    border: 1px solid var(--bs-border-color);
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 12px;
+}
+.fwwebex-dbsdu-layout {
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr);
+    gap: 12px;
+    align-items: stretch;
+}
+.fwwebex-dbsdu-layout.fwwebex-dbsdu-layout-full {
+    grid-template-columns: minmax(0, 1fr);
+}
+.fwwebex-dbsdu-layout > .fwwebex-dbsdu-card {
+    margin-bottom: 0;
+    min-height: 540px;
+    display: flex;
+    flex-direction: column;
+}
+.fwwebex-dbsdu-sidebar {
+    background: var(--bs-tertiary-bg, var(--bs-body-bg));
+    border: 1px solid var(--bs-border-color);
+    border-radius: 10px;
+    padding: 12px;
+    min-height: 540px;
+    align-self: stretch;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.fwwebex-dbsdu-table-list {
+    overflow: auto;
+    flex: 1 1 0;
+    height: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+@media (max-width: 991.98px) {
+    .fwwebex-dbsdu-layout {
+        grid-template-columns: 1fr;
+    }
+    .fwwebex-dbsdu-sidebar {
+        min-height: 0;
+        height: auto;
+        max-height: 360px;
+    }
+    .fwwebex-dbsdu-table-list {
+        height: auto;
+        max-height: 260px;
+    }
+}
+.fwwebex-dbsdu-tbl-btn {
+    text-align: left;
+    border: 1px solid transparent;
+    background: var(--bs-body-bg);
+    color: var(--totvs-text, var(--bs-body-color));
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 0.8rem;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+}
+.fwwebex-dbsdu-tbl-btn:hover {
+    border-color: var(--bs-primary);
+}
+.fwwebex-dbsdu-table-list:focus {
+    outline: none;
+}
+.fwwebex-dbsdu-tbl-btn.selected {
+    background: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.12);
+    border-color: var(--bs-primary);
+    box-shadow: inset 3px 0 0 var(--bs-primary);
+}
+.fwwebex-dbsdu-tbl-btn.active {
+    background: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.18);
+    border-color: var(--bs-primary);
+}
+.fwwebex-dbsdu-tbl-btn.is-dragging {
+    opacity: 0.55;
+    cursor: grabbing;
+}
+.fwwebex-dbsdu-drop-active {
+    outline: 2px dashed var(--bs-primary, #3b82f6) !important;
+    outline-offset: -4px;
+    background: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.06) !important;
+}
+.fwwebex-dbsdu-sub {
+    color: var(--bs-secondary-color);
+    font-size: 0.78rem;
+}
+.fwwebex-dbsdu-grid-wrap {
+    max-height: 520px;
+    overflow: auto;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 8px;
+    background: var(--bs-body-bg);
+}
+.fwwebex-dbsdu-grid-wrap table th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--bs-tertiary-bg, var(--bs-body-bg));
+    white-space: nowrap;
+}
+.fwwebex-dbsdu-grid-wrap table td {
+    white-space: nowrap;
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.fwwebex-dbsdu-grid-wrap table tbody tr.fwwebex-dbsdu-row-selected > td {
+    background-color: rgba(59, 130, 246, 0.14) !important;
+}
+.fwwebex-dbsdu-grid-wrap table tbody td.fwwebex-dbsdu-cell-selected,
+.fwwebex-dbsdu-grid-wrap table tbody td.fwwebex-dbsdu-cell-selected:focus {
+    outline: 2px solid var(--bs-primary, #3b82f6) !important;
+    outline-offset: -2px !important;
+    background-color: rgba(59, 130, 246, 0.24) !important;
+    position: relative;
+    z-index: 1;
+}
+.fwwebex-dbsdu-sql-editor {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.84rem;
+    min-height: 220px;
+    resize: vertical;
+}
+.fwwebex-dbsdu-row-del > td {
+    background-color: rgba(148, 163, 184, 0.28) !important;
+    color: #cbd5e1 !important;
+    text-decoration: line-through;
+}
+.fwwebex-dbsdu-row-del > td:first-child {
+    border-left: 3px solid #ef4444;
+    text-decoration: none;
+}
+.fwwebex-dbsdu-menubar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.55));
+    border: 1px solid var(--bs-border-color, rgba(255, 255, 255, 0.1));
+}
+.fwwebex-dbsdu-menu-wrap {
+    position: relative;
+}
+.fwwebex-dbsdu-menu-btn {
+    border: none;
+    background: transparent;
+    color: var(--bs-body-color, #e5e7eb);
+    font-size: 0.8rem;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+.fwwebex-dbsdu-menu-btn:hover,
+.fwwebex-dbsdu-menu-wrap.open .fwwebex-dbsdu-menu-btn {
+    background: rgba(59, 130, 246, 0.18);
+    color: #93c5fd;
+}
+.fwwebex-dbsdu-menu-drop {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    min-width: 240px;
+    z-index: 1055;
+    padding: 4px;
+    border-radius: 8px;
+    background: var(--bs-body-bg, #111827);
+    border: 1px solid var(--bs-border-color, rgba(255, 255, 255, 0.14));
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+    display: none;
+}
+.fwwebex-dbsdu-menu-wrap.open .fwwebex-dbsdu-menu-drop {
+    display: block;
+}
+.fwwebex-dbsdu-menu-item {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--bs-body-color, #e5e7eb);
+    font-size: 0.8rem;
+    padding: 6px 10px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    text-align: left;
+    cursor: pointer;
+}
+.fwwebex-dbsdu-menu-item:hover:not(:disabled) {
+    background: rgba(59, 130, 246, 0.2);
+}
+.fwwebex-dbsdu-menu-item:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+.fwwebex-dbsdu-menu-sep {
+    height: 1px;
+    margin: 4px 6px;
+    background: var(--bs-border-color, rgba(255, 255, 255, 0.12));
+}
+.fwwebex-dbsdu-menu-kbd {
+    font-size: 0.72rem;
+    opacity: 0.65;
+}
+
+.fwwebex-dbsdu-vgrid th,
+.fwwebex-dbsdu-vgrid td {
+    border-right: 1px solid rgba(148, 163, 184, 0.24);
+}
+.fwwebex-dbsdu-vgrid th:last-child,
+.fwwebex-dbsdu-vgrid td:last-child {
+    border-right: none;
+}
+.fwwebex-dbsdu-progress {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: rgba(37, 99, 235, 0.12);
+    border: 1px solid rgba(37, 99, 235, 0.35);
+    margin-top: 8px;
+    font-size: 0.82rem;
+}
+.fwwebex-dbsdu-progress-track {
+    flex: 1;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.25);
+    overflow: hidden;
+    position: relative;
+}
+.fwwebex-dbsdu-progress-bar {
+    position: absolute;
+    top: 0;
+    left: -35%;
+    width: 35%;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--bs-primary, #2563eb);
+    animation: fwwebexSduSweep 1.15s ease-in-out infinite;
+}
+@keyframes fwwebexSduSweep {
+    0% { left: -35%; }
+    100% { left: 100%; }
+}
+.fwwebex-dbsdu-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.72);
+    z-index: 2050;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+.fwwebex-dbsdu-modal {
+    width: min(980px, 94vw);
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--bs-body-bg, #0f172a);
+    color: var(--bs-body-color, #e2e8f0);
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+.fwwebex-dbsdu-modal.fwwebex-dbsdu-modal-max {
+    width: 96vw;
+    height: 92vh;
+    max-height: 92vh;
+}
+.fwwebex-dbsdu-modal-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.95));
+    cursor: move;
+    user-select: none;
+}
+.fwwebex-dbsdu-modal.fwwebex-dbsdu-modal-max .fwwebex-dbsdu-modal-header {
+    cursor: default;
+}
+.fwwebex-dbsdu-modal-body {
+    flex: 1 1 auto;
+    overflow: auto;
+    padding: 14px 16px;
+}
+.fwwebex-dbsdu-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.95));
+}
+
+.fwwebex-dbsdu-tab-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: 6px;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    font-size: 0.7rem;
+    line-height: 1;
+    opacity: 0.7;
+}
+.fwwebex-dbsdu-tab-close:hover {
+    opacity: 1;
+    background: rgba(239, 68, 68, 0.25);
+    color: #f87171;
+}
+
+.fwwebex-dbsdu-sql-wrap {
+    position: relative;
+    width: 100%;
+    min-height: 260px;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.3));
+    border-radius: 8px;
+    background: var(--bs-body-bg, #0f172a);
+    overflow: hidden;
+}
+.fwwebex-dbsdu-sql-hl,
+.fwwebex-dbsdu-sql-wrap .fwwebex-dbsdu-sql-editor {
+    margin: 0;
+    padding: 10px 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.86rem;
+    line-height: 1.5;
+    tab-size: 4;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    border: 0;
+    width: 100%;
+    min-height: 280px;
+}
+.fwwebex-dbsdu-sql-hl {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    pointer-events: none;
+    overflow: auto;
+    color: var(--totvs-text, var(--bs-body-color, #e2e8f0));
+    background: transparent;
+}
+.fwwebex-dbsdu-sql-wrap .fwwebex-dbsdu-sql-editor {
+    position: relative;
+    z-index: 1;
+    background: transparent !important;
+    color: transparent !important;
+    caret-color: var(--totvs-text, var(--bs-body-color, #f8fafc));
+    resize: vertical;
+    outline: none;
+    box-shadow: none !important;
+}
+.fwwebex-dbsdu-sql-wrap .fwwebex-dbsdu-sql-editor::selection {
+    background: rgba(59, 130, 246, 0.35);
+    color: transparent;
+}
+.fwwebex-sql-kw { color: #60a5fa; font-weight: 600; }
+.fwwebex-sql-str { color: #4ade80; }
+.fwwebex-sql-num { color: #fbbf24; }
+.fwwebex-sql-cmt { color: #94a3b8; font-style: italic; }
+.fwwebex-dbsdu-cell-editable {
+    cursor: cell;
+}
+.fwwebex-dbsdu-cell-input {
+    min-width: 120px;
+    padding: 2px 6px;
+    font-size: 0.8rem;
+}
+.fwwebex-dbsdu-bell-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 34px;
+    height: 31px;
+    padding: 0 8px;
+}
+.fwwebex-dbsdu-bell-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--bs-primary, #0d6efd);
+    color: #ffffff;
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 1;
+}
+.fwwebex-dbsdu-bell-badge.is-success {
+    background: var(--bs-success, #198754);
+    color: #ffffff;
+}
+.fwwebex-dbsdu-bell-badge.is-info {
+    background: var(--bs-primary, #0d6efd);
+    color: #ffffff;
+}
+.fwwebex-dbsdu-bell-badge.is-warning {
+    background: var(--bs-warning, #f59e0b);
+    color: #111827;
+}
+.fwwebex-dbsdu-bell-badge.is-danger {
+    background: var(--bs-danger, #ef4444);
+    color: #ffffff;
+}
+
+#fwwebex-msgcenter-fab {
+    display: none !important;
+}
+
+.fwwebex-dbsdu-ws-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    border-bottom: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.28));
+    margin-bottom: 10px;
+}
+.fwwebex-dbsdu-ws-tabs .nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    font-weight: 600;
+    font-size: 0.84rem;
+    padding: 7px 14px;
+    border-radius: 8px 8px 0 0;
+    color: var(--bs-secondary-color, #94a3b8);
+    border: 1px solid transparent;
+    border-bottom: none;
+    background: transparent;
+}
+.fwwebex-dbsdu-ws-tabs .nav-link:hover {
+    color: var(--totvs-text, var(--bs-body-color));
+    background: rgba(59, 130, 246, 0.08);
+}
+.fwwebex-dbsdu-ws-tabs .nav-link.active {
+    color: var(--totvs-text, var(--bs-body-color));
+    background: var(--bs-body-bg, #1e293b);
+    border-color: var(--bs-border-color, rgba(148, 163, 184, 0.28));
+    margin-bottom: -1px;
+    border-bottom: 1px solid var(--bs-body-bg, #1e293b);
+}
+.fwwebex-dbsdu-ws-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    background: rgba(148, 163, 184, 0.22);
+    color: inherit;
+}
+.fwwebex-dbsdu-ws-tabs .nav-link.active .fwwebex-dbsdu-ws-count {
+    background: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.22);
+    color: var(--bs-primary, #60a5fa);
+}
+.fwwebex-dbsdu-subtabs-bar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 6px 8px;
+    margin-bottom: 12px;
+    border-radius: 8px;
+    background: var(--bs-body-bg, #0f172a);
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.24));
+    scrollbar-width: thin;
+}
+.fwwebex-dbsdu-subtab-btn {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    font-size: 0.78rem;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--bs-secondary-color, #94a3b8);
+    cursor: pointer;
+}
+.fwwebex-dbsdu-subtab-btn:hover {
+    color: var(--totvs-text, var(--bs-body-color));
+    background: rgba(59, 130, 246, 0.1);
+}
+.fwwebex-dbsdu-subtab-btn.active {
+    color: var(--totvs-text, var(--bs-body-color));
+    background: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.18);
+    border-color: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.45);
+    font-weight: 600;
+}
+
+.fwwebex-dbsdu-modal-header .fwwebex-modal-expand-btn {
+    width: 1.5rem;
+    height: 1.5rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 !important;
+    color: var(--totvs-text, var(--bs-body-color, inherit)) !important;
+    opacity: 0.7;
+    text-decoration: none !important;
+    line-height: 1;
+    font-size: 0.85rem;
+}
+.fwwebex-dbsdu-modal-header .btn-close {
+    width: 0.65rem;
+    height: 0.65rem;
+    padding: 0.42rem;
+    background-size: 0.65rem 0.65rem;
+    opacity: 0.65;
+    margin: 0;
+}
+.fwwebex-dbsdu-modal-header .fwwebex-modal-expand-btn:hover,
+.fwwebex-dbsdu-modal-header .btn-close:hover {
+    opacity: 1;
+}
+
+/* Fase 21.1 (NX-031) - BI Instantaneo (Dashboard, GroupGrid, Pivot, Kanban/Timeline) */
+.fwwebex-dbsdu-bi-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+}
+.fwwebex-dbsdu-bi-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.fwwebex-dbsdu-bi-schema {
+    max-height: 240px;
+    overflow: auto;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    border-radius: 8px;
+    margin-bottom: 12px;
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.04));
+}
+.fwwebex-pivot-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+    background: var(--bs-body-bg, #ffffff);
+    color: var(--bs-body-color, #1e293b);
+}
+.fwwebex-pivot-table th,
+.fwwebex-pivot-table td {
+    padding: 6px 10px;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.3));
+    white-space: nowrap;
+}
+.fwwebex-pivot-table thead th {
+    background: var(--bs-tertiary-bg, rgba(148, 163, 184, 0.14));
+    font-weight: 600;
+}
+.fwwebex-pivot-cell {
+    cursor: pointer;
+    transition: background 0.12s ease;
+}
+.fwwebex-pivot-cell:hover {
+    background: rgba(59, 130, 246, 0.12);
+}
+.fwwebex-pivot-cell.is-selected {
+    background: rgba(59, 130, 246, 0.24);
+    font-weight: 700;
+}
+.fwwebex-pivot-total {
+    background: var(--bs-tertiary-bg, rgba(148, 163, 184, 0.12));
+    font-weight: 700;
+}
+.fwwebex-dbsdu-bi-kanban {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    padding-bottom: 8px;
+    align-items: flex-start;
+}
+.fwwebex-dbsdu-bi-kanban-col {
+    flex: 0 0 270px;
+    max-width: 300px;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.28));
+    border-radius: 10px;
+    background: var(--bs-tertiary-bg, rgba(148, 163, 184, 0.08));
+    display: flex;
+    flex-direction: column;
+    max-height: 62vh;
+}
+.fwwebex-dbsdu-bi-kanban-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.22));
+    font-weight: 600;
+    font-size: 0.82rem;
+}
+.fwwebex-dbsdu-bi-kanban-cards {
+    padding: 8px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.fwwebex-dbsdu-bi-kanban-card {
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    background: var(--bs-body-bg, #ffffff);
+    color: var(--bs-body-color, #1e293b);
+    font-size: 0.78rem;
+}
+.fwwebex-dbsdu-bi-timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.fwwebex-dbsdu-bi-tl-row {
+    display: grid;
+    grid-template-columns: 110px 1fr 130px;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    background: var(--bs-body-bg, #ffffff);
+    font-size: 0.82rem;
+}
+.fwwebex-dbsdu-bi-tl-track {
+    height: 12px;
+    border-radius: 999px;
+    background: var(--bs-tertiary-bg, rgba(148, 163, 184, 0.2));
+    overflow: hidden;
+}
+.fwwebex-dbsdu-bi-tl-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--bs-primary, #0d6efd);
+    min-width: 4px;
+}
+
+.fwwebex-pivot-cell-selected {
+    outline: 2px solid var(--bs-primary, #0d6efd);
+    outline-offset: -2px;
+    background: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.22) !important;
+}
+
+.fwwebex-loading-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2180;
+    background: rgba(2, 6, 23, 0.58);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+.fwwebex-loading-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 18px 24px;
+    border-radius: 14px;
+    background: var(--bs-body-bg, #0f172a);
+    color: var(--bs-body-color, #f1f5f9);
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48);
+    max-width: min(440px, 92vw);
+    text-align: center;
+}
+.fwwebex-loading-svg {
+    width: 260px;
+    max-width: 74vw;
+    height: auto;
+    display: block;
+    border-radius: 10px;
+}
+.fwwebex-loading-title {
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1.3;
+}
+.fwwebex-loading-sub {
+    font-size: 0.78rem;
+    opacity: 0.78;
+}
+
+.fwwebex-dbsdu-fld-pop {
+    position: fixed;
+    z-index: 2140;
+    min-width: 250px;
+    max-width: 390px;
+    background: var(--bs-body-bg, #0f172a);
+    color: var(--bs-body-color, #e2e8f0);
+    border: 1px solid rgba(148, 163, 184, 0.36);
+    border-radius: 8px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+}
+.fwwebex-dbsdu-fld-list {
+    max-height: 210px;
+    overflow-y: auto;
+    padding: 3px;
+}
+.fwwebex-dbsdu-fld-opt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 0.78rem;
+    line-height: 1.25;
+    padding: 4px 8px;
+    border-radius: 5px;
+    text-align: left;
+    cursor: pointer;
+}
+.fwwebex-dbsdu-fld-opt:hover,
+.fwwebex-dbsdu-fld-opt.active {
+    background: rgba(59, 130, 246, 0.24);
+}
+.fwwebex-dbsdu-fld-opt.used {
+    opacity: 0.52;
+}
+.fwwebex-dbsdu-fld-name {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.fwwebex-dbsdu-fld-title {
+    font-size: 0.72rem;
+    opacity: 0.74;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+}
+.fwwebex-dbsdu-fld-meta {
+    font-size: 0.69rem;
+    opacity: 0.72;
+    white-space: nowrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.fwwebex-dbsdu-fld-foot {
+    font-size: 0.7rem;
+    opacity: 0.74;
+    padding: 4px 8px;
+    border-top: 1px solid rgba(148, 163, 184, 0.2);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+/* Fase 21.1+ - BI Configuration Wizard (3 passos + presets por tabela) */
+.fwwebex-bi-wiz {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.28));
+    border-radius: 10px;
+    padding: 14px;
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.06));
+}
+.fwwebex-bi-wiz-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.24));
+}
+.fwwebex-bi-wiz-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.fwwebex-bi-wiz-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.32));
+    background: var(--bs-body-bg, transparent);
+    color: var(--bs-secondary-color, #94a3b8);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.fwwebex-bi-wiz-step:hover {
+    border-color: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.55);
+    color: var(--bs-body-color, inherit);
+}
+.fwwebex-bi-wiz-step.active {
+    background: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.18);
+    border-color: var(--bs-primary, #0d6efd);
+    color: var(--bs-body-color, inherit);
+}
+.fwwebex-bi-wiz-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: rgba(148, 163, 184, 0.22);
+}
+.fwwebex-bi-wiz-step.active .fwwebex-bi-wiz-step-num {
+    background: var(--bs-primary, #0d6efd);
+    color: #ffffff;
+}
+.fwwebex-bi-wiz-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.fwwebex-bi-wiz-search {
+    min-width: 240px;
+    max-width: 380px;
+    flex: 1 1 240px;
+}
+.fwwebex-bi-wiz-list {
+    max-height: 46vh;
+    min-height: 220px;
+    overflow-y: auto;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    border-radius: 8px;
+    background: var(--bs-body-bg, #0f172a);
+}
+.fwwebex-bi-wiz-table {
+    margin-bottom: 0;
+    font-size: 0.8rem;
+}
+.fwwebex-bi-wiz-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--bs-tertiary-bg, #1e293b);
+    border-bottom: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.3));
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+.fwwebex-bi-wiz-row.is-selected {
+    background: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.11);
+}
+.fwwebex-bi-wiz-fld {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-weight: 600;
+    font-size: 0.79rem;
+}
+.fwwebex-bi-wiz-title {
+    font-size: 0.74rem;
+    color: var(--bs-secondary-color, #94a3b8);
+}
+.fwwebex-bi-wiz-pct {
+    display: inline-block;
+    min-width: 44px;
+    text-align: center;
+    font-size: 0.71rem;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.16);
+}
+.fwwebex-bi-wiz-pct.is-high {
+    background: rgba(25, 135, 84, 0.22);
+    color: #4ade80;
+}
+.fwwebex-bi-wiz-pct.is-mid {
+    background: rgba(245, 158, 11, 0.22);
+    color: #fbbf24;
+}
+.fwwebex-bi-wiz-pct.is-low {
+    background: rgba(239, 68, 68, 0.2);
+    color: #f87171;
+}
+.fwwebex-bi-wiz-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.24));
+}
+
+/* Brand header & empty-state logo lockup (FWWebEx) */
+.fwwebex-dbsdu-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.fwwebex-dbsdu-brand-mark {
+    flex: 0 0 auto;
+    display: block;
+    filter: drop-shadow(0 2px 6px rgba(56, 189, 248, 0.22));
+}
+.fwwebex-dbsdu-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 42px 20px;
+    gap: 8px;
+}
+.fwwebex-dbsdu-empty-logo {
+    width: 210px;
+    max-width: 65vw;
+    height: auto;
+    display: block;
+    border-radius: 10px;
+    opacity: 0.9;
+    margin-bottom: 6px;
+}
+.fwwebex-dbsdu-empty-badge {
+    font-size: 1.5rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--totvs-text, var(--bs-body-color, #f1f5f9));
+    margin-bottom: 4px;
+}
+.fwwebex-dbsdu-empty-badge span {
+    color: #38bdf8;
+    margin-left: 2px;
+}
+.fwwebex-dbsdu-empty-title {
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--totvs-text, var(--bs-body-color, #e2e8f0));
+}

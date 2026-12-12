@@ -48,6 +48,9 @@ class WebExTable from WebExControl
     public method SetTableTitle(cTableTitle as character) as character
     public method SetObjTableScript(oTableScript as object) as object
 
+
+    public method GetRequiredResources() as array
+
 endclass
 
 method New(cTableTitle) class WebExTable
@@ -169,26 +172,15 @@ method SetObjTableScript(oTableScript) class WebExTable
     elseif ((::lTableExpandable).and.(!lTableScript))
         ::oTableScript:=WebExScript():New()
         //NOTE [ROADMAP.md]: Server-side AJAX/paginacao consolidado em WebExBrowse e WebExDataTable (NX-018); WebExTable permanece leve
-        beginContent var cScript
-            function __cID___expandRow(button) {
-                const tr = button.closest('tr');
-                if (tr.nextSibling && tr.nextSibling.classList.contains('child-row')) {
-                    tr.nextSibling.remove();
-                    button.innerText = '+';
-                    return;
-                }
-                const td = document.createElement('td');
-                td.colSpan = tr.children.length;
-                td.innerHTML = button.getAttribute('data-html') || '<div class=\"text-muted\">Loading...</div>';
-                const newRow = document.createElement('tr');
-                newRow.classList.add('child-row');
-                newRow.appendChild(td);
-                tr.parentNode.insertBefore(newRow, tr.nextSibling);
-                button.innerText = '-';
-            }
-        endContent
+        cScript:=::GetResourceContent("fw.webex.table.js")
+        if (Empty(cScript))
+            ConOut("[FWWebEx][WARN] WebExTable: resource 'fw.webex.table.js' nao encontrado no RPO.")
+        endif
         cScript:=::oTableScript:StrReplace(cScript,{ "__cID__" : self:GetFixedID() })
         ::oTableScript:SetContent(cScript)
     endif
 
 return(self)
+
+method GetRequiredResources() class WebExTable
+return({"fw.webex.table.js"})

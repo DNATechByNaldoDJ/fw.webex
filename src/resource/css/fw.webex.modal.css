@@ -1,0 +1,130 @@
+.fwwebex-modal .modal-title,
+.fwwebex-modal .modal-header,
+.fwwebex-modal h1, .fwwebex-modal h2, .fwwebex-modal h3,
+.fwwebex-modal h4, .fwwebex-modal h5, .fwwebex-modal h6 {
+    color: var(--totvs-text, var(--bs-body-color, inherit)) !important;
+}
+.fwwebex-modal[data-fwwebex-draggable="true"] .modal-header {
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+}
+.fwwebex-modal[data-fwwebex-draggable="true"] .modal-header:active {
+    cursor: grabbing;
+}
+.fwwebex-modal-expand-btn {
+    width: 1.5rem;
+    height: 1.5rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 !important;
+    color: var(--totvs-text, var(--bs-body-color, inherit)) !important;
+    opacity: 0.7;
+    text-decoration: none !important;
+    line-height: 1;
+    font-size: 0.85rem;
+}
+.fwwebex-modal .modal-header .btn-close,
+.modal .modal-header .btn-close {
+    width: 0.65rem;
+    height: 0.65rem;
+    padding: 0.42rem;
+    background-size: 0.65rem 0.65rem;
+    opacity: 0.65;
+}
+.fwwebex-modal-expand-btn:hover,
+.fwwebex-modal .modal-header .btn-close:hover,
+.modal .modal-header .btn-close:hover {
+    opacity: 1;
+}
+.fwwebex-modal[data-fwwebex-expandable="false"] .fwwebex-modal-expand-btn {
+    display: none !important;
+}
+.fwwebex-modal .modal-dialog:not(.modal-fullscreen) .modal-content {
+    resize: both;
+    overflow: hidden;
+    min-width: 340px;
+    min-height: 220px;
+    max-width: 98vw;
+    max-height: 96vh;
+}
+.fwwebex-modal .modal-dialog.modal-fullscreen .modal-content {
+    resize: none !important;
+    width: 100% !important;
+    height: 100% !important;
+}
+
+/* Unified client-side modal window shell (FWWebEx.Modal.renderWindow) */
+.fwwebex-win-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.72);
+    z-index: 2050;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+.fwwebex-win {
+    width: min(980px, 94vw);
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--bs-body-bg, #0f172a);
+    color: var(--totvs-text, var(--bs-body-color, #e2e8f0));
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+.fwwebex-win.fwwebex-win-max {
+    width: 96vw !important;
+    max-width: 96vw !important;
+    height: 92vh !important;
+    max-height: 92vh !important;
+}
+.fwwebex-win-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.95));
+    cursor: grab;
+    user-select: none;
+}
+.fwwebex-win-header:active {
+    cursor: grabbing;
+}
+.fwwebex-win.fwwebex-win-max .fwwebex-win-header {
+    cursor: default;
+}
+.fwwebex-win-header .btn-close {
+    width: 0.65rem;
+    height: 0.65rem;
+    padding: 0.42rem;
+    background-size: 0.65rem 0.65rem;
+    opacity: 0.65;
+    margin: 0;
+}
+.fwwebex-win-header .fwwebex-modal-expand-btn:hover,
+.fwwebex-win-header .btn-close:hover {
+    opacity: 1;
+}
+.fwwebex-win-body {
+    flex: 1 1 auto;
+    overflow: auto;
+    padding: 14px 16px;
+}
+.fwwebex-win-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.95));
+}

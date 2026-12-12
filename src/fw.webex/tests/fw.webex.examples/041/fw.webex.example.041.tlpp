@@ -87,6 +87,7 @@ static procedure FWWebExRelationExample041()
 
         // Browse Master (Pedidos)
         oBrwPed := WebExBrowse():New("Pedidos")
+    oBrwPed:SetStateId("example_041_orders")
         oBrwPed:SetDataArray()
         oBrwPed:SetArray(aPedidos)
         oBrwPed:SetPageLength(5)
@@ -101,6 +102,7 @@ static procedure FWWebExRelationExample041()
 
         // Browse Detail (Itens) - inicia com itens do primeiro pedido
         oBrwItens := WebExBrowse():New("Itens")
+    oBrwItens:SetStateId("example_041_order_items")
         oBrwItens:SetDataArray()
         oBrwItens:SetArray(FiltrarItens(aItensAll,"PV0001"))
         oBrwItens:SetPageLength(5)

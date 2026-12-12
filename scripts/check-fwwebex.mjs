@@ -16,6 +16,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { resolve, relative, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import vm from "node:vm";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(__dirname, "..");
@@ -217,7 +218,7 @@ if (browseTh) {
     for (const file of tlppFiles) {
         const rel = relative(rootDir, file);
         const content = await readFile(file, "utf8");
-        for (const m of content.matchAll(/['"](FWWEBEX_(?:BROWSE|FORMVIEW|CHART|WIZARD|CALENDAR|TREE|KANBAN|LOOKUP|PARAMBOX|TIMELINE|UPLOAD|GANTT|PIVOT|REPORT|APPROVAL|SIGNATURE)_[A-Z0-9_]+)['"]/g)) {
+        for (const m of content.matchAll(/['"](FWWEBEX_(?:BROWSE|FORMVIEW|CHART|WIZARD|CALENDAR|TREE|KANBAN|LOOKUP|PARAMBOX|TIMELINE|UPLOAD|GANTT|PIVOT|REPORT|APPROVAL|SIGNATURE|DASHBOARD)_[A-Z0-9_]+)['"]/g)) {
             const evt = m[1];
             if (!definedEvents.has(evt)) {
                 errors.push(`[EVENT] ${rel}: JS event literal ${JSON.stringify(evt)} is not defined in include/fw.webex.totvs.features.th`);
@@ -267,6 +268,87 @@ try {
     // examplesDir not present
 }
 
+
+// 4.6: Verify every GetRequiredResources() declared in .tlpp exists in src/resource/**
+const resourceRoot = resolve(rootDir, "src/resource");
+const allResourceFiles = await walk(resourceRoot, [".js", ".css", ".png", ".svg", ".jpg", ".jpeg", ".gif", ".ico", ".woff", ".woff2", ".ttf"]);
+const resourceBaseNames = new Set(allResourceFiles.map((f) => f.split(/[\\/]/).pop()));
+
+for (const file of tlppFiles) {
+    const rel = relative(rootDir, file);
+    const content = await readFile(file, "utf8");
+    const m = content.match(/method\s+GetRequiredResources\s*\(\s*\)\s+class\s+[A-Za-z0-9_]+[\s\S]*?return\s*\(([^\n]+)\)/i);
+    if (!m) continue;
+    for (const strMatch of m[1].matchAll(/"([^"]+\.[a-z0-9]+)"/gi)) {
+        const resName = strMatch[1];
+        if (!resourceBaseNames.has(resName)) {
+            errors.push(`[RESOURCE] ${rel}: declared required resource "${resName}" not found under src/resource/`);
+        }
+    }
+}
+
+
+// 4.7: Validate syntax and structural integrity of all external JS and CSS assets under src/resource/
+let validatedJsCount = 0;
+let validatedCssCount = 0;
+for (const resFile of allResourceFiles) {
+    const rel = relative(rootDir, resFile);
+    const base = resFile.split(/[\\/]/).pop();
+    if (resFile.endsWith(".js")) {
+        validatedJsCount++;
+        const code = await readFile(resFile, "utf8");
+        if (code.charCodeAt(0) === 0xFEFF) {
+            errors.push(`[JS-BOM] ${rel}: UTF-8 BOM not allowed in JS resource`);
+        }
+        if (code.trim().length === 0) {
+            errors.push(`[JS-EMPTY] ${rel}: JS resource is empty`);
+            continue;
+        }
+        if (/^\s*(?:beginContent|endContent)\b/m.test(code)) {
+            errors.push(`[JS-LEFTOVER] ${rel}: leftover TL++ beginContent/endContent marker`);
+        }
+        const noJsComments = code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\r\n]*/g, "$1");
+        if (base !== "fw.webex.page.js" && /forceReconnect\s*:\s*true/.test(noJsComments)) {
+            errors.push(`[JS-BRIDGE] ${rel}: forbidden forceReconnect: true outside fw.webex.page.js`);
+        }
+        if (/\b(?:totvstec|fwprotheus)\.js\b/i.test(noJsComments)) {
+            errors.push(`[JS-LEGACY] ${rel}: forbidden legacy script reference (totvstec.js/fwprotheus.js)`);
+        }
+        const sanitized = code
+            .replace(/__[A-Za-z0-9_]+__/g, "__FWWEBEX_TPL__")
+            .replace(/\{\{[A-Za-z0-9_]+\}\}/g, "__FWWEBEX_TPL__");
+        try {
+            new vm.Script(sanitized, { filename: rel });
+        } catch (err) {
+            try {
+                new vm.Script(`(${sanitized})`, { filename: rel });
+            } catch (_err2) {
+                errors.push(`[JS-SYNTAX] ${rel}: ${err.message}`);
+            }
+        }
+    } else if (resFile.endsWith(".css")) {
+        validatedCssCount++;
+        const css = await readFile(resFile, "utf8");
+        if (css.charCodeAt(0) === 0xFEFF) {
+            errors.push(`[CSS-BOM] ${rel}: UTF-8 BOM not allowed in CSS resource`);
+        }
+        if (css.trim().length === 0) {
+            errors.push(`[CSS-EMPTY] ${rel}: CSS resource is empty`);
+            continue;
+        }
+        const noComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+        if (noComments.includes("/*")) {
+            errors.push(`[CSS-COMMENT] ${rel}: unclosed /* comment`);
+        }
+        const noStrings = noComments.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+        const opens = (noStrings.match(/\{/g) || []).length;
+        const closes = (noStrings.match(/\}/g) || []).length;
+        if (opens !== closes) {
+            errors.push(`[CSS-BRACES] ${rel}: unbalanced braces ({=${opens}, }=${closes})`);
+        }
+    }
+}
+
 if (errors.length > 0) {
     console.error("FWWebEx static checks FAILED:");
     for (const err of errors) {
@@ -275,13 +357,14 @@ if (errors.length > 0) {
     process.exit(1);
 }
 
-console.log(`Static checks PASSED (${tlppFiles.length} .tlpp, ${thFiles.length} .th): 0 W0004, 0 non-ASCII, 0 RemoveClass, all bridges use FWWebEx.TWebChannel.`);
+console.log(`Static checks PASSED (${tlppFiles.length} .tlpp, ${thFiles.length} .th, ${validatedJsCount} .js, ${validatedCssCount} .css): 0 W0004, 0 non-ASCII, 0 RemoveClass, 0 JS/CSS errors, all bridges use FWWebEx.TWebChannel.`);
 
 // 5: Run Node.js contract test suites (core TWebChannel bridge + Browse/FormView/Chart/Wizard/Calendar)
 const { existsSync } = await import("node:fs");
 const testSuites = [
     resolve(rootDir, "src/fw.webex/core/tests/twebchannel-bridge.test.mjs"),
-    resolve(rootDir, "src/fw.webex/contrib/fw.webex.totvs.features/tests/browse-runtime.test.mjs")
+    resolve(rootDir, "src/fw.webex/contrib/fw.webex.totvs.features/tests/browse-runtime.test.mjs"),
+    resolve(rootDir, "src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs")
 ].filter((p) => existsSync(p));
 
 for (const suite of testSuites) {

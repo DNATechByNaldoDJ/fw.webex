@@ -1,0 +1,278 @@
+:root {
+    --totvs-red: #c62828;
+    --totvs-red-dark: #9a1b1b;
+    --totvs-light-gray: #f4f4f4;
+    --totvs-dark-gray: #dcdcdc;
+    --totvs-border: #d0d5dd;
+    --totvs-text: #1f2937;
+    --totvs-highlight: #f8eaea;
+    --totvs-btn-bg: #ffffff;
+    --bs-primary: #c62828;
+    --bs-primary-rgb: 198, 40, 40;
+    --bs-link-color: #c62828;
+    --bs-link-hover-color: #9a1b1b;
+    --fwwebex-browse-accent: #c62828;
+    --fwwebex-browse-th-bg: #fceaea;
+    --fwwebex-browse-th-color: #7f1d1d;
+    --fwwebex-browse-th-border: #c62828;
+    --fwwebex-browse-actions-bg: #ffffff;
+    --fwwebex-browse-actions-selected-bg: #f9dada;
+    --fwwebex-browse-scroll-track: #f1e6e6;
+    --fwwebex-browse-scroll-thumb: #c68080;
+    --fwwebex-browse-scroll-thumb-hover: #c62828;
+    --fwwebex-fv-main-hdr-bg: linear-gradient(90deg, rgba(198, 40, 40, 0.12) 0%, rgba(198, 40, 40, 0.02) 100%);
+    --fwwebex-fv-main-hdr-border: #e6b8b8;
+    --fwwebex-fv-main-title: #b71c1c;
+    --fwwebex-fv-group-bg: #ffffff;
+    --fwwebex-fv-group-border: #e5b8b8;
+    --fwwebex-fv-group-hdr-bg: #fdecec;
+    --fwwebex-fv-group-hdr-accent: #c62828;
+    --fwwebex-fv-group-hdr-border: #e6b8b8;
+    --fwwebex-fv-group-hdr-color: #8e1c1c;
+    --fwwebex-fv-grid-bg: #ffffff;
+    --fwwebex-fv-grid-border: #e5c4b8;
+    --fwwebex-fv-grid-hdr-bg: #fdf2ec;
+    --fwwebex-fv-grid-hdr-accent: #c2410c;
+    --fwwebex-fv-grid-hdr-border: #e5c4b8;
+    --fwwebex-fv-grid-hdr-color: #9a3412;
+    --fwwebex-fv-label-color: #374151;
+    --fwwebex-fv-req-color: #c62828;
+    --fwwebex-fv-scroll-track: #f1e6e6;
+    --fwwebex-fv-scroll-thumb: #c68080;
+}
+
+body {
+    background-color: var(--totvs-light-gray) !important;
+    color: var(--totvs-text) !important;
+    font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important;
+}
+
+h1, h2, h3, h4, h5, h6,
+.h1, .h2, .h3, .h4, .h5, .h6,
+.card-title, .card-header, .modal-title,
+.po-font-display, .po-font-title, .po-font-subtitle,
+.po-font-text, .po-font-text-large, .po-font-text-bold {
+    font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important;
+}
+
+.btn:not(.btn-close):not(.fwwebex-modal-icon-btn):not(.fwwebex-browse-prefs-btn):not(.fwwebex-fv-btn-primary):not(.btn-primary):not(.btn-success):not(.btn-danger):not(.btn-warning):not(.btn-info):not(.btn-secondary):not(.btn-link) {
+    background-color: var(--totvs-btn-bg) !important;
+    color: var(--totvs-red) !important;
+    border: 1px solid var(--totvs-red) !important;
+    border-radius: 4px !important;
+    font-weight: 600;
+    transition: all 0.2s ease-in-out !important;
+}
+
+.btn:not(.btn-close):not(.fwwebex-modal-icon-btn):not(.fwwebex-browse-prefs-btn):not(.fwwebex-fv-btn-primary):not(.btn-primary):not(.btn-success):not(.btn-danger):not(.btn-warning):not(.btn-info):not(.btn-secondary):not(.btn-link):hover,
+.btn:not(.btn-close):not(.fwwebex-modal-icon-btn):not(.fwwebex-browse-prefs-btn):not(.fwwebex-fv-btn-primary):not(.btn-primary):not(.btn-success):not(.btn-danger):not(.btn-warning):not(.btn-info):not(.btn-secondary):not(.btn-link):focus {
+    background-color: var(--totvs-red) !important;
+    color: #fff !important;
+}
+
+.btn-primary,
+.fwwebex-fv-btn-primary {
+    background-color: var(--totvs-red) !important;
+    border-color: var(--totvs-red) !important;
+    color: #ffffff !important;
+}
+
+.btn-primary:hover,
+.btn-primary:focus,
+.fwwebex-fv-btn-primary:hover,
+.fwwebex-fv-btn-primary:focus {
+    background-color: var(--totvs-red-dark) !important;
+    border-color: var(--totvs-red-dark) !important;
+    color: #ffffff !important;
+}
+
+.fwwebex-modal-icon-btn {
+    background-color: transparent !important;
+    border-color: transparent !important;
+    color: var(--totvs-text) !important;
+}
+
+.fwwebex-modal-icon-btn:hover {
+    background-color: rgba(198, 40, 40, 0.12) !important;
+    color: var(--totvs-red) !important;
+}
+
+.form-control,
+.form-select {
+    background-color: #fff !important;
+    color: var(--totvs-text) !important;
+    border: 1px solid var(--totvs-border) !important;
+    border-radius: 3px !important;
+    padding: 5px 10px;
+}
+
+.form-control:focus,
+.form-select:focus {
+    border-color: var(--totvs-red) !important;
+    box-shadow: 0 0 3px rgba(198, 40, 40, 0.4) !important;
+}
+
+.card {
+    border: 1px solid var(--totvs-border) !important;
+    border-radius: 6px;
+    color: var(--totvs-text);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+}
+
+.navbar {
+    background-color: #fff !important;
+    border-bottom: 2px solid var(--totvs-red) !important;
+}
+
+.navbar .nav-link,
+.navbar-brand {
+    color: var(--totvs-text) !important;
+}
+
+.navbar .nav-link:hover {
+    color: var(--totvs-red) !important;
+}
+
+.table {
+    background-color: #fff !important;
+    color: var(--totvs-text) !important;
+    border: 1px solid var(--totvs-border);
+}
+
+.table thead {
+    background-color: var(--totvs-dark-gray) !important;
+    color: var(--totvs-text) !important;
+}
+
+.table-bordered,
+.table-bordered th,
+.table-bordered td {
+    border: 1px solid var(--totvs-border) !important;
+}
+
+.table tbody tr:hover {
+    background-color: var(--totvs-highlight) !important;
+}
+
+a {
+    color: var(--totvs-red) !important;
+    text-decoration: none;
+}
+
+a:hover {
+    text-decoration: underline;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+    accent-color: var(--totvs-red) !important;
+}
+
+/* ------------ Pagination Sunset (Bootstrap 4/5 + legacy + DataTables) ------------ */
+/* IMPORTANTE: carregue este bloco DEPOIS do bootstrap / datatables CSS */
+
+/* Bootstrap 4/5 */
+.pagination .page-link {
+    background-color: var(--totvs-btn-bg) !important;
+    color: var(--totvs-red) !important;
+    border: 1px solid var(--totvs-border) !important;
+    border-radius: 4px !important;
+    padding: .375rem .75rem !important;
+    font-weight: 600 !important;
+    transition: all .12s ease-in-out !important;
+}
+
+/* hover / focus */
+.pagination .page-link:hover,
+.pagination .page-link:focus {
+    background-color: var(--totvs-red) !important;
+    color: #fff !important;
+    text-decoration: none !important;
+    box-shadow: 0 0 0 .15rem rgba(198,40,40,0.12) !important;
+}
+
+/* active */
+.pagination .page-item.active .page-link,
+.pagination .page-item.active .page-link:hover,
+.pagination .page-item.active .page-link:focus {
+    background-color: var(--totvs-red) !important;
+    border-color: var(--totvs-red) !important;
+    color: #fff !important;
+    cursor: default !important;
+    box-shadow: none !important;
+}
+
+/* disabled */
+.pagination .page-item.disabled .page-link {
+    background-color: transparent !important;
+    color: var(--totvs-dark-gray) !important;
+    border-color: var(--totvs-border) !important;
+    pointer-events: none !important;
+    opacity: .65 !important;
+}
+
+/* Legacy Bootstrap 2/3 markup fallback */
+.pagination > li > a,
+.pagination > li > span {
+    background-color: var(--totvs-btn-bg) !important;
+    color: var(--totvs-red) !important;
+    border: 1px solid var(--totvs-border) !important;
+}
+
+/* DataTables pagination (quando usado) */
+.dataTables_wrapper .dataTables_paginate .paginate_button {
+    background-color: var(--totvs-btn-bg) !important;
+    color: var(--totvs-red) !important;
+    border: 1px solid var(--totvs-border) !important;
+    border-radius: 4px !important;
+    padding: 6px 10px !important;
+    margin: 0 3px !important;
+}
+.dataTables_wrapper .dataTables_paginate .paginate_button.current,
+.dataTables_wrapper .dataTables_paginate .paginate_button:hover {
+    background-color: var(--totvs-red) !important;
+    color: #fff !important;
+    border-color: var(--totvs-red) !important;
+}
+
+/* Forca maxima (use so se necessario) */
+body ul.pagination li.page-item a.page-link,
+body .dataTables_wrapper .dataTables_paginate a.paginate_button {
+    /* fallback extra especifico */
+}
+
+/* ------------ ProgressBar Sunset (Bootstrap 4/5 + legacy) ------------ */
+/* IMPORTANTE: carregue este bloco DEPOIS do bootstrap.css e datatables.css */
+.progress {
+    background-color: var(--totvs-btn-bg) !important;
+    border-radius: 4px !important;
+    height: 1.25rem !important;
+    box-shadow: inset 0 0 3px rgba(0,0,0,0.2) !important;
+}
+
+.progress-bar {
+    background-color: var(--totvs-red) !important;
+    color: #fff !important;
+    font-weight: 600 !important;
+    text-align: center !important;
+    transition: width .3s ease-in-out !important;
+}
+
+.progress-bar.bg-primary {
+    /* forca conversao de "primary" pro red do sunset */
+    background-color: var(--totvs-red) !important;
+}
+
+.progress-bar-striped {
+    background-image: linear-gradient(
+        45deg,
+        rgba(255,255,255,.15) 25%,
+        transparent 25%,
+        transparent 50%,
+        rgba(255,255,255,.15) 50%,
+        rgba(255,255,255,.15) 75%,
+        transparent 75%,
+        transparent
+    ) !important;
+    background-size: 1rem 1rem !important;
+}

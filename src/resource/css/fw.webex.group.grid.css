@@ -1,0 +1,87 @@
+/*
+ * FWWebEx :: WebExGroupGrid Stylesheet (Fase 17)
+ * Compilar no RPO como resource: fw.webex.group.grid.css
+ * Released to Public Domain.
+ */
+.fwwebex-groupgrid {
+            --fwwebex-gg-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
+            --fwwebex-gg-bg: var(--bs-body-bg, #ffffff);
+            --fwwebex-gg-fg: var(--bs-body-color, var(--totvs-text, #212529));
+            --fwwebex-gg-border: var(--bs-border-color, var(--totvs-border, #dee2e6));
+            --fwwebex-gg-thead-bg: var(--bs-tertiary-bg, var(--totvs-light-gray, #eef2f7));
+            --fwwebex-gg-thead-fg: var(--bs-emphasis-color, var(--totvs-text, #0f172a));
+            --fwwebex-gg-lvl0-bg: rgba(13, 110, 253, 0.11);
+            --fwwebex-gg-lvl1-bg: rgba(13, 110, 253, 0.06);
+            --fwwebex-gg-lvl2-bg: rgba(100, 116, 139, 0.07);
+            --fwwebex-gg-hover-bg: rgba(13, 110, 253, 0.16);
+            --fwwebex-gg-leaf-hover: rgba(100, 116, 139, 0.08);
+            --fwwebex-gg-total-bg: var(--bs-tertiary-bg, var(--totvs-light-gray, #e9eef5));
+            --fwwebex-gg-chip-bg: rgba(13, 110, 253, 0.10);
+            --fwwebex-gg-chip-border: rgba(13, 110, 253, 0.35);
+            background-color: var(--fwwebex-gg-bg);
+            color: var(--fwwebex-gg-fg);
+            border-color: var(--fwwebex-gg-border);
+        }
+        [data-bs-theme="dark"] .fwwebex-groupgrid {
+            --fwwebex-gg-bg: var(--bs-body-bg, #212529);
+            --fwwebex-gg-fg: var(--bs-body-color, #dee2e6);
+            --fwwebex-gg-border: var(--bs-border-color, rgba(255, 255, 255, 0.14));
+            --fwwebex-gg-thead-bg: #182334;
+            --fwwebex-gg-thead-fg: #f8fafc;
+            --fwwebex-gg-lvl0-bg: rgba(37, 99, 235, 0.22);
+            --fwwebex-gg-lvl1-bg: rgba(37, 99, 235, 0.12);
+            --fwwebex-gg-lvl2-bg: rgba(148, 163, 184, 0.10);
+            --fwwebex-gg-hover-bg: rgba(59, 130, 246, 0.28);
+            --fwwebex-gg-leaf-hover: rgba(148, 163, 184, 0.10);
+            --fwwebex-gg-total-bg: #182334;
+            --fwwebex-gg-chip-bg: rgba(59, 130, 246, 0.18);
+            --fwwebex-gg-chip-border: rgba(96, 165, 250, 0.45);
+        }
+        .fwwebex-groupgrid .fwwebex-gg-host { max-height: 62vh; overflow: auto; scrollbar-width: thin; scrollbar-color: #94a3b8 #f1f5f9; }
+        [data-bs-theme="dark"] .fwwebex-groupgrid .fwwebex-gg-host { scrollbar-color: #475569 #0f172a; }
+        .fwwebex-groupgrid .card-header h6, .fwwebex-groupgrid .card-title { color: var(--fwwebex-gg-thead-fg) !important; }
+        .fwwebex-groupgrid .dropdown-menu { background-color: var(--fwwebex-gg-bg); color: var(--fwwebex-gg-fg); border-color: var(--fwwebex-gg-border); }
+        .fwwebex-groupgrid .dropdown-item, .fwwebex-groupgrid .form-check-label { color: var(--fwwebex-gg-fg); }
+        [data-bs-theme="dark"] .fwwebex-groupgrid .btn-outline-secondary { color: #cbd5e1; border-color: rgba(148, 163, 184, 0.45); }
+        [data-bs-theme="dark"] .fwwebex-groupgrid .btn-outline-secondary:hover { color: #f8fafc; background-color: rgba(148, 163, 184, 0.22); border-color: rgba(148, 163, 184, 0.65); }
+        [data-bs-theme="dark"] .fwwebex-groupgrid .form-control, [data-bs-theme="dark"] .fwwebex-groupgrid .form-select { background-color: #161b22; color: #f1f5f9; border-color: rgba(148, 163, 184, 0.35); }
+        .fwwebex-gg-bulkbar { background: var(--fwwebex-gg-chip-bg); border-color: var(--fwwebex-gg-chip-border) !important; }
+        .fwwebex-gg-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; color: var(--fwwebex-gg-fg); }
+        .fwwebex-gg-table thead th { position: sticky; top: 0; z-index: 3; background: var(--fwwebex-gg-thead-bg, var(--bs-tertiary-bg, #182334)); color: var(--fwwebex-gg-thead-fg, var(--bs-emphasis-color, inherit)); font-weight: 600; padding: 0.5rem 0.65rem; border-bottom: 2px solid var(--fwwebex-gg-col-sep, rgba(148, 163, 184, 0.34)); border-right: 1px solid var(--fwwebex-gg-col-sep, rgba(148, 163, 184, 0.28)); white-space: nowrap; }
+        .fwwebex-gg-table td { padding: 0.42rem 0.65rem; border-bottom: 1px solid var(--fwwebex-gg-row-sep, rgba(148, 163, 184, 0.22)); border-right: 1px solid var(--fwwebex-gg-col-sep, rgba(148, 163, 184, 0.24)); vertical-align: middle; }
+        .fwwebex-gg-table thead th:last-child, .fwwebex-gg-table td:last-child { border-right: 0; }
+        .fwwebex-gg-table tbody tr.fwwebex-gg-leaf-row:nth-child(even) { background: rgba(148, 163, 184, 0.045); }
+        .fwwebex-gg-table tbody tr.fwwebex-gg-row-selected { background: rgba(13, 110, 253, 0.14) !important; }
+        .fwwebex-gg-table td.fwwebex-gg-cell-selected { outline: 2px solid var(--fwwebex-gg-accent, #0d6efd); outline-offset: -2px; background: rgba(13, 110, 253, 0.22) !important; }
+        .fwwebex-gg-th-sort { cursor: pointer; user-select: none; }
+        .fwwebex-gg-th-sort:hover { color: var(--fwwebex-gg-accent); }
+        .fwwebex-gg-sort-ind { margin-left: 0.25rem; font-size: 0.68rem; color: var(--fwwebex-gg-accent); }
+        .fwwebex-gg-th-grp, .fwwebex-gg-th-agg { border: 0; background: transparent; color: inherit; opacity: 0.5; padding: 0 0.2rem; margin-left: 0.2rem; font-size: 0.72rem; cursor: pointer; vertical-align: middle; }
+        .fwwebex-gg-th-grp:hover, .fwwebex-gg-th-agg:hover { opacity: 1; color: var(--fwwebex-gg-accent); }
+        .fwwebex-gg-th-agg { font-weight: 700; border: 1px solid var(--fwwebex-gg-border); border-radius: 4px; padding: 0 0.25rem; opacity: 0.78; }
+        .fwwebex-gg-group-row { cursor: pointer; user-select: none; -webkit-user-select: none; transition: background-color 0.12s ease; }
+        .fwwebex-gg-group-row.lvl-0 { background: var(--fwwebex-gg-lvl0-bg); font-weight: 700; }
+        .fwwebex-gg-group-row.lvl-1 { background: var(--fwwebex-gg-lvl1-bg); font-weight: 600; }
+        .fwwebex-gg-group-row.lvl-2 { background: var(--fwwebex-gg-lvl2-bg); font-weight: 600; }
+        .fwwebex-gg-group-row:hover { background: var(--fwwebex-gg-hover-bg); }
+        .fwwebex-gg-leaf-row:hover { background: var(--fwwebex-gg-leaf-hover); }
+        .fwwebex-gg-total-row { position: sticky; bottom: 0; z-index: 2; background: var(--fwwebex-gg-total-bg); color: var(--fwwebex-gg-thead-fg); font-weight: 700; border-top: 2px solid var(--fwwebex-gg-accent); }
+        .fwwebex-gg-caret { display: inline-block; width: 1.15rem; text-align: center; font-weight: 700; opacity: 0.85; }
+        .fwwebex-gg-chip { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.24rem 0.55rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: var(--fwwebex-gg-chip-bg); border: 1px solid var(--fwwebex-gg-chip-border); color: var(--fwwebex-gg-thead-fg); cursor: grab; user-select: none; transition: transform 0.12s ease, box-shadow 0.12s ease; }
+        .fwwebex-gg-chip:active { cursor: grabbing; }
+        .fwwebex-gg-chip.fwwebex-gg-chip-dragging { opacity: 0.45; }
+        .fwwebex-gg-chip.fwwebex-gg-chip-over { box-shadow: 0 0 0 2px var(--fwwebex-gg-accent); transform: scale(1.03); }
+        .fwwebex-gg-chip-grip { opacity: 0.55; font-size: 0.72rem; letter-spacing: -2px; margin-right: 0.1rem; }
+        .fwwebex-gg-chip button { border: 0; background: transparent; color: inherit; padding: 0 0.14rem; line-height: 1; opacity: 0.72; cursor: pointer; font-size: 0.82rem; }
+        .fwwebex-gg-chip button:hover { opacity: 1; color: var(--fwwebex-gg-accent); }
+        .fwwebex-gg-qf-btn { font-size: 0.76rem; padding: 0.15rem 0.55rem; border-radius: 999px; }
+        #fwwebex_gg_detail_modal .modal-content { background-color: var(--bs-body-bg, #ffffff) !important; color: var(--bs-body-color, var(--totvs-text, #212529)) !important; border-color: var(--bs-border-color, var(--totvs-border, #dee2e6)) !important; }
+        #fwwebex_gg_detail_modal .modal-header { background-color: var(--bs-tertiary-bg, var(--totvs-light-gray, #f4f6f9)); border-bottom: 1px solid var(--bs-border-color, var(--totvs-border, #dee2e6)); }
+        #fwwebex_gg_detail_modal .modal-title { color: var(--bs-emphasis-color, var(--bs-body-color, var(--totvs-text, #0f172a))) !important; }
+        [data-bs-theme="dark"] #fwwebex_gg_detail_modal .modal-content { background-color: var(--bs-body-bg, #212529) !important; color: var(--bs-body-color, #dee2e6) !important; border-color: rgba(255, 255, 255, 0.16) !important; }
+        [data-bs-theme="dark"] #fwwebex_gg_detail_modal .modal-header { background-color: #182334; border-bottom-color: rgba(255, 255, 255, 0.14); }
+        [data-bs-theme="dark"] #fwwebex_gg_detail_modal .modal-title { color: #f8fafc !important; }
+        #fwwebex_gg_detail_modal .fwwebex-modal-expand-btn { width: 1.5rem; height: 1.5rem; display: inline-flex; align-items: center; justify-content: center; font-size: 0.85rem; padding: 0; color: var(--bs-emphasis-color, inherit) !important; opacity: 0.7; text-decoration: none; line-height: 1; }
+        #fwwebex_gg_detail_modal .btn-close { width: 0.65rem; height: 0.65rem; padding: 0.42rem; background-size: 0.65rem 0.65rem; opacity: 0.65; margin: 0; }
+        #fwwebex_gg_detail_modal .fwwebex-modal-expand-btn:hover, #fwwebex_gg_detail_modal .btn-close:hover { opacity: 1; }
+        #fwwebex_gg_detail_modal .modal-dialog.modal-fullscreen .modal-content { resize: none !important; width: 100% !important; height: 100% !important; }

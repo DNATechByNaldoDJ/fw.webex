@@ -154,6 +154,7 @@ static procedure FWWebExBrowseExample045()
         oStruct:AddField("C5_OBS",     "12","Observacoes",     "Observacoes Gerais",{},"M","",  NIL,"",.F.,"LOGISTICA","GRP_ENT",{},0,"",.F.,12)
 
         oGridItensPed := WebExBrowse():New("Itens do Pedido")
+    oGridItensPed:SetStateId("example_045_order_items")
         oGridItensPed:SetDataArray()
         oGridItensPed:SetArray(aItensAtuais)
         oGridItensPed:SetPageLength(5)
@@ -175,6 +176,7 @@ static procedure FWWebExBrowseExample045()
 
         // 5) Grid operacional sincronizado com os graficos + botao Consultar por linha
         oBrowse := WebExBrowse():New("Carteira de Pedidos (Clique nas barras/fatias para filtrar)")
+    oBrowse:SetStateId("example_045_orders_portfolio")
         oBrowse:SetDataArray()
         oBrowse:SetArray(aPedidos)
         oBrowse:SetPageLength(5)

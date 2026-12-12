@@ -116,6 +116,9 @@ return(cMimeType)
 static method GetTWebChannel(lConnect) class WebApp
     local cTWebChannelType:=ValType(__oTWebChannel)
     paramtype 1 var lConnect as logical optional default .T.
+    if (IsBlind())
+        return(nil)
+    endif
     if (;
             (cTWebChannelType!="O");
             .or.;
@@ -153,6 +156,10 @@ static method GetRemoteOrigin() class WebApp
 
     local oTWebChannel:=WebApp():GetTWebChannel(.T.) as object
 
+    if (ValType(oTWebChannel)!="O")
+        return("")
+    endif
+
     cHost:=oTWebChannel:cHost
     cProtocol:=if((Upper(AllTrim(GetPvProfString("WEBAPP","SSLMethod","",cGetSrvIniName)))=="SSL/TLS"),"https","http")
     cWebAppPort:=GetPvProfString("WEBAPP","port","",cGetSrvIniName)
@@ -174,6 +181,10 @@ static method GetTotvsTecParams() class WebApp
     local oTWebChannel:=WebApp():GetTWebChannel(.T.) as object
 
     begin sequence
+
+        if (ValType(oTWebChannel)!="O")
+            break
+        endif
 
         // Garante que o canal esta conectado
         if !((ValType(oTWebChannel)=="O").and.(oTWebChannel:lConnected))

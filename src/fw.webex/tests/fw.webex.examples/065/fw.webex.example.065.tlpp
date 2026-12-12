@@ -92,6 +92,7 @@ static procedure FWWebExExample065Run()
         oStruct:AddField("A1_OBS",    "06","Observa&ccedil;&otilde;es",  "Observa&ccedil;&otilde;es MVC",    {},"M","",              NIL,"",.T.,"CREDITO", "GRP_FIN",{},0,"",.F.,12)
 
         oBrowse := WebExFormBrowse():New("Clientes MVC (Simula&ccedil;&atilde;o Fiel + Ponte WebExMVCAdapter)")
+    oBrowse:SetStateId("example_065_customers_sa1")
         oBrowse:SetDataArray()
         oBrowse:SetArray(aRegistros)
         oBrowse:SetPageLength(5)
