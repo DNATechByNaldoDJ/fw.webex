@@ -4,10 +4,13 @@
 | |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
 |  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
 |_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
-FWWebEx example 032 - Label PDF generator panel
 
 Released to Public Domain.
 --------------------------------------------------------------------------------------
+Example 032 - Wrapper para o programa principal U_FWWebExLabelStudio (aba GENERATOR)
+Mantem compatibilidade com o catalogo de exemplos (Example 000) delegando a execucao
+para o produto final em src/fw.webex/apps/fw.webex.labelstudio.app.tlpp com o contrato
+e os registros demonstrativos de rotulos.
 */
 
 #include "fw.webex.th"
@@ -16,55 +19,14 @@ using namespace FWWebEx
 using namespace FWWebEx.Tools
 
 procedure u_FWWebExExample_032()
-    local bExecute as codeblock
-    local bHTMLGet as codeblock
-    local cHTML as character
-    local cHTMLFile as character
-    local cProcName:=ProcName() as character
-    local oTWebChannel as object
-    bHTMLGet:={||cHTMLFile:=FWWebExExample_032(@cHTML)}
-    bExecute:={||FWMsgRun(nil,bHTMLGet,"Aguarde",cProcName)}
-    FWExampleTools():Execute(bExecute,cProcName,.F.,.F.)
-    if (!Empty(cHTMLFile).and.File(cHTMLFile))
-        oTWebChannel:=WebApp():GetTWebChannel()
-        FWExampleTools():htmlFileShow(cHTML,cProcName,cHTMLFile,oTWebChannel)
-        fErase(cHTMLFile)
-    endif
-    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+    local cLayoutJSON  as character
+    local cRecordsJSON as character
+
+    cLayoutJSON  := GetLayoutJSON()
+    cRecordsJSON := GetRecordsJSON()
+
+    FWWebEx.U_FWWebExLabelStudio("GENERATOR","FWWebEx :: Example 032 - Gerador de PDF de Rotulos (LabelStudio)",cLayoutJSON,cRecordsJSON)
 return
-
-static function FWWebExExample_032(cHTML as character) as character
-
-    local cHTMLFile:=ProcName() as character
-    local oFWWebExPage as object
-
-    BEGIN FWWEBEX oFWWebExPage CLASS WebExPage ARGS "FWWebEx :: Gerador de PDF de r&oacute;tulos"
-        WITH WEBEXOBJECT CLASS WebExBody
-            WITH WEBEXOBJECT CLASS WebExMain
-                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
-                    .:AddClass("py-4")
-                    WITH WEBEXOBJECT CLASS WebExH2
-                        .:SetContent("Gerador de PDF de r&oacute;tulos")
-                    END WEBEXOBJECT
-                    WITH WEBEXOBJECT CLASS WebExParagraph
-                        .:SetContent("O painel reutiliz&aacute;vel concentra valida&ccedil;&atilde;o, preview, download e impress&atilde;o.")
-                    END WEBEXOBJECT
-                    WITH WEBEXOBJECT CLASS WebExLabelGeneratorPanel
-                        .:SetFixedID("label-generator-panel-example-032")
-                        .:SetLayout(GetLayoutJSON())
-                        .:SetRecords(GetRecordsJSON())
-                        .:SetFileName("rotulos-fwwebex-exemplo-032.pdf")
-                        .:SetOptions('{"rotation":0}')
-                    END WEBEXOBJECT
-                END WEBEXOBJECT
-            END WEBEXOBJECT
-        END WEBEXOBJECT
-    END FWWEBEX
-
-    WebFileTools():HTMLFromControl(oFWWebExPage,oFWWebExPage:GetFWWebExTmpPath(),@cHTMLFile,@cHTML,.T.)
-    WEBEXOBJECT CLEAN
-
-return(cHTMLFile)
 
 static function GetLayoutJSON() as character
 

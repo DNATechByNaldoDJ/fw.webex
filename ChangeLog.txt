@@ -2,8 +2,79 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.12-21.1.1.7.4)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.12-21.2.1.7.5)"
  */
+
+2026-12-12 18:16 UTC naldodj (Release fw.webex-v2026.12.12-21.2.1.7.5: Production Apps Suite, DataStudio BI Wizard & WebExTabs/Browse Fixes)
+  Release fw.webex-v2026.12.12-21.2.1.7.5 (FWWEBEX_VERSION 2026.12.12-fase21.2 / TestSuite 1.7.5)
+
+  - Production Apps Suite (src/fw.webex/apps/) & Thin Example Wrappers:
+    + Added WebExDataStudioApp (src/fw.webex/apps/fw.webex.datastudio.app.tlpp /
+      U_FWWebExDataStudio) integrated with WebExAppRunner and WebExPermissions.
+    + Added WebExFileConverterApp (src/fw.webex/apps/fw.webex.fileconverter.app.tlpp /
+      U_FWWebExFileConverter) for offline tabular/document conversion & ZIP batches.
+    + Added WebExLabelStudioApp (src/fw.webex/apps/fw.webex.labelstudio.app.tlpp /
+      U_FWWebExLabelStudio) unifying WebExLabelDesigner and WebExLabelGeneratorPanel
+      in WebExTabs with DESIGNER/GENERATOR initial tab routing.
+    + Added WebExImportApp (src/fw.webex/apps/fw.webex.import.app.tlpp /
+      U_FWWebExImport) as a universal SX2/SX3/SIX importer and reconciler.
+    + Added WebExPictureLabApp (src/fw.webex/apps/fw.webex.picturelab.app.tlpp /
+      U_FWWebExPictureLab) migrating the 29-field Protheus/Clipper SX3 Picture Lab.
+    * Converted Examples 031, 032, 068, 079, and 081 into thin wrappers delegating
+      to the production apps while preserving demo datasets and layouts.
+    * Extended WebExPermissions (fw.webex.permissions.tlpp) with default policy
+      sections for dataStudio, fileConverter, labelStudio, and import.
+
+  - WebExDataStudio BI Wizard & Analytics Upgrades:
+    * Upgraded fw.webex.data.studio.tlpp and fw.webex.data.studio.js with a 3-step
+      BI Wizard (1. Metricas, 2. Dimensoes, 3. Colunas) persisted in localStorage,
+      native GroupGrid & Pivot tabs, FWWebEx.Loading overlay, SetMode/SetPermissions.
+
+  - Core & Browse UX Fixes:
+    ! Fixed WebExTabs:AddTab (src/fw.webex/core/component/fw.webex.tabs.tlpp) so
+      activating a subsequent tab deactivates previously active tab buttons/panes
+      (fixing tab switching in Example 032 / LabelStudio), added SetActiveTab(),
+      and externalized offline-safe tab switching + resize dispatch into
+      src/resource/js/fw.webex.tabs.js.
+    ! Fixed stretched checkbox and legend columns in WebExBrowse / WebExMarkBrowse /
+      WebExFormBrowse by adding fwwebex-legend-col in fw.webex.totvs.feature.browse.tlpp
+      and locking compact column widths (1%, min 34px, max 44px) + hiding phantom
+      sort arrows in src/resource/css/fw.webex.browse.css.
+
+  - Quality Assurance & TestSuite (v1.7.5):
+    * Added Test 57 in enterprise-runtime.test.mjs covering all 5 production apps,
+      wrappers, DataStudio BI Wizard, WebExPermissions sections, WebExTabs active
+      exclusivity, and WebExBrowse compact mark/legend columns.
+    * Updated fw.webex.suite.core.tlpp for WebExTabs declaring 2 RPO resources.
+    * Total Node.js verification: 197/197 PASSED (22 bridge + 118 browse +
+      57 enterprise), 280 .tlpp, 5 .th, 61 .js, 28 .css, 0 W0003/W0004,
+      0 non-ASCII, 0 RemoveClass, <= 4096 bytes/line in .tlpp.
+
+    + src/fw.webex/apps/fw.webex.datastudio.app.tlpp
+    + src/fw.webex/apps/fw.webex.fileconverter.app.tlpp
+    + src/fw.webex/apps/fw.webex.import.app.tlpp
+    + src/fw.webex/apps/fw.webex.labelstudio.app.tlpp
+    + src/fw.webex/apps/fw.webex.picturelab.app.tlpp
+    + src/resource/js/fw.webex.tabs.js
+    * include/fw.webex.th
+    * README.md
+    * ROADMAP.md
+    * ChangeLog.txt
+    * src/fw.webex/core/component/fw.webex.tabs.tlpp
+    * src/fw.webex/core/component/fw.webex.data.studio.tlpp
+    * src/fw.webex/core/tools/fw.webex.permissions.tlpp
+    * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.tlpp
+    * src/resource/css/fw.webex.browse.css
+    * src/resource/js/fw.webex.data.studio.js
+    * src/fw.webex/tests/fw.webex.examples/031/fw.webex.example.031.tlpp
+    * src/fw.webex/tests/fw.webex.examples/032/fw.webex.example.032.tlpp
+    * src/fw.webex/tests/fw.webex.examples/068/fw.webex.example.068.tlpp
+    * src/fw.webex/tests/fw.webex.examples/079/fw.webex.example.079.tlpp
+    * src/fw.webex/tests/fw.webex.examples/081/fw.webex.example.081.tlpp
+    * src/fw.webex/tests/fw.webex.testsuite/suites/fw.webex.suite.core.tlpp
+    * src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1
+    * src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py
+    * src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs
 
 2026-12-12 15:42 UTC naldodj (Release fw.webex-v2026.12.12-21.1.1.7.4: Global WebExPermissions, Workspace Connectors & Per-Table Write Isolation)
   Release fw.webex-v2026.12.12-21.1.1.7.4 (FWWEBEX_VERSION 2026.12.12-fase21.1 / TestSuite 1.7.4)

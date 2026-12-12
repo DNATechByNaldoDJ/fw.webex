@@ -490,6 +490,30 @@
         const host = document.getElementById(cfg.id);
         if (!host) return;
 
+        if (cfg && cfg.loadingLogoDataUri && root.Loading && typeof root.Loading.setAsset === 'function') {
+            root.Loading.setAsset(cfg.loadingLogoDataUri);
+        }
+        if (cfg && cfg.globalPermissions && root.Permissions && typeof root.Permissions.setPolicy === 'function') {
+            root.Permissions.setPolicy(cfg.globalPermissions);
+        }
+
+        const defaultPerms = {
+            allowRealData: true,
+            allowAnonymize: true,
+            allowExport: true,
+            allowCodeGen: true,
+            allowBi: true
+        };
+        const perms = Object.assign({}, defaultPerms, (cfg && cfg.permissions) ? cfg.permissions : {});
+        function canDs(key) {
+            if (root.Permissions && typeof root.Permissions.can === 'function') {
+                return root.Permissions.can(key, true, perms);
+            }
+            return perms[key] !== false;
+        }
+
+        const initHomolog = !canDs('allowRealData') || String((cfg && cfg.mode) || 'REAL').toUpperCase() === 'HOMOLOG';
+
         const state = {
             fileName: '',
             rawBytes: null,
@@ -501,10 +525,51 @@
             realRows: [],
             homologRows: [],
             schema: [],
-            homolog: false,
+            homolog: initHomolog,
+            activeViewTab: 'dashboard',
+            wizardOpen: false,
+            wizardStep: 1,
+            showSchema: false,
+            biConfig: {
+                metrics: [],
+                dimensions: [],
+                chartType: 'bar',
+                detailColumns: [],
+                presetSaved: false
+            },
             notice: null,
-            dashId: cfg.id + '_live_dash'
+            dashId: cfg.id + '_live_dash',
+            groupId: cfg.id + '_live_group',
+            pivotId: cfg.id + '_live_pivot'
         };
+
+        function presetKey() {
+            const name = (state.fileName || 'dataset') + (state.activeSheet ? '_' + state.activeSheet : '');
+            return 'fwwebex_datastudio_bi_cfg_' + name.toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+        }
+
+        function initBiConfigFromSchema() {
+            const metrics = state.schema.filter(function (s) { return s.enabled && s.role === 'metric'; }).map(function (s) { return s.name; });
+            const dims = state.schema.filter(function (s) { return s.enabled && (s.role === 'dimension' || s.role === 'date'); }).map(function (s) { return s.name; });
+            state.biConfig = {
+                metrics: metrics.slice(0, 4),
+                dimensions: dims.slice(0, 3),
+                chartType: 'bar',
+                detailColumns: state.columns.slice(),
+                presetSaved: false
+            };
+            try {
+                if (typeof localStorage !== 'undefined') {
+                    const raw = localStorage.getItem(presetKey());
+                    if (raw) {
+                        const saved = JSON.parse(raw);
+                        if (saved && Array.isArray(saved.metrics)) {
+                            state.biConfig = Object.assign(state.biConfig, saved, { presetSaved: true });
+                        }
+                    }
+                }
+            } catch (e) {}
+        }
 
         function activeRows() {
             return state.homolog ? state.homologRows : state.realRows;
@@ -529,27 +594,40 @@
             }
             state.schema = inferSchema(state.columns, state.realRows);
             state.homologRows = anonymizeRows(state.columns, state.realRows, state.schema);
+            initBiConfigFromSchema();
         }
 
         function render() {
             const rows = activeRows();
             const hasData = state.columns.length > 0 && rows.length > 0;
+            const brandSvg = '<svg width="34" height="34" viewBox="0 0 80 80" role="img" aria-label="FWWebEx" style="flex-shrink:0;">' +
+                '<polygon points="40,5 70,22 70,58 40,75 10,58 10,22" fill="#0f172a" stroke="#1f7480" stroke-width="3.2"/>' +
+                '<polygon points="40,11 64,25 64,55 40,69 16,55 16,25" fill="none" stroke="#38bdf8" stroke-width="1.2" stroke-opacity="0.55"/>' +
+                '<text x="40" y="47" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="22" font-weight="800" fill="#f8fafc">FW</text></svg>';
             let html = '<div class="fwwebex-studio-card">';
             html += '<div class="fwwebex-studio-header">';
-            html += '<div><h4 class="mb-1">' + esc(cfg.title || 'WebExDataStudio') + '</h4>';
-            html += '<div class="fwwebex-studio-sub">' + esc(cfg.subtitle || '') + '</div></div>';
+            html += '<div class="d-flex align-items-center gap-2">' + brandSvg + '<div><h4 class="mb-1">' + esc(cfg.title || 'WebExDataStudio') + '</h4>';
+            html += '<div class="fwwebex-studio-sub">' + esc(cfg.subtitle || '') + '</div></div></div>';
             html += '<div class="d-flex flex-wrap gap-2 align-items-center">';
             html += '<div class="fwwebex-studio-mode-pill">';
-            html += '<button type="button" data-ds-mode="real" class="' + (!state.homolog ? 'active' : '') + '">Dados Reais</button>';
-            html += '<button type="button" data-ds-mode="homolog" class="' + (state.homolog ? 'active-homolog' : '') + '">Homologacao (Anonimizar)</button>';
+            if (canDs('allowRealData')) {
+                html += '<button type="button" data-ds-mode="real" class="' + (!state.homolog ? 'active' : '') + '">Dados Reais</button>';
+            }
+            if (canDs('allowAnonymize')) {
+                html += '<button type="button" data-ds-mode="homolog" class="' + (state.homolog ? 'active-homolog' : '') + '">Homologacao (Anonimizar)</button>';
+            }
             html += '</div>';
             if (hasData) {
-                html += '<button type="button" class="btn btn-sm btn-outline-info" data-ds-export="json">.JSON</button>';
-                html += '<button type="button" class="btn btn-sm btn-outline-info" data-ds-export="csv">.CSV</button>';
-                html += '<button type="button" class="btn btn-sm btn-outline-info" data-ds-export="xlsx">.XLSX</button>';
-                html += '<button type="button" class="btn btn-sm btn-outline-warning" data-ds-export="sqlite">.SQLite (Protheus)</button>';
-                html += '<button type="button" class="btn btn-sm btn-outline-success" data-ds-export="zip">Lote .ZIP</button>';
-                html += '<button type="button" class="btn btn-sm btn-outline-secondary" data-ds-action="tlpp">Gerar Fonte TL++</button>';
+                if (canDs('allowExport')) {
+                    html += '<button type="button" class="btn btn-sm btn-outline-info" data-ds-export="json">.JSON</button>';
+                    html += '<button type="button" class="btn btn-sm btn-outline-info" data-ds-export="csv">.CSV</button>';
+                    html += '<button type="button" class="btn btn-sm btn-outline-info" data-ds-export="xlsx">.XLSX</button>';
+                    html += '<button type="button" class="btn btn-sm btn-outline-warning" data-ds-export="sqlite">.SQLite (Protheus)</button>';
+                    html += '<button type="button" class="btn btn-sm btn-outline-success" data-ds-export="zip">Lote .ZIP</button>';
+                }
+                if (canDs('allowCodeGen')) {
+                    html += '<button type="button" class="btn btn-sm btn-outline-secondary" data-ds-action="tlpp">Gerar Fonte TL++</button>';
+                }
             }
             html += '</div></div></div>';
 
@@ -592,46 +670,123 @@
             }
             html += '</div>';
 
-            if (hasData) {
+            if (hasData && canDs('allowBi')) {
                 html += '<div class="fwwebex-studio-card">';
-                html += '<div class="d-flex justify-content-between align-items-center mb-2">';
-                html += '<strong class="small text-uppercase">Auto-Schema Detectado (Ajuste Papeis e Agregacoes)</strong>';
-                html += '<button type="button" class="btn btn-sm btn-primary" data-ds-action="rebuild">Atualizar Dashboard</button>';
-                html += '</div>';
-                html += '<div class="fwwebex-studio-schema-grid"><table class="table table-sm table-hover align-middle mb-0"><thead><tr><th>Ativo</th><th>Coluna</th><th>Papel</th><th>Agregacao</th><th>Distintos</th><th>Exemplo</th></tr></thead><tbody>';
-                state.schema.forEach(function (s, idx) {
-                    html += '<tr>';
-                    html += '<td><input type="checkbox" data-ds-sch-en="' + idx + '"' + (s.enabled ? ' checked' : '') + '></td>';
-                    html += '<td><code>' + esc(s.name) + '</code></td>';
-                    html += '<td><select class="form-select form-select-sm" data-ds-sch-role="' + idx + '">' +
-                        ['metric', 'dimension', 'date', 'key'].map(function (r) {
-                            return '<option value="' + r + '"' + (s.role === r ? ' selected' : '') + '>' + r + '</option>';
-                        }).join('') + '</select></td>';
-                    html += '<td><select class="form-select form-select-sm" data-ds-sch-agg="' + idx + '">' +
-                        ['SUM', 'AVG', 'COUNT', 'MIN', 'MAX'].map(function (a) {
-                            return '<option value="' + a + '"' + (s.agg === a ? ' selected' : '') + '>' + a + '</option>';
-                        }).join('') + '</select></td>';
-                    html += '<td>' + s.distinctCount + '</td>';
-                    html += '<td class="fwwebex-studio-sub">' + esc(s.sample) + '</td>';
-                    html += '</tr>';
-                });
-                html += '</tbody></table></div></div>';
+                html += '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">';
+                html += '<ul class="nav nav-pills nav-pills-sm gap-1" role="tablist">';
+                html += '<li class="nav-item"><button type="button" class="nav-link py-1 px-2 small' + (state.activeViewTab === 'dashboard' ? ' active' : '') + '" data-ds-view="dashboard">Auto-Dashboard</button></li>';
+                html += '<li class="nav-item"><button type="button" class="nav-link py-1 px-2 small' + (state.activeViewTab === 'groupgrid' ? ' active' : '') + '" data-ds-view="groupgrid">Agrupar (GroupGrid)</button></li>';
+                html += '<li class="nav-item"><button type="button" class="nav-link py-1 px-2 small' + (state.activeViewTab === 'pivot' ? ' active' : '') + '" data-ds-view="pivot">Pivot (Dinamica)</button></li>';
+                html += '</ul>';
+                html += '<div class="d-flex flex-wrap gap-2 align-items-center">';
+                html += '<button type="button" class="btn btn-sm ' + (state.wizardOpen ? 'btn-primary' : 'btn-outline-info') + '" data-ds-wizard-toggle="1">Configurar BI (Wizard 3 Passos)</button>';
+                html += '<button type="button" class="btn btn-sm ' + (state.showSchema ? 'btn-secondary' : 'btn-outline-secondary') + '" data-ds-schema-toggle="1">Auto-Schema (' + state.schema.length + ')</button>';
+                html += '<button type="button" class="btn btn-sm btn-primary" data-ds-action="rebuild">Atualizar BI</button>';
+                html += '</div></div>';
 
-                html += '<div class="fwwebex-studio-card">';
-                html += '<div id="' + state.dashId + '" class="fwwebex-dash-host">';
-                html += '<div class="fwwebex-dash-header d-flex flex-wrap justify-content-between align-items-center gap-2 p-2">';
-                html += '<div><strong>Dashboard Automatico</strong> <span id="' + state.dashId + '_meta" class="badge text-bg-secondary">' + rows.length + ' registros</span></div>';
-                html += '<div class="d-flex gap-2">';
-                html += '<button type="button" class="btn btn-sm btn-outline-primary" data-dash-export="preview">Relatorio (QuickReport)</button>';
-                html += '<button type="button" class="btn btn-sm btn-outline-primary" data-dash-export="pdf">PDF</button>';
-                html += '<button type="button" class="btn btn-sm btn-outline-primary" data-dash-export="carousel">Carrossel</button>';
-                html += '<button type="button" class="btn btn-sm btn-outline-secondary" data-dash-export="carousel-html">Carrossel .HTML</button>';
-                html += '</div></div>';
-                html += '<div id="' + state.dashId + '_feedback" class="px-2"></div>';
-                html += '<div id="' + state.dashId + '_filters" class="fwwebex-dash-filters"></div>';
-                html += '<div id="' + state.dashId + '_activebar" class="fwwebex-dash-activebar"></div>';
-                html += '<div id="' + state.dashId + '_grid" class="fwwebex-dash-grid"></div>';
-                html += '</div></div>';
+                if (state.wizardOpen) {
+                    const step = state.wizardStep || 1;
+                    html += '<div class="border rounded p-3 mb-3" data-ds-bi-wizard="1">';
+                    html += '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">';
+                    html += '<div class="btn-group btn-group-sm">';
+                    html += '<button type="button" class="btn ' + (step === 1 ? 'btn-primary' : 'btn-outline-secondary') + '" data-ds-wiz-step="1">1. Metricas & KPIs</button>';
+                    html += '<button type="button" class="btn ' + (step === 2 ? 'btn-primary' : 'btn-outline-secondary') + '" data-ds-wiz-step="2">2. Dimensoes & Graficos</button>';
+                    html += '<button type="button" class="btn ' + (step === 3 ? 'btn-primary' : 'btn-outline-secondary') + '" data-ds-wiz-step="3">3. Colunas & Preset</button>';
+                    html += '</div>';
+                    html += '<div class="d-flex gap-2">';
+                    if (state.biConfig.presetSaved) {
+                        html += '<span class="badge text-bg-success align-self-center">Preset salvo</span>';
+                    }
+                    html += '<button type="button" class="btn btn-sm btn-outline-success" data-ds-wiz-save="1">Salvar Preset</button>';
+                    html += '<button type="button" class="btn btn-sm btn-outline-secondary" data-ds-wiz-reset="1">Restaurar Padrao</button>';
+                    html += '</div></div>';
+
+                    if (step === 1) {
+                        const metricCols = state.schema.filter(function (s) { return s.role === 'metric'; });
+                        html += '<div class="small fwwebex-studio-sub mb-2">Selecione as metricas principais para KPIs e series:</div>';
+                        html += '<div class="d-flex flex-wrap gap-2">';
+                        (metricCols.length ? metricCols : state.schema).forEach(function (s) {
+                            const chk = state.biConfig.metrics.indexOf(s.name) >= 0;
+                            html += '<label class="btn btn-sm ' + (chk ? 'btn-primary' : 'btn-outline-secondary') + ' mb-0">';
+                            html += '<input type="checkbox" class="form-check-input me-1" data-ds-wiz-metric="' + esc(s.name) + '"' + (chk ? ' checked' : '') + '>' + esc(s.name) + ' (' + esc(s.agg) + ')</label>';
+                        });
+                        html += '</div>';
+                    } else if (step === 2) {
+                        const dimCols = state.schema.filter(function (s) { return s.role === 'dimension' || s.role === 'date'; });
+                        html += '<div class="d-flex flex-wrap align-items-center gap-2 mb-2">';
+                        html += '<span class="small fwwebex-studio-sub">Tipo de grafico:</span>';
+                        html += '<select class="form-select form-select-sm w-auto" data-ds-wiz-chart="1">';
+                        ['bar', 'pie', 'line', 'doughnut'].forEach(function (ct) {
+                            html += '<option value="' + ct + '"' + (state.biConfig.chartType === ct ? ' selected' : '') + '>' + ct.toUpperCase() + '</option>';
+                        });
+                        html += '</select></div>';
+                        html += '<div class="small fwwebex-studio-sub mb-2">Dimensoes para agrupamento e cross-filtering:</div>';
+                        html += '<div class="d-flex flex-wrap gap-2">';
+                        (dimCols.length ? dimCols : state.schema).forEach(function (s) {
+                            const chk = state.biConfig.dimensions.indexOf(s.name) >= 0;
+                            html += '<label class="btn btn-sm ' + (chk ? 'btn-info' : 'btn-outline-secondary') + ' mb-0">';
+                            html += '<input type="checkbox" class="form-check-input me-1" data-ds-wiz-dim="' + esc(s.name) + '"' + (chk ? ' checked' : '') + '>' + esc(s.name) + '</label>';
+                        });
+                        html += '</div>';
+                    } else {
+                        html += '<div class="small fwwebex-studio-sub mb-2">Colunas visiveis no detalhamento (' + state.biConfig.detailColumns.length + '/' + state.columns.length + '):</div>';
+                        html += '<div class="d-flex flex-wrap gap-2">';
+                        state.columns.forEach(function (col) {
+                            const chk = state.biConfig.detailColumns.indexOf(col) >= 0;
+                            html += '<label class="btn btn-sm ' + (chk ? 'btn-secondary' : 'btn-outline-secondary') + ' mb-0">';
+                            html += '<input type="checkbox" class="form-check-input me-1" data-ds-wiz-col="' + esc(col) + '"' + (chk ? ' checked' : '') + '>' + esc(col) + '</label>';
+                        });
+                        html += '</div>';
+                    }
+                    html += '<div class="d-flex justify-content-end gap-2 mt-3">';
+                    if (step > 1) html += '<button type="button" class="btn btn-sm btn-outline-secondary" data-ds-wiz-step="' + (step - 1) + '">Anterior</button>';
+                    if (step < 3) html += '<button type="button" class="btn btn-sm btn-primary" data-ds-wiz-step="' + (step + 1) + '">Proximo</button>';
+                    else html += '<button type="button" class="btn btn-sm btn-success" data-ds-wiz-apply="1">Aplicar Configuracao</button>';
+                    html += '</div></div>';
+                }
+
+                if (state.showSchema) {
+                    html += '<div class="fwwebex-studio-schema-grid mb-3"><table class="table table-sm table-hover align-middle mb-0"><thead><tr><th>Ativo</th><th>Coluna</th><th>Papel</th><th>Agregacao</th><th>Distintos</th><th>Exemplo</th></tr></thead><tbody>';
+                    state.schema.forEach(function (s, idx) {
+                        html += '<tr>';
+                        html += '<td><input type="checkbox" data-ds-sch-en="' + idx + '"' + (s.enabled ? ' checked' : '') + '></td>';
+                        html += '<td><code>' + esc(s.name) + '</code></td>';
+                        html += '<td><select class="form-select form-select-sm" data-ds-sch-role="' + idx + '">' +
+                            ['metric', 'dimension', 'date', 'key'].map(function (r) {
+                                return '<option value="' + r + '"' + (s.role === r ? ' selected' : '') + '>' + r + '</option>';
+                            }).join('') + '</select></td>';
+                        html += '<td><select class="form-select form-select-sm" data-ds-sch-agg="' + idx + '">' +
+                            ['SUM', 'AVG', 'COUNT', 'MIN', 'MAX'].map(function (a) {
+                                return '<option value="' + a + '"' + (s.agg === a ? ' selected' : '') + '>' + a + '</option>';
+                            }).join('') + '</select></td>';
+                        html += '<td>' + s.distinctCount + '</td>';
+                        html += '<td class="fwwebex-studio-sub">' + esc(s.sample) + '</td>';
+                        html += '</tr>';
+                    });
+                    html += '</tbody></table></div>';
+                }
+
+                if (state.activeViewTab === 'dashboard') {
+                    html += '<div id="' + state.dashId + '" class="fwwebex-dash-host">';
+                    html += '<div class="fwwebex-dash-header d-flex flex-wrap justify-content-between align-items-center gap-2 p-2">';
+                    html += '<div><strong>Dashboard Automatico</strong> <span id="' + state.dashId + '_meta" class="badge text-bg-secondary">' + rows.length + ' registros</span></div>';
+                    html += '<div class="d-flex gap-2">';
+                    html += '<button type="button" class="btn btn-sm btn-outline-primary" data-dash-export="preview">Relatorio (QuickReport)</button>';
+                    html += '<button type="button" class="btn btn-sm btn-outline-primary" data-dash-export="pdf">PDF</button>';
+                    html += '<button type="button" class="btn btn-sm btn-outline-primary" data-dash-export="carousel">Carrossel</button>';
+                    html += '<button type="button" class="btn btn-sm btn-outline-secondary" data-dash-export="carousel-html">Carrossel .HTML</button>';
+                    html += '</div></div>';
+                    html += '<div id="' + state.dashId + '_feedback" class="px-2"></div>';
+                    html += '<div id="' + state.dashId + '_filters" class="fwwebex-dash-filters"></div>';
+                    html += '<div id="' + state.dashId + '_activebar" class="fwwebex-dash-activebar"></div>';
+                    html += '<div id="' + state.dashId + '_grid" class="fwwebex-dash-grid"></div>';
+                    html += '</div>';
+                } else if (state.activeViewTab === 'groupgrid') {
+                    html += '<div id="' + state.groupId + '" class="fwwebex-groupgrid-host"></div>';
+                } else if (state.activeViewTab === 'pivot') {
+                    html += '<div id="' + state.pivotId + '" class="fwwebex-pivot-host"></div>';
+                }
+                html += '</div>';
             }
 
             html += '<div id="' + cfg.id + '_tlpp_box" class="fwwebex-studio-card d-none">';
@@ -645,18 +800,59 @@
         }
 
         function mountDashboard() {
-            const dashRoot = document.getElementById(state.dashId);
-            if (dashRoot) dashRoot.__dashMounted = false;
-            if (!root.Dashboard || typeof root.Dashboard.mount !== 'function') return;
-            const dCfg = buildDashboardConfig({
-                id: state.dashId,
-                title: (state.fileName || 'Dashboard Automatico') + (state.activeSheet ? ' - ' + state.activeSheet : ''),
-                columns: state.columns,
-                rows: activeRows(),
-                schema: state.schema,
-                homolog: state.homolog
+            const rows = activeRows();
+            if (!rows.length || !canDs('allowBi')) return;
+            const effectiveSchema = state.schema.map(function (s) {
+                const copy = Object.assign({}, s);
+                if (state.biConfig.metrics.length && copy.role === 'metric') {
+                    copy.enabled = state.biConfig.metrics.indexOf(copy.name) >= 0;
+                }
+                if (state.biConfig.dimensions.length && (copy.role === 'dimension' || copy.role === 'date')) {
+                    copy.enabled = state.biConfig.dimensions.indexOf(copy.name) >= 0;
+                }
+                return copy;
             });
-            root.Dashboard.mount(dCfg);
+            if (state.activeViewTab === 'dashboard') {
+                const dashRoot = document.getElementById(state.dashId);
+                if (dashRoot) dashRoot.__dashMounted = false;
+                if (!root.Dashboard || typeof root.Dashboard.mount !== 'function') return;
+                const dCfg = buildDashboardConfig({
+                    id: state.dashId,
+                    title: (state.fileName || 'Dashboard Automatico') + (state.activeSheet ? ' - ' + state.activeSheet : ''),
+                    columns: state.biConfig.detailColumns.length ? state.biConfig.detailColumns : state.columns,
+                    rows: rows,
+                    schema: effectiveSchema,
+                    homolog: state.homolog,
+                    chartType: state.biConfig.chartType || 'bar'
+                });
+                root.Dashboard.mount(dCfg);
+            } else if (state.activeViewTab === 'groupgrid' && root.GroupGrid && typeof root.GroupGrid.mount === 'function') {
+                const dims = state.biConfig.dimensions.length ? state.biConfig.dimensions : effectiveSchema.filter(function (s) { return s.role === 'dimension'; }).map(function (s) { return s.name; }).slice(0, 2);
+                const mets = state.biConfig.metrics.length ? state.biConfig.metrics : effectiveSchema.filter(function (s) { return s.role === 'metric'; }).map(function (s) { return s.name; }).slice(0, 2);
+                const cols = (state.biConfig.detailColumns.length ? state.biConfig.detailColumns : state.columns).map(function (c) {
+                    const isMet = mets.indexOf(c) >= 0;
+                    return { field: c, title: c, type: isMet ? 'N' : 'C', agg: isMet ? 'SUM' : '' };
+                });
+                root.GroupGrid.mount({
+                    id: state.groupId,
+                    title: (state.fileName || 'Agrupamento') + ' (GroupGrid)',
+                    columns: cols,
+                    levels: dims.slice(0, 2),
+                    rows: rows
+                });
+            } else if (state.activeViewTab === 'pivot' && root.Pivot && typeof root.Pivot.mount === 'function') {
+                const dims = state.biConfig.dimensions.length ? state.biConfig.dimensions : effectiveSchema.filter(function (s) { return s.role === 'dimension'; }).map(function (s) { return s.name; });
+                const mets = state.biConfig.metrics.length ? state.biConfig.metrics : effectiveSchema.filter(function (s) { return s.role === 'metric'; }).map(function (s) { return s.name; });
+                root.Pivot.mount({
+                    id: state.pivotId,
+                    title: (state.fileName || 'Pivot') + ' (Tabela Dinamica)',
+                    rowField: dims[0] || state.columns[0],
+                    colField: dims[1] || dims[0] || state.columns[1] || state.columns[0],
+                    valField: mets[0] || state.columns[0],
+                    agg: 'SUM',
+                    rows: rows
+                });
+            }
         }
 
         async function switchSheet(sheetName) {
@@ -675,6 +871,9 @@
 
         async function loadFile(file) {
             if (!file) return;
+            if (root.Loading && typeof root.Loading.show === 'function') {
+                root.Loading.show('Processando ' + file.name + '...');
+            }
             try {
                 const ext = (file.name.split('.').pop() || '').toLowerCase();
                 state.fileName = file.name;
@@ -750,6 +949,10 @@
                 setNotice('error', 'Erro ao importar "' + file.name + '": ' + msg);
                 notify('error', 'Erro ao ler arquivo', msg);
                 render();
+            } finally {
+                if (root.Loading && typeof root.Loading.hide === 'function') {
+                    root.Loading.hide();
+                }
             }
         }
 
@@ -840,6 +1043,68 @@
             host.querySelectorAll('[data-ds-sch-agg]').forEach(function (el) {
                 el.onchange = function () { state.schema[Number(el.getAttribute('data-ds-sch-agg'))].agg = el.value; };
             });
+            host.querySelectorAll('[data-ds-view]').forEach(function (btn) {
+                btn.onclick = function () {
+                    state.activeViewTab = btn.getAttribute('data-ds-view') || 'dashboard';
+                    render();
+                };
+            });
+            const wizToggle = host.querySelector('[data-ds-wizard-toggle]');
+            if (wizToggle) wizToggle.onclick = function () { state.wizardOpen = !state.wizardOpen; render(); };
+            const schToggle = host.querySelector('[data-ds-schema-toggle]');
+            if (schToggle) schToggle.onclick = function () { state.showSchema = !state.showSchema; render(); };
+            host.querySelectorAll('[data-ds-wiz-step]').forEach(function (btn) {
+                btn.onclick = function () {
+                    state.wizardStep = Number(btn.getAttribute('data-ds-wiz-step') || 1);
+                    render();
+                };
+            });
+            host.querySelectorAll('[data-ds-wiz-metric]').forEach(function (el) {
+                el.onchange = function () {
+                    const col = el.getAttribute('data-ds-wiz-metric');
+                    const idx = state.biConfig.metrics.indexOf(col);
+                    if (el.checked && idx < 0) state.biConfig.metrics.push(col);
+                    if (!el.checked && idx >= 0) state.biConfig.metrics.splice(idx, 1);
+                };
+            });
+            host.querySelectorAll('[data-ds-wiz-dim]').forEach(function (el) {
+                el.onchange = function () {
+                    const col = el.getAttribute('data-ds-wiz-dim');
+                    const idx = state.biConfig.dimensions.indexOf(col);
+                    if (el.checked && idx < 0) state.biConfig.dimensions.push(col);
+                    if (!el.checked && idx >= 0) state.biConfig.dimensions.splice(idx, 1);
+                };
+            });
+            const wizChart = host.querySelector('[data-ds-wiz-chart]');
+            if (wizChart) wizChart.onchange = function () { state.biConfig.chartType = wizChart.value; };
+            host.querySelectorAll('[data-ds-wiz-col]').forEach(function (el) {
+                el.onchange = function () {
+                    const col = el.getAttribute('data-ds-wiz-col');
+                    const idx = state.biConfig.detailColumns.indexOf(col);
+                    if (el.checked && idx < 0) state.biConfig.detailColumns.push(col);
+                    if (!el.checked && idx >= 0) state.biConfig.detailColumns.splice(idx, 1);
+                };
+            });
+            const wizApply = host.querySelector('[data-ds-wiz-apply]');
+            if (wizApply) wizApply.onclick = function () { state.wizardOpen = false; render(); };
+            const wizSave = host.querySelector('[data-ds-wiz-save]');
+            if (wizSave) wizSave.onclick = function () {
+                try {
+                    if (typeof localStorage !== 'undefined') {
+                        localStorage.setItem(presetKey(), JSON.stringify(state.biConfig));
+                        state.biConfig.presetSaved = true;
+                        setNotice('success', 'Preset de BI salvo para "' + (state.fileName || 'dataset') + '".');
+                    }
+                } catch (e) {}
+                render();
+            };
+            const wizReset = host.querySelector('[data-ds-wiz-reset]');
+            if (wizReset) wizReset.onclick = function () {
+                try { if (typeof localStorage !== 'undefined') localStorage.removeItem(presetKey()); } catch (e) {}
+                initBiConfigFromSchema();
+                setNotice('info', 'Configuracao de BI restaurada para o padrao automatico.');
+                render();
+            };
             const rebuild = host.querySelector('[data-ds-action="rebuild"]');
             if (rebuild) rebuild.onclick = mountDashboard;
             const tlppBtn = host.querySelector('[data-ds-action="tlpp"]');

@@ -1,0 +1,201 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExLabelStudioApp - Programa Principal de Producao (U_FWWebExLabelStudio)
+Studio Unificado de Etiquetas e Rotulos PDF do FWWebEx:
+- Aba 1 (DESIGNER): WebExLabelDesigner com contrato v2, camadas, inspetor e preview
+- Aba 2 (GENERATOR): WebExLabelGeneratorPanel com validacao, PDF vetorial e impressao
+- Suporta abertura direta com layout/registros customizados ou modelo padrao 100x60mm
+- Integrado ao motor global WebExPermissions (labelStudio.*)
+
+Chamada via Menu Protheus / SmartClient / WebApp:
+    FWWebEx.U_FWWebExLabelStudio()
+    FWWebEx.U_FWWebExLabelStudio("GENERATOR", "Emissao de Etiquetas", cLayoutJSON, cRecordsJSON, "OPERATOR")
+Ou via TL++:
+    FWWebEx.WebExLabelStudioApp():Run("DESIGNER", nil, cLayoutJSON, cRecordsJSON, "ANALYST")
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExLabelStudio(cTab as character,cTitle as character,cLayoutJSON as character,cRecordsJSON as character,xPermissions as variant)
+
+    local bExecute  as codeblock
+    local cInitTab  := "DESIGNER" as character
+    local cLay      := "" as character
+    local cRec      := "" as character
+    local cWinTit   := "FWWebEx LabelStudio (Designer & Gerador de Rotulos)" as character
+
+    if (ValType(cTab) == "C" .and. !Empty(cTab))
+        cInitTab := Upper(AllTrim(cTab))
+    endif
+    if (ValType(cTitle) == "C" .and. !Empty(cTitle))
+        cWinTit := AllTrim(cTitle)
+    endif
+    if (ValType(cLayoutJSON) == "C")
+        cLay := cLayoutJSON
+    endif
+    if (ValType(cRecordsJSON) == "C")
+        cRec := cRecordsJSON
+    endif
+
+    bExecute := {|| FWMsgRun(nil,{|| WebExLabelStudioApp():Run(cInitTab,cWinTit,cLay,cRec,xPermissions) },"FWWebEx LabelStudio","Preparando WebExLabelStudio (" + cInitTab + ")...") }
+    if (Select("SX2") == 0 .and. !FWIsInCallStack("Execute"))
+        WebExAppRunner():Execute(bExecute,cWinTit,.F.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+class WebExLabelStudioApp from ClassBase
+    static method Run(cTab as character,cTitle as character,cLayoutJSON as character,cRecordsJSON as character,xPermissions as variant) as logical
+endclass
+
+method Run(cTab,cTitle,cLayoutJSON,cRecordsJSON,xPermissions) class WebExLabelStudioApp
+    local cFile       := "" as character
+    local cHTML       := "" as character
+    local cInitTab    := "DESIGNER" as character
+    local cLay        := "" as character
+    local cOptDes     := "" as character
+    local cRec        := "" as character
+    local cWinTit     := "FWWebEx LabelStudio (Designer & Gerador de Rotulos)" as character
+    local jPolicy     as json
+    local lAllowDes   := .T. as logical
+    local lAllowGen   := .T. as logical
+    local lOk         := .F. as logical
+    local oChannel    as object
+    local oDesigner   as object
+    local oError      as object
+    local oGenerator  as object
+    local oPage       as object
+    local oTabs       as object
+
+    paramtype 1 var cTab         as character optional default "DESIGNER"
+    paramtype 2 var cTitle       as character optional default "FWWebEx LabelStudio (Designer & Gerador de Rotulos)"
+    paramtype 3 var cLayoutJSON  as character optional default ""
+    paramtype 4 var cRecordsJSON as character optional default ""
+    paramtype 5 var xPermissions as character,json optional
+
+    cInitTab := if(Empty(cTab),"DESIGNER",Upper(AllTrim(cTab)))
+    cWinTit  := if(Empty(cTitle),"FWWebEx LabelStudio (Designer & Gerador de Rotulos)",AllTrim(cTitle))
+    cLay     := if(Empty(cLayoutJSON),LblDefLay(),cLayoutJSON)
+    cRec     := if(Empty(cRecordsJSON),LblDefRec(),cRecordsJSON)
+
+    if (ValType(xPermissions) $ "C|J")
+        jPolicy := WebExPermissions():Resolve(xPermissions)
+    else
+        jPolicy := WebExPermissions():GetGlobal()
+    endif
+    if (ValType(jPolicy) == "J" .and. Len(jPolicy:GetNames()) > 0)
+        lAllowDes := WebExPermissions():Can(jPolicy,"labelStudio.allowDesigner",.T.)
+        lAllowGen := WebExPermissions():Can(jPolicy,"labelStudio.allowGenerate",.T.)
+    endif
+    if (!lAllowDes .and. !lAllowGen)
+        MsgStop("Sem permissao para acessar o LabelStudio (labelStudio.allowDesigner / allowGenerate).",cWinTit)
+        return(.F.)
+    endif
+
+    cOptDes := '{"fileName":"rotulos-fwwebex.pdf","showToolbar":true,"showLayers":true,"showInspector":true,"showDrawers":true,"autoValidate":true,"tabs":{"sidebar":"add"}}'
+
+    try
+        oTabs := WebExTabs():New("fwwebex_labelstudio_tabs","tabs")
+
+        if (lAllowDes)
+            oDesigner := WebExLabelDesigner():New(100,60)
+            oDesigner:SetFixedID("fwwebex_labelstudio_designer")
+            oDesigner:SetLayout(cLay)
+            oDesigner:SetRecords(cRec)
+            oDesigner:SetOptions(cOptDes)
+            if (ValType(xPermissions) $ "C|J")
+                oDesigner:SetPermissions(xPermissions)
+            endif
+            oTabs:AddTab("DESIGNER","Designer de Rotulos",oDesigner,(cInitTab != "GENERATOR" .or. !lAllowGen))
+        endif
+
+        if (lAllowGen)
+            oGenerator := WebExLabelGeneratorPanel():New()
+            oGenerator:SetFixedID("fwwebex_labelstudio_generator")
+            oGenerator:SetLayout(cLay)
+            oGenerator:SetRecords(cRec)
+            oGenerator:SetFileName("rotulos-fwwebex.pdf")
+            oGenerator:SetOptions('{"rotation":0}')
+            if (ValType(xPermissions) $ "C|J")
+                oGenerator:SetPermissions(xPermissions)
+            endif
+            oTabs:AddTab("GENERATOR","Gerador de PDF & Impressao",oGenerator,(cInitTab == "GENERATOR" .or. !lAllowDes))
+        endif
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cWinTit
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("py-3")
+                        WITH WEBEXOBJECT CLASS WebExH2
+                            .:SetContent("FWWebEx LabelStudio")
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExParagraph
+                            .:SetContent("Studio unificado de etiquetas: edite layouts visuais no Designer ou valide e gere PDFs vetoriais no Gerador.")
+                        END WEBEXOBJECT
+                        .:AddChild(oTabs)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                oChannel := WebApp():GetTWebChannel()
+                FWExampleTools():HtmlFileShow(cHTML,cWinTit,cFile,oChannel)
+                FErase(cFile)
+                lOk := .T.
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro ao executar FWWebEx LabelStudio: " + oError:Description,cWinTit)
+        FreeObj(@oError)
+    finally
+        if (ValType(oPage) == "O")
+            oPage:Clean()
+            FreeObj(@oPage)
+        endif
+        WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+    endtry
+return(lOk)
+
+static function LblDefLay() as character
+    local cJson as character
+    beginContent var cJson
+{
+  "schema": "fwwebex.labels",
+  "version": "2.0",
+  "page": {"widthMm": 100, "heightMm": 60, "marginMm": 3},
+  "elements": [
+    {"id": "el_title", "type": "text", "x": 5, "y": 5, "w": 90, "h": 10, "text": "{{produto}}", "fontSize": 12, "fontWeight": "bold"},
+    {"id": "el_code",  "type": "text", "x": 5, "y": 17, "w": 55, "h": 8,  "text": "Cod: {{codigo}} | Lote: {{lote}}", "fontSize": 9},
+    {"id": "el_qr",    "type": "qrcode", "x": 68, "y": 18, "w": 26, "h": 26, "value": "{{codigo}}|{{lote}}"}
+  ]
+}
+    endContent
+return(cJson)
+
+static function LblDefRec() as character
+    local cJson as character
+    beginContent var cJson
+[
+  {"codigo": "PROD-001", "produto": "ETIQUETA PADRAO FWWEBEX", "lote": "L2026-01"},
+  {"codigo": "PROD-002", "produto": "ETIQUETA EXPEDICAO 100X60", "lote": "L2026-02"}
+]
+    endContent
+return(cJson)

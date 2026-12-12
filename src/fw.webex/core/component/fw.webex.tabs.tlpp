@@ -25,9 +25,11 @@ class WebExTabs from WebExDiv
     public data oTabContent as object
 
     protected method __StyleTag() as object
+    protected method __ScriptTag() as object
 
     public method New(cTabsID as character,cVariant as character) as object
     public method AddTab(cTabID as character,cTitle as character,oContent as object,lActive as logical) as object
+    public method SetActiveTab(cTabID as character) as logical
     public method GetTabPane(cTabID as character) as object
     public method Count() as numeric
     public method Clean() as object
@@ -65,6 +67,7 @@ method New(cTabsID,cVariant) class WebExTabs
     ::AddChild(::oNavList)
     ::AddChild(::oTabContent)
     ::AddInHeader(::__StyleTag())
+    ::AddChild(::__ScriptTag())
 return(self)
 
 method __StyleTag() class WebExTabs
@@ -81,13 +84,30 @@ method __StyleTag() class WebExTabs
     oStyle:SetContent(cCss)
 return(oStyle)
 
+method __ScriptTag() class WebExTabs
+    local cJS as character
+    local oScript as object
+
+    cJS:=::GetResourceContent("fw.webex.tabs.js")
+    if (Empty(cJS))
+        ConOut("[FWWebEx][WARN] WebExTabs: resource 'fw.webex.tabs.js' nao encontrado no RPO.")
+    endif
+
+    oScript := WebExScript():New()
+    oScript:SetFixedID("fwwebex_core_tabs_script")
+    oScript:SetContent(cJS)
+return(oScript)
+
 method AddTab(cTabID,cTitle,oContent,lActive) class WebExTabs
     local cKey as character
     local cPaneID as character
     local lIsActive as logical
+    local nIdx as numeric
     local oBtn as object
     local oLi as object
     local oPane as object
+    local oPrevBtn as object
+    local oPrevPane as object
 
     paramtype 1 var cTabID   as character
     paramtype 2 var cTitle   as character
@@ -97,6 +117,21 @@ method AddTab(cTabID,cTitle,oContent,lActive) class WebExTabs
     cKey      := AllTrim(cTabID)
     cPaneID   := ::cTabsID + "_pane_" + AllTrim(Str(Len(::aTabs) + 1))
     lIsActive := (lActive .or. Len(::aTabs) == 0)
+
+    if (lActive .and. Len(::aTabs) > 0)
+        for nIdx := 1 to Len(::aTabs)
+            oPrevPane := ::aTabs[nIdx][3]
+            oPrevBtn  := ::aTabs[nIdx][4]
+            if (ValType(oPrevBtn) == "O")
+                oPrevBtn:DelClass("active")
+                oPrevBtn:SetAttr("aria-selected","false")
+            endif
+            if (ValType(oPrevPane) == "O")
+                oPrevPane:DelClass("show")
+                oPrevPane:DelClass("active")
+            endif
+        next nIdx
+    endif
 
     oLi := WebExControl():New("li")
     oLi:AddClass("nav-item")
@@ -122,8 +157,48 @@ method AddTab(cTabID,cTitle,oContent,lActive) class WebExTabs
     endif
     ::oTabContent:AddChild(oPane)
 
-    aAdd(::aTabs,{cKey,cPaneID,oPane})
+    aAdd(::aTabs,{cKey,cPaneID,oPane,oBtn})
 return(oPane)
+
+method SetActiveTab(cTabID) class WebExTabs
+    local cKey := AllTrim(cTabID) as character
+    local lCur as logical
+    local nIdx as numeric
+    local nPos as numeric
+    local oBtn as object
+    local oPane as object
+
+    paramtype 1 var cTabID as character
+
+    nPos := aScan(::aTabs,{|aT| aT[1] == cKey })
+    if (nPos == 0)
+        return(.F.)
+    endif
+
+    for nIdx := 1 to Len(::aTabs)
+        lCur  := (nIdx == nPos)
+        oPane := ::aTabs[nIdx][3]
+        oBtn  := ::aTabs[nIdx][4]
+        if (ValType(oBtn) == "O")
+            if (lCur)
+                oBtn:AddClass("active")
+                oBtn:SetAttr("aria-selected","true")
+            else
+                oBtn:DelClass("active")
+                oBtn:SetAttr("aria-selected","false")
+            endif
+        endif
+        if (ValType(oPane) == "O")
+            if (lCur)
+                oPane:AddClass("show")
+                oPane:AddClass("active")
+            else
+                oPane:DelClass("show")
+                oPane:DelClass("active")
+            endif
+        endif
+    next nIdx
+return(.T.)
 
 method GetTabPane(cTabID) class WebExTabs
     local cKey := AllTrim(cTabID) as character
@@ -145,4 +220,4 @@ method Clean() class WebExTabs
 return(self)
 
 method GetRequiredResources() class WebExTabs
-return({"fw.webex.tabs.css"})
+return({"fw.webex.tabs.css","fw.webex.tabs.js"})

@@ -1,0 +1,120 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExFileConverterApp - Programa Principal de Producao (U_FWWebExFileConverter)
+Conversor Universal de Arquivos 100% offline no navegador + SQLite nativo no Protheus:
+- Tabular: .xlsx <-> .csv <-> .txt <-> .xml <-> .json/.jsonl <-> .dbf <-> .sqlite
+- Documentos: .md <-> .html <-> .txt <-> .pdf (PDF vetorial offline)
+- Lote: multiplos arquivos em um unico pacote .ZIP
+- Integrado ao motor global WebExPermissions (fileConverter.*)
+
+Chamada via Menu Protheus / SmartClient / WebApp:
+    FWWebEx.U_FWWebExFileConverter()
+    FWWebEx.U_FWWebExFileConverter("Conversor de Arquivos", "OPERATOR")
+Ou via TL++:
+    FWWebEx.WebExFileConverterApp():Run(nil, "OPERATOR")
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExFileConverter(cTitle as character,xPermissions as variant)
+
+    local bExecute as codeblock
+    local cWinTit  := "FWWebEx FileConverter (Conversor Universal)" as character
+
+    if (ValType(cTitle) == "C" .and. !Empty(cTitle))
+        cWinTit := AllTrim(cTitle)
+    endif
+
+    bExecute := {|| FWMsgRun(nil,{|| WebExFileConverterApp():Run(cWinTit,xPermissions) },"FWWebEx FileConverter","Preparando WebExFileConverter (Tabular + Documentos + SQLite)...") }
+    if (Select("SX2") == 0 .and. !FWIsInCallStack("Execute"))
+        WebExAppRunner():Execute(bExecute,cWinTit,.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+class WebExFileConverterApp from ClassBase
+    static method Run(cTitle as character,xPermissions as variant) as logical
+endclass
+
+method Run(cTitle,xPermissions) class WebExFileConverterApp
+    local bPrevious as codeblock
+    local cFile     := "" as character
+    local cHTML     := "" as character
+    local cWinTit   := "FWWebEx FileConverter (Conversor Universal)" as character
+    local lOk       := .F. as logical
+    local oChannel  as object
+    local oConv     as object
+    local oError    as object
+    local oPage     as object
+
+    paramtype 1 var cTitle       as character optional default "FWWebEx FileConverter (Conversor Universal)"
+    paramtype 2 var xPermissions as character,json optional
+
+    cWinTit := if(Empty(cTitle),"FWWebEx FileConverter (Conversor Universal)",AllTrim(cTitle))
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (ValType(oChannel) != "O" .or. !oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cWinTit)
+        return(.F.)
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        oConv := WebExFileConverter():New("Conversor Universal de Arquivos (FWWebEx)")
+        oConv:SetFixedID("fwwebex_fileconverter_app")
+        oConv:SetSubtitle("Tabular (.xlsx, .csv, .txt, .xml, .json, .dbf, .sqlite) + Documentos (.md, .html, .txt, .pdf) + Lote .ZIP")
+        if (ValType(xPermissions) $ "C|J")
+            oConv:SetPermissions(xPermissions)
+        endif
+        oConv:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cWinTit
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oConv)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cWinTit,cFile,oChannel,oChannel:bJSToAdvPL)
+                lOk := .T.
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro ao executar FWWebEx FileConverter: " + oError:Description,cWinTit)
+        FreeObj(@oError)
+    finally
+        if (ValType(oChannel) == "O")
+            oChannel:bJSToAdvPL := bPrevious
+        endif
+        if (ValType(oConv) == "O")
+            oConv:Clean()
+            FreeObj(@oConv)
+        endif
+        if (ValType(oPage) == "O")
+            oPage:Clean()
+            FreeObj(@oPage)
+        endif
+    endtry
+return(lOk)

@@ -133,6 +133,10 @@ static method Preset(cPreset) class WebExPermissions
     local jSql        := JSONObject():New() as json
     local jConnectors := JSONObject():New() as json
     local jTools      := JSONObject():New() as json
+    local jDataStudio := JSONObject():New() as json
+    local jFileConv   := JSONObject():New() as json
+    local jLabelStd   := JSONObject():New() as json
+    local jImport     := JSONObject():New() as json
 
     paramtype 1 var cPreset as character optional default "DBA"
     cKey := Upper(AllTrim(cPreset))
@@ -192,6 +196,24 @@ static method Preset(cPreset) class WebExPermissions
             jTools["countSum"]   := .T.
             jTools["setDeleted"] := .T.
 
+            jDataStudio["allowRealData"]  := .F.
+            jDataStudio["allowAnonymize"] := .T.
+            jDataStudio["allowExport"]    := .F.
+            jDataStudio["allowCodeGen"]   := .F.
+            jDataStudio["allowBi"]        := .T.
+
+            jFileConv["enabled"]       := .T.
+            jFileConv["allowBatchZip"] := .F.
+            jFileConv["allowSqlite"]   := .F.
+
+            jLabelStd["designer"]  := .F.
+            jLabelStd["generator"] := .T.
+            jLabelStd["printPdf"]  := .T.
+
+            jImport["enabled"]     := .T.
+            jImport["allowCommit"] := .F.
+            jImport["allowDelete"] := .F.
+
         case (cKey == "ANALYST")
             jCore["allowWrite"] := .F.
             jCore["export"]     := .T.
@@ -238,6 +260,24 @@ static method Preset(cPreset) class WebExPermissions
             jTools["bi"]         := .T.
             jTools["countSum"]   := .T.
             jTools["setDeleted"] := .T.
+
+            jDataStudio["allowRealData"]  := .T.
+            jDataStudio["allowAnonymize"] := .T.
+            jDataStudio["allowExport"]    := .T.
+            jDataStudio["allowCodeGen"]   := .F.
+            jDataStudio["allowBi"]        := .T.
+
+            jFileConv["enabled"]       := .T.
+            jFileConv["allowBatchZip"] := .T.
+            jFileConv["allowSqlite"]   := .F.
+
+            jLabelStd["designer"]  := .T.
+            jLabelStd["generator"] := .T.
+            jLabelStd["printPdf"]  := .T.
+
+            jImport["enabled"]     := .T.
+            jImport["allowCommit"] := .F.
+            jImport["allowDelete"] := .F.
 
         case (cKey == "OPERATOR")
             jCore["allowWrite"] := .T.
@@ -286,6 +326,24 @@ static method Preset(cPreset) class WebExPermissions
             jTools["countSum"]   := .T.
             jTools["setDeleted"] := .T.
 
+            jDataStudio["allowRealData"]  := .T.
+            jDataStudio["allowAnonymize"] := .T.
+            jDataStudio["allowExport"]    := .T.
+            jDataStudio["allowCodeGen"]   := .F.
+            jDataStudio["allowBi"]        := .T.
+
+            jFileConv["enabled"]       := .T.
+            jFileConv["allowBatchZip"] := .T.
+            jFileConv["allowSqlite"]   := .T.
+
+            jLabelStd["designer"]  := .T.
+            jLabelStd["generator"] := .T.
+            jLabelStd["printPdf"]  := .T.
+
+            jImport["enabled"]     := .T.
+            jImport["allowCommit"] := .T.
+            jImport["allowDelete"] := .F.
+
         otherwise // DBA / ADMIN / FULL
             cKey := if(cKey == "ADMIN", "ADMIN", "DBA")
             jCore["allowWrite"] := .T.
@@ -333,6 +391,24 @@ static method Preset(cPreset) class WebExPermissions
             jTools["bi"]         := .T.
             jTools["countSum"]   := .T.
             jTools["setDeleted"] := .T.
+
+            jDataStudio["allowRealData"]  := .T.
+            jDataStudio["allowAnonymize"] := .T.
+            jDataStudio["allowExport"]    := .T.
+            jDataStudio["allowCodeGen"]   := .T.
+            jDataStudio["allowBi"]        := .T.
+
+            jFileConv["enabled"]       := .T.
+            jFileConv["allowBatchZip"] := .T.
+            jFileConv["allowSqlite"]   := .T.
+
+            jLabelStd["designer"]  := .T.
+            jLabelStd["generator"] := .T.
+            jLabelStd["printPdf"]  := .T.
+
+            jImport["enabled"]     := .T.
+            jImport["allowCommit"] := .T.
+            jImport["allowDelete"] := .T.
     endcase
 
     jDbStudio["topFiles"]      := jTopFiles
@@ -348,7 +424,11 @@ static method Preset(cPreset) class WebExPermissions
     jPolicy["browse"]   := jBrowse
     jPolicy["form"]     := jForm
     jPolicy["report"]   := jReport
-    jPolicy["dbStudio"] := jDbStudio
+    jPolicy["dbStudio"]      := jDbStudio
+    jPolicy["dataStudio"]    := jDataStudio
+    jPolicy["fileConverter"] := jFileConv
+    jPolicy["labelStudio"]   := jLabelStd
+    jPolicy["import"]        := jImport
 return(jPolicy)
 
 static method Resolve(xPolicy, jBase) class WebExPermissions

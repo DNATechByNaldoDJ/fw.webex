@@ -816,7 +816,7 @@ test("Fase 17 Bloco 3: Core, Page e DataTable declaram GetRequiredResources(), u
         },
         {
             tlpp: "src/fw.webex/core/component/fw.webex.tabs.tlpp",
-            res: ["css/fw.webex.tabs.css"]
+            res: ["css/fw.webex.tabs.css", "js/fw.webex.tabs.js"]
         },
         {
             tlpp: "src/fw.webex/core/component/fw.webex.table.tlpp",
@@ -1545,8 +1545,8 @@ test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1
     const pyVer = (pySrc.match(/FWWEBEX_VERSION\s*=\s*"([^"]+)"/) || [])[1];
     const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
 
-    assert.equal(thVer, "2026.12.12-fase21.1", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.12-fase21.1");
-    assert.equal(thTs, "1.7.4", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.7.4");
+    assert.equal(thVer, "2026.12.12-fase21.2", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.12-fase21.2");
+    assert.equal(thTs, "1.7.5", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.7.5");
     assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
     assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
     assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");
@@ -2419,4 +2419,73 @@ test('Fase 21.1+ Motor global WebExPermissions (TL++ core + WebExControl + FWWeb
     // 5. UI gating em fw.webex.db.studio.js
     assert.ok(dbJs.includes('function canPerm(') && dbJs.includes('function isTablePermitted(') && dbJs.includes('function isConnectorPermitted(') && dbJs.includes('function canWriteWorkspace('), 'fw.webex.db.studio.js deve aplicar helpers de permissao na UI');
     assert.ok(dbJs.includes('Somente Leitura (Bloqueado)'), 'Botao Somente Leitura deve indicar estado bloqueado quando politica negar escrita');
+});
+
+// ---------------------------------------------------------------------------
+// Test 57: Suite de Apps de Producao (DataStudio, FileConverter, LabelStudio,
+// Import, PictureLab) + Wrappers (081, 079, 068, 031, 032) + BI Wizard 3 passos
+// ---------------------------------------------------------------------------
+test("57. Production Apps Suite (DataStudio, FileConverter, LabelStudio, Import, PictureLab) + Wrappers + DataStudio BI Wizard", async () => {
+    const dsApp  = await readFile(resolve(repoRoot, "src/fw.webex/apps/fw.webex.datastudio.app.tlpp"), "utf8");
+    const fcApp  = await readFile(resolve(repoRoot, "src/fw.webex/apps/fw.webex.fileconverter.app.tlpp"), "utf8");
+    const lsApp  = await readFile(resolve(repoRoot, "src/fw.webex/apps/fw.webex.labelstudio.app.tlpp"), "utf8");
+    const imApp  = await readFile(resolve(repoRoot, "src/fw.webex/apps/fw.webex.import.app.tlpp"), "utf8");
+    const plApp  = await readFile(resolve(repoRoot, "src/fw.webex/apps/fw.webex.picturelab.app.tlpp"), "utf8");
+
+    const ex081  = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/081/fw.webex.example.081.tlpp"), "utf8");
+    const ex079  = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/079/fw.webex.example.079.tlpp"), "utf8");
+    const ex068  = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/068/fw.webex.example.068.tlpp"), "utf8");
+    const ex031  = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/031/fw.webex.example.031.tlpp"), "utf8");
+    const ex032  = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/032/fw.webex.example.032.tlpp"), "utf8");
+
+    const dsTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.data.studio.tlpp"), "utf8");
+    const dsJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.data.studio.js"), "utf8");
+    const pTlpp  = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.permissions.tlpp"), "utf8");
+
+    // 1. Entry points e classes de producao em src/fw.webex/apps/
+    assert.ok(dsApp.includes("procedure U_FWWebExDataStudio(") && dsApp.includes("class WebExDataStudioApp from ClassBase") && dsApp.includes("WebExAppRunner():Execute("), "fw.webex.datastudio.app.tlpp deve expor U_FWWebExDataStudio e WebExDataStudioApp");
+    assert.ok(fcApp.includes("procedure U_FWWebExFileConverter(") && fcApp.includes("class WebExFileConverterApp from ClassBase") && fcApp.includes("WebExAppRunner():Execute("), "fw.webex.fileconverter.app.tlpp deve expor U_FWWebExFileConverter e WebExFileConverterApp");
+    assert.ok(lsApp.includes("procedure U_FWWebExLabelStudio(") && lsApp.includes("class WebExLabelStudioApp from ClassBase") && lsApp.includes("WebExTabs():New("), "fw.webex.labelstudio.app.tlpp deve unificar Designer e Generator em WebExTabs");
+    assert.ok(imApp.includes("procedure U_FWWebExImport(") && imApp.includes("class WebExImportApp from ClassBase") && imApp.includes("FWSX3Util():GetAllFields("), "fw.webex.import.app.tlpp deve expor importador universal SX3");
+    assert.ok(plApp.includes("procedure U_FWWebExPictureLab(") && plApp.includes("class WebExPictureLabApp from ClassBase") && plApp.includes('WebExFormViewStruct():New("PIC")'), "fw.webex.picturelab.app.tlpp deve expor o Laboratorio de Pictures SX3");
+
+    // 2. Nenhum paramtype ... as variant nos novos apps
+    for (const [name, content] of [["datastudio", dsApp], ["fileconverter", fcApp], ["labelstudio", lsApp], ["import", imApp], ["picturelab", plApp]]) {
+        assert.ok(!/paramtype\s+\d+\s+var\s+\w+\s+as\s+variant/i.test(content), `${name}.app.tlpp nao pode usar paramtype ... as variant`);
+    }
+
+    // 3. Exemplos convertidos em wrappers delegando para os apps de producao
+    assert.ok(ex081.includes("FWWebEx.U_FWWebExDataStudio("), "Example 081 deve delegar para FWWebEx.U_FWWebExDataStudio");
+    assert.ok(ex079.includes("FWWebEx.U_FWWebExFileConverter("), "Example 079 deve delegar para FWWebEx.U_FWWebExFileConverter");
+    assert.ok(ex068.includes("FWWebEx.U_FWWebExPictureLab("), "Example 068 deve delegar para FWWebEx.U_FWWebExPictureLab");
+    assert.ok(ex031.includes('FWWebEx.U_FWWebExLabelStudio("DESIGNER"') && ex031.includes("GetLayoutJSON()"), "Example 031 deve delegar para U_FWWebExLabelStudio(DESIGNER) mantendo dados demo");
+    assert.ok(ex032.includes('FWWebEx.U_FWWebExLabelStudio("GENERATOR"') && ex032.includes("GetLayoutJSON()"), "Example 032 deve delegar para U_FWWebExLabelStudio(GENERATOR) mantendo dados demo");
+
+    // 4. WebExDataStudio: Wizard BI 3 passos, GroupGrid, Pivot, Loading e Permissoes
+    assert.ok(dsTlpp.includes("method SetMode(") && dsTlpp.includes("method SetPermissions(") && dsTlpp.includes("fw.webex.group.grid.js") && dsTlpp.includes("fw.webex.pivot.js"), "fw.webex.data.studio.tlpp deve suportar SetMode, SetPermissions, GroupGrid e Pivot");
+    assert.ok(dsJs.includes("fwwebex_datastudio_bi_cfg_") && dsJs.includes("1. Metricas") && dsJs.includes("2. Dimensoes") && dsJs.includes("3. Colunas") && dsJs.includes("Agrupar (GroupGrid)") && dsJs.includes("Pivot (Dinamica)") && dsJs.includes("root.Loading.show("), "fw.webex.data.studio.js deve incluir Wizard BI 3 passos com localStorage, GroupGrid, Pivot e FWWebEx.Loading");
+
+    // 5. WebExPermissions: secoes dataStudio, fileConverter, labelStudio e import
+    assert.ok(pTlpp.includes('jPolicy["dataStudio"]') && pTlpp.includes('jPolicy["fileConverter"]') && pTlpp.includes('jPolicy["labelStudio"]') && pTlpp.includes('jPolicy["import"]'), "fw.webex.permissions.tlpp deve declarar secoes default para todos os novos apps");
+
+    // 6. WebExTabs: ativar uma aba posterior deve desativar as anteriores + SetActiveTab + fallback offline
+    const tabsTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.tabs.tlpp"), "utf8");
+    assert.ok(
+        tabsTlpp.includes('oPrevBtn:DelClass("active")') &&
+        tabsTlpp.includes('oPrevPane:DelClass("show")') &&
+        tabsTlpp.includes('method SetActiveTab(') &&
+        tabsTlpp.includes('fwwebex_core_tabs_script'),
+        "fw.webex.tabs.tlpp deve desativar abas anteriores ao ativar nova aba e expor SetActiveTab + script fallback"
+    );
+
+    // 7. WebExBrowse / WebExMarkBrowse: colunas de legenda e check devem permanecer compactas
+    const brwTlpp = await readFile(resolve(repoRoot, "src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.tlpp"), "utf8");
+    const brwCss  = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.browse.css"), "utf8");
+    assert.ok(
+        brwTlpp.includes("fwwebex-legend-col") &&
+        brwCss.includes("th.fwwebex-mark-col") &&
+        brwCss.includes("th.fwwebex-legend-col") &&
+        brwCss.includes("max-width: 44px"),
+        "WebExBrowse/WebExMarkBrowse devem travar largura compacta das colunas de check e legenda"
+    );
 });

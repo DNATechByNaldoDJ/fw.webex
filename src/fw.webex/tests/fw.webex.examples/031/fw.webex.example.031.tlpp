@@ -4,10 +4,13 @@
 | |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
 |  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
 |_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
-FWWebEx example 031 - Self-contained label designer
 
 Released to Public Domain.
 --------------------------------------------------------------------------------------
+Example 031 - Wrapper para o programa principal U_FWWebExLabelStudio (aba DESIGNER)
+Mantem compatibilidade com o catalogo de exemplos (Example 000) delegando a execucao
+para o produto final em src/fw.webex/apps/fw.webex.labelstudio.app.tlpp com o contrato
+e os registros demonstrativos de rotulos.
 */
 
 #include "fw.webex.th"
@@ -16,79 +19,14 @@ using namespace FWWebEx
 using namespace FWWebEx.Tools
 
 procedure u_FWWebExExample_031()
-    local bExecute as codeblock
-    local bHTMLGet as codeblock
-    local cHTML as character
-    local cHTMLFile as character
-    local cProcName:=ProcName() as character
-    local oTWebChannel as object
-    bHTMLGet:={||cHTMLFile:=FWWebExExample_031(@cHTML)}
-    bExecute:={||FWMsgRun(nil,bHTMLGet,"Aguarde",cProcName)}
-    FWExampleTools():Execute(bExecute,cProcName,.F.,.F.)
-    if (!Empty(cHTMLFile).and.File(cHTMLFile))
-        oTWebChannel:=WebApp():GetTWebChannel()
-        FWExampleTools():htmlFileShow(cHTML,cProcName,cHTMLFile,oTWebChannel)
-        fErase(cHTMLFile)
-    endif
-    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
-return
-
-static function FWWebExExample_031(cHTML as character) as character
-
-    local cHTMLFile:=ProcName() as character
-    local cLayoutJSON as character
-    local cOptionsJSON as character
+    local cLayoutJSON  as character
     local cRecordsJSON as character
-    local oFWWebExPage as object
 
-    cOptionsJSON:=GetOptionsJSON()
+    cLayoutJSON  := GetLayoutJSON()
+    cRecordsJSON := GetRecordsJSON()
 
-    cLayoutJSON:=GetLayoutJSON()
-    cRecordsJSON:=GetRecordsJSON()
-
-    BEGIN FWWEBEX oFWWebExPage CLASS WebExPage ARGS "FWWebEx :: Designer de r&oacute;tulos"
-        WITH WEBEXOBJECT CLASS WebExBody
-            WITH WEBEXOBJECT CLASS WebExMain
-                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
-                    .:AddClass("py-3")
-                    WITH WEBEXOBJECT CLASS WebExH2
-                        .:SetContent("Designer de r&oacute;tulos")
-                    END WEBEXOBJECT
-                    WITH WEBEXOBJECT CLASS WebExParagraph
-                        .:SetContent("Componente autocontido com contrato v2, dados din&acirc;micos, valida&ccedil;&atilde;o e preview.")
-                    END WEBEXOBJECT
-                    WITH WEBEXOBJECT CLASS WebExLabelDesigner ARGS 100,60
-                        .:SetFixedID("label-designer-example-031")
-                        .:SetLayout(cLayoutJSON)
-                        cLayoutJSON:=""
-                        .:SetRecords(cRecordsJSON)
-                        cRecordsJSON:=""
-                        .:SetOptions(cOptionsJSON)
-                    END WEBEXOBJECT
-                END WEBEXOBJECT
-            END WEBEXOBJECT
-        END WEBEXOBJECT
-    END FWWEBEX
-
-    WebFileTools():HTMLFromControl(oFWWebExPage,oFWWebExPage:GetFWWebExTmpPath(),@cHTMLFile,@cHTML,.T.)
-    WEBEXOBJECT CLEAN
-
-return(cHTMLFile)
-
-static function GetOptionsJSON() as character
-    local cOptionsJSON as character
-    beginContent var cOptionsJSON
-{
-  "fileName": "rotulos-demonstracao.pdf",
-  "showToolbar": true,
-  "showLayers": true,
-  "showInspector": true,
-  "showDrawers": true,
-  "autoValidate": true,
-  "tabs": {"sidebar": "add"}
-}
-    endContent
-return(cOptionsJSON)
+    FWWebEx.U_FWWebExLabelStudio("DESIGNER","FWWebEx :: Example 031 - Designer de Rotulos (LabelStudio)",cLayoutJSON,cRecordsJSON)
+return
 
 static function GetLayoutJSON() as character
 

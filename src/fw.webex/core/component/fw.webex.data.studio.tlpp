@@ -7,9 +7,10 @@
 
 Released to Public Domain.
 --------------------------------------------------------------------------------------
-WebExDataStudio - Fase 19.6
-Analise Instantanea + Auto-Schema + Dados Reais/Homologacao + Auto-Dashboard +
-Relatorios + Carrossel + Conversao Multi-Formato + Gerador de Fonte TL++.
+WebExDataStudio - Fase 19.6 / 21.2
+Analise Instantanea + Auto-Schema + Wizard BI 3 Passos + GroupGrid + Pivot +
+Dados Reais/Homologacao + Auto-Dashboard + Relatorios + Carrossel + Conversao + TL++ +
+Permissoes Globais (WebExPermissions).
 */
 
 namespace FWWebEx
@@ -18,13 +19,17 @@ namespace FWWebEx
 
 class WebExDataStudio from WebExControl
 
+    protected data cMode     as character
     protected data cTitle    as character
     protected data cSubtitle as character
     protected data oConv     as object
 
     public method New(cTitle as character) as object
+    public method SetMode(cMode as character) as object
     public method SetTitle(cTitle as character) as object
     public method SetSubtitle(cSubtitle as character) as object
+    public method SetPermissions(xPolicy as variant) as object
+    public method GetDataStudioPermissions() as json
     public method GetRequiredResources() as array
     public method RegisterDispatcher() as object
     public method Activate() as object
@@ -37,9 +42,21 @@ end class
 method New(cTitle) class WebExDataStudio
     paramtype 1 var cTitle as character optional default "FWWebEx DataStudio (BI & Conversao)"
     _Super:New("div")
+    ::cMode     := "REAL"
     ::cTitle    := cTitle
-    ::cSubtitle := "Dados Reais para BI/Apresentacao ou Homologacao Anonimizada + Auto-Dashboard + Carrossel + TL++"
+    ::cSubtitle := "Dados Reais para BI/Apresentacao ou Homologacao Anonimizada + Wizard BI + GroupGrid + Pivot + Carrossel + TL++"
     ::oConv     := WebExFileConverter():New(cTitle)
+return(self)
+
+method SetMode(cMode) class WebExDataStudio
+    local cNorm := "" as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm == "HOMOLOG" .or. cNorm == "ANON" .or. cNorm == "ANONYMIZE")
+        ::cMode := "HOMOLOG"
+    else
+        ::cMode := "REAL"
+    endif
 return(self)
 
 method SetTitle(cTitle) class WebExDataStudio
@@ -52,6 +69,48 @@ method SetSubtitle(cSubtitle) class WebExDataStudio
     ::cSubtitle := cSubtitle
 return(self)
 
+method SetPermissions(xPolicy) class WebExDataStudio
+    local jResolved as json
+    local jWrapped  as json
+    local lHasLocal := .F. as logical
+
+    paramtype 1 var xPolicy as character,json optional
+
+    if (ValType(xPolicy) == "U")
+        return(_Super:SetPermissions(nil))
+    endif
+
+    jResolved := WebExPermissions():Resolve(xPolicy)
+    if (ValType(jResolved) == "J" .and. !jResolved:HasProperty("dataStudio"))
+        lHasLocal := (jResolved:HasProperty("allowRealData") .or.;
+                      jResolved:HasProperty("allowAnonymize") .or.;
+                      jResolved:HasProperty("allowExport") .or.;
+                      jResolved:HasProperty("allowCodeGen") .or.;
+                      jResolved:HasProperty("allowBi"))
+        if (lHasLocal)
+            jWrapped := JSONObject():New()
+            jWrapped["dataStudio"] := jResolved
+            return(_Super:SetPermissions(jWrapped))
+        endif
+    endif
+return(_Super:SetPermissions(jResolved))
+
+method GetDataStudioPermissions() class WebExDataStudio
+    local jBase     as json
+    local jDef      as json
+    local jEff      as json
+    local jOverride as json
+
+    jDef  := WebExPermissions():Preset("DBA")
+    jBase := if(ValType(jDef) == "J" .and. jDef:HasProperty("dataStudio"), jDef["dataStudio"], JSONObject():New())
+    jEff  := ::GetPermissions()
+
+    if (ValType(jEff) == "J" .and. jEff:HasProperty("dataStudio") .and. ValType(jEff["dataStudio"]) == "J")
+        jOverride := jEff["dataStudio"]
+        return(WebExPermissions():DeepMerge(jBase, jOverride))
+    endif
+return(WebExPermissions():DeepClone(jBase))
+
 method GetRequiredResources() class WebExDataStudio
     local aRes := {} as array
     aAdd(aRes,"fw.webex.form.view.js")
@@ -61,8 +120,12 @@ method GetRequiredResources() class WebExDataStudio
     aAdd(aRes,"fw.webex.report.css")
     aAdd(aRes,"fw.webex.dashboard.js")
     aAdd(aRes,"fw.webex.dashboard.css")
+    aAdd(aRes,"fw.webex.group.grid.js")
+    aAdd(aRes,"fw.webex.group.grid.css")
+    aAdd(aRes,"fw.webex.pivot.js")
     aAdd(aRes,"fw.webex.data.studio.js")
     aAdd(aRes,"fw.webex.data.studio.css")
+    aAdd(aRes,"fwwebex_loading_lockup.svg")
 return(aRes)
 
 method RegisterDispatcher() class WebExDataStudio
@@ -83,17 +146,26 @@ method HandleStudioRequest(jRequest) class WebExDataStudio
 return(::oConv:HandleConverterRequest(jRequest))
 
 method RenderHTML() class WebExDataStudio
-    local aScripts := {"fw.webex.form.view.js","fw.webex.import.parsers.js","fw.webex.file.converter.js","fw.webex.report.js","fw.webex.dashboard.js","fw.webex.data.studio.js"} as array
-    local aStyles  := {"fw.webex.report.css","fw.webex.dashboard.css","fw.webex.data.studio.css"} as array
-    local cContent := "" as character
-    local cHTML    := "" as character
-    local cID      := ::GetFixedID() as character
-    local jCfg     := JSONObject():New() as json
-    local nI       := 0 as numeric
+    local aScripts    := {"fw.webex.form.view.js","fw.webex.import.parsers.js","fw.webex.file.converter.js","fw.webex.report.js","fw.webex.dashboard.js","fw.webex.group.grid.js","fw.webex.pivot.js","fw.webex.data.studio.js"} as array
+    local aStyles     := {"fw.webex.report.css","fw.webex.dashboard.css","fw.webex.group.grid.css","fw.webex.data.studio.css"} as array
+    local cContent    := "" as character
+    local cHTML       := "" as character
+    local cLoadingSvg := "" as character
+    local cID         := ::GetFixedID() as character
+    local jCfg        := JSONObject():New() as json
+    local nI          := 0 as numeric
 
-    jCfg["id"]       := cID
-    jCfg["title"]    := ::cTitle
-    jCfg["subtitle"] := ::cSubtitle
+    jCfg["id"]                := cID
+    jCfg["mode"]              := ::cMode
+    jCfg["title"]             := ::cTitle
+    jCfg["subtitle"]          := ::cSubtitle
+    jCfg["permissions"]       := ::GetDataStudioPermissions()
+    jCfg["globalPermissions"] := ::GetPermissions()
+
+    cLoadingSvg := ::GetResourceContent("fwwebex_loading_lockup.svg")
+    if (!Empty(cLoadingSvg))
+        jCfg["loadingLogoDataUri"] := "data:image/svg+xml;base64," + Encode64(cLoadingSvg)
+    endif
 
     for nI := 1 to Len(aStyles)
         cContent := ::GetResourceContent(aStyles[nI])

@@ -1011,7 +1011,7 @@ method __BuildDataTableConfig() class WebExBrowse
                 jCol["orderable"]  := .F.
                 jCol["searchable"] := .F.
                 jCol["width"]      := "34px"
-                jCol["className"]  := "text-center"
+                jCol["className"]  := "text-center fwwebex-legend-col"
                 jCol["bRender"]    := {|| "function(data){ return window.FWWebEx.Browse.renderLegend(data); }" }
                 aAdd(aFields,jCol)
             next nG
@@ -1022,7 +1022,7 @@ method __BuildDataTableConfig() class WebExBrowse
             jCol["orderable"]  := .F.
             jCol["searchable"] := .F.
             jCol["width"]      := "36px"
-            jCol["className"]  := "text-center"
+            jCol["className"]  := "text-center fwwebex-legend-col"
             jCol["bRender"]    := {|| "function(data){ return window.FWWebEx.Browse.renderLegend(data); }" }
             aAdd(aFields,jCol)
         endif

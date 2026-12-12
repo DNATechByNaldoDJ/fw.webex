@@ -217,7 +217,7 @@ method TestCoreResources(oAssert) class WebExSuiteCore
     oAssert:AssertTrue(oPage:HasCompiledResources(),"WebExPage: todos os resources RPO devem estar compilados")
     oAssert:AssertTrue(oModal:HasRequiredResources() .and. Len(aReqModal) == 2,"WebExModal deve declarar 2 resources RPO")
     oAssert:AssertTrue(oModal:HasCompiledResources(),"WebExModal: resources RPO devem estar compilados")
-    oAssert:AssertTrue(oTabs:HasRequiredResources() .and. Len(aReqTabs) == 1,"WebExTabs deve declarar 1 resource RPO")
+    oAssert:AssertTrue(oTabs:HasRequiredResources() .and. Len(aReqTabs) == 2,"WebExTabs deve declarar 2 resources RPO")
     oAssert:AssertTrue(oTabs:HasCompiledResources(),"WebExTabs: resource RPO deve estar compilado")
     oAssert:AssertTrue(oTable:HasRequiredResources() .and. Len(aReqTable) == 1,"WebExTable deve declarar 1 resource RPO")
     oAssert:AssertTrue(oTable:HasCompiledResources(),"WebExTable: resource RPO deve estar compilado")

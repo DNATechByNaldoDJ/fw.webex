@@ -1,0 +1,451 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExImportApp - Programa Principal de Producao (U_FWWebExImport)
+Importador e Conciliador Universal de Tabelas Protheus (SX2/SX3/SIX):
+- Carrega automaticamente campos reais do SX3 e chave primaria do SIX para qualquer alias
+- Suporta .xlsx, .csv, .txt, .xml, .json, .dbf e .sqlite com mapeamento assistido
+- Conciliacao Visual (Diff Antes x Depois) contra a tabela real do Protheus
+- Simulacao segura (Dry-Run) e Commit transacional protegido por WebExPermissions (import.*)
+
+Chamada via Menu Protheus / SmartClient / WebApp:
+    FWWebEx.U_FWWebExImport()
+    FWWebEx.U_FWWebExImport("SA1", "Importador de Clientes (SA1)", "OPERATOR")
+Ou via TL++:
+    FWWebEx.WebExImportApp():Run("SB1", nil, "OPERATOR")
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExImport(cAlias as character,cTitle as character,xPermissions as variant)
+
+    local bExecute as codeblock
+    local cTbl     := "SB1" as character
+    local cWinTit  := "" as character
+
+    if (ValType(cAlias) == "C" .and. !Empty(cAlias))
+        cTbl := Upper(AllTrim(cAlias))
+    endif
+    if (ValType(cTitle) == "C" .and. !Empty(cTitle))
+        cWinTit := AllTrim(cTitle)
+    else
+        cWinTit := "FWWebEx Importador Universal (" + cTbl + ")"
+    endif
+
+    bExecute := {|| FWMsgRun(nil,{|| WebExImportApp():Run(cTbl,cWinTit,xPermissions) },"FWWebEx Import","Preparando WebExImportWizard (" + cTbl + ")...") }
+    if (Select("SX2") == 0 .and. !FWIsInCallStack("Execute"))
+        WebExAppRunner():Execute(bExecute,cWinTit,.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+class WebExImportApp from ClassBase
+    static method Run(cAlias as character,cTitle as character,xPermissions as variant) as logical
+endclass
+
+method Run(cAlias,cTitle,xPermissions) class WebExImportApp
+    local aFields      := Array(0) as array
+    local aKeys        := Array(0) as array
+    local bPrevious    as codeblock
+    local cFile        := "" as character
+    local cHTML        := "" as character
+    local cTbl         := "SB1" as character
+    local cWinTit      := "" as character
+    local jPolicy      as json
+    local lAllowCommit := .T. as logical
+    local lOk          := .F. as logical
+    local nIdx         := 0 as numeric
+    local oChannel     as object
+    local oError       as object
+    local oPage        as object
+    local oWiz         as object
+
+    paramtype 1 var cAlias       as character optional default "SB1"
+    paramtype 2 var cTitle       as character optional default ""
+    paramtype 3 var xPermissions as character,json optional
+
+    cTbl    := if(Empty(cAlias),"SB1",Upper(AllTrim(cAlias)))
+    cWinTit := if(Empty(cTitle),"FWWebEx Importador Universal (" + cTbl + ")",AllTrim(cTitle))
+
+    if (ValType(xPermissions) $ "C|J")
+        jPolicy := WebExPermissions():Resolve(xPermissions)
+    else
+        jPolicy := WebExPermissions():GetGlobal()
+    endif
+    if (ValType(jPolicy) == "J" .and. Len(jPolicy:GetNames()) > 0)
+        lAllowCommit := WebExPermissions():Can(jPolicy,"import.allowCommit",.T.)
+    endif
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (ValType(oChannel) != "O" .or. !oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cWinTit)
+        return(.F.)
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        aFields := ImpLoadSX3(cTbl)
+        aKeys   := ImpLoadKey(cTbl,aFields)
+
+        oWiz := WebExImportWizard():New(;
+            "Importador & Conciliador Universal (" + cTbl + ")",;
+            "XLSX, CSV, TXT, XML, JSON, DBF e SQLite &bull; Dicionario SX3 + Diff Antes x Depois" + if(lAllowCommit," + Commit"," (Somente Dry-Run)"))
+        oWiz:SetFixedID("fwwebex_import_app_" + Lower(cTbl))
+        oWiz:SetStateId("fwwebex_import_app_" + Lower(cTbl))
+        oWiz:SetTargetAlias(cTbl)
+        for nIdx := 1 to Len(aFields)
+            oWiz:AddTargetField(aFields[nIdx][1],aFields[nIdx][2],aFields[nIdx][3],aFields[nIdx][4],aFields[nIdx][5])
+        next nIdx
+        oWiz:SetKeyFields(aKeys)
+        if (ValType(xPermissions) $ "C|J")
+            oWiz:SetPermissions(xPermissions)
+        endif
+        oWiz:SetReconcileBlock({|aRows,jReq,oSelf| ImpRec(aRows,jReq,oSelf,cTbl,aFields,aKeys) })
+        oWiz:SetCommitBlock({|jRow,lDryRun,oSelf| ImpCom(jRow,lDryRun,oSelf,cTbl,aFields,aKeys,lAllowCommit) })
+        oWiz:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cWinTit
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oWiz)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cWinTit,cFile,oChannel,oChannel:bJSToAdvPL)
+                lOk := .T.
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro ao executar FWWebEx Importador: " + oError:Description,cWinTit)
+        FreeObj(@oError)
+    finally
+        if (ValType(oChannel) == "O")
+            oChannel:bJSToAdvPL := bPrevious
+        endif
+        if (ValType(oWiz) == "O")
+            oWiz:Clean()
+            FreeObj(@oWiz)
+        endif
+        if (ValType(oPage) == "O")
+            oPage:Clean()
+            FreeObj(@oPage)
+        endif
+        FWFreeArray(@aFields)
+        FWFreeArray(@aKeys)
+    endtry
+return(lOk)
+
+static function ImpLoadSX3(cTbl as character) as array
+    local aAll   := Array(0) as array
+    local aOut   := Array(0) as array
+    local cCtx   := "" as character
+    local cFld   := "" as character
+    local cTit   := "" as character
+    local cTyp   := "C" as character
+    local lReq   := .F. as logical
+    local nI     := 0 as numeric
+    local nLim   := 60 as numeric
+    local nSiz   := 40 as numeric
+    local oErr   as object
+
+    if (FindClass("FWSX3Util") .and. FindFunction("GetSX3Cache"))
+        try
+            aAll := FWSX3Util():GetAllFields(cTbl,.F.)
+            for nI := 1 to Len(aAll)
+                cFld := Upper(AllTrim(aAll[nI]))
+                if (Right(cFld,7) == "_FILIAL")
+                    loop
+                endif
+                cCtx := Upper(AllTrim(cValToChar(GetSX3Cache(cFld,"X3_CONTEXT"))))
+                if (cCtx == "V")
+                    loop
+                endif
+                cTit := AllTrim(cValToChar(GetSX3Cache(cFld,"X3_TITULO")))
+                if (Empty(cTit))
+                    cTit := cFld
+                endif
+                cTyp := Upper(AllTrim(cValToChar(GetSX3Cache(cFld,"X3_TIPO"))))
+                if (Empty(cTyp))
+                    cTyp := "C"
+                endif
+                nSiz := GetSX3Cache(cFld,"X3_TAMANHO")
+                if (ValType(nSiz) != "N" .or. nSiz <= 0)
+                    nSiz := 40
+                endif
+                lReq := (FindFunction("X3Obrigat") .and. X3Obrigat(cFld))
+                aAdd(aOut,{cFld,cTit,cTyp,nSiz,lReq})
+                if (Len(aOut) >= nLim)
+                    exit
+                endif
+            next nI
+        catch oErr
+            FreeObj(@oErr)
+        endtry
+    endif
+
+    if (Len(aOut) == 0)
+        aAdd(aOut,{cTbl + "_COD","Codigo","C",15,.T.})
+        aAdd(aOut,{cTbl + "_DESC","Descricao","C",60,.T.})
+    endif
+return(aOut)
+
+static function ImpLoadKey(cTbl as character,aFields as array) as array
+    local aKeys  := Array(0) as array
+    local aParts := Array(0) as array
+    local cExpr  := "" as character
+    local cFld   := "" as character
+    local nI     := 0 as numeric
+    local oErr   as object
+
+    if (Select("SIX") > 0)
+        try
+            if (SIX->(dbSeek(cTbl + "1")))
+                cExpr  := Upper(AllTrim(SIX->CHAVE))
+                aParts := StrTokArr2(cExpr,"+",.F.)
+                for nI := 1 to Len(aParts)
+                    cFld := Upper(AllTrim(aParts[nI]))
+                    if (!Empty(cFld) .and. Right(cFld,7) != "_FILIAL" .and. At("(",cFld) == 0)
+                        aAdd(aKeys,cFld)
+                    endif
+                next nI
+            endif
+        catch oErr
+            FreeObj(@oErr)
+        endtry
+    endif
+
+    if (Len(aKeys) == 0 .and. Len(aFields) > 0)
+        aAdd(aKeys,aFields[1][1])
+    endif
+return(aKeys)
+
+static function ImpRec(aRows as array,jReq as json,oSelf as object,cTbl as character,aFields as array,aKeys as array) as array
+    local aErrors  as array
+    local aOut     := Array(0) as array
+    local cFld     := "" as character
+    local cKeyVal  := "" as character
+    local cStatus  := "" as character
+    local jAfter   as json
+    local jBefore  as json
+    local jChg     as json
+    local jDiff    as json
+    local jItem    as json
+    local lFound   := .F. as logical
+    local lOpen    := .F. as logical
+    local nF       := 0 as numeric
+    local nI       := 0 as numeric
+    local nK       := 0 as numeric
+    local nPos     := 0 as numeric
+    local nSiz     := 0 as numeric
+    local oErr     as object
+    local xCur     as variant
+    local xNew     as variant
+
+    if (ValType(jReq) != "J" .or. ValType(oSelf) != "O")
+        return(aOut)
+    endif
+
+    if (Select(cTbl) == 0)
+        try
+            dbSelectArea(cTbl)
+        catch oErr
+            FreeObj(@oErr)
+        endtry
+    endif
+    lOpen := (Select(cTbl) > 0)
+
+    for nI := 1 to Len(aRows)
+        jAfter  := aRows[nI]
+        aErrors := Array(0)
+        jBefore := nil
+        jChg    := JSONObject():New()
+        lFound  := .F.
+        cKeyVal := ""
+
+        for nF := 1 to Len(aFields)
+            cFld := aFields[nF][1]
+            if (aFields[nF][5])
+                if (!jAfter:HasProperty(cFld) .or. Empty(AllTrim(cValToChar(jAfter[cFld]))))
+                    aAdd(aErrors,cFld + " obrigatorio")
+                endif
+            endif
+        next nF
+
+        for nK := 1 to Len(aKeys)
+            cFld := aKeys[nK]
+            nSiz := if(FindFunction("TamSX3") .and. Len(TamSX3(cFld)) > 0,TamSX3(cFld)[1],15)
+            cKeyVal += PadR(if(jAfter:HasProperty(cFld),AllTrim(cValToChar(jAfter[cFld])),""),nSiz)
+        next nK
+
+        if (lOpen .and. !Empty(AllTrim(cKeyVal)))
+            try
+                (cTbl)->(dbSetOrder(1))
+                if ((cTbl)->(dbSeek(xFilial(cTbl) + cKeyVal)))
+                    lFound  := .T.
+                    jBefore := JSONObject():New()
+                    for nF := 1 to Len(aFields)
+                        cFld := aFields[nF][1]
+                        nPos := (cTbl)->(FieldPos(cFld))
+                        if (nPos > 0)
+                            jBefore[cFld] := (cTbl)->(FieldGet(nPos))
+                        endif
+                    next nF
+                endif
+            catch oErr
+                FreeObj(@oErr)
+            endtry
+        endif
+
+        if (Len(aErrors) > 0)
+            cStatus := "ERROR"
+        elseif (!lFound)
+            cStatus := "NEW"
+        else
+            for nF := 1 to Len(aFields)
+                cFld := aFields[nF][1]
+                if (jAfter:HasProperty(cFld) .and. jBefore:HasProperty(cFld))
+                    xCur := jBefore[cFld]
+                    xNew := jAfter[cFld]
+                    if (AllTrim(cValToChar(xCur)) != AllTrim(cValToChar(xNew)))
+                        jDiff := JSONObject():New()
+                        jDiff["before"] := xCur
+                        jDiff["after"]  := xNew
+                        jChg[cFld]      := jDiff
+                    endif
+                endif
+            next nF
+            cStatus := if(Len(jChg:GetNames()) > 0,"UPDATE","UNCHANGED")
+        endif
+
+        jItem := JSONObject():New()
+        jItem["rowIndex"] := nI
+        jItem["status"]   := cStatus
+        jItem["selected"] := (cStatus == "NEW" .or. cStatus == "UPDATE")
+        jItem["before"]   := jBefore
+        jItem["after"]    := jAfter
+        jItem["changes"]  := jChg
+        jItem["errors"]   := aErrors
+        aAdd(aOut,jItem)
+    next nI
+return(aOut)
+
+static function ImpCom(jRow as json,lDryRun as logical,oSelf as object,cTbl as character,aFields as array,aKeys as array,lAllowCommit as logical) as json
+    local cFilFld := "" as character
+    local cFld    := "" as character
+    local cKeyVal := "" as character
+    local cTyp    := "C" as character
+    local jAfter  as json
+    local jRes    := JSONObject():New() as json
+    local lFound  := .F. as logical
+    local nF      := 0 as numeric
+    local nK      := 0 as numeric
+    local nPos    := 0 as numeric
+    local nSiz    := 0 as numeric
+    local oErr    as object
+    local xVal    as variant
+
+    if (ValType(oSelf) != "O" .or. ValType(jRow) != "J")
+        jRes["ok"]    := .F.
+        jRes["error"] := "Linha invalida para gravacao."
+        return(jRes)
+    endif
+
+    if (lDryRun)
+        jRes["ok"]      := .T.
+        jRes["message"] := "Simulacao (Dry-Run) validada para " + cTbl + "."
+        return(jRes)
+    endif
+
+    if (!lAllowCommit)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Permissao negada: import.allowCommit desabilitada para o perfil atual."
+        return(jRes)
+    endif
+
+    jAfter := if(jRow:HasProperty("after") .and. ValType(jRow["after"]) == "J",jRow["after"],jRow)
+
+    if (Select(cTbl) == 0)
+        try
+            dbSelectArea(cTbl)
+        catch oErr
+            jRes["ok"]    := .F.
+            jRes["error"] := "Nao foi possivel abrir a tabela " + cTbl + ": " + oErr:Description
+            FreeObj(@oErr)
+            return(jRes)
+        endtry
+    endif
+
+    for nK := 1 to Len(aKeys)
+        cFld := aKeys[nK]
+        nSiz := if(FindFunction("TamSX3") .and. Len(TamSX3(cFld)) > 0,TamSX3(cFld)[1],15)
+        cKeyVal += PadR(if(jAfter:HasProperty(cFld),AllTrim(cValToChar(jAfter[cFld])),""),nSiz)
+    next nK
+
+    try
+        (cTbl)->(dbSetOrder(1))
+        lFound := (!Empty(AllTrim(cKeyVal)) .and. (cTbl)->(dbSeek(xFilial(cTbl) + cKeyVal)))
+
+        Begin Transaction
+            if (RecLock(cTbl,!lFound))
+                if (!lFound)
+                    cFilFld := if(Left(cTbl,1) == "S",SubStr(cTbl,2) + "_FILIAL",cTbl + "_FILIAL")
+                    nPos    := (cTbl)->(FieldPos(cFilFld))
+                    if (nPos > 0)
+                        (cTbl)->(FieldPut(nPos,xFilial(cTbl)))
+                    endif
+                endif
+                for nF := 1 to Len(aFields)
+                    cFld := aFields[nF][1]
+                    cTyp := aFields[nF][3]
+                    if (!jAfter:HasProperty(cFld))
+                        loop
+                    endif
+                    nPos := (cTbl)->(FieldPos(cFld))
+                    if (nPos <= 0)
+                        loop
+                    endif
+                    xVal := jAfter[cFld]
+                    if (cTyp == "N")
+                        xVal := if(ValType(xVal) == "N",xVal,Val(StrTran(cValToChar(xVal),",",".")))
+                    elseif (cTyp == "D")
+                        xVal := if(ValType(xVal) == "D",xVal,StoD(StrTran(StrTran(cValToChar(xVal),"-",""),"/","")))
+                    elseif (cTyp == "L")
+                        xVal := (Upper(AllTrim(cValToChar(xVal))) $ "T|TRUE|S|SIM|1|.T.")
+                    else
+                        xVal := cValToChar(xVal)
+                    endif
+                    (cTbl)->(FieldPut(nPos,xVal))
+                next nF
+                (cTbl)->(MsUnlock())
+            endif
+        End Transaction
+
+        jRes["ok"]      := .T.
+        jRes["message"] := if(lFound,"Registro atualizado em " + cTbl,"Registro incluido em " + cTbl)
+    catch oErr
+        jRes["ok"]    := .F.
+        jRes["error"] := "Erro ao gravar em " + cTbl + ": " + oErr:Description
+        FreeObj(@oErr)
+    endtry
+return(jRes)
