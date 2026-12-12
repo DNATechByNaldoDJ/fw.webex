@@ -89,6 +89,7 @@ static procedure FWWebExBrowseExample044()
 
         // Grid filho de itens usando WebExBrowse
         oGridItens := WebExBrowse():New("Itens do Pedido")
+    oGridItens:SetStateId("example_044_order_items")
         oGridItens:SetDataArray()
         oGridItens:SetArray(aItens)
         oGridItens:SetPageLength(5)

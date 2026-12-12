@@ -1,0 +1,17 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 082 - Wrapper para o programa principal U_FWWebExDBStudio (WebExDBStudioApp)
+Mantem compatibilidade com o catalogo de exemplos (Example 000) delegando a execucao
+para o produto final em src/fw.webex/apps/fw.webex.dbstudio.app.tlpp.
+*/
+
+procedure U_FWWebExExample_082()
+    FWWebEx.U_FWWebExDBStudio("TOPCONN",.F.,"FWWebEx :: Example 082 - WebExDBStudio (WebExDBEngine / SGBD)")
+return

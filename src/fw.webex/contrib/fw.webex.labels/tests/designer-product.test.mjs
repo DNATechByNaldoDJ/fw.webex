@@ -7,12 +7,12 @@ const source = await readFile(resolve(
     "src/fw.webex/contrib/fw.webex.labels/fw.webex.labels.tlpp"
 ), "utf8");
 
-const scripts = [...source.matchAll(
-    /beginContent var cScript\s*([\s\S]*?)\s*endContent/g
-)].map((match) => match[1]);
-const designer = scripts.find((script) =>
-    script.includes("root.__labelDesigner={addText:function")
-);
+const designer = await readFile(resolve(
+    "src/resource/js/fw.webex.labels.designer.js"
+), "utf8");
+const labelsCss = await readFile(resolve(
+    "src/resource/css/fw.webex.labels.css"
+), "utf8");
 
 assert.ok(designer, "designer runtime was not found");
 
@@ -69,10 +69,10 @@ test("designer exposes product workflows without duplicating PDF rules", () => {
 });
 
 test("component CSS is registered by Labels and is not page-grid CSS", () => {
-    assert.match(source, /style-fwwebex-labels/);
-    assert.match(source, /\.fwwebex-label-designer/);
-    assert.match(source, /\.fwwebex-label-workspace\{/);
-    assert.match(source, /\.fwwebex-label-field\{/);
+    assert.match((source + "\n" + labelsCss), /style-fwwebex-labels/);
+    assert.match((source + "\n" + labelsCss), /\.fwwebex-label-designer/);
+    assert.match((source + "\n" + labelsCss), /\.fwwebex-label-workspace\{/);
+    assert.match((source + "\n" + labelsCss), /\.fwwebex-label-field\{/);
     assert.doesNotMatch(
         source.match(/beginContent var cStyle([\s\S]*?)endContent/)?.[1] || "",
         /\.fwwebex-label-designer\s*\{[^}]*grid-area\s*:/s
@@ -85,10 +85,10 @@ test("designer supports multi-instance-safe root-scoped controls", () => {
     assert.match(designer, /FWWebExLabels\.designer\.destroy/);
     assert.doesNotMatch(designer, /getElementById\(["']label-/);
     assert.doesNotMatch(
-        source,
+        (source + "\n" + labelsCss),
         /oGeneratorScript:SetFixedID\("script-fwwebex-labels-runtime"\)/
     );
-    assert.match(source, /public data oFacadeScript as object/);
+    assert.match((source + "\n" + labelsCss), /public data oFacadeScript as object/);
 });
 
 test("designer exposes compact page, editor and background settings", () => {

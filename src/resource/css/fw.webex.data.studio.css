@@ -1,0 +1,120 @@
+.fwwebex-studio-host {
+    font-family: inherit;
+    color: var(--totvs-text, var(--bs-body-color, #e6edf3));
+}
+.fwwebex-studio-host h1,
+.fwwebex-studio-host h2,
+.fwwebex-studio-host h3,
+.fwwebex-studio-host h4,
+.fwwebex-studio-host h5,
+.fwwebex-studio-host h6,
+.fwwebex-studio-host strong {
+    color: var(--totvs-text, var(--bs-emphasis-color, var(--bs-body-color))) !important;
+    font-family: inherit;
+}
+.fwwebex-studio-sub {
+    color: var(--bs-secondary-color, #94a3b8);
+    font-size: 0.85rem;
+}
+.fwwebex-studio-card {
+    background: var(--bs-tertiary-bg, var(--bs-body-bg));
+    color: var(--totvs-text, var(--bs-body-color));
+    border: 1px solid var(--bs-border-color, #30363d);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 14px;
+}
+.fwwebex-studio-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+.fwwebex-studio-drop {
+    border: 2px dashed var(--bs-border-color, #3b4452);
+    border-radius: 10px;
+    padding: 22px 16px;
+    text-align: center;
+    cursor: pointer;
+    color: var(--totvs-text, var(--bs-body-color));
+    transition: border-color .15s, background .15s;
+}
+.fwwebex-studio-drop:hover,
+.fwwebex-studio-drop.is-drag {
+    border-color: var(--bs-primary, #58a6ff);
+    background: rgba(var(--bs-primary-rgb, 88, 166, 255), .08);
+}
+.fwwebex-studio-mode-pill {
+    display: inline-flex;
+    border: 1px solid var(--bs-border-color, #30363d);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--bs-body-bg);
+}
+.fwwebex-studio-mode-pill button {
+    border: 0;
+    background: transparent;
+    color: var(--totvs-text, var(--bs-body-color));
+    padding: 5px 12px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.fwwebex-studio-mode-pill button.active {
+    background: var(--bs-primary, #0d6efd);
+    color: #fff;
+}
+.fwwebex-studio-mode-pill button.active-homolog {
+    background: var(--bs-warning, #d97706);
+    color: #111827;
+}
+.fwwebex-studio-schema-grid {
+    max-height: 280px;
+    overflow: auto;
+    border: 1px solid var(--bs-border-color, #30363d);
+    border-radius: 8px;
+    background: var(--bs-body-bg);
+}
+.fwwebex-studio-schema-grid .table {
+    color: var(--totvs-text, var(--bs-body-color));
+    --bs-table-bg: transparent;
+}
+.fwwebex-studio-code {
+    background: var(--bs-body-bg);
+    color: var(--totvs-text, var(--bs-body-color));
+    border: 1px solid var(--bs-border-color, #30363d);
+    border-radius: 8px;
+    padding: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8rem;
+    max-height: 360px;
+    overflow: auto;
+    white-space: pre;
+}
+.fwwebex-studio-host code {
+    background: var(--bs-tertiary-bg, rgba(148, 163, 184, 0.16)) !important;
+    color: var(--totvs-primary, var(--bs-info-text-emphasis, #38bdf8)) !important;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.3));
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-weight: 600;
+    font-size: 0.8rem;
+}
+.fwwebex-studio-host .form-select,
+.fwwebex-studio-host .form-control {
+    background-color: var(--bs-body-bg);
+    color: var(--totvs-text, var(--bs-body-color));
+    border-color: var(--bs-border-color);
+}
+.fwwebex-studio-schema-grid .table th,
+.fwwebex-studio-schema-grid .table td {
+    color: var(--totvs-text, var(--bs-body-color));
+    border-color: var(--bs-border-color);
+}
+.fwwebex-studio-schema-grid .table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--bs-tertiary-bg, var(--bs-body-bg));
+}

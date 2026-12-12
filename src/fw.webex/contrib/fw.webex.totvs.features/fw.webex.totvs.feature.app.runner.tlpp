@@ -1,0 +1,465 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExAppRunner - Executor oficial de aplicacoes FWWebEx (NX-029)
+Encapsula ambiente Protheus, janela host, TWebEngine, TWebChannel e Dispatchers.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.th"
+#include "fw.webex.browse.th"
+#include "fw.webex.object.context.th"
+
+class WebExAppRunner
+
+    static method Execute(bExecute as codeblock,cTitle as character,lPrepareEnvironment as logical,bBeforeExecute as codeblock,jOptions as json) as variant
+    static method ShowHtml(cHTML as character,cTitle as character,cHTMLFile as character,oTWebChannel as object,bJSToAdvPL as codeblock,bCallBack as codeblock,cCallBackActRet as character,jOptions as json) as variant
+    static method ShowPage(oWebExPage as object,cTitle as character,oTWebChannel as object,jRoutes as json,jOptions as json) as variant
+    static method Run(bPageBuilder as codeblock,cTitle as character,lPrepareEnvironment as logical,jRoutes as json,jOptions as json) as variant
+
+endclass
+
+static method Execute(bExecute,cTitle,lPrepareEnvironment,bBeforeExecute,jOptions) class WebExAppRunner
+
+    local bInit as codeblock
+
+    local cEmp := "" as character
+    local cFil := "" as character
+    local cPanelResName := "" as character
+
+    local lContinue as logical
+    local lMainWnd as logical
+    local lPromptNoWebAgent := .T. as logical
+    local lSetCentury := __SetCentury("ON") as logical
+    local lWebAgent as logical
+
+    local oMainBmp as object
+    local oMainPanel as object
+
+    paramtype 1 var bExecute            as block
+    paramtype 2 var cTitle              as character optional default ProcName(1)
+    paramtype 3 var lPrepareEnvironment as logical   optional default .F.
+    paramtype 4 var bBeforeExecute      as block     optional
+    paramtype 5 var jOptions            as json      optional
+
+    private __lRedefineBottom as logical
+
+    if (ValType(jOptions) == "J")
+        if (jOptions:HasProperty("panelResName") .and. ValType(jOptions["panelResName"]) == "C")
+            cPanelResName := AllTrim(jOptions["panelResName"])
+        endif
+        if (jOptions:HasProperty("promptWithoutWebAgent") .and. ValType(jOptions["promptWithoutWebAgent"]) == "L")
+            lPromptNoWebAgent := jOptions["promptWithoutWebAgent"]
+        endif
+    endif
+
+    bInit := {|| ;
+        if(ValType(bBeforeExecute) == "B", Eval(bBeforeExecute, @cEmp, @cFil), nil), ;
+        Eval(bExecute) ;
+    }
+
+    lMainWnd := (Type("oMainWnd") == "O")
+    lWebAgent := WebApp():WebAgentIsConnected()
+    if (lWebAgent)
+        lContinue := .T.
+    elseif (lPromptNoWebAgent)
+        lContinue := ApMsgYesNo("Continue without WebAgent?", ProcName())
+    else
+        lContinue := .T.
+    endif
+
+    if (!lMainWnd)
+        if (lPrepareEnvironment)
+            OpenSM0()
+            SM0->(dbGoTop())
+            cEmp := SM0->M0_CODIGO
+            cFil := SM0->M0_CODFIL
+            FWMsgRun(nil, {|| RPCSetEnv(cEmp, cFil, GetEnvServer())}, "Wait...", "Preparing environment")
+            cEmp := cEmpAnt
+            cFil := cFilAnt
+            if ((Type("__cInternet") == "C") .and. (__cInternet == "AUTOMATICO"))
+                __cInternet := NIL
+            endif
+            SetsDefault()
+            lSetCentury := __SetCentury("ON")
+        endif
+        if (lContinue)
+            private oMainWnd as object
+            __lRedefineBottom := .T.
+            if (ValType(jOptions) == "J" .and. jOptions:HasProperty("redefineBottom") .and. ValType(jOptions["redefineBottom"]) == "L")
+                __lRedefineBottom := jOptions["redefineBottom"]
+            endif
+            DEFINE WINDOW oMainWnd FROM 00,00 TO 1024,768 TITLE cTitle
+                @ 000,000 MSPANEL oMainPanel OF oMainWnd
+                oMainPanel:Align := CONTROL_ALIGN_ALLCLIENT
+                if (!Empty(cPanelResName))
+                    @ 000,000 BITMAP oMainBmp RESNAME cPanelResName SIZE 1024,1024 BORDER OF oMainPanel PIXEL
+                    oMainBmp:Align := CONTROL_ALIGN_ALLCLIENT
+                    oMainBmp:SetCSS("{background-size: 100% 100%;}")
+                endif
+            ACTIVATE WINDOW oMainWnd MAXIMIZED ON INIT (Eval(bInit), oMainWnd:End())
+            FreeObj(@oMainBmp)
+            FreeObj(@oMainPanel)
+            FreeObj(@oMainWnd)
+        else
+            ApMsgAlert("WebAgent is not connected", ProcName())
+        endif
+        if (lPrepareEnvironment)
+            RPCClearEnv()
+        endif
+    else
+        __lRedefineBottom := (FWIsInCallStack("u_FWWebExExample_000"))
+        if (ValType(jOptions) == "J" .and. jOptions:HasProperty("redefineBottom") .and. ValType(jOptions["redefineBottom"]) == "L")
+            __lRedefineBottom := jOptions["redefineBottom"]
+        endif
+        cEmp := cEmpAnt
+        cFil := cFilAnt
+        if (lContinue)
+            Eval(bInit)
+        else
+            ApMsgAlert("WebAgent is not connected", ProcName())
+        endif
+    endif
+
+    if (!lSetCentury)
+        __SetCentury("OFF")
+    endif
+
+return(NIL)
+
+static method ShowHtml(cHTML,cTitle,cHTMLFile,oTWebChannel,bJSToAdvPL,bCallBack,cCallBackActRet,jOptions) class WebExAppRunner
+
+    local aButtons as array
+    local aButtonsObj as array
+
+    local bDialogInit as codeblock
+    local bErrorBlock as codeblock
+
+    local cHTMLFileTmpFile := "" as character
+    local cHTMLFileServer := "" as character
+    local cHTMLFileNavigate := "" as character
+
+    local jSplitPath as json
+
+    local lBindDispatcher := .F. as logical
+    local lCleanupFiles := .T. as logical
+    local lOpen as logical
+    local lShowToolbar := .T. as logical
+    local lTWebChannel as logical
+    local lWebAgent as logical
+
+    local nTop as numeric
+    local nLeft as numeric
+    local nBottom as numeric
+    local nRight as numeric
+
+    local oDlg as object
+    local oError as object
+    local oFWDefSize as object
+    local oTWebEngine as object
+
+    paramtype 1 var cHTML           as character
+    paramtype 2 var cTitle          as character
+    paramtype 3 var cHTMLFile       as character
+    paramtype 4 var oTWebChannel    as object class TWEBCHANNEL optional
+    paramtype 5 var bJSToAdvPL      as block     optional
+    paramtype 6 var bCallBack       as block     optional
+    paramtype 7 var cCallBackActRet as character optional
+    paramtype 8 var jOptions        as json      optional
+
+    if (ValType(jOptions) == "J")
+        if (jOptions:HasProperty("bindDispatcher") .and. ValType(jOptions["bindDispatcher"]) == "L")
+            lBindDispatcher := jOptions["bindDispatcher"]
+        endif
+        if (jOptions:HasProperty("cleanupFiles") .and. ValType(jOptions["cleanupFiles"]) == "L")
+            lCleanupFiles := jOptions["cleanupFiles"]
+        endif
+        if (jOptions:HasProperty("showToolbar") .and. ValType(jOptions["showToolbar"]) == "L")
+            lShowToolbar := jOptions["showToolbar"]
+        endif
+    endif
+
+    lTWebChannel := (ValType(oTWebChannel) == "O")
+
+    begin sequence
+
+        if (!lTWebChannel)
+            oTWebChannel := TWebChannel():New()
+            oTWebChannel:Connect()
+        endif
+
+        if (!oTWebChannel:lConnected)
+            oTWebChannel:Connect()
+            if (!oTWebChannel:lConnected)
+                ApMsgInfo("Falha ao Conectar ao WebSocket", ProcName())
+                break
+            endif
+        endif
+
+        if (ValType(bJSToAdvPL) == "B")
+            oTWebChannel:bJSToAdvPL := bJSToAdvPL
+        elseif (lBindDispatcher)
+            WebExBrowseDispatcher():BindChannel(oTWebChannel)
+        endif
+
+        if (ValType(bCallBack) == "B")
+            oTWebChannel:bSetGet := bCallBack
+        endif
+
+        if (ValType(cCallBackActRet) == "C")
+            oTWebChannel:cMSG := cCallBackActRet
+        endif
+
+        aButtons := Array(0)
+        if (lShowToolbar)
+            aAdd(aButtons, {"&Print", {|| oTWebEngine:Print()}, OemToAnsi("Print"), OemToAnsi("Print")})
+            aAdd(aButtons, {"Print PD&F", {|| oTWebEngine:PrintPDF()}, OemToAnsi("Print PDF"), OemToAnsi("Print PDF")})
+        endif
+
+        lOpen := File(cHTMLFile)
+
+        if (lOpen)
+            bErrorBlock := ErrorBlock({|oError| Break(oError)})
+            begin sequence
+                cHTMLFileNavigate := CpyF2Web(cHTMLFile, .F., .F., .F., .F.)
+            recover
+                begin sequence
+                    cHTMLFileNavigate := CpyF2Web(cHTMLFile, .T., .F., .F., .F.)
+                end sequence
+            end sequence
+            ErrorBlock(bErrorBlock)
+            if (Empty(cHTMLFileNavigate) .and. lIsDir(FWWEBEX_WEB_TMP_PATH))
+                jSplitPath := WebFileTools():SplitPath(cHTMLFile)
+                cHTMLFileServer := FWWEBEX_WEB_TMP_PATH + jSplitPath["file"] + jSplitPath["ext"]
+                cHTMLFileNavigate := cHTMLFileServer
+                FreeObj(@jSplitPath)
+                bErrorBlock := ErrorBlock({|oError| Break(oError)})
+                begin sequence
+                    cHTMLFileNavigate := CpyF2Web(cHTMLFileNavigate, .F., .F., .F., .F.)
+                recover
+                    begin sequence
+                        cHTMLFileNavigate := CpyF2Web(cHTMLFileNavigate, .T., .F., .F., .F.)
+                    recover
+                        cHTMLFileNavigate := cHTMLFileServer
+                    end sequence
+                end sequence
+                ErrorBlock(bErrorBlock)
+            endif
+            jSplitPath := WebFileTools():SplitPath(cHTMLFile)
+            cHTMLFileTmpFile := GetTempPath() + jSplitPath["file"] + jSplitPath["ext"]
+            FreeObj(@jSplitPath)
+            lWebAgent := WebApp():WebAgentIsConnected()
+            if (lShowToolbar)
+                if (lWebAgent)
+                    WebFileTools():CopyFile(cHTMLFile, cHTMLFileTmpFile)
+                    aAdd(aButtons, {"&Abrir", {|| ShellExecute("open", cHTMLFileTmpFile, "", "", SW_SHOWMAXIMIZED)}, OemToAnsi("Abrir"), OemToAnsi("Abrir")})
+                endif
+                aAdd(aButtons, {"Go&Back", {|| oTWebEngine:GoBack()}, OemToAnsi("Go Back"), OemToAnsi("Go Back")})
+                aAdd(aButtons, {"Go&Home", {|| oTWebEngine:GoHome()}, OemToAnsi("Go Home"), OemToAnsi("Go Home")})
+                aAdd(aButtons, {"Go&Forward", {|| oTWebEngine:GoForward()}, OemToAnsi("Go Forward"), OemToAnsi("Go Forward")})
+            endif
+        endif
+
+        if (lShowToolbar)
+            aAdd(aButtons, {"&Sair", {|| oDlg:End()}, OemToAnsi("Sair"), OemToAnsi("Sair")})
+        endif
+
+        oFWDefSize := FWDefSize():New(.F., .F.)
+        oFWDefSize:lLateral := .F.
+        oFWDefSize:AddObject("TWebEngine", 100, 100, .T., .T.)
+        oFWDefSize:Process()
+
+        if (oFWDefSize:aWindSize[3] == 0)
+            nTop := 0
+            nLeft := 0
+            nBottom := 530
+            nRight := 1330
+        else
+            nTop := oFWDefSize:aWindSize[1]
+            nLeft := oFWDefSize:aWindSize[2]
+            nBottom := oFWDefSize:aWindSize[3]
+            nRight := oFWDefSize:aWindSize[4]
+        endif
+
+        if (Type("__lRedefineBottom") != "L")
+            private __lRedefineBottom := .T. as logical
+        endif
+
+        if (__lRedefineBottom)
+            nBottom -= 15
+        endif
+
+        DEFINE MSDIALOG oDlg TITLE cTitle FROM nTop,nLeft TO nBottom,nRight OF GetWndDefault() STATUS PIXEL
+
+            if (oFWDefSize:aWindSize[3] > 0)
+                nTop := oFWDefSize:GetDimension("TWebEngine", "LININI")
+                nLeft := oFWDefSize:GetDimension("TWebEngine", "COLINI")
+                nBottom := oFWDefSize:GetDimension("TWebEngine", "LINEND")
+                nRight := oFWDefSize:GetDimension("TWebEngine", "COLEND")
+                nTop -= 5
+                nBottom += 1
+                nRight -= 5
+                if (__lRedefineBottom)
+                    nBottom -= 25
+                endif
+            endif
+
+            oTWebEngine := TWebEngine():New(oDlg, nTop, nLeft, nRight, nBottom, /*cURL*/, oTWebChannel:nPort)
+            oTWebEngine:Align := CONTROL_ALIGN_ALLCLIENT
+            WebApp():SetTWebEngine(oTWebEngine)
+
+            oDlg:lEscClose := .F.
+            oTWebEngine:Navigate(cHTMLFileNavigate)
+            oDlg:lCentered := (!__lRedefineBottom)
+
+            if (lShowToolbar .and. Len(aButtons) > 0)
+                bDialogInit := {|| aButtonsObj := FWWebEx.Tools.ButtonBar():BuildTopButtonBar(oDlg, aButtons, nTop, nRight, nil, nil, 3, 65, 15, .F.)}
+                ACTIVATE MSDIALOG oDlg ON INIT Eval(bDialogInit)
+                FWWebEx.Tools.ButtonBar():CleanButtonBar(@aButtonsObj)
+            else
+                ACTIVATE MSDIALOG oDlg
+            endif
+
+        if ((!lTWebChannel) .and. (ValType(oTWebChannel) == "O"))
+            oTWebChannel:Disconnect()
+        endif
+
+        if (lCleanupFiles)
+            if ((!Empty(cHTMLFile)) .and. File(cHTMLFile))
+                fErase(cHTMLFile)
+            endif
+            if ((!Empty(cHTMLFileNavigate)) .and. File(cHTMLFileNavigate))
+                fErase(cHTMLFileNavigate)
+            endif
+            if ((!Empty(cHTMLFileServer)) .and. File(cHTMLFileServer))
+                fErase(cHTMLFileServer)
+            endif
+            if ((!Empty(cHTMLFileTmpFile)) .and. File(cHTMLFileTmpFile))
+                fErase(cHTMLFileTmpFile)
+            endif
+        endif
+
+    end sequence
+
+    FWFreeArray(@aButtons)
+
+    FreeObj(@oDlg)
+    FreeObj(@oFWDefSize)
+    FreeObj(@oTWebEngine)
+    if (!lTWebChannel)
+        FreeObj(@oTWebChannel)
+    endif
+
+    DelClassIntF()
+
+return(NIL)
+
+static method ShowPage(oWebExPage,cTitle,oTWebChannel,jRoutes,jOptions) class WebExAppRunner
+
+    local aRegistered := Array(0) as array
+    local aRouteKeys as array
+
+    local bPrevious as codeblock
+
+    local cHTML := "" as character
+    local cHTMLFile := "" as character
+    local cKey := "" as character
+    local cReply := "" as character
+    local cTargetId := "" as character
+
+    local jItem as json
+
+    local lOwnChannel := .F. as logical
+    local nIdx as numeric
+
+    paramtype 1 var oWebExPage   as object
+    paramtype 2 var cTitle       as character optional default ProcName(1)
+    paramtype 3 var oTWebChannel as object class TWEBCHANNEL optional
+    paramtype 4 var jRoutes      as json      optional
+    paramtype 5 var jOptions     as json      optional
+
+    if (ValType(oTWebChannel) != "O")
+        oTWebChannel := WebApp():GetTWebChannel(.T.)
+        lOwnChannel := .T.
+    endif
+
+    if (ValType(jRoutes) == "J")
+        aRouteKeys := jRoutes:GetNames()
+        for nIdx := 1 to Len(aRouteKeys)
+            cKey := aRouteKeys[nIdx]
+            jItem := jRoutes[cKey]
+            cReply := ""
+            cTargetId := ""
+            if (ValType(jItem) == "J")
+                if (jItem:HasProperty("replyEvent") .and. ValType(jItem["replyEvent"]) == "C")
+                    cReply := jItem["replyEvent"]
+                endif
+                if (jItem:HasProperty("targetId") .and. ValType(jItem["targetId"]) == "C")
+                    cTargetId := jItem["targetId"]
+                endif
+                if (jItem:HasProperty("handler"))
+                    WebExCustomDispatcher():RegisterRoute(cKey, jItem["handler"], cReply, cTargetId)
+                    aAdd(aRegistered, {cKey, cTargetId})
+                endif
+            else
+                WebExCustomDispatcher():RegisterRoute(cKey, jItem)
+                aAdd(aRegistered, {cKey, ""})
+            endif
+        next nIdx
+    endif
+
+    cHTMLFile := ProcName(1)
+    WebFileTools():HTMLFromControl(oWebExPage, oWebExPage:GetFWWebExTmpPath(), @cHTMLFile, @cHTML, .T.)
+
+    if (!Empty(cHTMLFile) .and. File(cHTMLFile))
+        bPrevious := WebExBrowseDispatcher():BindChannel(oTWebChannel)
+        WebExAppRunner():ShowHtml(cHTML, cTitle, cHTMLFile, oTWebChannel, oTWebChannel:bJSToAdvPL, NIL, NIL, jOptions)
+        oTWebChannel:bJSToAdvPL := bPrevious
+        if (File(cHTMLFile))
+            fErase(cHTMLFile)
+        endif
+    endif
+
+    for nIdx := 1 to Len(aRegistered)
+        WebExCustomDispatcher():UnregisterRoute(aRegistered[nIdx][1], aRegistered[nIdx][2])
+    next nIdx
+
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+    if (lOwnChannel)
+        FreeObj(@oTWebChannel)
+    endif
+
+return(NIL)
+
+static method Run(bPageBuilder,cTitle,lPrepareEnvironment,jRoutes,jOptions) class WebExAppRunner
+
+    paramtype 1 var bPageBuilder        as block
+    paramtype 2 var cTitle              as character optional default ProcName(1)
+    paramtype 3 var lPrepareEnvironment as logical   optional default .F.
+    paramtype 4 var jRoutes             as json      optional
+    paramtype 5 var jOptions            as json      optional
+
+    WebExAppRunner():Execute({|| ;
+        __RunBuiltPage(bPageBuilder, cTitle, jRoutes, jOptions) ;
+    }, cTitle, lPrepareEnvironment, NIL, jOptions)
+
+return(NIL)
+
+static function __RunBuiltPage(bPageBuilder as codeblock,cTitle as character,jRoutes as json,jOptions as json)
+    local oPage as object
+    oPage := Eval(bPageBuilder)
+    if (ValType(oPage) == "O")
+        WebExAppRunner():ShowPage(oPage, cTitle, NIL, jRoutes, jOptions)
+        FreeObj(@oPage)
+    endif
+return(NIL)

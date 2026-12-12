@@ -57,6 +57,7 @@ static procedure FWWebExBrowseExample046()
     try
         // Grid de revisao embutido na Etapa 3
         oBrowse := WebExBrowse():New("Pedidos Aptos para Faturamento")
+    oBrowse:SetStateId("example_046_billing_orders")
         oBrowse:SetDataArray()
         oBrowse:SetArray(aPedidos)
         oBrowse:SetPageLength(5)

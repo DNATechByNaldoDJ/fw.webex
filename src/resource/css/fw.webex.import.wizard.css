@@ -1,0 +1,366 @@
+/* FWWebEx ImportWizard & Reconciler — Fase 19 */
+.fwwebex-imp-shell {
+    background: var(--bs-body-bg, #0f172a);
+    color: var(--bs-body-color, #e2e8f0);
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 10px;
+    padding: 16px;
+}
+
+.fwwebex-imp-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--bs-border-color, #334155);
+}
+
+.fwwebex-imp-title {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+
+.fwwebex-imp-sub {
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color, #94a3b8);
+}
+
+.fwwebex-imp-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.fwwebex-imp-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    border: 1px solid var(--bs-border-color, #334155);
+    background: var(--bs-tertiary-bg, rgba(148, 163, 184, 0.08));
+    color: var(--bs-secondary-color, #94a3b8);
+    cursor: pointer;
+}
+
+.fwwebex-imp-step.is-active {
+    background: var(--totvs-primary, var(--bs-primary, #0d6efd));
+    border-color: var(--totvs-primary, var(--bs-primary, #0d6efd));
+    color: #ffffff;
+}
+
+.fwwebex-imp-step.is-done {
+    border-color: #198754;
+    color: #20c997;
+}
+
+.fwwebex-imp-dropzone {
+    border: 2px dashed var(--bs-border-color, #475569);
+    border-radius: 10px;
+    padding: 26px 18px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+    background: var(--bs-tertiary-bg, rgba(148, 163, 184, 0.05));
+}
+
+.fwwebex-imp-dropzone.is-dragover {
+    border-color: var(--totvs-primary, var(--bs-primary, #38bdf8));
+    background: rgba(56, 189, 248, 0.1);
+}
+
+.fwwebex-imp-formats {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.fwwebex-imp-fmt {
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--bs-border-color, #334155);
+    background: var(--bs-body-bg, #0f172a);
+}
+
+.fwwebex-imp-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.fwwebex-imp-kpi {
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 8px;
+    padding: 10px 12px;
+    background: var(--bs-tertiary-bg, rgba(148, 163, 184, 0.06));
+}
+
+.fwwebex-imp-kpi-val {
+    font-size: 1.3rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.fwwebex-imp-kpi-lbl {
+    font-size: 0.75rem;
+    color: var(--bs-secondary-color, #94a3b8);
+}
+
+.fwwebex-imp-table-wrap {
+    max-height: 380px;
+    overflow: auto;
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 8px;
+}
+
+.fwwebex-imp-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.83rem;
+}
+
+.fwwebex-imp-table th,
+.fwwebex-imp-table td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--bs-border-color, #334155);
+    vertical-align: middle;
+}
+
+.fwwebex-imp-table th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--bs-tertiary-bg, #1e293b);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.fwwebex-imp-diff-old {
+    text-decoration: line-through;
+    color: #f87171;
+    font-size: 0.76rem;
+    display: block;
+}
+
+.fwwebex-imp-diff-new {
+    color: #34d399;
+    font-weight: 700;
+}
+
+.fwwebex-imp-cell-input {
+    width: 100%;
+    min-width: 90px;
+    padding: 3px 6px;
+    font-size: 0.82rem;
+    border-radius: 5px;
+    border: 1px solid var(--bs-border-color, #475569);
+    background: var(--bs-body-bg, #0f172a);
+    color: var(--bs-body-color, #e2e8f0);
+}
+
+.fwwebex-imp-cell-input.is-invalid {
+    border-color: #ef4444;
+    background: rgba(239, 68, 68, 0.12);
+}
+
+.fwwebex-imp-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.fwwebex-imp-badge.is-new { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
+.fwwebex-imp-badge.is-update { background: rgba(245, 158, 11, 0.18); color: #f59e0b; }
+.fwwebex-imp-badge.is-unchanged { background: rgba(148, 163, 184, 0.18); color: #94a3b8; }
+.fwwebex-imp-badge.is-error { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+
+.fwwebex-imp-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--bs-border-color, #334155);
+}
+
+/* Theme-aware overrides (Light / Dark / TOTVS Themes) */
+.fwwebex-imp-shell,
+.fwwebex-imp-shell .fwwebex-imp-table th,
+.fwwebex-imp-shell .fwwebex-imp-table td,
+.fwwebex-imp-shell .fwwebex-imp-fmt,
+.fwwebex-imp-shell .fwwebex-imp-dropzone {
+    color: var(--bs-body-color);
+}
+
+.fwwebex-imp-title,
+.fwwebex-imp-kpi-val {
+    color: var(--bs-emphasis-color, var(--bs-body-color)) !important;
+}
+
+.fwwebex-imp-sub,
+.fwwebex-imp-kpi-lbl {
+    color: var(--bs-secondary-color, var(--bs-body-color));
+    opacity: 0.88;
+}
+
+.fwwebex-imp-shell code {
+    background: var(--bs-tertiary-bg, rgba(148, 163, 184, 0.16)) !important;
+    color: var(--totvs-primary, var(--bs-info-text-emphasis, #38bdf8)) !important;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.3));
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-weight: 600;
+    font-size: 0.78rem;
+}
+
+.fwwebex-imp-shell .form-select,
+.fwwebex-imp-shell .form-control {
+    background-color: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    border-color: var(--bs-border-color);
+}
+
+.fwwebex-imp-shell .form-select:focus,
+.fwwebex-imp-shell .form-control:focus {
+    background-color: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    border-color: var(--totvs-primary, var(--bs-primary));
+}
+
+.fwwebex-imp-shell .alert {
+    color: var(--bs-body-color);
+    border-width: 1px;
+    border-style: solid;
+}
+
+.fwwebex-imp-shell .alert-danger {
+    background: var(--bs-danger-bg-subtle, rgba(220, 53, 69, 0.16));
+    color: var(--bs-danger-text-emphasis, #f87171);
+    border-color: var(--bs-danger-border-subtle, rgba(220, 53, 69, 0.45));
+}
+
+.fwwebex-imp-shell .alert-success {
+    background: var(--bs-success-bg-subtle, rgba(25, 135, 84, 0.16));
+    color: var(--bs-success-text-emphasis, #34d399);
+    border-color: var(--bs-success-border-subtle, rgba(25, 135, 84, 0.45));
+}
+
+.fwwebex-imp-shell .alert-warning {
+    background: var(--bs-warning-bg-subtle, rgba(255, 193, 7, 0.16));
+    color: var(--bs-warning-text-emphasis, #fbbf24);
+    border-color: var(--bs-warning-border-subtle, rgba(255, 193, 7, 0.45));
+}
+
+.fwwebex-imp-shell .alert-info {
+    background: var(--bs-info-bg-subtle, rgba(13, 202, 240, 0.14));
+    color: var(--bs-info-text-emphasis, #38bdf8);
+    border-color: var(--bs-info-border-subtle, rgba(13, 202, 240, 0.4));
+}
+
+/* Header right-side normalized toolbar (Icon button + Alias chip) */
+.fwwebex-imp-hdr-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.fwwebex-imp-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 30px;
+    min-width: 30px;
+    padding: 0 9px;
+    border-radius: 7px;
+    border: 1px solid var(--bs-border-color, #475569);
+    background: var(--bs-tertiary-bg, rgba(148, 163, 184, 0.1));
+    color: var(--bs-body-color, #e2e8f0);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.fwwebex-imp-icon-btn:hover {
+    border-color: var(--totvs-primary, var(--bs-primary, #38bdf8));
+    color: var(--totvs-primary, var(--bs-primary, #38bdf8));
+    background: var(--bs-secondary-bg, rgba(148, 163, 184, 0.16));
+}
+
+.fwwebex-imp-alias-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 7px;
+    border: 1px solid var(--bs-border-color, #475569);
+    background: var(--bs-tertiary-bg, rgba(148, 163, 184, 0.14));
+    color: var(--bs-emphasis-color, var(--bs-body-color, #e2e8f0));
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    font-family: var(--bs-font-monospace, monospace);
+}
+
+/* Real-time Progress Bar (Large files, SQLite chunks, Batch Reconcile & Commit) */
+.fwwebex-imp-progress-box {
+    border: 1px solid var(--bs-border-color, #475569);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    background: var(--bs-tertiary-bg, rgba(148, 163, 184, 0.08));
+}
+
+.fwwebex-imp-progress-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--bs-emphasis-color, var(--bs-body-color));
+    margin-bottom: 6px;
+}
+
+.fwwebex-imp-progress-track {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--bs-secondary-bg, rgba(148, 163, 184, 0.2));
+}
+
+.fwwebex-imp-progress-bar {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--totvs-primary, var(--bs-primary, #0d6efd));
+    transition: width 0.18s ease;
+}
+
+.fwwebex-imp-progress-bar.is-indeterminate {
+    width: 40% !important;
+    animation: fwwebex-imp-indet 1.1s infinite ease-in-out;
+}
+
+@keyframes fwwebex-imp-indet {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(260%); }
+}

@@ -1,0 +1,940 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExStateStore (Fase 18):
+  Persistencia corporativa de estado e preferencias de UI em JSON no Protheus.
+  - Hash SHA256 (fallback MD5) + Separate Chaining (bucket entries[cRawKey]):
+    garante 0% de colisao silenciosa mesmo dentro dos limites de 10 chars do PROFALIAS.
+  - Drivers plugaveis:
+      FILE    (default zero-config em \fwwebex\state\<emp>\<fil>\<scope>\<owner>\<slug>_<hash16>.json)
+      PROFILE (perfil nativo Protheus via FWProfile 10+10+10 chars, fallback FILE)
+      TABLE   (tabela SQL customizavel via SetTable(cAlias, jFieldMap))
+  - Resolucao em cascata: USER -> GROUP -> GLOBAL.
+*/
+
+#include "fw.webex.th"
+
+namespace FWWebEx
+
+class WebExStateStore from ClassBase
+
+    public data cDriver      as character
+    public data cBaseDir     as character
+    public data cEmp         as character
+    public data cFil         as character
+    public data cUserKey     as character
+    public data cGroupKey    as character
+    public data cTableAlias  as character
+    public data jTableMap    as json
+    public data nSchemaVer   as numeric
+
+    public method New(cDriver as character,cBaseDir as character) as object
+    public method SetDriver(cDriver as character) as object
+    public method GetDriver() as character
+    public method SetBaseDir(cBaseDir as character) as object
+    public method GetBaseDir() as character
+    public method SetContext(cEmp as character,cFil as character,cUserKey as character,cGroupKey as character) as object
+    public method SetTable(cAlias as character,jFieldMap as json) as object
+
+    public method Save(cKey as character,jState as json,cScope as character,cOwner as character) as json
+    public method Load(cKey as character,cScope as character,cOwner as character) as json
+    public method Delete(cKey as character,cScope as character,cOwner as character) as json
+    public method Resolve(cKey as character,cGroupOwner as character) as json
+    public method ListKeys(cPrefix as character,cScope as character,cOwner as character) as array
+    public method HandleRequest(jRequest as json) as json
+
+    public method SanitizeSegment(cRaw as character) as character
+    public method NormalizeKey(cRawKey as character) as character
+    public method ComputeHash(cRawKey as character) as character
+    public method BuildProfileCoords(cRawKey as character,cScope as character) as json
+    private method __ProfileOwner(cScope as character,cOwner as character) as character
+    private method __EncodeProfilePayload(cJson as character) as character
+    private method __DecodeProfilePayload(cRaw as character) as character
+    public method BuildFilePath(cKey as character,cScope as character,cOwner as character) as character
+
+    // Helpers de bucket (separate chaining) tambem testaveis diretamente
+    public method BucketPut(jBucket as json,cRawKey as character,jEntry as json) as json
+    public method BucketGet(jBucket as json,cRawKey as character) as json
+    public method BucketDel(jBucket as json,cRawKey as character) as logical
+
+    private method __ResolveOwner(cScope as character,cOwner as character) as character
+    private method __NormalizeScope(cScope as character) as character
+    private method __EnsureDirTree(cFullPath as character) as logical
+    private method __NormalizeBucket(jRaw as json,cFallbackKey as character) as json
+    private method __BucketSize(jBucket as json) as numeric
+
+    private method __ReadBucket(cRawKey as character,cScope as character,cOwner as character) as json
+    private method __WriteBucket(cRawKey as character,cScope as character,cOwner as character,jBucket as json) as logical
+    private method __RemoveBucket(cRawKey as character,cScope as character,cOwner as character) as logical
+
+    private method __FileReadBucket(cRawKey as character,cScope as character,cOwner as character) as json
+    private method __FileWriteBucket(cRawKey as character,cScope as character,cOwner as character,jBucket as json) as logical
+    private method __FileRemoveBucket(cRawKey as character,cScope as character,cOwner as character) as logical
+
+    private method __ProfileReadBucket(cRawKey as character,cScope as character,cOwner as character) as json
+    private method __ProfileWriteBucket(cRawKey as character,cScope as character,cOwner as character,jBucket as json) as logical
+    private method __ProfileRemoveBucket(cRawKey as character,cScope as character,cOwner as character) as logical
+
+endclass
+
+method New(cDriver,cBaseDir) class WebExStateStore
+    local cDefEmp  := "00" as character
+    local cDefFil  := "00" as character
+    local cDefUser := "default" as character
+
+    paramtype 1 var cDriver  as character optional default "FILE"
+    paramtype 2 var cBaseDir as character optional default FWWEBEX_STATE_PATH
+
+    _Super:New()
+
+    if (Type("cEmpAnt") == "C" .and. !Empty(cEmpAnt))
+        cDefEmp := AllTrim(cEmpAnt)
+    endif
+    if (Type("cFilAnt") == "C" .and. !Empty(cFilAnt))
+        cDefFil := AllTrim(cFilAnt)
+    endif
+    if (FindFunction("RetCodUsr"))
+        try
+            cDefUser := AllTrim(RetCodUsr())
+        catch oErr
+            cDefUser := "000000"
+            FreeObj(@oErr)
+        finally
+            if (Empty(cDefUser))
+                cDefUser:="000000"
+            endif
+        endtry
+    endif
+    if (Empty(cDefUser) .and. Type("__cUserID") == "C" .and. !Empty(__cUserID))
+        cDefUser := AllTrim(__cUserID)
+    endif
+    if (Empty(cDefUser))
+        cDefUser := "000000"
+    endif
+
+    ::cDriver     := "FILE"
+    ::cBaseDir    := FWWEBEX_STATE_PATH
+    ::cEmp        := ::SanitizeSegment(cDefEmp)
+    ::cFil        := ::SanitizeSegment(cDefFil)
+    ::cUserKey    := ::SanitizeSegment(cDefUser)
+    ::cGroupKey   := "default"
+    ::cTableAlias := ""
+    ::jTableMap   := JSONObject():New()
+    ::nSchemaVer  := 1
+
+    ::SetDriver(cDriver)
+    ::SetBaseDir(cBaseDir)
+return(self)
+
+method SetDriver(cDriver) class WebExStateStore
+    local cNorm as character
+    paramtype 1 var cDriver as character
+    cNorm := Upper(AllTrim(cDriver))
+    if (cNorm == "FILE" .or. cNorm == "PROFILE" .or. cNorm == "TABLE")
+        ::cDriver := cNorm
+    else
+        ::cDriver := "FILE"
+    endif
+return(self)
+
+method GetDriver() class WebExStateStore
+return(::cDriver)
+
+method SetBaseDir(cBaseDir) class WebExStateStore
+    local cClean as character
+    paramtype 1 var cBaseDir as character
+    cClean := StrTran(AllTrim(cBaseDir),"/","\")
+    if (Empty(cClean))
+        cClean := FWWEBEX_STATE_PATH
+    endif
+    if (Left(cClean,1) != "\")
+        cClean := "\" + cClean
+    endif
+    if (Right(cClean,1) != "\")
+        cClean += "\"
+    endif
+    ::cBaseDir := cClean
+return(self)
+
+method GetBaseDir() class WebExStateStore
+return(::cBaseDir)
+
+method SetContext(cEmp,cFil,cUserKey,cGroupKey) class WebExStateStore
+    paramtype 1 var cEmp      as character optional default ""
+    paramtype 2 var cFil      as character optional default ""
+    paramtype 3 var cUserKey  as character optional default ""
+    paramtype 4 var cGroupKey as character optional default ""
+
+    if (!Empty(cEmp))
+        ::cEmp := ::SanitizeSegment(cEmp)
+    endif
+    if (!Empty(cFil))
+        ::cFil := ::SanitizeSegment(cFil)
+    endif
+    if (!Empty(cUserKey))
+        ::cUserKey := ::SanitizeSegment(cUserKey)
+    endif
+    if (!Empty(cGroupKey))
+        ::cGroupKey := ::SanitizeSegment(cGroupKey)
+    endif
+return(self)
+
+method SetTable(cAlias,jFieldMap) class WebExStateStore
+    paramtype 1 var cAlias    as character
+    paramtype 2 var jFieldMap as json optional
+
+    ::cTableAlias := Upper(AllTrim(cAlias))
+    if (ValType(jFieldMap) == "J")
+        ::jTableMap := jFieldMap
+    endif
+    if (!Empty(::cTableAlias))
+        ::cDriver := "TABLE"
+    endif
+return(self)
+
+method SanitizeSegment(cRaw) class WebExStateStore
+    local cIn   := "" as character
+    local cOut  := "" as character
+    local cCh   := "" as character
+    local nIdx  := 0 as numeric
+    local nLen  := 0 as numeric
+    local nAsc  := 0 as numeric
+
+    paramtype 1 var cRaw as character optional default ""
+
+    cIn  := AllTrim(cRaw)
+    cIn  := StrTran(cIn,"..","_")
+    cIn  := StrTran(cIn,":","_")
+    cIn  := StrTran(cIn,"/","_")
+    cIn  := StrTran(cIn,"\","_")
+    nLen := Len(cIn)
+
+    for nIdx := 1 to nLen
+        cCh  := SubStr(cIn,nIdx,1)
+        nAsc := Asc(cCh)
+        if ((nAsc >= 48 .and. nAsc <= 57) .or.;
+            (nAsc >= 65 .and. nAsc <= 90) .or.;
+            (nAsc >= 97 .and. nAsc <= 122) .or.;
+            cCh == "_" .or. cCh == "-" .or. cCh == ".")
+            cOut += cCh
+        else
+            cOut += "_"
+        endif
+    next nIdx
+
+    while (".." $ cOut)
+        cOut := StrTran(cOut,"..","_")
+    enddo
+    while (Left(cOut,1) == ".")
+        cOut := SubStr(cOut,2)
+    enddo
+    if (Empty(cOut))
+        cOut := "default"
+    endif
+    if (Len(cOut) > 80)
+        cOut := Left(cOut,80)
+    endif
+return(Lower(cOut))
+
+method NormalizeKey(cRawKey) class WebExStateStore
+    local cKey as character
+    paramtype 1 var cRawKey as character
+    cKey := Lower(AllTrim(cRawKey))
+    if (Empty(cKey))
+        cKey := "default"
+    endif
+return(cKey)
+
+method ComputeHash(cRawKey) class WebExStateStore
+    local cNorm := ::NormalizeKey(cRawKey) as character
+    local cHash := "" as character
+    local nIdx  := 0 as numeric
+    local nAcc1 := 5381 as numeric
+    local nAcc2 := 2166136261 as numeric
+
+    paramtype 1 var cRawKey as character
+
+    if (FindFunction("SHA256"))
+        try
+            cHash := Upper(AllTrim(SHA256(cNorm)))
+        catch oErr1
+            cHash := ""
+            FreeObj(@oErr1)
+        endtry
+    endif
+    if (Empty(cHash) .and. FindFunction("MD5"))
+        try
+            cHash := Upper(AllTrim(MD5(cNorm,2)))
+        catch oErr2
+            cHash := ""
+            FreeObj(@oErr2)
+        endtry
+    endif
+    if (Empty(cHash))
+        // Fallback deterministico puramente TL++ caso build nao exponha SHA256/MD5
+        for nIdx := 1 to Len(cNorm)
+            nAcc1 := Mod((nAcc1 * 33) + Asc(SubStr(cNorm,nIdx,1)), 2147483647)
+            nAcc2 := Mod((nAcc2 * 131) + Asc(SubStr(cNorm,nIdx,1)), 2147483647)
+        next nIdx
+        cHash := Upper(PadL(StrTran(AllTrim(Str(nAcc1)),"-",""),16,"0") + PadL(StrTran(AllTrim(Str(nAcc2)),"-",""),16,"0"))
+    endif
+return(cHash)
+
+method BuildProfileCoords(cRawKey,cScope) class WebExStateStore
+    local cNormScope as character
+    local cScopeSeed as character
+    local cHash      as character
+    local jCoords    := JSONObject():New() as json
+
+    paramtype 1 var cRawKey as character
+    paramtype 2 var cScope  as character optional default "USER"
+
+    cNormScope := ::__NormalizeScope(cScope)
+    cScopeSeed := if(cNormScope == "GLOBAL", "GLOBAL|", ::cEmp + "|" + ::cFil + "|" + cNormScope + "|") + cRawKey
+    cHash      := PadR(::ComputeHash(cScopeSeed),32,"0")
+    // Respeita estritamente o limite de 10 caracteres de P_PROG, P_TASK e P_TYPE no PROFALIAS
+    jCoords["prog"] := "FWX" + SubStr(cHash,1,7)
+    jCoords["task"] := SubStr(cHash,8,10)
+    jCoords["type"] := SubStr(cHash,18,10)
+    jCoords["hash"] := cHash
+return(jCoords)
+
+method __ProfileOwner(cScope,cOwner) class WebExStateStore
+    local cSafe := ::__ResolveOwner(cScope,cOwner) as character
+    if (Len(cSafe) > 15)
+        cSafe := "W_" + Left(::ComputeHash(cSafe),13)
+    endif
+return(PadR(Upper(cSafe),15))
+
+method __EncodeProfilePayload(cJson) class WebExStateStore
+    local cOut := cJson as character
+    if (FindFunction("Encode64"))
+        try
+            cOut := "B64:" + Encode64(cJson)
+        catch oErr
+            cOut := cJson
+            FreeObj(@oErr)
+        endtry
+    endif
+return(cOut)
+
+method __DecodeProfilePayload(cRaw) class WebExStateStore
+    local cOut := AllTrim(cRaw) as character
+    if (Left(cOut,4) == "B64:" .and. FindFunction("Decode64"))
+        try
+            cOut := Decode64(SubStr(cOut,5))
+        catch oErr
+            cOut := cRaw
+            FreeObj(@oErr)
+        endtry
+    endif
+return(cOut)
+
+method __NormalizeScope(cScope) class WebExStateStore
+    local cNorm as character
+    paramtype 1 var cScope as character optional default "USER"
+    cNorm := Upper(AllTrim(cScope))
+    if (cNorm == "USER" .or. cNorm == "GROUP" .or. cNorm == "GLOBAL")
+        return(cNorm)
+    endif
+return("USER")
+
+method __ResolveOwner(cScope,cOwner) class WebExStateStore
+    local cNormScope as character
+    paramtype 1 var cScope as character optional default "USER"
+    paramtype 2 var cOwner as character optional default ""
+
+    cNormScope := ::__NormalizeScope(cScope)
+    if (cNormScope == "GLOBAL")
+        return("all")
+    endif
+    if (!Empty(cOwner))
+        return(::SanitizeSegment(cOwner))
+    endif
+    if (cNormScope == "GROUP")
+        return(::SanitizeSegment(::cGroupKey))
+    endif
+return(::SanitizeSegment(::cUserKey))
+
+method BuildFilePath(cKey,cScope,cOwner) class WebExStateStore
+    local cNormScope as character
+    local cSafeOwner as character
+    local cNormKey   as character
+    local cSlug      as character
+    local cFileName  as character
+
+    paramtype 1 var cKey   as character
+    paramtype 2 var cScope as character optional default "USER"
+    paramtype 3 var cOwner as character optional default ""
+
+    cNormScope := Lower(::__NormalizeScope(cScope))
+    cSafeOwner := ::__ResolveOwner(cScope,cOwner)
+    cNormKey   := Lower(AllTrim(cKey))
+    cSlug      := ::SanitizeSegment(cNormKey)
+
+    if (!Empty(cSlug) .and. Len(cSlug) <= 64 .and. cSlug == cNormKey)
+        cFileName := cSlug + ".json"
+    else
+        cFileName := Left(cSlug,32) + "_" + Lower(Left(::ComputeHash(cKey),12)) + ".json"
+    endif
+
+return(::cBaseDir + ::cEmp + "\" + ::cFil + "\" + cNormScope + "\" + cSafeOwner + "\" + cFileName)
+
+method __EnsureDirTree(cFullPath) class WebExStateStore
+    local aParts  := Array(0) as array
+    local cCurDir := "" as character
+    local cDir    := "" as character
+    local nIdx    := 0 as numeric
+    local nLast   := 0 as numeric
+    local lOk     := .T. as logical
+
+    paramtype 1 var cFullPath as character
+
+    nLast := RAt("\",cFullPath)
+    if (nLast <= 1)
+        return(.T.)
+    endif
+    cDir   := Left(cFullPath,nLast - 1)
+    aParts := StrTokArr2(cDir,"\",.F.)
+    for nIdx := 1 to Len(aParts)
+        if (!Empty(aParts[nIdx]))
+            cCurDir += "\" + aParts[nIdx]
+            if (!ExistDir(cCurDir))
+                if (!FWMakeDir(cCurDir,.F.) .and. !ExistDir(cCurDir))
+                    lOk := .F.
+                endif
+            endif
+        endif
+    next nIdx
+return(lOk)
+
+method __NormalizeBucket(jRaw,cFallbackKey) class WebExStateStore
+    local jBucket  := JSONObject():New() as json
+    local jEntries := JSONObject():New() as json
+    local cKey     := "" as character
+
+    paramtype 1 var jRaw         as json optional
+    paramtype 2 var cFallbackKey as character optional default ""
+
+    jBucket["_bucketVersion"] := 1
+    if (ValType(jRaw) == "J")
+        if (jRaw:HasProperty("entries") .and. ValType(jRaw["entries"]) == "J")
+            jBucket["entries"] := jRaw["entries"]
+            return(jBucket)
+        endif
+        // Retrocompatibilidade com formato plano {_meta, state}
+        if (jRaw:HasProperty("state"))
+            if (jRaw:HasProperty("_meta") .and. ValType(jRaw["_meta"]) == "J" .and. jRaw["_meta"]:HasProperty("rawKey"))
+                cKey := ::NormalizeKey(jRaw["_meta"]["rawKey"])
+            elseif (!Empty(cFallbackKey))
+                cKey := ::NormalizeKey(cFallbackKey)
+            endif
+            if (!Empty(cKey))
+                jEntries[cKey] := jRaw
+            endif
+        endif
+    endif
+    jBucket["entries"] := jEntries
+return(jBucket)
+
+method __BucketSize(jBucket) class WebExStateStore
+    if (ValType(jBucket) == "J" .and. jBucket:HasProperty("entries") .and. ValType(jBucket["entries"]) == "J")
+        return(Len(jBucket["entries"]:GetNames()))
+    endif
+return(0)
+
+method BucketPut(jBucket,cRawKey,jEntry) class WebExStateStore
+    local cNormKey := ::NormalizeKey(cRawKey) as character
+    local jNorm    := ::__NormalizeBucket(jBucket,cNormKey) as json
+
+    paramtype 1 var jBucket as json optional
+    paramtype 2 var cRawKey as character
+    paramtype 3 var jEntry  as json
+
+    jNorm["entries"][cNormKey] := jEntry
+return(jNorm)
+
+method BucketGet(jBucket,cRawKey) class WebExStateStore
+    local cNormKey := ::NormalizeKey(cRawKey) as character
+    local jNorm    := ::__NormalizeBucket(jBucket,cNormKey) as json
+
+    paramtype 1 var jBucket as json optional
+    paramtype 2 var cRawKey as character
+
+    if (jNorm["entries"]:HasProperty(cNormKey) .and. ValType(jNorm["entries"][cNormKey]) == "J")
+        return(jNorm["entries"][cNormKey])
+    endif
+return(nil)
+
+method BucketDel(jBucket,cRawKey) class WebExStateStore
+    local cNormKey := ::NormalizeKey(cRawKey) as character
+
+    paramtype 1 var jBucket as json optional
+    paramtype 2 var cRawKey as character
+
+    if (ValType(jBucket) == "J" .and. jBucket:HasProperty("entries") .and. ValType(jBucket["entries"]) == "J")
+        if (jBucket["entries"]:HasProperty(cNormKey))
+            jBucket["entries"]:DelName(cNormKey)
+            return(.T.)
+        endif
+    endif
+return(.F.)
+
+method Save(cKey,jState,cScope,cOwner) class WebExStateStore
+    local cNormKey   := ::NormalizeKey(cKey) as character
+    local cNormScope as character
+    local cSafeOwner as character
+    local cHash      := ::ComputeHash(cNormKey) as character
+    local jBucket    as json
+    local jEntry     := JSONObject():New() as json
+    local jMeta      := JSONObject():New() as json
+    local jRes       := JSONObject():New() as json
+    local lSaved     := .F. as logical
+
+    paramtype 1 var cKey   as character
+    paramtype 2 var jState as json
+    paramtype 3 var cScope as character optional default "USER"
+    paramtype 4 var cOwner as character optional default ""
+
+    cNormScope := ::__NormalizeScope(cScope)
+    cSafeOwner := ::__ResolveOwner(cNormScope,cOwner)
+
+    jMeta["version"]   := ::nSchemaVer
+    jMeta["scope"]     := cNormScope
+    jMeta["owner"]     := cSafeOwner
+    jMeta["emp"]       := ::cEmp
+    jMeta["fil"]       := ::cFil
+    jMeta["rawKey"]    := cNormKey
+    jMeta["hash"]      := cHash
+    jMeta["updatedAt"] := DToS(Date()) + "T" + StrTran(Time(),":","")
+    jMeta["updatedBy"] := ::cUserKey
+
+    jEntry["_meta"] := jMeta
+    jEntry["state"] := jState
+
+    jBucket := ::__ReadBucket(cNormKey,cNormScope,cSafeOwner)
+    jBucket := ::BucketPut(jBucket,cNormKey,jEntry)
+    lSaved  := ::__WriteBucket(cNormKey,cNormScope,cSafeOwner,jBucket)
+
+    jRes["ok"]     := lSaved
+    jRes["driver"] := ::cDriver
+    jRes["scope"]  := cNormScope
+    jRes["owner"]  := cSafeOwner
+    jRes["key"]    := cNormKey
+    jRes["hash"]   := cHash
+    jRes["meta"]   := jMeta
+    if (!lSaved)
+        jRes["error"] := "Falha ao gravar estado no driver " + ::cDriver
+    endif
+return(jRes)
+
+method Load(cKey,cScope,cOwner) class WebExStateStore
+    local cNormKey   := ::NormalizeKey(cKey) as character
+    local cNormScope as character
+    local cSafeOwner as character
+    local jBucket    as json
+    local jEntry     as json
+    local jRes       := JSONObject():New() as json
+
+    paramtype 1 var cKey   as character
+    paramtype 2 var cScope as character optional default "USER"
+    paramtype 3 var cOwner as character optional default ""
+
+    cNormScope := ::__NormalizeScope(cScope)
+    cSafeOwner := ::__ResolveOwner(cNormScope,cOwner)
+
+    jBucket := ::__ReadBucket(cNormKey,cNormScope,cSafeOwner)
+    jEntry  := ::BucketGet(jBucket,cNormKey)
+
+    jRes["ok"]     := .T.
+    jRes["driver"] := ::cDriver
+    jRes["scope"]  := cNormScope
+    jRes["owner"]  := cSafeOwner
+    jRes["key"]    := cNormKey
+
+    if (ValType(jEntry) == "J" .and. jEntry:HasProperty("state"))
+        jRes["found"] := .T.
+        jRes["state"] := jEntry["state"]
+        if (jEntry:HasProperty("_meta"))
+            jRes["meta"] := jEntry["_meta"]
+        endif
+    else
+        jRes["found"] := .F.
+        jRes["state"] := nil
+    endif
+return(jRes)
+
+method Delete(cKey,cScope,cOwner) class WebExStateStore
+    local cNormKey   := ::NormalizeKey(cKey) as character
+    local cNormScope as character
+    local cSafeOwner as character
+    local jBucket    as json
+    local jRes       := JSONObject():New() as json
+    local lDeleted   := .F. as logical
+
+    paramtype 1 var cKey   as character
+    paramtype 2 var cScope as character optional default "USER"
+    paramtype 3 var cOwner as character optional default ""
+
+    cNormScope := ::__NormalizeScope(cScope)
+    cSafeOwner := ::__ResolveOwner(cNormScope,cOwner)
+
+    jBucket  := ::__ReadBucket(cNormKey,cNormScope,cSafeOwner)
+    lDeleted := ::BucketDel(jBucket,cNormKey)
+    if (lDeleted)
+        if (::__BucketSize(jBucket) > 0)
+            ::__WriteBucket(cNormKey,cNormScope,cSafeOwner,jBucket)
+        else
+            ::__RemoveBucket(cNormKey,cNormScope,cSafeOwner)
+        endif
+    endif
+
+    jRes["ok"]      := .T.
+    jRes["deleted"] := lDeleted
+    jRes["driver"]  := ::cDriver
+    jRes["scope"]   := cNormScope
+    jRes["owner"]   := cSafeOwner
+    jRes["key"]     := cNormKey
+return(jRes)
+
+method Resolve(cKey,cGroupOwner) class WebExStateStore
+    local jHit as json
+
+    paramtype 1 var cKey        as character
+    paramtype 2 var cGroupOwner as character optional default ""
+
+    // 1) USER
+    jHit := ::Load(cKey,"USER",::cUserKey)
+    if (jHit["found"])
+        return(jHit)
+    endif
+    FreeObj(@jHit)
+
+    // 2) GROUP
+    jHit := ::Load(cKey,"GROUP",if(!Empty(cGroupOwner),cGroupOwner,::cGroupKey))
+    if (jHit["found"])
+        return(jHit)
+    endif
+    FreeObj(@jHit)
+
+    // 3) GLOBAL
+    jHit := ::Load(cKey,"GLOBAL","all")
+return(jHit)
+
+method ListKeys(cPrefix,cScope,cOwner) class WebExStateStore
+    local aFiles     := Array(0) as array
+    local aKeys      := Array(0) as array
+    local aNames     := Array(0) as array
+    local cDir       := "" as character
+    local cJson      := "" as character
+    local cKeyName   := "" as character
+    local cNormPref  := "" as character
+    local cNormScope as character
+    local cSafeOwner as character
+    local jBucket    as json
+    local nIdx       := 0 as numeric
+    local nE         := 0 as numeric
+
+    paramtype 1 var cPrefix as character optional default ""
+    paramtype 2 var cScope  as character optional default "USER"
+    paramtype 3 var cOwner  as character optional default ""
+
+    cNormScope := Lower(::__NormalizeScope(cScope))
+    cSafeOwner := ::__ResolveOwner(cScope,cOwner)
+    cDir       := ::cBaseDir + ::cEmp + "\" + ::cFil + "\" + cNormScope + "\" + cSafeOwner + "\"
+    if (!Empty(cPrefix))
+        cNormPref := Lower(AllTrim(cPrefix))
+    endif
+
+    if (ExistDir(cDir))
+        aFiles := Directory(cDir + "*.json")
+        for nIdx := 1 to Len(aFiles)
+            cJson := MemoRead(cDir + aFiles[nIdx][1])
+            if (!Empty(cJson))
+                jBucket := JSONObject():New()
+                if (Empty(jBucket:FromJSON(cJson)))
+                    jBucket := ::__NormalizeBucket(jBucket,"")
+                    aNames  := jBucket["entries"]:GetNames()
+                    for nE := 1 to Len(aNames)
+                        cKeyName := Lower(AllTrim(aNames[nE]))
+                        if (Empty(cNormPref) .or. Left(cKeyName,Len(cNormPref)) == cNormPref)
+                            if (aScan(aKeys,cKeyName) == 0)
+                                aAdd(aKeys,cKeyName)
+                            endif
+                        endif
+                    next nE
+                endif
+                FreeObj(@jBucket)
+            endif
+        next nIdx
+    endif
+return(aKeys)
+
+method HandleRequest(jRequest) class WebExStateStore
+    local cOp     := "" as character
+    local cKey    := "" as character
+    local cScope  := "USER" as character
+    local cOwner  := "" as character
+    local cPrefix := "" as character
+    local jState  as json
+    local jRes    := JSONObject():New() as json
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("op") .and. ValType(jRequest["op"]) == "C")
+        cOp := Upper(AllTrim(jRequest["op"]))
+    endif
+    if (jRequest:HasProperty("key") .and. ValType(jRequest["key"]) == "C")
+        cKey := AllTrim(jRequest["key"])
+    endif
+    if (jRequest:HasProperty("scope") .and. ValType(jRequest["scope"]) == "C")
+        cScope := Upper(AllTrim(jRequest["scope"]))
+    endif
+    if (jRequest:HasProperty("owner") .and. ValType(jRequest["owner"]) == "C")
+        cOwner := AllTrim(jRequest["owner"])
+    endif
+
+    if (Empty(cKey) .and. cOp != "LIST")
+        jRes["ok"]    := .F.
+        jRes["error"] := "Chave de estado (key) obrigatoria."
+        return(jRes)
+    endif
+
+    do case
+        case (cOp == "SAVE")
+            if (jRequest:HasProperty("state") .and. ValType(jRequest["state"]) == "J")
+                jState := jRequest["state"]
+                return(::Save(cKey,jState,cScope,cOwner))
+            endif
+            jRes["ok"]    := .F.
+            jRes["error"] := "Payload 'state' JSON obrigatorio para SAVE."
+        case (cOp == "LOAD")
+            return(::Load(cKey,cScope,cOwner))
+        case (cOp == "RESOLVE")
+            return(::Resolve(cKey,cOwner))
+        case (cOp == "DELETE" .or. cOp == "RESET")
+            return(::Delete(cKey,cScope,cOwner))
+        case (cOp == "LIST")
+            if (jRequest:HasProperty("prefix") .and. ValType(jRequest["prefix"]) == "C")
+                cPrefix := AllTrim(jRequest["prefix"])
+            endif
+            jRes["ok"]    := .T.
+            jRes["scope"] := ::__NormalizeScope(cScope)
+            jRes["keys"]  := ::ListKeys(cPrefix,cScope,cOwner)
+        otherwise
+            jRes["ok"]    := .F.
+            jRes["error"] := "Operacao WebExStateStore invalida: " + cOp
+    endcase
+return(jRes)
+
+method __ReadBucket(cRawKey,cScope,cOwner) class WebExStateStore
+    if (::cDriver == "PROFILE")
+        return(::__ProfileReadBucket(cRawKey,cScope,cOwner))
+    endif
+return(::__FileReadBucket(cRawKey,cScope,cOwner))
+
+method __WriteBucket(cRawKey,cScope,cOwner,jBucket) class WebExStateStore
+    if (::cDriver == "PROFILE")
+        return(::__ProfileWriteBucket(cRawKey,cScope,cOwner,jBucket))
+    endif
+return(::__FileWriteBucket(cRawKey,cScope,cOwner,jBucket))
+
+method __RemoveBucket(cRawKey,cScope,cOwner) class WebExStateStore
+    if (::cDriver == "PROFILE")
+        return(::__ProfileRemoveBucket(cRawKey,cScope,cOwner))
+    endif
+return(::__FileRemoveBucket(cRawKey,cScope,cOwner))
+
+method __FileReadBucket(cRawKey,cScope,cOwner) class WebExStateStore
+    local cPath := ::BuildFilePath(cRawKey,cScope,cOwner) as character
+    local cJson := "" as character
+    local jRaw  as json
+
+    if (!File(cPath))
+        return(::__NormalizeBucket(nil,cRawKey))
+    endif
+    try
+        cJson := MemoRead(cPath)
+        if (!Empty(cJson))
+            jRaw := JSONObject():New()
+            if (!Empty(jRaw:FromJSON(cJson)))
+                FreeObj(@jRaw)
+                jRaw := nil
+            endif
+        endif
+    catch oErr
+        ConOut("[FWWebEx][StateStore] Erro ao ler " + cPath + ": " + oErr:Description)
+        jRaw := nil
+        FreeObj(@oErr)
+    endtry
+return(::__NormalizeBucket(jRaw,cRawKey))
+
+method __FileWriteBucket(cRawKey,cScope,cOwner,jBucket) class WebExStateStore
+    local cPath := ::BuildFilePath(cRawKey,cScope,cOwner) as character
+    local cJson := "" as character
+    local lOk   := .F. as logical
+
+    if (!::__EnsureDirTree(cPath))
+        return(.F.)
+    endif
+    try
+        cJson := jBucket:ToJSON()
+        lOk   := MemoWrite(cPath,cJson)
+    catch oErr
+        ConOut("[FWWebEx][StateStore] Erro ao gravar " + cPath + ": " + oErr:Description)
+        lOk := .F.
+        FreeObj(@oErr)
+    endtry
+return(lOk)
+
+method __FileRemoveBucket(cRawKey,cScope,cOwner) class WebExStateStore
+    local cPath := ::BuildFilePath(cRawKey,cScope,cOwner) as character
+    if (File(cPath))
+        return(FErase(cPath) == 0)
+    endif
+return(.F.)
+
+method __ProfileReadBucket(cRawKey,cScope,cOwner) class WebExStateStore
+    local aData     := Array(0) as array
+    local cMemo     := "" as character
+    local cProfUser := ::__ProfileOwner(cScope,cOwner) as character
+    local jCoords   := ::BuildProfileCoords(cRawKey,cScope) as json
+    local jRaw      as json
+    local oProf     as object
+
+    // 1) Tenta API nativa profile.prw (funciona inclusive em IsBlind() / sem SX6)
+    if (FindFunction("FindProfDef") .and. FindFunction("RetProfDef"))
+        try
+            if (FindProfDef(cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"]))
+                cMemo := RetProfDef(cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"])
+                if (!Empty(cMemo))
+                    cMemo := ::__DecodeProfilePayload(cMemo)
+                    jRaw  := JSONObject():New()
+                    if (!Empty(jRaw:FromJSON(cMemo)))
+                        FreeObj(@jRaw)
+                        jRaw := nil
+                    endif
+                endif
+            endif
+        catch oErr1
+            jRaw := nil
+            FreeObj(@oErr1)
+        endtry
+    endif
+
+    // 2) Fallback para FWProfile quando em sessao UI/SX6
+    if (ValType(jRaw) != "J" .and. !IsBlind() .and. FindFunction("FWProfile") .and. Select("SX6") > 0)
+        try
+            oProf := FWProfile():New()
+            oProf:SetUser(cProfUser)
+            oProf:SetProgram(jCoords["prog"])
+            oProf:SetTask(jCoords["task"])
+            oProf:SetType(jCoords["type"])
+            oProf:Activate()
+            aData := oProf:Load(.T.)
+            oProf:DeActivate()
+            FreeObj(@oProf)
+            if (ValType(aData) == "A" .and. Len(aData) >= 1 .and. ValType(aData[1]) == "C" .and. !Empty(aData[1]))
+                cMemo := ::__DecodeProfilePayload(aData[1])
+                jRaw  := JSONObject():New()
+                if (!Empty(jRaw:FromJSON(cMemo)))
+                    FreeObj(@jRaw)
+                    jRaw := nil
+                endif
+            endif
+        catch oErr2
+            jRaw := nil
+            FreeObj(@oErr2)
+        endtry
+    endif
+    if (ValType(jRaw) == "J")
+        return(::__NormalizeBucket(jRaw,cRawKey))
+    endif
+return(::__FileReadBucket(cRawKey,cScope,cOwner))
+
+method __ProfileWriteBucket(cRawKey,cScope,cOwner,jBucket) class WebExStateStore
+    local cPayload  := ::__EncodeProfilePayload(jBucket:ToJSON()) as character
+    local cProfUser := ::__ProfileOwner(cScope,cOwner) as character
+    local jCoords   := ::BuildProfileCoords(cRawKey,cScope) as json
+    local lSaved    := .F. as logical
+    local oProf     as object
+
+    // 1) Tenta gravacao direta via profile.prw (compativel com IsBlind() e UI)
+    if (FindFunction("FindProfDef") .and. FindFunction("WriteProfDef") .and. FindFunction("WriteNewProf"))
+        try
+            if (FindProfDef(cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"]))
+                WriteProfDef(cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"],cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"],cPayload)
+                lSaved := .T.
+            else
+                lSaved := WriteNewProf(cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"],cPayload)
+            endif
+        catch oErr1
+            lSaved := .F.
+            FreeObj(@oErr1)
+        endtry
+    endif
+
+    // 2) Fallback via FWProfile
+    if (!lSaved .and. !IsBlind() .and. FindFunction("FWProfile") .and. Select("SX6") > 0)
+        try
+            oProf := FWProfile():New()
+            oProf:SetUser(cProfUser)
+            oProf:SetProgram(jCoords["prog"])
+            oProf:SetTask(jCoords["task"])
+            oProf:SetType(jCoords["type"])
+            oProf:Activate()
+            oProf:SetProfile({cPayload})
+            oProf:Save(.T.)
+            oProf:DeActivate()
+            FreeObj(@oProf)
+            lSaved := .T.
+        catch oErr2
+            lSaved := .F.
+            FreeObj(@oErr2)
+        endtry
+    endif
+    if (!lSaved)
+        lSaved := ::__FileWriteBucket(cRawKey,cScope,cOwner,jBucket)
+    endif
+return(lSaved)
+
+method __ProfileRemoveBucket(cRawKey,cScope,cOwner) class WebExStateStore
+    local cProfUser := ::__ProfileOwner(cScope,cOwner) as character
+    local jCoords   := ::BuildProfileCoords(cRawKey,cScope) as json
+    local lRemoved  := .F. as logical
+    local oProf     as object
+
+    if (FindFunction("EraseProfDef"))
+        try
+            lRemoved := EraseProfDef(cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"])
+        catch oErr1
+            lRemoved := .F.
+            FreeObj(@oErr1)
+        endtry
+    elseif (!IsBlind() .and. FindFunction("FWProfile") .and. Select("SX6") > 0)
+        try
+            oProf := FWProfile():New()
+            oProf:SetUser(cProfUser)
+            oProf:SetProgram(jCoords["prog"])
+            oProf:SetTask(jCoords["task"])
+            oProf:SetType(jCoords["type"])
+            oProf:Activate()
+            oProf:SetProfile(Array(0))
+            oProf:Save(.T.)
+            oProf:DeActivate()
+            FreeObj(@oProf)
+            lRemoved := .T.
+        catch oErr2
+            FreeObj(@oErr2)
+        endtry
+    endif
+    if (::__FileRemoveBucket(cRawKey,cScope,cOwner))
+        lRemoved := .T.
+    endif
+return(lRemoved)

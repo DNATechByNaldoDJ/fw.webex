@@ -2,8 +2,316 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Improve browse actions and report modal)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex.2026.12.11-20.8.1.7.3)"
  */
+
+2026-12-12 13:16 UTC naldodj (Release fw.webex.2026.12.11-20.8.1.7.3: Phases 14 to 21.1+)
+  Release fw.webex.2026.12.11-20.8.1.7.3 (FWWEBEX_VERSION 2026.12.11-fase20.8 / TestSuite 1.7.3)
+
+  Major platform evolution covering Phases 14 through 21.1+, introducing offline
+  BI, file conversion, ETL/reconciliation, full RPO asset externalization, and
+  the production WebExDBStudio database workbench:
+
+  - Core Architecture & RPO Asset Externalization (Phases 16-18):
+    * Externalized 100% of JavaScript/CSS runtime assets into RPO resources
+      under src/resource/ with offline-first loading and strict 7-bit ASCII
+      compliance.
+    * Added WebExStateStore (FILE, PROFILE, and TABLE persistence backends),
+      WebExAppRunner, and WebExCustomDispatcher (Example 083).
+    * Enhanced WebExLookup with seekValue, keyboard ergonomics, PT-BR formatting,
+      and full Dark, Light, and SUNSET theme compatibility.
+    * Added global FWWebEx.Loading overlay component with branded lockup SVG
+      (fwwebex_loading_lockup.svg) and live elapsed timer.
+    * Added centralized version and path defines in include/fw.webex.th
+      (FWWEBEX_VERSION, FWWEBEX_TESTSUITE_VERSION, FWWEBEX_GIT_VERSION).
+
+  - Reporting, Analytics, Import/Export & File Tools (Phases 14-15, 19-19.6):
+    * Added WebExGroupGrid and vector/carousel WebExReport with unified offline
+      export to OOXML (.xlsx), PDF, CSV, Markdown, and print (Examples 072-074).
+    * Added WebExDashboard executive BI with cross-filtering (Example 075).
+    * Added WebExImportWizard and WebExReconciler for structured data import
+      and reconciliation workflows (Examples 076-078).
+    * Added WebExFileConverter universal offline file converter (Example 079).
+    * Added WebExDataStudio with Auto-Dashboard, GroupGrid, Pivot, Kanban/Timeline,
+      homologation mode, and TL++ code generator (Examples 080-081).
+
+  - WebExDBEngine, WebExDBStudio & Instant BI (Phases 20-21.1+):
+    * Added WebExDBEngine and WebExDBStudio supporting TOPCONN (SGBD), hb.Bridge
+      (TCP/HTTP), and SQLITE_SYS/SQLITE connectors, with fixed workspaces
+      (TOP_FILES, Files, Console SQL), FileBrowser, SX2/SX3/SIX dictionary
+      inspection, cell navigation, Set Deleted: OFF, DeleteWhere/RecallWhere,
+      and atomic multi-field BatchReplace with searchable SX3 field picker.
+    * Promoted WebExDBStudio to a standalone production application in
+      src/fw.webex/apps/fw.webex.dbstudio.app.tlpp (FWWebEx.U_FWWebExDBStudio /
+      WebExDBStudioApp), keeping Example 082 as a thin wrapper.
+    * Integrated Instant BI with a 3-step Configuration Wizard, Protheus-aware
+      column heuristics, full detail table columns, per-table localStorage
+      presets, and unified FWWebEx.Report.openQuickReport exports.
+    * Added customizable hb.Bridge timeout (120s default, configurable 30s-30m
+      toolbar selector, appserver.ini [hbBridge] TimeoutMs, SET_HB_TIMEOUT),
+      dynamic sidebar alignment (ResizeObserver), branded empty states, and
+      query elapsed time in result footers and Message Center logs.
+
+  - Quality Assurance & TestSuite (v1.7.3):
+    * Protheus Headless CLI: 73/73 test cases passing (445 assertions, 0 failures).
+    * HTML5 / DOM / JSON validation: 53/53 passed, 0 accessibility warnings,
+      53/53 identical snapshots.
+    * Node.js Enterprise Runtime: 49/49 tests passing (enterprise-runtime.test.mjs),
+      strict 7-bit ASCII, <= 4096 bytes/line in .tlpp, 0 W0003 / 0 W0004 warnings.
+
+    + src/fw.webex/apps/fw.webex.dbstudio.app.tlpp
+    + src/fw.webex/tests/fw.webex.examples/072 .. 083
+    + src/resource/ (externalized JS/CSS/SVG RPO assets)
+    * include/fw.webex.th
+    * include/fw.webex.totvs.features.th
+    * src/fw.webex/core/ (components, tools, runner, dispatcher, state store)
+    * src/fw.webex/contrib/ (DBEngine, DBStudio, DataStudio, Dashboard, Report, Import/Reconciler, FileConverter)
+    * src/fw.webex/tests/fw.webex.testsuite/
+    * scripts/check-fwwebex.mjs
+    * README.md
+    * ROADMAP.md
+  + src/fw.webex/apps/fw.webex.dbstudio.app.tlpp
+  + src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.app.runner.tlpp
+  + src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.custom.dispatcher.tlpp
+  + src/fw.webex/core/component/fw.webex.dashboard.tlpp
+  + src/fw.webex/core/component/fw.webex.data.studio.tlpp
+  + src/fw.webex/core/component/fw.webex.db.studio.tlpp
+  + src/fw.webex/core/component/fw.webex.file.converter.tlpp
+  + src/fw.webex/core/component/fw.webex.group.grid.tlpp
+  + src/fw.webex/core/component/fw.webex.import.wizard.tlpp
+  + src/fw.webex/core/tools/fw.webex.db.engine.tlpp
+  + src/fw.webex/core/tools/fw.webex.state.store.tlpp
+  + src/fw.webex/tests/fw.webex.examples/072/fw.webex.example.072.tlpp
+  + src/fw.webex/tests/fw.webex.examples/072/README.md
+  + src/fw.webex/tests/fw.webex.examples/073/fw.webex.example.073.tlpp
+  + src/fw.webex/tests/fw.webex.examples/073/README.md
+  + src/fw.webex/tests/fw.webex.examples/074/fw.webex.example.074.tlpp
+  + src/fw.webex/tests/fw.webex.examples/074/README.md
+  + src/fw.webex/tests/fw.webex.examples/075/fw.webex.example.075.tlpp
+  + src/fw.webex/tests/fw.webex.examples/075/README.md
+  + src/fw.webex/tests/fw.webex.examples/076/fw.webex.example.076.tlpp
+  + src/fw.webex/tests/fw.webex.examples/076/README.md
+  + src/fw.webex/tests/fw.webex.examples/077/fw.webex.example.077.tlpp
+  + src/fw.webex/tests/fw.webex.examples/077/README.md
+  + src/fw.webex/tests/fw.webex.examples/078/fw.webex.example.078.tlpp
+  + src/fw.webex/tests/fw.webex.examples/078/README.md
+  + src/fw.webex/tests/fw.webex.examples/079/fw.webex.example.079.tlpp
+  + src/fw.webex/tests/fw.webex.examples/079/README.md
+  + src/fw.webex/tests/fw.webex.examples/080/fw.webex.example.080.tlpp
+  + src/fw.webex/tests/fw.webex.examples/080/README.md
+  + src/fw.webex/tests/fw.webex.examples/081/fw.webex.example.081.tlpp
+  + src/fw.webex/tests/fw.webex.examples/081/README.md
+  + src/fw.webex/tests/fw.webex.examples/082/fw.webex.example.082.tlpp
+  + src/fw.webex/tests/fw.webex.examples/082/README.md
+  + src/fw.webex/tests/fw.webex.examples/083/fw.webex.example.083.tlpp
+  + src/fw.webex/tests/fw.webex.examples/083/README.md
+  + src/fw.webex/tests/fw.webex.testsuite/reports/testsuite-report.md
+  + src/fw.webex/tests/fw.webex.testsuite/runner/fw.webex.html.assert.tlpp
+  + src/fw.webex/tests/fw.webex.testsuite/runner/fw.webex.html.test.cli.tlpp
+  + src/fw.webex/tests/fw.webex.testsuite/runner/fw.webex.html.test.runner.tlpp
+  + src/fw.webex/tests/fw.webex.testsuite/README.md
+  + src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1
+  + src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py
+  + src/fw.webex/tests/fw.webex.testsuite/suites/fw.webex.suite.core.tlpp
+  + src/fw.webex/tests/fw.webex.testsuite/suites/fw.webex.suite.enterprise.tlpp
+  + src/fw.webex/tests/fw.webex.testsuite/suites/fw.webex.suite.forms.tlpp
+  + src/fw.webex/tests/fw.webex.testsuite/suites/fw.webex.suite.helpers.tlpp
+  + src/fw.webex/tests/fw.webex.testsuite/suites/fw.webex.suite.nav.tlpp
+  + src/fw.webex/tests/fw.webex.testsuite/suites/fw.webex.suite.themes.tlpp
+  + src/fw.webex/tests/fw.webex.testsuite/suites/fw.webex.suite.totvs.tlpp
+  + src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs
+  + src/resource/css/fw.webex.browse.css
+  + src/resource/css/fw.webex.calendar.css
+  + src/resource/css/fw.webex.commandpalette.css
+  + src/resource/css/fw.webex.dashboard.css
+  + src/resource/css/fw.webex.data.studio.css
+  + src/resource/css/fw.webex.datatable.form.css
+  + src/resource/css/fw.webex.db.studio.css
+  + src/resource/css/fw.webex.feature.datatable.css
+  + src/resource/css/fw.webex.feature.markdown.css
+  + src/resource/css/fw.webex.file.browser.css
+  + src/resource/css/fw.webex.file.converter.css
+  + src/resource/css/fw.webex.file.tools.css
+  + src/resource/css/fw.webex.form.view.css
+  + src/resource/css/fw.webex.group.grid.css
+  + src/resource/css/fw.webex.import.wizard.css
+  + src/resource/css/fw.webex.kanban.css
+  + src/resource/css/fw.webex.labels.css
+  + src/resource/css/fw.webex.lookup.css
+  + src/resource/css/fw.webex.modal.css
+  + src/resource/css/fw.webex.notifications.css
+  + src/resource/css/fw.webex.page.sunset.css
+  + src/resource/css/fw.webex.page.theme.css
+  + src/resource/css/fw.webex.parambox.css
+  + src/resource/css/fw.webex.report.css
+  + src/resource/css/fw.webex.richeditor.css
+  + src/resource/css/fw.webex.tabs.css
+  + src/resource/css/fw.webex.tree.css
+  + src/resource/css/fw.webex.wizard.css
+  + src/resource/img/fwwebex_loader.svg
+  + src/resource/js/fw.webex.approval.js
+  + src/resource/js/fw.webex.asciiloader.js
+  + src/resource/js/fw.webex.backurlbutton.js
+  + src/resource/js/fw.webex.browse.js
+  + src/resource/js/fw.webex.calendar.js
+  + src/resource/js/fw.webex.chart.js
+  + src/resource/js/fw.webex.commandpalette.js
+  + src/resource/js/fw.webex.dashboard.js
+  + src/resource/js/fw.webex.data.studio.js
+  + src/resource/js/fw.webex.datatable.action.render.js
+  + src/resource/js/fw.webex.datatable.filter.js
+  + src/resource/js/fw.webex.datatable.filter.panel.body.js
+  + src/resource/js/fw.webex.datatable.filter.panel.ex.body.js
+  + src/resource/js/fw.webex.datatable.filter.panel.ex.footer.js
+  + src/resource/js/fw.webex.datatable.filter.panel.footer.js
+  + src/resource/js/fw.webex.datatable.form.frame.js
+  + src/resource/js/fw.webex.datatable.form.lookup.js
+  + src/resource/js/fw.webex.datatable.form.update.js
+  + src/resource/js/fw.webex.datatable.form.validation.js
+  + src/resource/js/fw.webex.datatable.init.js
+  + src/resource/js/fw.webex.datatable.search.js
+  + src/resource/js/fw.webex.db.studio.js
+  + src/resource/js/fw.webex.feature.asciiloader.js
+  + src/resource/js/fw.webex.feature.datatable.js
+  + src/resource/js/fw.webex.feature.exifreader.js
+  + src/resource/js/fw.webex.feature.fwloader.js
+  + src/resource/js/fw.webex.feature.jspdf.html.js
+  + src/resource/js/fw.webex.feature.jspdf.js
+  + src/resource/js/fw.webex.feature.markdown.js
+  + src/resource/js/fw.webex.feature.pdfjs.js
+  + src/resource/js/fw.webex.file.browser.js
+  + src/resource/js/fw.webex.file.converter.js
+  + src/resource/js/fw.webex.file.tools.js
+  + src/resource/js/fw.webex.form.browse.branch.js
+  + src/resource/js/fw.webex.form.view.js
+  + src/resource/js/fw.webex.gantt.js
+  + src/resource/js/fw.webex.group.grid.js
+  + src/resource/js/fw.webex.import.parsers.js
+  + src/resource/js/fw.webex.import.wizard.js
+  + src/resource/js/fw.webex.kanban.js
+  + src/resource/js/fw.webex.label.generator.panel.js
+  + src/resource/js/fw.webex.labels.designer.js
+  + src/resource/js/fw.webex.labels.pdf.facade.js
+  + src/resource/js/fw.webex.labels.runtime.js
+  + src/resource/js/fw.webex.lookup.js
+  + src/resource/js/fw.webex.modal.js
+  + src/resource/js/fw.webex.notifications.js
+  + src/resource/js/fw.webex.page.assets.loader.js
+  + src/resource/js/fw.webex.page.js
+  + src/resource/js/fw.webex.parambox.js
+  + src/resource/js/fw.webex.pivot.js
+  + src/resource/js/fw.webex.richeditor.js
+  + src/resource/js/fw.webex.signature.js
+  + src/resource/js/fw.webex.state.store.js
+  + src/resource/js/fw.webex.table.js
+  + src/resource/js/fw.webex.timeline.js
+  + src/resource/js/fw.webex.tree.js
+  + src/resource/js/fw.webex.upload.js
+  + src/resource/js/fw.webex.wizard.js
+  + src/resource/README.md
+  + src/fw.webex/tests/fw.webex.testsuite/reports/testsuite-report.html
+  + src/fw.webex/tests/fw.webex.testsuite/snapshots/snapshots.json
+  + src/resource/js/fw.webex.report.js
+  * include/fw.webex.th
+  * include/fw.webex.totvs.features.th
+  * README.md
+  * ROADMAP.md
+  * scripts/check-fwwebex.mjs
+  * src/fw.webex/contrib/fw.webex.asciiloader/fw.webex.asciiloader.tlpp
+  * src/fw.webex/contrib/fw.webex.datatable/fw.webex.datatable.form.tlpp
+  * src/fw.webex/contrib/fw.webex.datatable/fw.webex.datatable.tlpp
+  * src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.asciiloader.tlpp
+  * src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.datatable.tlpp
+  * src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.exifreader.tlpp
+  * src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.fwloader.tlpp
+  * src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.jspdf.tlpp
+  * src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.markdown.tlpp
+  * src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.pdfjs.tlpp
+  * src/fw.webex/contrib/fw.webex.labels/fw.webex.label.generator.panel.tlpp
+  * src/fw.webex/contrib/fw.webex.labels/fw.webex.labels.tlpp
+  * src/fw.webex/contrib/fw.webex.labels/tests/designer-product.test.mjs
+  * src/fw.webex/contrib/fw.webex.labels/tests/labels-runtime-architecture.test.mjs
+  * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.branch.helper.tlpp
+  * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.filter.tlpp
+  * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.tlpp
+  * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.chart.tlpp
+  * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.dispatcher.tlpp
+  * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.form.browse.tlpp
+  * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.form.view.tlpp
+  * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.mark.browse.tlpp
+  * src/fw.webex/contrib/fw.webex.totvs.features/tests/browse-runtime.test.mjs
+  * src/fw.webex/core/component/fw.webex.approval.tlpp
+  * src/fw.webex/core/component/fw.webex.calendar.tlpp
+  * src/fw.webex/core/component/fw.webex.commandpalette.tlpp
+  * src/fw.webex/core/component/fw.webex.datatable.filter.panel.ex.tlpp
+  * src/fw.webex/core/component/fw.webex.datatable.filter.panel.tlpp
+  * src/fw.webex/core/component/fw.webex.datatable.filter.tlpp
+  * src/fw.webex/core/component/fw.webex.datatable.search.tlpp
+  * src/fw.webex/core/component/fw.webex.gantt.tlpp
+  * src/fw.webex/core/component/fw.webex.kanban.tlpp
+  * src/fw.webex/core/component/fw.webex.lookup.tlpp
+  * src/fw.webex/core/component/fw.webex.modal.tlpp
+  * src/fw.webex/core/component/fw.webex.notifications.tlpp
+  * src/fw.webex/core/component/fw.webex.page.tlpp
+  * src/fw.webex/core/component/fw.webex.parambox.tlpp
+  * src/fw.webex/core/component/fw.webex.pivot.tlpp
+  * src/fw.webex/core/component/fw.webex.report.tlpp
+  * src/fw.webex/core/component/fw.webex.richeditor.tlpp
+  * src/fw.webex/core/component/fw.webex.signature.tlpp
+  * src/fw.webex/core/component/fw.webex.table.tlpp
+  * src/fw.webex/core/component/fw.webex.tabs.tlpp
+  * src/fw.webex/core/component/fw.webex.timeline.tlpp
+  * src/fw.webex/core/component/fw.webex.tree.tlpp
+  * src/fw.webex/core/component/fw.webex.upload.tlpp
+  * src/fw.webex/core/component/fw.webex.wizard.tlpp
+  * src/fw.webex/core/control/fw.webex.control.tlpp
+  * src/fw.webex/core/tests/twebchannel-bridge.test.mjs
+  * src/fw.webex/core/tools/fw.webex.file.tools.tlpp
+  * src/fw.webex/core/tools/fw.webex.webapp.tools.tlpp
+  * src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp
+  * src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.tools.tlpp
+  * src/fw.webex/tests/fw.webex.examples/041/fw.webex.example.041.tlpp
+  * src/fw.webex/tests/fw.webex.examples/042/fw.webex.example.042.tlpp
+  * src/fw.webex/tests/fw.webex.examples/043/fw.webex.example.043.tlpp
+  * src/fw.webex/tests/fw.webex.examples/044/fw.webex.example.044.tlpp
+  * src/fw.webex/tests/fw.webex.examples/045/fw.webex.example.045.tlpp
+  * src/fw.webex/tests/fw.webex.examples/046/fw.webex.example.046.tlpp
+  * src/fw.webex/tests/fw.webex.examples/047/fw.webex.example.047.tlpp
+  * src/fw.webex/tests/fw.webex.examples/048/fw.webex.example.048.tlpp
+  * src/fw.webex/tests/fw.webex.examples/051/fw.webex.example.051.tlpp
+  * src/fw.webex/tests/fw.webex.examples/052/fw.webex.example.052.tlpp
+  * src/fw.webex/tests/fw.webex.examples/053/fw.webex.example.053.tlpp
+  * src/fw.webex/tests/fw.webex.examples/054/fw.webex.example.054.tlpp
+  * src/fw.webex/tests/fw.webex.examples/055/fw.webex.example.055.tlpp
+  * src/fw.webex/tests/fw.webex.examples/056/fw.webex.example.056.tlpp
+  * src/fw.webex/tests/fw.webex.examples/057/fw.webex.example.057.tlpp
+  * src/fw.webex/tests/fw.webex.examples/058/fw.webex.example.058.tlpp
+  * src/fw.webex/tests/fw.webex.examples/059/fw.webex.example.059.tlpp
+  * src/fw.webex/tests/fw.webex.examples/060/fw.webex.example.060.tlpp
+  * src/fw.webex/tests/fw.webex.examples/061/fw.webex.example.061.tlpp
+  * src/fw.webex/tests/fw.webex.examples/062/fw.webex.example.062.tlpp
+  * src/fw.webex/tests/fw.webex.examples/063/fw.webex.example.063.tlpp
+  * src/fw.webex/tests/fw.webex.examples/064/fw.webex.example.064.tlpp
+  * src/fw.webex/tests/fw.webex.examples/065/fw.webex.example.065.tlpp
+  * src/fw.webex/tests/fw.webex.examples/066/fw.webex.example.066.tlpp
+  * src/fw.webex/tests/fw.webex.examples/067/fw.webex.example.067.tlpp
+  * src/fw.webex/tests/fw.webex.examples/068/fw.webex.example.068.tlpp
+  * src/fw.webex/tests/fw.webex.examples/069/fw.webex.example.069.tlpp
+  * src/fw.webex/tests/fw.webex.examples/070/fw.webex.example.070.tlpp
+  * src/fw.webex/tests/fw.webex.examples/071/fw.webex.example.071.tlpp
+  * src/resource/dna_tech_logo_black_panter_2.png -> src/resource/img/dna_tech_logo_black_panter_2.png
+  * src/resource/dna_tech_logo_black_panter.png -> src/resource/img/dna_tech_logo_black_panter.png
+  * src/resource/dna_tech_logo_dark.png -> src/resource/img/dna_tech_logo_dark.png
+  * src/resource/dna_tech_logo_menu_background_black_panter.png -> src/resource/img/dna_tech_logo_menu_background_black_panter.png
+  * src/resource/dna_tech_logo_menu_background_dark.png -> src/resource/img/dna_tech_logo_menu_background_dark.png
+  * src/resource/dna_tech_logo_menu_background.png -> src/resource/img/dna_tech_logo_menu_background.png
+  * src/resource/dna_tech_logo.png -> src/resource/img/dna_tech_logo.png
+  * src/resource/fwwebex_banner_linkedin.png -> src/resource/img/fwwebex_banner_linkedin.png
+  * src/resource/fwwebex_banner.png -> src/resource/img/fwwebex_banner.png
+  * src/resource/fwwebex_loader.svg -> src/resource/img/fw.webex.fwloader.svg
+  * src/resource/fwwebex_loading_lockup.svg -> src/resource/img/fwwebex_loading_lockup.svg
+  * src/resource/fwwebex_logo.png -> src/resource/img/fwwebex_logo.png
+  * src/resource/fwwebex_report_logo.png -> src/resource/img/fwwebex_report_logo.png
 
 2026-12-05 17:38 UTC naldodj (Improve browse actions and report modal)
   Improve browse actions and report modal

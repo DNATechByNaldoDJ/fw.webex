@@ -1,0 +1,165 @@
+/* Filtro Customizado */
+.datatable-filter-wrapper {
+    display: inline-block;
+    width: 100%;
+    text-align: right; /* ou left */
+}
+
+/* Garantir que a tabela nao tenha espacamentos extras */
+table.dataTable.compact {
+    border-spacing: 0;
+    border-collapse: collapse;
+}
+
+/* Ajustar linhas vazias adicionadas pelo drawCallback */
+table.dataTable.compact tr.empty-row td {
+    padding: 0;
+    height: 20px; /* Menor altura para linhas vazias */
+}
+
+/* Evitar quebras de linha e overflow */
+table.dataTable.compact td {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+table.dataTable.compact thead th {
+    font-weight: bold; /* Manter destaque nos cabecalhos */
+}
+
+table.dataTable.compact tbody td,
+table.dataTable.compact thead th {
+    padding: 4px 8px; /* Reduzir padding (vertical, horizontal) */
+    font-size: 12px; /* Tamanho de fonte menor */
+    margin: 0; /* Remover margens */
+}
+
+/* Compactar linhas do DataTables */
+table.dataTable.compact tbody tr {
+    height: 28px; /* Altura reduzida para linhas */
+    line-height: 28px; /* Alinhar texto verticalmente */
+}
+
+/* Estiliza o elemento select dentro da classe dt-length para garantir que a seta de expansao fique aa direita sem sobrepor o texto */
+.dt-length select.form-select.form-select-sm {
+    min-width: 70px; /* Define largura minima para evitar corte do texto das opcoes */
+    padding-right: 1.5rem; /* Adiciona espaco aa direita para acomodar a seta personalizada */
+    appearance: none; /* Remove a aparencia padrao do navegador para personalizar a seta */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E"); /* Define uma seta personalizada usando SVG */
+    background-repeat: no-repeat; /* Evita repeticao da imagem da seta */
+    background-position: right 0.5rem center; /* Posiciona a seta aa direita do select, centralizada verticalmente */
+    background-size: 1rem; /* Define o tamanho da seta para consistencia visual */
+    box-sizing: border-box; /* Garante que padding e borda sejam incluidos na largura total */
+}
+
+/* Padrao visual unificado e compacto para botoes de exportacao (.dt-buttons) e paginacao (.dt-paging) */
+.dt-container {
+    --fwwebex-dt-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
+    --fwwebex-dt-text: var(--totvs-text, var(--bs-body-color, inherit));
+}
+.dt-container .dt-buttons,
+.dt-container .dt-length,
+.dt-container .dt-search,
+.dt-container .dt-info,
+.dt-container .dt-paging {
+    margin-top: 0.25rem !important;
+    margin-bottom: 0.25rem !important;
+    font-size: 0.78rem !important;
+}
+.dt-container .dt-buttons .btn,
+.dt-container .dt-buttons button.dt-button,
+.dt-container .dt-paging .pagination .page-link {
+    padding: 0.18rem 0.6rem !important;
+    font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important;
+    font-size: 0.78rem !important;
+    font-weight: 500 !important;
+    line-height: 1.25 !important;
+    min-height: 26px !important;
+    background-color: var(--bs-body-bg) !important;
+    color: var(--fwwebex-dt-text) !important;
+    border: 1px solid var(--bs-border-color) !important;
+    box-shadow: none !important;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.dt-container .dt-buttons .btn:hover,
+.dt-container .dt-buttons button.dt-button:hover,
+.dt-container .dt-paging .pagination .page-item:not(.disabled):not(.active) .page-link:hover {
+    background-color: color-mix(in srgb, var(--fwwebex-dt-accent) 14%, var(--bs-body-bg)) !important;
+    border-color: color-mix(in srgb, var(--fwwebex-dt-accent) 55%, var(--bs-border-color)) !important;
+    color: var(--fwwebex-dt-accent) !important;
+}
+.dt-container .dt-buttons .btn:active,
+.dt-container .dt-buttons .btn.active,
+.dt-container .dt-buttons .btn.show,
+.dt-container .dt-paging .pagination .page-item.active .page-link {
+    background-color: var(--fwwebex-dt-accent) !important;
+    border-color: var(--fwwebex-dt-accent) !important;
+    color: #ffffff !important;
+    font-weight: 600;
+}
+div.dt-button-collection {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    z-index: 1040 !important;
+}
+div.dt-button-collection > .dropdown-menu,
+.dt-container .dt-button-collection .dropdown-menu {
+    background-color: var(--bs-body-bg, #212529) !important;
+    border: 1px solid var(--bs-border-color, rgba(255,255,255,0.18)) !important;
+    border-radius: 6px !important;
+    padding: 0.25rem 0 !important;
+    min-width: 195px !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48) !important;
+    margin-top: 2px !important;
+    z-index: 1040 !important;
+}
+div.dt-button-collection .dropdown-item,
+div.dt-button-collection .dt-button,
+div.dt-button-collection a.dt-button,
+div.dt-button-collection button.dt-button,
+.dt-container .dt-button-collection .dropdown-item {
+    font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important;
+    font-size: 0.78rem !important;
+    font-weight: 500 !important;
+    line-height: 1.35 !important;
+    padding: 0.32rem 0.75rem !important;
+    color: var(--totvs-text, var(--bs-body-color, #e9ecef)) !important;
+    background-color: transparent !important;
+    border: 0 !important;
+    text-align: left !important;
+}
+div.dt-button-collection .dropdown-item > *,
+div.dt-button-collection .dt-button > *,
+div.dt-button-collection .dropdown-item:hover > *,
+div.dt-button-collection .dt-button:hover > * {
+    background: transparent !important;
+    background-color: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+}
+div.dt-button-collection .dropdown-item:hover,
+div.dt-button-collection .dt-button:hover,
+div.dt-button-collection button.dt-button:hover,
+.dt-container .dt-button-collection .dropdown-item:hover {
+    background-color: color-mix(in srgb, var(--totvs-red, var(--bs-primary, #0d6efd)) 22%, var(--bs-body-bg, #212529)) !important;
+    color: var(--totvs-text, var(--bs-emphasis-color, #ffffff)) !important;
+}
+.dt-container .dt-paging .pagination .page-item.disabled .page-link {
+    opacity: 0.45 !important;
+    background-color: var(--bs-tertiary-bg, var(--bs-body-bg)) !important;
+}
+.dt-container .dt-paging .pagination {
+    margin-bottom: 0 !important;
+}
+.dt-container .dt-length select.form-select,
+.dt-container .dt-search input.form-control {
+    padding-top: 0.18rem !important;
+    padding-bottom: 0.18rem !important;
+    font-size: 0.78rem !important;
+    min-height: 26px !important;
+}

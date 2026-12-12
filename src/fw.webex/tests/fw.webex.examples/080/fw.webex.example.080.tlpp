@@ -1,0 +1,194 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 080 - WebExDashboard: Painel Executivo de Chamados (Dados Ficticios)
+Demonstra a estrutura de analise de chamados (Modulo, Operadora/Alvo, Complexidade,
+Horas Brutas, Fator e Horas Ajustadas) com KPIs, graficos SVG, arvore hierarquica,
+Cross-Filtering e exportacao para WebExReport (100% offline + TWebChannel).
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_080()
+    local bExecute := {|| FWMsgRun(nil,{|| Ex080Run() },"Dashboard Chamados (080)","Montando Painel Executivo de Chamados (dados ficticios)...") } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 080 - WebExDashboard (Chamados Ficticios)",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure Ex080Run()
+    local aColsTbl  := Array(0) as array
+    local aColsTree := Array(0) as array
+    local aData     := Array(0) as array
+    local bPrevious as codeblock
+    local cFile     := "" as character
+    local cHTML     := "" as character
+    local cTitle    := "FWWebEx :: Example 080 - Dashboard Executivo de Chamados (Ficticio)" as character
+    local oChannel  as object
+    local oDash     as object
+    local oError    as object
+    local oPage     as object
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (ValType(oChannel) != "O" .or. !oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        aData := Ex080Data()
+
+        oDash := WebExDashboard():New(;
+            "Painel Executivo de Chamados (Modelo Ficticio)",;
+            "Estrutura inspirada em inventario de chamados &bull; Cross-Filtering + KPIs + Arvore por Modulo")
+        oDash:SetFixedID("dash_chamados_080")
+        oDash:SetStateId("example_080_chamados_v2")
+
+        oDash:AddGlobalFilter("MODULO","Modulo")
+        oDash:AddGlobalFilter("COMPLEXIDADE","Complexidade")
+        oDash:AddGlobalFilter("OPERADORA_ALVO","Operadora / Alvo")
+
+        oDash:AddKPIWidget("kpi_total","Total de Chamados","CHAMADO","COUNT","N","primary",3,"Quantidade filtrada")
+        oDash:AddKPIWidget("kpi_brutas","Horas Brutas (h)","HORAS_BRUTAS","SUM","N","info",3,"Soma de horas brutas")
+        oDash:AddKPIWidget("kpi_fator","Fator Medio","FATOR","AVG","N","warning",3,"Media do fator aplicado")
+        oDash:AddKPIWidget("kpi_ajust","Horas Ajustadas (h)","HORAS_AJUSTADAS","SUM","N","success",3,"Total ajustado")
+
+        oDash:AddChartWidget("ch_modulo","Horas Ajustadas por Modulo","HBAR","MODULO","HORAS_AJUSTADAS","SUM","N",4,8)
+        oDash:AddChartWidget("ch_complex","Distribuicao por Complexidade","DONUT","COMPLEXIDADE","HORAS_AJUSTADAS","SUM","N",4,8)
+        oDash:AddChartWidget("ch_operadora","Chamados por Operadora / Alvo","HBAR","OPERADORA_ALVO","CHAMADO","COUNT","N",4,8)
+
+        aAdd(aColsTree,Ex080Col("CHAMADO","Chamado","C","center","",""))
+        aAdd(aColsTree,Ex080Col("OPERADORA_ALVO","Operadora / Alvo","C","left","",""))
+        aAdd(aColsTree,Ex080Col("HORAS_BRUTAS","Horas Brutas (h)","N","right","N","SUM"))
+        aAdd(aColsTree,Ex080Col("HORAS_AJUSTADAS","Horas Ajustadas (h)","N","right","N","SUM"))
+        oDash:AddTreeWidget("tr_mod_comp","Arvore Modulo > Complexidade",{"MODULO","COMPLEXIDADE"},aColsTree,12,1)
+
+        aAdd(aColsTbl,Ex080Col("CHAMADO","Chamado","C","center","",""))
+        aAdd(aColsTbl,Ex080Col("MODULO","Modulo","C","left","",""))
+        aAdd(aColsTbl,Ex080Col("OPERADORA_ALVO","Operadora / Alvo","C","left","",""))
+        aAdd(aColsTbl,Ex080Col("COMPLEXIDADE","Complexidade","C","center","",""))
+        aAdd(aColsTbl,Ex080Col("HORAS_BRUTAS","Horas Brutas","N","right","N","SUM"))
+        aAdd(aColsTbl,Ex080Col("FATOR","Fator","N","right","N","AVG"))
+        aAdd(aColsTbl,Ex080Col("HORAS_AJUSTADAS","Horas Ajustadas","N","right","N","SUM"))
+        oDash:AddTableWidget("tb_chamados","Inventario de Chamados Ficticios",aColsTbl,12,20)
+
+        oDash:AddLayoutPreset("Visao Executiva Completa",{"kpi_total","kpi_brutas","kpi_fator","kpi_ajust","ch_modulo","ch_complex","ch_operadora","tr_mod_comp","tb_chamados"})
+        oDash:AddLayoutPreset("Foco Graficos & KPIs",{"kpi_total","kpi_brutas","kpi_fator","kpi_ajust","ch_modulo","ch_complex","ch_operadora"})
+        oDash:AddLayoutPreset("Arvore & Inventario",{"kpi_total","kpi_ajust","tr_mod_comp","tb_chamados"})
+
+        oDash:SetEditable(.T.)
+        oDash:SetPersistLayout(.T.)
+        oDash:SetData(aData)
+        oDash:SetOnAction({|jReq,oSelf| Ex080Act(jReq,oSelf) })
+        oDash:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oDash)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Example 080: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    if (ValType(oDash) == "O")
+        oDash:Clean()
+        FreeObj(@oDash)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+    FWFreeArray(@aColsTbl)
+    FWFreeArray(@aColsTree)
+    FWFreeArray(@aData)
+return
+
+static function Ex080Col(cField as character,cLabel as character,cType as character,cAlign as character,cMask as character,cAgg as character) as json
+    local jCol := JSONObject():New() as json
+    jCol["field"] := cField
+    jCol["label"] := cLabel
+    jCol["type"]  := cType
+    jCol["align"] := cAlign
+    if (!Empty(cMask))
+        jCol["mask"] := cMask
+    endif
+    if (!Empty(cAgg))
+        jCol["agg"] := cAgg
+    endif
+return(jCol)
+
+static function Ex080Act(jReq as json,oSelf as object) as json
+    local cChamado := "" as character
+    local cModulo  := "" as character
+    local cOper    := "" as character
+    local cHoras   := "" as character
+    local jRes     := JSONObject():New() as json
+    local jRow     as json
+
+    if (ValType(jReq) == "J" .and. jReq:HasProperty("row") .and. ValType(jReq["row"]) == "J")
+        jRow     := jReq["row"]
+        cChamado := if(jRow:HasProperty("CHAMADO"),AllTrim(cValToChar(jRow["CHAMADO"])),"")
+        cModulo  := if(jRow:HasProperty("MODULO"),AllTrim(cValToChar(jRow["MODULO"])),"")
+        cOper    := if(jRow:HasProperty("OPERADORA_ALVO"),AllTrim(cValToChar(jRow["OPERADORA_ALVO"])),"")
+        cHoras   := if(jRow:HasProperty("HORAS_AJUSTADAS"),AllTrim(cValToChar(jRow["HORAS_AJUSTADAS"])),"0")
+    endif
+
+    jRes["ok"]      := .T.
+    jRes["message"] := "Drill-down recebido: " + cChamado + " | " + cModulo + " | " + cOper + " (" + cHoras + " h)"
+return(jRes)
+
+static function Ex080Data() as array
+    local aRows := Array(0) as array
+    aAdd(aRows,Ex080Row("CHM-9001","Bate Faturas","Operadora Alpha","Alta",12.0,1.35))
+    aAdd(aRows,Ex080Row("CHM-9002","Call Center (TMK)","Operadora Beta","Media",8.5,1.25))
+    aAdd(aRows,Ex080Row("CHM-9003","Financeiro & CNAB","Banco Exemplo","Alta",10.0,1.30))
+    aAdd(aRows,Ex080Row("CHM-9004","Faturamento & NFe","Core ERP","Critica",16.0,1.50))
+    aAdd(aRows,Ex080Row("CHM-9005","Integracoes & APIs","Operadora Gama","Critica",14.5,1.45))
+    aAdd(aRows,Ex080Row("CHM-9006","Bate Faturas","Operadora Delta","Media",9.0,1.30))
+    aAdd(aRows,Ex080Row("CHM-9007","Call Center (TMK)","Operadora Alpha","Baixa",6.0,1.20))
+    aAdd(aRows,Ex080Row("CHM-9008","Financeiro & CNAB","Operadora Beta","Alta",11.0,1.35))
+    aAdd(aRows,Ex080Row("CHM-9009","Faturamento & NFe","Core ERP","Media",7.5,1.25))
+    aAdd(aRows,Ex080Row("CHM-9010","Integracoes & APIs","Operadora Gama","Baixa",5.5,1.20))
+    aAdd(aRows,Ex080Row("CHM-9011","Bate Faturas","Operadora Beta","Alta",13.0,1.40))
+    aAdd(aRows,Ex080Row("CHM-9012","Call Center (TMK)","Operadora Delta","Media",8.0,1.25))
+return(aRows)
+
+static function Ex080Row(cChm as character,cMod as character,cOp as character,cComp as character,nHB as numeric,nFat as numeric) as json
+    local jRow := JSONObject():New() as json
+    jRow["CHAMADO"]         := cChm
+    jRow["MODULO"]          := cMod
+    jRow["OPERADORA_ALVO"]  := cOp
+    jRow["COMPLEXIDADE"]    := cComp
+    jRow["HORAS_BRUTAS"]    := nHB
+    jRow["FATOR"]           := nFat
+    jRow["HORAS_AJUSTADAS"] := Round(nHB * nFat,2)
+return(jRow)

@@ -49,6 +49,7 @@ static procedure FWWebExExample061Run()
     oCmd:AddReloadTarget("brw_061_exec")
 
     oBrowse := WebExBrowse():New("Historico de Comandos Acionados (TWebChannel)")
+    oBrowse:SetStateId("example_061_command_history")
     oBrowse:SetFixedID("brw_061_exec")
     oBrowse:SetDataArray()
     oBrowse:SetServerSide(.T.)

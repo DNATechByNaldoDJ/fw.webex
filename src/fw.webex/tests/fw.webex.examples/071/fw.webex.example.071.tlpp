@@ -183,6 +183,7 @@ static procedure Ex071Run()
 
         // 3. Browse Principal (Pedidos de Venda - SC5 Real via TCSQLToArr)
         oBrwPed := WebExFormBrowse():New("Pedidos de Venda (SC5 Real via TCSQLToArr) - WebExExecAutoAdapter")
+    oBrwPed:SetStateId("example_071_sales_orders_sc5")
         oBrwPed:SetDataArray()
         oBrwPed:SetArray(aPedidos)
         oBrwPed:SetPageLength(8)
@@ -225,6 +226,7 @@ static procedure Ex071Run()
 
         // 5. Grid Editavel de Itens (SC6) com F3 inline e suporte a AUTDELETA
         oBrwItm := WebExBrowse():New("")
+    oBrwItm:SetStateId("example_071_order_items_sc6")
         oBrwItm:SetDataArray()
         oBrwItm:SetArray(Array(0))
         oBrwItm:SetPageLength(5)
@@ -897,7 +899,7 @@ static function B71Cell(cItem,cFld,xVal,oBrwItm,jStore) as json
     elseif (cUpFld == "C6_UM")
         aBuf[nRow][4] := cVal
     elseif (cUpFld == "C6_QTDVEN")
-        nVal := Val(StrTran(StrTran(cVal,".",""),",","."))
+        nVal := B71ToNum(xVal)
         if (nVal <= 0)
             jRes["ok"]           := .F.
             jRes["feedbackType"] := "warning"
@@ -906,7 +908,7 @@ static function B71Cell(cItem,cFld,xVal,oBrwItm,jStore) as json
         endif
         aBuf[nRow][5] := nVal
     elseif (cUpFld == "C6_PRCVEN")
-        nVal := Val(StrTran(StrTran(cVal,".",""),",","."))
+        nVal := B71ToNum(xVal)
         if (nVal < 0)
             jRes["ok"]           := .F.
             jRes["feedbackType"] := "warning"
@@ -1257,3 +1259,17 @@ static function B71Submit(jVals,oAdapter,oBrwPed,jStore) as json
     jRes["message"]      := "Simulacao MATA410 OK (" + if(Empty(cNum),"Novo",cNum) + ") | aCabec=" + cValToChar(Len(aCabec)) + " campos, aItens=" + cValToChar(Len(aItens)) + " linhas. Troque para REAL para gravar no Protheus."
     jRes["closeModal"]   := .T.
 return(jRes)
+
+static function B71ToNum(xVal)
+    local cNum := "" as character
+    if (ValType(xVal) == "N")
+        return(xVal)
+    endif
+    cNum := AllTrim(cValToChar(xVal))
+    if (Empty(cNum))
+        return(0)
+    endif
+    if (At(",",cNum) > 0)
+        cNum := StrTran(StrTran(cNum,".",""),",",".")
+    endif
+return(Val(cNum))

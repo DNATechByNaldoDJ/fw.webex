@@ -1,0 +1,120 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Suite Navigation & DataTables (10 classes):
+  WebExNavTop, WebExNavSide, WebExSideBar, WebExTabs, WebExTable,
+  WebExDataTableSearch, WebExDataTableFilter, WebExDataTableFilterPanel,
+  WebExDataTableFilterPanelEx, WebExCommandPalette
+*/
+
+namespace FWWebEx.Testing
+
+using namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExSuiteNav
+    static method Register(oRunner as object) as object
+    static method TestNavBars(oAssert as object) as character
+    static method TestTabs(oAssert as object) as character
+    static method TestTable(oAssert as object) as character
+    static method TestDTFilters(oAssert as object) as character
+    static method TestCmdPal(oAssert as object) as character
+endclass
+
+method Register(oRunner) class WebExSuiteNav
+    paramtype 1 var oRunner as object
+
+    oRunner:AddCase("Nav","WebExNavTopSideBar",{|oA| WebExSuiteNav():TestNavBars(oA) })
+    oRunner:AddCase("Nav","WebExTabs",{|oA| WebExSuiteNav():TestTabs(oA) })
+    oRunner:AddCase("Nav","WebExTable",{|oA| WebExSuiteNav():TestTable(oA) })
+    oRunner:AddCase("Nav","WebExDataTableFilters",{|oA| WebExSuiteNav():TestDTFilters(oA) })
+    oRunner:AddCase("Nav","WebExCommandPalette",{|oA| WebExSuiteNav():TestCmdPal(oA) })
+return(oRunner)
+
+method TestNavBars(oAssert) class WebExSuiteNav
+    local cHtml := "" as character
+    local oWrap := WebExDiv():New() as object
+    local oTop  := WebExNavTop():New("FWWebEx Brand") as object
+    local oSide := WebExNavSide():New("Menu Lateral") as object
+    local oSB   := WebExSideBar():New() as object
+    oWrap:AddChild(oTop)
+    oWrap:AddChild(oSide)
+    oWrap:AddChild(oSB)
+    cHtml := oWrap:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExNavTopSideBar")
+    oAssert:AssertContains(cHtml,"FWWebEx Brand","WebExNavTop")
+    oAssert:AssertContains(cHtml,"Menu Lateral","WebExNavSide")
+    oAssert:AssertTagBalanced(cHtml,"nav","WebExNavTopSideBar")
+    oWrap:Clean()
+    FreeObj(@oWrap)
+return(cHtml)
+
+method TestTabs(oAssert) class WebExSuiteNav
+    local cHtml := "" as character
+    local oTabs := WebExTabs():New("tabs_cli_01","tabs") as object
+    cHtml := oTabs:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExTabs")
+    oAssert:AssertContains(cHtml,"tabs_cli_01","WebExTabs")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExTabs")
+    oTabs:Clean()
+    FreeObj(@oTabs)
+return(cHtml)
+
+method TestTable(oAssert) class WebExSuiteNav
+    local cHtml := "" as character
+    local oTbl  := WebExTable():New("Tabela CLI") as object
+    cHtml := oTbl:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExTable")
+    oAssert:AssertContains(cHtml,"<table","WebExTable")
+    oAssert:AssertTagBalanced(cHtml,"table","WebExTable")
+    oTbl:Clean()
+    FreeObj(@oTbl)
+return(cHtml)
+
+method TestDTFilters(oAssert) class WebExSuiteNav
+    local cHtml   := "" as character
+    local jFields := JSONObject():New() as json
+    local oWrap   := WebExDiv():New() as object
+    local oSrch   as object
+    local oFlt    as object
+    local oPnl    as object
+    local oPnlEx  as object
+    jFields["CODIGO"] := "Codigo"
+    jFields["NOME"]   := "Nome"
+    oSrch  := WebExDataTableSearch():New("tbl_cli_01",jFields)
+    oFlt   := WebExDataTableFilter():New("tbl_cli_01",jFields)
+    oPnl   := WebExDataTableFilterPanel():New("Filtro","tbl_cli_01",jFields)
+    oPnlEx := WebExDataTableFilterPanelEx():New("Filtro Avancado","tbl_cli_01",jFields)
+    oWrap:AddChild(oSrch)
+    oWrap:AddChild(oFlt)
+    oWrap:AddChild(oPnl)
+    oWrap:AddChild(oPnlEx)
+    cHtml := oWrap:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExDataTableFilters")
+    oAssert:AssertTrue(oPnl:cTargetTableID == "tbl_cli_01","WebExDataTableFilterPanel target ID")
+    oAssert:AssertContains(cHtml,"Filtro Avancado","WebExDataTableFilterPanelEx")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExDataTableFilters")
+    oWrap:Clean()
+    FreeObj(@oWrap)
+    FreeObj(@jFields)
+return(cHtml)
+
+method TestCmdPal(oAssert) class WebExSuiteNav
+    local cHtml := "" as character
+    local oCP   := WebExCommandPalette():New("Comandos","Ctrl+K") as object
+    oCP:SetFixedID("cp_cli_01")
+    cHtml := oCP:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExCommandPalette")
+    oAssert:AssertContains(cHtml,"cp_cli_01","WebExCommandPalette")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExCommandPalette")
+    oAssert:AssertUniqueIDs(cHtml,"WebExCommandPalette")
+    oCP:Clean()
+    FreeObj(@oCP)
+return(cHtml)

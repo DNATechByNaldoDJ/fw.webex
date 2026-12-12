@@ -1,0 +1,326 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 073 - WebExGroupGrid: Pedidos Analiticos Agrupados (Tabelas do Exemplo 071: SC5, SC6, SA1, SB1, SE4)
+  - Carrega dados REAIS das mesmas tabelas do Exemplo 071 (SC5, SC6, SA1, SB1 e SE4)
+    via TCSQLToArr().
+  - Agrupamento multinivel dinamico: Cliente -> Pedido de Venda
+    (reagrupavel tambem por Cond. Pagamento, Produto e Status).
+  - Subtotais automaticos por nivel (Quantidade, Prc. Medio e Valor Total),
+    badges de status, filtro rapido, exportacao e acao contextual via TWebChannel.
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_073()
+    local bExecute := {|| FWMsgRun(nil,{|| Ex073Run() },"GroupGrid Pedidos (073)","Carregando dados reais (SC5/SC6/SA1/SB1/SE4) via TCSQLToArr...") } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 073 - WebExGroupGrid (Pedidos: SC5 / SC6 / SA1 / SB1 / SE4)",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure Ex073Run()
+    local aRows      as array
+    local bPrevious  as codeblock
+    local cFile      := "" as character
+    local cHTML      := "" as character
+    local cOrigFil   := if(Type("cFilAnt") == "C",AllTrim(cFilAnt),"") as character
+    local cSub       as character
+    local cTitle     := "FWWebEx :: Example 073 - WebExGroupGrid (SC5 / SC6 / SA1 / SB1 / SE4)" as character
+    local jBadges    := JSONObject():New() as json
+    local lRealData  := .F. as logical
+    local oChannel   as object
+    local oError     as object
+    local oGrid      as object
+    local oPage      as object
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (!oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        FreeObj(@jBadges)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        aRows := Ex073Load(@lRealData)
+        cSub  := if(lRealData,;
+            "Dados REAIS via TCSQLToArr (SC5 + SC6 + SA1 + SB1 + SE4) &bull; " + AllTrim(Str(Len(aRows))) + " itens",;
+            "Modo demonstra&ccedil;&atilde;o (base SC5/SC6 sem registros na filial atual) &bull; " + AllTrim(Str(Len(aRows))) + " itens")
+
+        jBadges["Em Aberto"] := "text-bg-success"
+        jBadges["Liberado"]  := "text-bg-warning"
+        jBadges["Faturado"]  := "text-bg-danger"
+
+        oGrid := WebExGroupGrid():New("Carteira Anal&iacute;tica de Pedidos (SC5 / SC6 / SA1 / SB1 / SE4)",cSub)
+    oGrid:SetStateId("example_073_sales_orders_analytics")
+        oGrid:SetFixedID("gg_pedidos_073")
+        oGrid:AddColumn("B1_DESC","Produto","C","left")
+        oGrid:AddColumn("C5_NUM","Pedido","C","center")
+        oGrid:AddColumn("C6_ITEM","Item","C","center")
+        oGrid:AddColumn("E4_DESCRI","Cond. Pagto","C","left")
+        oGrid:AddColumn("STATUS","Status","C","center","","",jBadges)
+        oGrid:AddColumn("C6_QTDVEN","Quantidade","N","right","","SUM")
+        oGrid:AddColumn("C6_PRCVEN","Prc. M&eacute;dio","N","right","R$","AVG")
+        oGrid:AddColumn("C6_VALOR","Valor Total","N","right","R$","SUM")
+
+        oGrid:AddGroupLevel("A1_NOME","Cliente")
+        oGrid:AddGroupLevel("C5_NUM","Pedido")
+
+        oGrid:AddGroupOption("E4_DESCRI","Cond. Pagamento")
+        oGrid:AddGroupOption("B1_DESC","Produto")
+        oGrid:AddGroupOption("STATUS","Status")
+
+        oGrid:AddGroupPreset("Cliente > Pedido",{"A1_NOME","C5_NUM"})
+        oGrid:AddGroupPreset("Status > Cliente > Pedido",{"STATUS","A1_NOME","C5_NUM"})
+        oGrid:AddGroupPreset("Produto > Cliente",{"B1_DESC","A1_NOME"})
+        oGrid:AddGroupPreset("Cond. Pagamento > Status > Cliente",{"E4_DESCRI","STATUS","A1_NOME"})
+
+        oGrid:AddRowAction("INSPECIONAR","Inspecionar","outline-primary")
+        oGrid:AddGroupAction("RESUMO_GRP","Resumo Grupo","outline-secondary")
+        oGrid:EnableSelection(.T.)
+        oGrid:AddBulkAction("APROVAR_LOTE","Processar Selecionados","primary")
+        oGrid:SetExpandedDepth(1)
+        oGrid:SetData(aRows)
+        oGrid:SetOnAction({|jReq,oSelf| Ex073Act(jReq,oSelf) })
+        oGrid:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oGrid)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Example 073: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    if (!Empty(AllTrim(cOrigFil)))
+        WebExBranchHelper():ChangeFilAnt(cOrigFil,.F.)
+    endif
+    if (ValType(oGrid) == "O")
+        oGrid:Clean()
+        FreeObj(@oGrid)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+    FWFreeArray(@aRows)
+return
+
+static function Ex073Load(lRealData)
+    local aRaw    := Array(0) as array
+    local aRows   := Array(0) as array
+    local cLibOk  := "" as character
+    local cNota   := "" as character
+    local cSQL    := "" as character
+    local cStatus := "" as character
+    local jRow    as json
+    local nI      := 0 as numeric
+    local nRet    := -1 as numeric
+    local oError  as object
+
+    lRealData := .F.
+    if (FindFunction("TCSQLToArr") .and. FindFunction("RetSQLName") .and. FindFunction("xFilial"))
+        try
+            beginContent var cSQL
+                SELECT
+                    COALESCE(SA1.A1_NOME, SC5.C5_CLIENTE) AS A1_NOME,
+                    SC5.C5_NUM,
+                    SC6.C6_ITEM,
+                    COALESCE(SB1.B1_DESC, SC6.C6_PRODUTO) AS B1_DESC,
+                    COALESCE(SE4.E4_DESCRI, SC5.C5_CONDPAG) AS E4_DESCRI,
+                    SC5.C5_LIBEROK,
+                    SC5.C5_NOTA,
+                    SC6.C6_QTDVEN,
+                    SC6.C6_PRCVEN,
+                    SC6.C6_VALOR
+                FROM __SC5__ SC5
+                INNER JOIN __SC6__ SC6
+                    ON SC6.D_E_L_E_T_ = ' '
+                    AND SC6.C6_FILIAL = SC5.C5_FILIAL
+                    AND SC6.C6_NUM = SC5.C5_NUM
+                LEFT JOIN __SA1__ SA1
+                    ON SA1.D_E_L_E_T_ = ' '
+                    AND SA1.A1_FILIAL = '__FILSA1__'
+                    AND SA1.A1_COD = SC5.C5_CLIENTE
+                    AND SA1.A1_LOJA = SC5.C5_LOJACLI
+                LEFT JOIN __SB1__ SB1
+                    ON SB1.D_E_L_E_T_ = ' '
+                    AND SB1.B1_FILIAL = '__FILSB1__'
+                    AND SB1.B1_COD = SC6.C6_PRODUTO
+                LEFT JOIN __SE4__ SE4
+                    ON SE4.D_E_L_E_T_ = ' '
+                    AND SE4.E4_FILIAL = '__FILSE4__'
+                    AND SE4.E4_CODIGO = SC5.C5_CONDPAG
+                WHERE SC5.D_E_L_E_T_ = ' '
+                  AND SC5.C5_FILIAL = '__FILSC5__'
+                ORDER BY A1_NOME, SC5.C5_NUM DESC, SC6.C6_ITEM
+            endContent
+
+            cSQL := WebExHelper():StrReplaceEx(cSQL,;
+                {"__SC5__",RetSQLName("SC5")},;
+                {"__SC6__",RetSQLName("SC6")},;
+                {"__SA1__",RetSQLName("SA1")},;
+                {"__SB1__",RetSQLName("SB1")},;
+                {"__SE4__",RetSQLName("SE4")},;
+                {"__FILSC5__",xFilial("SC5")},;
+                {"__FILSA1__",xFilial("SA1")},;
+                {"__FILSB1__",xFilial("SB1")},;
+                {"__FILSE4__",xFilial("SE4")})
+
+            nRet := TCSQLToArr(cSQL,@aRaw)
+            if (nRet < 0 .and. FindFunction("TCSQLError"))
+                oError := ErrorClass():New()
+                oError:Description := "TCSQLToArr error: " + TCSQLError()
+                WebExBrowseDispatcher():LogError(ProcName(0),oError)
+                FreeObj(@oError)
+            endif
+            if (nRet >= 0 .and. ValType(aRaw) == "A" .and. !Empty(aRaw))
+                lRealData := .T.
+                for nI := 1 to Min(Len(aRaw),600)
+                    cLibOk := AllTrim(cValToChar(aRaw[nI][6]))
+                    cNota  := AllTrim(cValToChar(aRaw[nI][7]))
+                    if (!Empty(cNota))
+                        cStatus := "Faturado"
+                    elseif (!Empty(cLibOk))
+                        cStatus := "Liberado"
+                    else
+                        cStatus := "Em Aberto"
+                    endif
+                    jRow := JSONObject():New()
+                    jRow["A1_NOME"]   := AllTrim(cValToChar(aRaw[nI][1]))
+                    jRow["C5_NUM"]    := AllTrim(cValToChar(aRaw[nI][2]))
+                    jRow["C6_ITEM"]   := AllTrim(cValToChar(aRaw[nI][3]))
+                    jRow["B1_DESC"]   := AllTrim(cValToChar(aRaw[nI][4]))
+                    jRow["E4_DESCRI"] := AllTrim(cValToChar(aRaw[nI][5]))
+                    jRow["STATUS"]    := cStatus
+                    jRow["C6_QTDVEN"] := Val(cValToChar(aRaw[nI][8]))
+                    jRow["C6_PRCVEN"] := Val(cValToChar(aRaw[nI][9]))
+                    jRow["C6_VALOR"]  := Val(cValToChar(aRaw[nI][10]))
+                    aAdd(aRows,jRow)
+                next nI
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            FreeObj(@oError)
+        endtry
+        FWFreeArray(@aRaw)
+    endif
+
+    if (Empty(aRows))
+        Ex073Demo(@aRows,"Cliente Alpha Ltda","WMS218","01","Servidor Blade Enterprise","30 Dias","Faturado",2,2500.00,5000.00)
+        Ex073Demo(@aRows,"Cliente Alpha Ltda","WMS218","02","Switch Gerenciavel 48P","30 Dias","Faturado",1,1800.00,1800.00)
+        Ex073Demo(@aRows,"Cliente Alpha Ltda","WMS214","01","Licenca FWWebEx Corporativa","A Vista","Em Aberto",3,100.00,300.00)
+        Ex073Demo(@aRows,"Distribuidora Beta S/A","WMS207","01","Notebook Workstation Pro","30/60 Dias","Liberado",10,8500.00,85000.00)
+        Ex073Demo(@aRows,"Distribuidora Beta S/A","WMS207","02","Monitor Ultrawide 34","30/60 Dias","Liberado",10,2400.00,24000.00)
+        Ex073Demo(@aRows,"Industria Gama Ltda","WMS204","01","Storage NVMe 16TB","30/60/90","Faturado",4,15000.00,60000.00)
+    endif
+return(aRows)
+
+static procedure Ex073Demo(aRows,cCli,cPed,cItem,cProd,cCond,cStat,nQtd,nPrc,nVal)
+    local jRow := JSONObject():New() as json
+    jRow["A1_NOME"]   := cCli
+    jRow["C5_NUM"]    := cPed
+    jRow["C6_ITEM"]   := cItem
+    jRow["B1_DESC"]   := cProd
+    jRow["E4_DESCRI"] := cCond
+    jRow["STATUS"]    := cStat
+    jRow["C6_QTDVEN"] := nQtd
+    jRow["C6_PRCVEN"] := nPrc
+    jRow["C6_VALOR"]  := nVal
+    aAdd(aRows,jRow)
+return
+
+static function Ex073Act(jReq,oSelf)
+    local cHtml  := "" as character
+    local cItem  := "" as character
+    local cPed   := "" as character
+    local cProd  := "" as character
+    local cScope := "" as character
+    local jRes   := JSONObject():New() as json
+    local jRow   as json
+
+    if (ValType(oSelf) == "O")
+        jRes["gridId"] := oSelf:GetFixedID()
+    endif
+    if (ValType(jReq) == "J" .and. jReq:HasProperty("scope"))
+        cScope := Lower(AllTrim(cValToChar(jReq["scope"])))
+    endif
+
+    if (cScope == "group")
+        beginContent var cHtml
+            <div class="row g-2">
+                <div class="col-md-6"><strong>Grupo:</strong> __GLABEL__</div>
+                <div class="col-md-6"><strong>Itens no Grupo:</strong> __GCOUNT__</div>
+            </div>
+        endContent
+        cHtml := WebExHelper():StrReplaceEx(cHtml,;
+            {"__GLABEL__",AllTrim(cValToChar(jReq["groupLabel"]))},;
+            {"__GCOUNT__",AllTrim(cValToChar(jReq["groupCount"]))})
+        jRes["ok"]          := .T.
+        jRes["message"]     := "Grupo " + AllTrim(cValToChar(jReq["groupLabel"])) + " inspecionado (" + AllTrim(cValToChar(jReq["groupCount"])) + " itens)."
+        jRes["detailTitle"] := "Resumo do Grupo - Pedidos"
+        jRes["detailHtml"]  := cHtml
+        return(jRes)
+    elseif (cScope == "bulk")
+        jRes["ok"]      := .T.
+        jRes["message"] := "Processamento em lote executado para " + AllTrim(cValToChar(jReq["selectedCount"])) + " item(ns) de pedido."
+        return(jRes)
+    endif
+
+    jRow  := if(ValType(jReq) == "J" .and. jReq:HasProperty("row") .and. ValType(jReq["row"]) == "J",jReq["row"],JSONObject():New())
+    cPed  := AllTrim(cValToChar(jRow["C5_NUM"]))
+    cItem := AllTrim(cValToChar(jRow["C6_ITEM"]))
+    cProd := AllTrim(cValToChar(jRow["B1_DESC"]))
+
+    beginContent var cHtml
+        <div class="row g-2">
+            <div class="col-md-6"><strong>Cliente:</strong> __CLIENTE__</div>
+            <div class="col-md-3"><strong>Pedido:</strong> __PEDIDO__</div>
+            <div class="col-md-3"><strong>Item:</strong> __ITEM__</div>
+            <div class="col-md-6"><strong>Produto:</strong> __PRODUTO__</div>
+            <div class="col-md-3"><strong>Cond. Pagto:</strong> __CONDPAG__</div>
+            <div class="col-md-3"><strong>Status:</strong> __STATUS__</div>
+        </div>
+    endContent
+    cHtml := WebExHelper():StrReplaceEx(cHtml,;
+        {"__CLIENTE__",AllTrim(cValToChar(jRow["A1_NOME"]))},;
+        {"__PEDIDO__",cPed},;
+        {"__ITEM__",cItem},;
+        {"__PRODUTO__",cProd},;
+        {"__CONDPAG__",AllTrim(cValToChar(jRow["E4_DESCRI"]))},;
+        {"__STATUS__",AllTrim(cValToChar(jRow["STATUS"]))})
+
+    jRes["ok"]          := .T.
+    jRes["message"]     := "Pedido " + cPed + " / Item " + cItem + " inspecionado."
+    jRes["detailTitle"] := "Inspe&ccedil;&atilde;o de Pedido (SC5 / SC6)"
+    jRes["detailHtml"]  := cHtml
+return(jRes)

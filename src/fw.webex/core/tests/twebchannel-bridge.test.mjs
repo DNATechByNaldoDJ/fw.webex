@@ -8,6 +8,14 @@ const pagePath = resolve(
     "src/fw.webex/core/component/fw.webex.page.tlpp"
 );
 const pageSource = await readFile(pagePath, "utf8");
+const pageJsSource = await readFile(
+    resolve("src/resource/js/fw.webex.page.js"),
+    "utf8"
+);
+const pageLoaderSource = await readFile(
+    resolve("src/resource/js/fw.webex.page.assets.loader.js"),
+    "utf8"
+);
 
 function sourceBetween(source, startMarker, endMarker) {
     const start = source.indexOf(startMarker);
@@ -18,7 +26,7 @@ function sourceBetween(source, startMarker, endMarker) {
 }
 
 const bridgeSource = sourceBetween(
-    pageSource,
+    pageJsSource,
     "FWWebEx.TWebChannel = (() => {",
     "* FWWebEx.ready"
 )
@@ -29,7 +37,7 @@ const bridgeSource = sourceBetween(
     .replace(/\s*\/\*+\s*$/u, "")
     .trim();
 const requestHandlerBlock = sourceBetween(
-    pageSource,
+    pageJsSource,
     "FWWebEx.RequestHandler = (() => {",
     "* FWWebEx.Ready.withDependencies"
 );
@@ -46,11 +54,11 @@ const pageConstructorSource = sourceBetween(
 const pageRenderSource = sourceBetween(
     pageSource,
     "method RenderHTML() class WebExPage",
-    "static function FWWebExScripts()"
+    "static function FWWebExScripts(oPageSelf as object)"
 );
 const scriptsPreludeSource = sourceBetween(
     pageSource,
-    "static function FWWebExScripts() as character",
+    "static function FWWebExScripts(oPageSelf as object) as character",
     "//FWWebEx Scripts"
 );
 
@@ -972,17 +980,13 @@ test("HTML montado pela pagina nao inclui totvstec.js nem fwprotheus.js", () => 
         htmlAssemblySource,
         /jObjectsContainer\s*\[\s*["']script-(?:totvstec|fwprotheus)/iu
     );
-    assert.match(pageConstructorSource, /cPageScript:=FWWebExScripts\(\)/u);
+    assert.match(pageConstructorSource, /cPageScript:=FWWebExScripts\(self\)/u);
 });
 
 test('ExternalAssets loader carrega scripts com async=false apos defer e dispara DOMContentLoaded tardio', async () => {
-    const pageSrc = pageSource;
     const marker = 'var assets = __jAssets__;';
-    const idx = pageSrc.indexOf(marker);
-    assert.ok(idx > 0, 'ExternalAssets loader deve existir em fw.webex.page.tlpp');
-    const startIdx = pageSrc.lastIndexOf('beginContent var cPageScript', idx) + 'beginContent var cPageScript'.length;
-    const endIdx = pageSrc.indexOf('endContent', idx);
-    let loaderCode = pageSrc.slice(startIdx, endIdx);
+    assert.ok(pageLoaderSource.includes(marker), 'ExternalAssets loader deve existir em src/resource/js/fw.webex.page.assets.loader.js');
+    let loaderCode = pageLoaderSource;
     const sampleAssets = {
         S1: { id: 'S1', type: 'style', local: './a.css', remote: './a.css' },
         J1: { id: 'J1', type: 'script', local: './b.js', remote: './b.js' },

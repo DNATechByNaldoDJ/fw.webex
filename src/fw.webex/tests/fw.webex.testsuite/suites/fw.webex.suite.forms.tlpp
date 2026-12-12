@@ -1,0 +1,114 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Suite Forms & Inputs (10 classes):
+  WebExForm, WebExField, WebExFieldGroup, WebExFieldSet, WebExInput,
+  WebExInputGroup, WebExCheckBox, WebExLabel, WebExLegend, WebExParamBox
+*/
+
+namespace FWWebEx.Testing
+
+using namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExSuiteForms
+    static method Register(oRunner as object) as object
+    static method TestForm(oAssert as object) as character
+    static method TestFields(oAssert as object) as character
+    static method TestFieldSet(oAssert as object) as character
+    static method TestInputs(oAssert as object) as character
+    static method TestParamBox(oAssert as object) as character
+endclass
+
+method Register(oRunner) class WebExSuiteForms
+    paramtype 1 var oRunner as object
+
+    oRunner:AddCase("Forms","WebExForm",{|oA| WebExSuiteForms():TestForm(oA) })
+    oRunner:AddCase("Forms","WebExFieldAndFieldGroup",{|oA| WebExSuiteForms():TestFields(oA) })
+    oRunner:AddCase("Forms","WebExFieldSetAndLegend",{|oA| WebExSuiteForms():TestFieldSet(oA) })
+    oRunner:AddCase("Forms","WebExInputGroupCheckBoxLabel",{|oA| WebExSuiteForms():TestInputs(oA) })
+    oRunner:AddCase("Forms","WebExParamBox",{|oA| WebExSuiteForms():TestParamBox(oA) })
+return(oRunner)
+
+method TestForm(oAssert) class WebExSuiteForms
+    local cHtml := "" as character
+    local oObj  := WebExForm():New("Formulario CLI",.F.) as object
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExForm")
+    oAssert:AssertContains(cHtml,"<form","WebExForm")
+    oAssert:AssertTagBalanced(cHtml,"form","WebExForm")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestFields(oAssert) class WebExSuiteForms
+    local cHtml := "" as character
+    local oWrap := WebExDiv():New() as object
+    local oFld  := WebExField():New("Nome","cNome","text","Digite o nome","Nome completo") as object
+    local oGrp  := WebExFieldGroup():New("Email","cEmail","email","email@empresa.com","Email corporativo",6) as object
+    oWrap:AddChild(oFld)
+    oWrap:AddChild(oGrp)
+    cHtml := oWrap:RenderHTML()
+    oAssert:AssertContains(cHtml,"cNome","WebExField")
+    oAssert:AssertContains(cHtml,"cEmail","WebExFieldGroup")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExFieldAndFieldGroup")
+    oAssert:AssertUniqueIDs(cHtml,"WebExFieldAndFieldGroup")
+    oWrap:Clean()
+    FreeObj(@oWrap)
+return(cHtml)
+
+method TestFieldSet(oAssert) class WebExSuiteForms
+    local cHtml := "" as character
+    local oFS   := WebExFieldSet():New("Dados Cadastrais") as object
+    local oLeg  := WebExLegend():New("Secao Extra") as object
+    oFS:AddChild(oLeg)
+    cHtml := oFS:RenderHTML()
+    oAssert:AssertContains(cHtml,"<fieldset","WebExFieldSet")
+    oAssert:AssertContains(cHtml,"Dados Cadastrais","WebExFieldSet")
+    oAssert:AssertContains(cHtml,"Secao Extra","WebExLegend")
+    oAssert:AssertTagBalanced(cHtml,"fieldset","WebExFieldSet")
+    oAssert:AssertTagBalanced(cHtml,"legend","WebExLegend")
+    oFS:Clean()
+    FreeObj(@oFS)
+return(cHtml)
+
+method TestInputs(oAssert) class WebExSuiteForms
+    local cHtml := "" as character
+    local oIG   := WebExInputGroup():New() as object
+    local oInp  := WebExInput():New("cCodigo","text","Codigo","Informe o codigo") as object
+    local oLbl  := WebExLabel():New("cCodigo","Codigo:") as object
+    local oChk  := WebExCheckBox():New("Ativo","lAtivo","Registro ativo","S") as object
+    oIG:AddChild(oLbl)
+    oIG:AddChild(oInp)
+    oIG:AddChild(oChk)
+    cHtml := oIG:RenderHTML()
+    oAssert:AssertContains(cHtml,"input-group","WebExInputGroup")
+    oAssert:AssertContains(cHtml,"cCodigo","WebExInput")
+    oAssert:AssertContains(cHtml,"<label","WebExLabel")
+    oAssert:AssertContains(cHtml,"lAtivo","WebExCheckBox")
+    oAssert:AssertTagBalanced(cHtml,"label","WebExLabel")
+    oIG:Clean()
+    FreeObj(@oIG)
+return(cHtml)
+
+method TestParamBox(oAssert) class WebExSuiteForms
+    local cHtml := "" as character
+    local oPB   := WebExParamBox():New("Parametros CLI","inline") as object
+    oPB:SetFixedID("pb_cli_01")
+    oPB:Activate()
+    cHtml := oPB:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExParamBox")
+    oAssert:AssertHasAttr(cHtml,"id","pb_cli_01","WebExParamBox")
+    oAssert:AssertContains(cHtml,"Parametros CLI","WebExParamBox")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExParamBox")
+    oAssert:AssertUniqueIDs(cHtml,"WebExParamBox")
+    oPB:Clean()
+    FreeObj(@oPB)
+return(cHtml)

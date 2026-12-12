@@ -51,6 +51,7 @@ static procedure FWWebExExample059Run()
     oApproval:SetCurrentLevel("02")
 
     oBrowse := WebExBrowse():New("Historico de Decisoes da Alcada (SCR)")
+    oBrowse:SetStateId("example_059_approval_history_scr")
     oBrowse:SetFixedID("brw_059_alcadas")
     oBrowse:SetDataArray()
     oBrowse:SetServerSide(.T.)

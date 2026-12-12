@@ -1,0 +1,473 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 072 - WebExGroupGrid: Folha de Pagamento / Ficha Financeira (SRA, SRD, SRV, CTT, SRJ)
+  - Selecao de periodo inicial e final (YYYYMM) via ParamBox (padrao Exemplo 064),
+    com deteccao automatica do ultimo periodo disponivel na SRD.
+  - Carrega dados REAIS das tabelas Protheus (SRD, SRA, SRV, CTT e SRJ) via TCSQLToArr().
+  - Agrupamento multinivel dinamico com drag-and-drop, presets de reagrupamento,
+    subtotais automaticos, integracao WebExReport (.xlsx/.pdf/.csv/.md/Impressao)
+    e acoes contextuais via FWWebEx.TWebChannel.
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_072()
+    local bExecute := {|| Ex072Run() } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 072 - WebExGroupGrid (Folha: SRA / SRD / SRV / CTT / SRJ)",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure Ex072Run()
+    local aRows      as array
+    local bPrevious  as codeblock
+    local cEnd       := "" as character
+    local cFile      := "" as character
+    local cHTML      := "" as character
+    local cOrigFil   := if(Type("cFilAnt") == "C",AllTrim(cFilAnt),"") as character
+    local cScopeDesc := "" as character
+    local cStart     := "" as character
+    local cSub       as character
+    local cTitle     := "FWWebEx :: Example 072 - WebExGroupGrid (SRA / SRD / SRV / CTT / SRJ)" as character
+    local jBadges    := JSONObject():New() as json
+    local lRealData  := .F. as logical
+    local oChannel   as object
+    local oError     as object
+    local oGrid      as object
+    local oPage      as object
+
+    if (!Ex072Ask(@cStart,@cEnd))
+        FreeObj(@jBadges)
+        return
+    endif
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (!oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        FreeObj(@jBadges)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        FWMsgRun(nil,{|| aRows := Ex072Load(cStart,cEnd,@lRealData,@cScopeDesc) },"GroupGrid Folha (072)","Carregando dados reais (SRA/SRD/SRV/CTT/SRJ) de " + cStart + " a " + cEnd + "...")
+
+        cSub := if(lRealData,;
+            "Per&iacute;odo: " + Ex072FmtP(cStart) + " a " + Ex072FmtP(cEnd) + " &bull; Dados REAIS (" + cScopeDesc + ") &bull; " + AllTrim(Str(Len(aRows))) + " lan&ccedil;amentos",;
+            "Per&iacute;odo: " + Ex072FmtP(cStart) + " a " + Ex072FmtP(cEnd) + " &bull; Modo demonstra&ccedil;&atilde;o (SRD sem registros no per&iacute;odo) &bull; " + AllTrim(Str(Len(aRows))) + " lan&ccedil;amentos")
+
+        jBadges["Provento"] := "text-bg-success"
+        jBadges["Desconto"] := "text-bg-danger"
+        jBadges["Base"]     := "text-bg-info"
+
+        oGrid := WebExGroupGrid():New("Ficha Financeira Anal&iacute;tica (SRA / SRD / SRV / CTT / SRJ)",cSub)
+    oGrid:SetStateId("example_072_payroll_financial")
+        oGrid:SetFixedID("gg_folha_072")
+        oGrid:AddColumn("RA_NOME","Funcion&aacute;rio","C","left")
+        oGrid:AddColumn("RD_FILIAL","Filial","C","center")
+        oGrid:AddColumn("RA_MAT","Matr&iacute;cula","C","center")
+        oGrid:AddColumn("RD_PERIODO","Compet&ecirc;ncia","C","center")
+        oGrid:AddColumn("RV_DESC","Verba","C","left")
+        oGrid:AddColumn("RV_TIPODESC","Tipo","C","center","","",jBadges)
+        oGrid:AddColumn("PROVENTO","Proventos","N","right","R$","SUM")
+        oGrid:AddColumn("DESCONTO","Descontos","N","right","R$","SUM")
+        oGrid:AddColumn("BASE","Bases","N","right","R$","SUM")
+        oGrid:AddColumn("LIQUIDO","L&iacute;quido","N","right","R$","SUM")
+
+        oGrid:AddGroupLevel("CTT_DESC01","Centro de Custo")
+        oGrid:AddGroupLevel("RJ_DESC","Fun&ccedil;&atilde;o")
+        oGrid:AddGroupLevel("RA_NOME","Funcion&aacute;rio")
+
+        oGrid:AddGroupOption("RD_FILIAL","Filial")
+        oGrid:AddGroupOption("RD_PERIODO","Compet&ecirc;ncia")
+        oGrid:AddGroupOption("RV_TIPODESC","Tipo de Verba")
+        oGrid:AddGroupOption("RV_DESC","Verba")
+
+        oGrid:AddGroupPreset("Centro de Custo > Fun&ccedil;&atilde;o > Funcion&aacute;rio",{"CTT_DESC01","RJ_DESC","RA_NOME"})
+        oGrid:AddGroupPreset("Compet&ecirc;ncia > Centro de Custo > Verba",{"RD_PERIODO","CTT_DESC01","RV_DESC"})
+        oGrid:AddGroupPreset("Filial > Centro de Custo > Funcion&aacute;rio",{"RD_FILIAL","CTT_DESC01","RA_NOME"})
+        oGrid:AddGroupPreset("Tipo de Verba > Verba > Funcion&aacute;rio",{"RV_TIPODESC","RV_DESC","RA_NOME"})
+
+        oGrid:AddRowAction("AUDITAR","Auditar","outline-info")
+        oGrid:AddGroupAction("AUDITAR_GRP","Auditar Grupo","outline-secondary")
+        oGrid:EnableSelection(.T.)
+        oGrid:AddBulkAction("CONFERIR_LOTE","Conferir Selecionados","primary")
+        oGrid:SetExpandedDepth(1)
+        oGrid:SetData(aRows)
+        oGrid:SetOnAction({|jReq,oSelf| Ex072Act(jReq,oSelf) })
+        oGrid:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oGrid)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Example 072: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    endtry
+
+    oChannel:bJSToAdvPL := bPrevious
+    if (!Empty(AllTrim(cOrigFil)))
+        WebExBranchHelper():ChangeFilAnt(cOrigFil,.F.)
+    endif
+    if (ValType(oGrid) == "O")
+        oGrid:Clean()
+        FreeObj(@oGrid)
+    endif
+    if (ValType(oPage) == "O")
+        oPage:Clean()
+        FreeObj(@oPage)
+    endif
+    FWFreeArray(@aRows)
+return
+
+static function Ex072FmtP(cPeriod as character) as character
+    local cP := AllTrim(cPeriod) as character
+    if (Len(cP) == 6)
+        return(Right(cP,2) + "/" + Left(cP,4))
+    endif
+return(cP)
+
+static function Ex072Last() as character
+    local aMax    := Array(0) as array
+    local cPeriod := "" as character
+    local cSRD    := "" as character
+    local cSQL    := "" as character
+    local nRet    := -1 as numeric
+    local oError  as object
+
+    if (FindFunction("TCSQLToArr") .and. FindFunction("RetSQLName"))
+        try
+            cSRD := RetSQLName("SRD")
+            if (!Empty(cSRD))
+                cSQL := "SELECT MAX(RD_PERIODO) FROM " + cSRD + " WHERE D_E_L_E_T_ = ' ' AND RD_PERIODO <> ' '"
+                nRet := TCSQLToArr(cSQL,@aMax)
+                if (nRet >= 0 .and. ValType(aMax) == "A" .and. !Empty(aMax) .and. !Empty(aMax[1][1]))
+                    cPeriod := Left(AllTrim(cValToChar(aMax[1][1])),6)
+                endif
+                if (Empty(cPeriod))
+                    aMax := Array(0)
+                    cSQL := "SELECT MAX(RD_DATARQ) FROM " + cSRD + " WHERE D_E_L_E_T_ = ' ' AND RD_DATARQ <> ' '"
+                    nRet := TCSQLToArr(cSQL,@aMax)
+                    if (nRet >= 0 .and. ValType(aMax) == "A" .and. !Empty(aMax) .and. !Empty(aMax[1][1]))
+                        cPeriod := Left(AllTrim(cValToChar(aMax[1][1])),6)
+                    endif
+                endif
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            FreeObj(@oError)
+        endtry
+    endif
+    FWFreeArray(@aMax)
+    if (Len(cPeriod) != 6)
+        cPeriod := Left(DToS(Date()),6)
+    endif
+return(cPeriod)
+
+static function Ex072Ask(cStart as character,cEnd as character) as logical
+    local aParam   := Array(0) as array
+    local aRet     := Array(2) as array
+    local cLatest  := Ex072Last() as character
+    local lConfirm := .F. as logical
+
+    cStart := Left(cLatest,4) + "01"
+    cEnd   := cLatest
+    if (FindFunction("ParamBox"))
+        aAdd(aParam,{1,"Periodo Inicial (YYYYMM)",cStart,"@R 999999","","","",60,.T.})
+        aAdd(aParam,{1,"Periodo Final (YYYYMM)",  cEnd,  "@R 999999","","","",60,.T.})
+        lConfirm := ParamBox(aParam,"Ficha Financeira (072 - SRA/SRD/SRV/CTT/SRJ)",@aRet)
+        if (lConfirm)
+            cStart := Left(AllTrim(cValToChar(aRet[1])),6)
+            cEnd   := Left(AllTrim(cValToChar(aRet[2])),6)
+            if (Empty(cStart))
+                cStart := Left(cLatest,4) + "01"
+            endif
+            if (Empty(cEnd))
+                cEnd := cLatest
+            endif
+            if (cStart > cEnd)
+                cLatest := cStart
+                cStart  := cEnd
+                cEnd    := cLatest
+            endif
+        endif
+    else
+        lConfirm := .T.
+    endif
+    FWFreeArray(@aParam)
+    FWFreeArray(@aRet)
+return(lConfirm)
+
+static function Ex072Qry(cStart as character,cEnd as character,lByBranch as logical) as array
+    local aRaw      := Array(0) as array
+    local aRows     := Array(0) as array
+    local cFilCond  := "" as character
+    local cPeriod   := "" as character
+    local cSQL      := "" as character
+    local cTipoCod  := "" as character
+    local cTipoDesc := "" as character
+    local jRow      as json
+    local nBase     := 0 as numeric
+    local nDesc     := 0 as numeric
+    local nI        := 0 as numeric
+    local nProv     := 0 as numeric
+    local nRet      := -1 as numeric
+    local nVal      := 0 as numeric
+    local oError    as object
+
+    if (lByBranch)
+        cFilCond := "AND SRD.RD_FILIAL = '" + xFilial("SRD") + "'"
+    else
+        cFilCond := ""
+    endif
+
+    beginContent var cSQL
+        SELECT
+            SRD.RD_FILIAL,
+            COALESCE(CTT.CTT_DESC01, SRA.RA_CC, 'Sem Centro de Custo') AS CTT_DESC01,
+            COALESCE(SRJ.RJ_DESC, SRA.RA_CODFUNC, 'Sem Funcao') AS RJ_DESC,
+            SRA.RA_MAT,
+            SRA.RA_NOME,
+            CASE WHEN SRD.RD_PERIODO <> ' ' THEN SRD.RD_PERIODO ELSE SRD.RD_DATARQ END AS RD_PER,
+            SRD.RD_PD,
+            COALESCE(SRV.RV_DESC, SRD.RD_PD) AS RV_DESC,
+            COALESCE(SRV.RV_TIPOCOD, '1') AS RV_TIPOCOD,
+            SRD.RD_VALOR
+        FROM __SRD__ SRD
+        INNER JOIN __SRA__ SRA
+            ON SRA.D_E_L_E_T_ = ' '
+            AND SRA.RA_FILIAL = SRD.RD_FILIAL
+            AND SRA.RA_MAT = SRD.RD_MAT
+        LEFT JOIN __SRV__ SRV
+            ON SRV.D_E_L_E_T_ = ' '
+            AND SRV.RV_FILIAL = '__FILSRV__'
+            AND SRV.RV_COD = SRD.RD_PD
+        LEFT JOIN __CTT__ CTT
+            ON CTT.D_E_L_E_T_ = ' '
+            AND CTT.CTT_FILIAL = '__FILCTT__'
+            AND CTT.CTT_CUSTO = SRA.RA_CC
+        LEFT JOIN __SRJ__ SRJ
+            ON SRJ.D_E_L_E_T_ = ' '
+            AND SRJ.RJ_FILIAL = '__FILSRJ__'
+            AND SRJ.RJ_FUNCAO = SRA.RA_CODFUNC
+        WHERE SRD.D_E_L_E_T_ = ' '
+          __FILCOND__
+          AND (
+                (SRD.RD_PERIODO >= '__START__' AND SRD.RD_PERIODO <= '__END__')
+                OR (SRD.RD_DATARQ >= '__START__' AND SRD.RD_DATARQ <= '__END__')
+              )
+        ORDER BY SRD.RD_FILIAL, CTT_DESC01, RJ_DESC, SRA.RA_NOME, RD_PER, SRD.RD_PD
+    endContent
+
+    cSQL := WebExHelper():StrReplaceEx(cSQL,;
+        {"__SRD__",RetSQLName("SRD")},;
+        {"__SRA__",RetSQLName("SRA")},;
+        {"__SRV__",RetSQLName("SRV")},;
+        {"__CTT__",RetSQLName("CTT")},;
+        {"__SRJ__",RetSQLName("SRJ")},;
+        {"__FILCOND__",cFilCond},;
+        {"__FILSRV__",xFilial("SRV")},;
+        {"__FILCTT__",xFilial("CTT")},;
+        {"__FILSRJ__",xFilial("SRJ")},;
+        {"__START__",cStart},;
+        {"__END__",cEnd})
+
+    nRet := TCSQLToArr(cSQL,@aRaw)
+    if (nRet >= 0 .and. ValType(aRaw) == "A" .and. !Empty(aRaw))
+        for nI := 1 to Min(Len(aRaw),1000)
+            cPeriod  := Ex072FmtP(AllTrim(cValToChar(aRaw[nI][6])))
+            cTipoCod := AllTrim(cValToChar(aRaw[nI][9]))
+            nVal     := Val(cValToChar(aRaw[nI][10]))
+            nProv    := 0
+            nDesc    := 0
+            nBase    := 0
+            do case
+            case (cTipoCod == "1")
+                cTipoDesc := "Provento"
+                nProv     := nVal
+            case (cTipoCod == "2")
+                cTipoDesc := "Desconto"
+                nDesc     := nVal
+            otherwise
+                cTipoDesc := "Base"
+                nBase     := nVal
+            endcase
+            jRow := JSONObject():New()
+            jRow["RD_FILIAL"]   := AllTrim(cValToChar(aRaw[nI][1]))
+            jRow["CTT_DESC01"]  := AllTrim(cValToChar(aRaw[nI][2]))
+            jRow["RJ_DESC"]     := AllTrim(cValToChar(aRaw[nI][3]))
+            jRow["RA_MAT"]      := AllTrim(cValToChar(aRaw[nI][4]))
+            jRow["RA_NOME"]     := AllTrim(cValToChar(aRaw[nI][5]))
+            jRow["RD_PERIODO"]  := cPeriod
+            jRow["RD_PD"]       := AllTrim(cValToChar(aRaw[nI][7]))
+            jRow["RV_DESC"]     := AllTrim(cValToChar(aRaw[nI][8]))
+            jRow["RV_TIPODESC"] := cTipoDesc
+            jRow["PROVENTO"]    := nProv
+            jRow["DESCONTO"]    := nDesc
+            jRow["BASE"]        := nBase
+            jRow["LIQUIDO"]     := nProv - nDesc
+            aAdd(aRows,jRow)
+        next nI
+    elseif (nRet < 0)
+        oError := ErrorClass():New()
+        oError:Description := "TCSQLToArr error (" + AllTrim(Str(nRet)) + "): " + TCSQLError()
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        FreeObj(@oError)
+    endif
+    FWFreeArray(@aRaw)
+return(aRows)
+
+static function Ex072Load(cStart as character,cEnd as character,lRealData as logical,cScopeDesc as character) as array
+    local aRows  := Array(0) as array
+    local oError as object
+
+    lRealData  := .F.
+    cScopeDesc := "Filial atual"
+    if (FindFunction("TCSQLToArr") .and. FindFunction("RetSQLName") .and. FindFunction("xFilial"))
+        try
+            aRows := Ex072Qry(cStart,cEnd,.T.)
+            if (!Empty(aRows))
+                lRealData  := .T.
+                cScopeDesc := "SRD + SRA + SRV + CTT + SRJ - Filial " + AllTrim(xFilial("SRD"))
+            else
+                aRows := Ex072Qry(cStart,cEnd,.F.)
+                if (!Empty(aRows))
+                    lRealData  := .T.
+                    cScopeDesc := "SRD + SRA + SRV + CTT + SRJ - Todas as filiais"
+                endif
+            endif
+        catch oError
+            WebExBrowseDispatcher():LogError(ProcName(0),oError)
+            FreeObj(@oError)
+        endtry
+    endif
+
+    if (Empty(aRows))
+        aRows := Ex072Demo(cEnd)
+    endif
+return(aRows)
+
+static function Ex072Demo(cPeriod as character) as array
+    local aRows    := Array(0) as array
+    local cFilCode := if(Type("cFilAnt") == "C",AllTrim(cFilAnt),"01") as character
+    local cPerFmt  := Ex072FmtP(cPeriod) as character
+
+    aAdd(aRows,Ex072MkRow(cFilCode,"Engenharia de Software","Arquiteto TL++","000101","Marinaldo de Jesus",cPerFmt,"Salario Base","Provento",14500.00,0,0))
+    aAdd(aRows,Ex072MkRow(cFilCode,"Engenharia de Software","Arquiteto TL++","000101","Marinaldo de Jesus",cPerFmt,"INSS Folha","Desconto",0,908.85,0))
+    aAdd(aRows,Ex072MkRow(cFilCode,"Engenharia de Software","Arquiteto TL++","000101","Marinaldo de Jesus",cPerFmt,"IRRF Folha","Desconto",0,2853.23,0))
+    aAdd(aRows,Ex072MkRow(cFilCode,"Engenharia de Software","Arquiteto TL++","000101","Marinaldo de Jesus",cPerFmt,"Base FGTS","Base",0,0,14500.00))
+    aAdd(aRows,Ex072MkRow(cFilCode,"Engenharia de Software","Analista Protheus","000102","Carla Nogueira",cPerFmt,"Salario Base","Provento",9800.00,0,0))
+    aAdd(aRows,Ex072MkRow(cFilCode,"Engenharia de Software","Analista Protheus","000102","Carla Nogueira",cPerFmt,"Horas Extras 50%","Provento",1240.00,0,0))
+    aAdd(aRows,Ex072MkRow(cFilCode,"Engenharia de Software","Analista Protheus","000102","Carla Nogueira",cPerFmt,"INSS Folha","Desconto",0,951.63,0))
+    aAdd(aRows,Ex072MkRow(cFilCode,"Controladoria e Fiscal","Analista Fiscal Sr","000201","Rafael Mendes",cPerFmt,"Salario Base","Provento",8600.00,0,0))
+    aAdd(aRows,Ex072MkRow(cFilCode,"Controladoria e Fiscal","Analista Fiscal Sr","000201","Rafael Mendes",cPerFmt,"INSS Folha","Desconto",0,908.85,0))
+    aAdd(aRows,Ex072MkRow(cFilCode,"Controladoria e Fiscal","Coordenador Contabil","000202","Fernanda Lima",cPerFmt,"Salario Base","Provento",12200.00,0,0))
+    aAdd(aRows,Ex072MkRow(cFilCode,"Controladoria e Fiscal","Coordenador Contabil","000202","Fernanda Lima",cPerFmt,"IRRF Folha","Desconto",0,2190.12,0))
+return(aRows)
+
+static function Ex072MkRow(cFilCode,cCCDesc,cFuncDesc,cMatric,cFuncNome,cPerFmt,cPDDesc,cTipoDesc,nProvento,nDesconto,nBaseVal)
+    local jRow := JSONObject():New() as json
+    jRow["RD_FILIAL"]   := cFilCode
+    jRow["CTT_DESC01"]  := cCCDesc
+    jRow["RJ_DESC"]     := cFuncDesc
+    jRow["RA_MAT"]      := cMatric
+    jRow["RA_NOME"]     := cFuncNome
+    jRow["RD_PERIODO"]  := cPerFmt
+    jRow["RV_DESC"]     := cPDDesc
+    jRow["RV_TIPODESC"] := cTipoDesc
+    jRow["PROVENTO"]    := nProvento
+    jRow["DESCONTO"]    := nDesconto
+    jRow["BASE"]        := nBaseVal
+    jRow["LIQUIDO"]     := nProvento - nDesconto
+return(jRow)
+
+static function Ex072Act(jReq,oSelf)
+    local cHtml  := "" as character
+    local cScope := "" as character
+    local jRes   := JSONObject():New() as json
+    local jRow   as json
+
+    if (ValType(oSelf) == "O")
+        jRes["gridId"] := oSelf:GetFixedID()
+    endif
+    if (ValType(jReq) == "J" .and. jReq:HasProperty("scope"))
+        cScope := Lower(AllTrim(cValToChar(jReq["scope"])))
+    endif
+
+    if (cScope == "group")
+        beginContent var cHtml
+            <div class="row g-2">
+                <div class="col-md-6"><strong>Grupo:</strong> __GLABEL__</div>
+                <div class="col-md-6"><strong>Lan&ccedil;amentos:</strong> __GCOUNT__</div>
+            </div>
+        endContent
+        cHtml := WebExHelper():StrReplaceEx(cHtml,;
+            {"__GLABEL__",AllTrim(cValToChar(jReq["groupLabel"]))},;
+            {"__GCOUNT__",AllTrim(cValToChar(jReq["groupCount"]))})
+        jRes["ok"]          := .T.
+        jRes["message"]     := "Grupo " + AllTrim(cValToChar(jReq["groupLabel"])) + " auditado (" + AllTrim(cValToChar(jReq["groupCount"])) + " itens)."
+        jRes["detailTitle"] := "Auditoria de Grupo - Folha"
+        jRes["detailHtml"]  := cHtml
+        return(jRes)
+    elseif (cScope == "bulk")
+        jRes["ok"]      := .T.
+        jRes["message"] := "Confer&ecirc;ncia em lote executada para " + AllTrim(cValToChar(jReq["selectedCount"])) + " lan&ccedil;amento(s)."
+        return(jRes)
+    endif
+
+    jRow := if(ValType(jReq) == "J" .and. jReq:HasProperty("row") .and. ValType(jReq["row"]) == "J",jReq["row"],JSONObject():New())
+
+    beginContent var cHtml
+        <div class="row g-2">
+            <div class="col-md-4"><strong>Filial:</strong> __FILIAL__</div>
+            <div class="col-md-4"><strong>Matr&iacute;cula:</strong> __MATRIC__</div>
+            <div class="col-md-4"><strong>Compet&ecirc;ncia:</strong> __PERIODO__</div>
+            <div class="col-md-6"><strong>Funcion&aacute;rio:</strong> __NOME__</div>
+            <div class="col-md-6"><strong>Centro de Custo:</strong> __CCDESC__</div>
+            <div class="col-md-6"><strong>Fun&ccedil;&atilde;o:</strong> __FUNCDESC__</div>
+            <div class="col-md-6"><strong>Verba:</strong> __PDDESC__ (__TIPODESC__)</div>
+        </div>
+    endContent
+    cHtml := WebExHelper():StrReplaceEx(cHtml,;
+        {"__FILIAL__",AllTrim(cValToChar(jRow["RD_FILIAL"]))},;
+        {"__MATRIC__",AllTrim(cValToChar(jRow["RA_MAT"]))},;
+        {"__PERIODO__",AllTrim(cValToChar(jRow["RD_PERIODO"]))},;
+        {"__NOME__",AllTrim(cValToChar(jRow["RA_NOME"]))},;
+        {"__CCDESC__",AllTrim(cValToChar(jRow["CTT_DESC01"]))},;
+        {"__FUNCDESC__",AllTrim(cValToChar(jRow["RJ_DESC"]))},;
+        {"__PDDESC__",AllTrim(cValToChar(jRow["RV_DESC"]))},;
+        {"__TIPODESC__",AllTrim(cValToChar(jRow["RV_TIPODESC"]))})
+
+    jRes["ok"]          := .T.
+    jRes["message"]     := "Lan&ccedil;amento auditado para " + AllTrim(cValToChar(jRow["RA_NOME"])) + "."
+    jRes["detailTitle"] := "Auditoria de Folha (SRD / SRA / SRV)"
+    jRes["detailHtml"]  := cHtml
+return(jRes)

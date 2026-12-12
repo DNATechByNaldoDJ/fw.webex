@@ -63,6 +63,21 @@ Released to Public Domain.
     #define FWWEBEX_ID_MAX_SIZE 10
 
     #define FWWEBEX_WEB_TMP_PATH "\web\fwwebex\tmp\"
+    #IFNDEF FWWEBEX_ROOT_PATH
+        #define FWWEBEX_ROOT_PATH "\fwwebex\"
+    #ENDIF
+    #IFNDEF FWWEBEX_STATE_PATH
+        #define FWWEBEX_STATE_PATH "\fwwebex\state\"
+    #ENDIF
+    #IFNDEF FWWEBEX_IMPORTS_PATH
+        #define FWWEBEX_IMPORTS_PATH "\fwwebex\imports\"
+    #ENDIF
+    #IFNDEF FWWEBEX_TESTSUITE_PATH
+        #define FWWEBEX_TESTSUITE_PATH "\fwwebex\testsuite\"
+    #ENDIF
+    #IFNDEF FWWEBEX_TESTSUITE_TMP_PATH
+        #define FWWEBEX_TESTSUITE_TMP_PATH "\fwwebex\testsuite\tmp\"
+    #ENDIF
     #define FWWEBEX_WEB_NULL_CONTENT "__NULL__"
     #define FWWEBEX_EXTERNAL_ASSETS_IS_ENABLED .T.
 
@@ -75,6 +90,16 @@ Released to Public Domain.
         #IFNDEF SLASH
             #define SLASH FORWARD_SLASH
         #ENDIF
+    #ENDIF
+
+    #IFNDEF FWWEBEX_VERSION
+        #define FWWEBEX_VERSION "2026.12.11-fase20.8"
+    #ENDIF
+    #IFNDEF FWWEBEX_TESTSUITE_VERSION
+        #define FWWEBEX_TESTSUITE_VERSION "1.7.3"
+    #ENDIF
+    #IFNDEF FWWEBEX_GIT_VERSION
+        #define FWWEBEX_GIT_VERSION "fw.webex.2026.12.11-20.8.1.7.3"
     #ENDIF
 
 #ENDIF

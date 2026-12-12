@@ -81,21 +81,30 @@ No TOTVS Protheus com **FWWebEx**, essa diversidade de UI deixa de ser um proble
 
   * Encadeamento estilo `WITH OBJECT ... END` (`fw.webex.object.context.th`) e DSL `WITH WEBEXOBJECT ... END WEBEXOBJECT`.
 
-* **Camada TOTVS Features (`src/fw.webex/contrib/fw.webex.totvs.features/` + componentes core, Fases 1 a 12):**
+* **Camada TOTVS Features & Enterprise (`src/fw.webex/contrib/fw.webex.totvs.features/` + componentes core, Fases 1 a 19.5):**
 
-  * **Grids & Browses:** `WebExBrowse`, `WebExFormBrowse`, `WebExMBrowse`, `WebExMarkBrowse`, `WebExBrowseRelation`, `WebExLayer`, `WebExBrowseFilter`, `WebExBrowseSeek`, `WebExBrowseLegend`, menu dropdown `Acoes` fixado à direita e proteção automática contra overflow numérico (`***`).
+  * **Grids, Browses & Árvore de Filiais:** `WebExBrowse`, `WebExFormBrowse` (com `SetBranchTree` via `SM0`/`PswRet` + `WebExBranchHelper` e toggle *Ocultar Filiais*), `WebExMBrowse`, `WebExMarkBrowse`, `WebExBrowseRelation`, `WebExLayer`, `WebExBrowseFilter`, `WebExBrowseSeek`, `WebExBrowseLegend` (Quick Filter por legenda), menu de preferências da grade (engrenagem), precisão PT-BR em edição inline, menu dropdown `Acoes` fixado à direita e proteção automática contra overflow numérico (`***`).
 
-  * **Formulários, Consultas & MVC:** `WebExFormView`, `WebExFormViewStruct`, `WebExMVCAdapter` (ponte nativa com `MPFormModel` / `FWLoadModel` / `FWFormGridModel`, `MODEL_OPERATION_*` via `fwmvcdef.ch`, `bValid`/`AddTrigger`, 25/25 Clipper 5.3 Picture Codes + SX3 real, grade editável inline com F3 e edição de linha em formulário, botão minimizar padrão, destaque de `errorField` e Controller declarativo `fieldStates`), `WebExLookup` (F3 / `ConPad1`), `WebExParamBox` (`SX1` / `F12`) e `WebExWizard`.
+  * **Formulários, Dicionário SX3, MVC & ExecAuto:** `WebExFormView`, `WebExFormViewStruct`, `WebExDictHelper` (`X3_CONTEXT`, `X3_VISUAL`, `X3_RELACAO`, `X3_INIBRW`, `X3_FOLDER`/`SXA`, `X3_TRIGGER`/`SX7`, `X3_TAMANHO` e **F1 Ajuda/Validação** via `GetHlpSoluc`), `WebExMVCAdapter` (`MPFormModel` / `FWLoadModel` / `FWFormGridModel`, `MODEL_OPERATION_*`, 25/25 Clipper 5.3 Picture Codes + SX3 real, grade editável inline com F3 e barra de ações atracada no modal), `WebExExecAutoAdapter` (`MSExecAuto`, `FWVetByDic` preservando `LINPOS`/`AUTDELETA`, transação atômica e parser de `GetAutoGRLog()`), `WebExLookup` (F3 / `ConPad1` com `seekValue`), `WebExParamBox` (`SX1` / `F12`) e `WebExWizard`.
 
-  * **BI, Gráficos & Planejamento:** `WebExChart` (3 motores: Chart.js, ApexCharts e SVG 100% offline com clique interativo), `WebExCalendar`, `WebExGantt` e `WebExPivot`.
+  * **BI, Analytics & Relatórios 100% Offline:** `WebExGroupGrid` (DataGrid/Tree-Grid analítico multinível com subtotais `SUM`/`AVG`/`MIN`/`MAX`/`COUNT`, reagrupamento drag-and-drop, seleção em cascata e ações em lote), `WebExDashboard` (Dashboard Builder com widgets KPI, SVG, tabela e árvore hierárquica, Cross-Filtering e Carrossel Executivo), `WebExReport` (`TReport` Web com exportação nativa OOXML `.xlsx`, Markdown `.md`, CSV BOM, **PDF vetorial via jsPDF** e Carrossel Executivo), `WebExChart` (Chart.js, ApexCharts e SVG 100% offline), `WebExCalendar`, `WebExGantt` e `WebExPivot`.
 
-  * **Workflow, Documentos & Produtividade:** `WebExTree` (`DBTree`), `WebExKanban`, `WebExTimeline`, `WebExUpload` (Base64 chunked via `TWebChannel`), `WebExReport` (`TReport` Web + PDF Blob + `@media print` A4 + CSV BOM), `WebExApproval` (`SCR`), `WebExSignature` (canvas PNG), `WebExCommandPalette` (`Ctrl+K`), `WebExRichEditor` e `WebExNotificationCenter`.
+  * **Importação, Conciliação & Conversão Universal de Arquivos (Fases 19 e 19.5):**
+    * `WebExImportWizard` & `WebExReconciler` (Exemplos `076` SB1/MATA010, `077` SC5/SC6/SC7 e `078` GPE RGB): importador complementar ao MILE para `.xlsx`, `.csv`/`.tsv`, `.txt` (delimitado `|` / `;` / `TAB` / `,` / SPED e posicional), `.xml`, `.json`/`.jsonl`, `.dbf` e `.sqlite` nativo no Protheus (`SQLITE_SYS`), com mapeamento SX3, Conciliação Visual (**Diff Antes x Depois**), edição inline com revalidação automática, barra de progresso em lotes, `Dry-Run`, auditoria JSONL no servidor e **Nova Conciliação (Pós-Importação)**.
+    * `WebExDataStudio` (Exemplos `080` e `081`): leitura universal com Auto-Schema, alternância entre **Dados Reais** e **Homologação (Anonimizado)**, Auto-Dashboard interativo (`WebExDashboard` + `WebExReport` + Carrossel Executivo), exportação em lote `.zip`/`.sqlite` e **Gerador de Fonte TL++**.
+    * `WebExFileConverter` (Exemplo `079`): conversor universal 100% offline + SQLite nativo Protheus entre formatos tabulares (`.xlsx`, `.csv`, `.txt`, `.xml`, `.json`/`.jsonl`, `.dbf`, `.sqlite`) e documentos (`.md` ↔ `.html` ↔ `.txt` ↔ `.pdf` vetorial offline), além de conversão em lote com download em `.zip`.
+
+  * **Estado, Mensageria, Workflow & Produtividade:** `WebExStateStore` (persistência no Protheus via `TWebChannel` com Optimistic UI e fallback `localStorage`), `FWWebEx.Toast` e `FWWebEx.MessageCenter` (central de logs/mensagens com pill arrastável, drawer de `GetAutoGRLog()` e notificações OS opt-in), `WebExTree` (`DBTree`), `WebExKanban`, `WebExTimeline`, `WebExUpload` (Base64 chunked), `WebExApproval` (`SCR`), `WebExSignature` (canvas PNG), `WebExCommandPalette` (`Ctrl+K`), `WebExRichEditor` e `WebExNotificationCenter`.
+
+  * **Base 100% Externalizada em Resources RPO (Fase 17):** todo o JS/CSS cliente (`60 .js` e `28 .css`) vive em `src/resource/` e é carregado via `GetRequiredResources()` / `GetResourceContent()`, com zero dependência de Node.js para compilação no Protheus.
 
   * **Labels & PDF:** `WebExLabelDesigner`, `WebExLabelGeneratorPanel` e `WebExLabelPDFGenerator`.
 
   * **Integração externa de alta performance:** exemplo real com [hb.bridge](https://github.com/naldodj/hb.bridge) (Exemplo `064` — Turnover Real com KPIs, gráficos e drill-down em 3 níveis).
 
-* **Qualidade automatizada:** `node scripts/check-fwwebex.mjs` valida 100% ASCII 7-bit nos fontes `.tlpp`/`.th`, zero warnings `W0004`, uso correto do bridge `FWWebEx.TWebChannel`, sincronismo de eventos e **108 testes automatizados em Node.js**.
+* **Qualidade automatizada (`FWWebEx 2026.12.11-fase20.8` / TestSuite `v1.7.3`):**
+  * `node scripts/check-fwwebex.mjs`: valida `100%` ASCII 7-bit nos fontes `.tlpp`/`.th`, `0` warnings `W0003`/`W0004`, limite `<= 4096 bytes/linha`, uso correto do bridge `FWWebEx.TWebChannel` e **184/184 testes automatizados em Node.js**.
+  * **TestSuite Headless Protheus + Python (`src/fw.webex/tests/fw.webex.testsuite/`):** `73` casos CLI headless (`U_FWWebExHtmlTestCli`), `53` HTMLs validados (HTML5/DOM/JSON/Snapshots) e `0` avisos de acessibilidade (A11y).
 
 ## 💡 Exemplo de uso (1)
 
@@ -431,9 +440,11 @@ Exemplos:
 
 1. Clone o repositório (`git clone https://github.com/DNATechByNaldoDJ/fw.webex.git`)
 
-2. Compile no seu RPO Protheus (incluindo `include/` no path de includes)
+2. Compile no seu RPO Protheus (incluindo `include/` no path de includes e os resources de `src/resource/{js,css,img}/`).
 
-3. Execute o menu central `u_FWWeb000()` (ou `u_FWWebExExample_000()`) para explorar todos os exemplos (`001` a `066`)
+   > **Importante (VS Code / TOTVS Language Server):** se `totvsLanguageServer.folder.enableExtensionsFilter` estiver ativo, adicione `".JS"`, `".CSS"`, `".SVG"` e `".PNG"` em `totvsLanguageServer.folder.extensionsAllowed` no `settings.json` para que os assets de `src/resource/` sejam compilados no RPO. Veja detalhes em [`src/resource/README.md`](src/resource/README.md).
+
+3. Execute o menu central `u_FWWeb000()` (ou `u_FWWebExExample_000()`) para explorar todos os exemplos (`001` a `081`)
 
 ## 🤝 Quer contribuir?
 
@@ -472,7 +483,7 @@ Consulte o [guia de contribuição e publicação de versões](CONTRIBUTING.md) 
 
 🧪 Contribuindo com Novos Exemplos
 
-* Consulte o [Catálogo Completo de Exemplos (000 a 066)](https://www.google.com/search?q=src/fw.webex/tests/fw.webex.examples/README.md) e a documentação de [FWWebEx TOTVS Features (Fases 1 a 12)](https://www.google.com/search?q=src/fw.webex/contrib/fw.webex.totvs.features/README.md).
+* Consulte o [Catálogo Completo de Exemplos (000 a 081)](src/fw.webex/tests/fw.webex.examples/README.md), o [ROADMAP.md](ROADMAP.md) e a documentação de [FWWebEx TOTVS Features](src/fw.webex/contrib/fw.webex.totvs.features/README.md).
 
 * Crie uma nova procedure `Procedure U_FWWebExExample_XXX()` onde `XXX` é o próximo número disponível.
 

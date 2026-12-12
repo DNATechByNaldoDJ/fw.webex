@@ -1,0 +1,234 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExCustomDispatcher - Roteamento de eventos customizados TWebChannel (JS <-> TL++)
+Permite registrar rotas customizadas (globais ou por targetId) via codeblock, objeto ou funcao.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.browse.th"
+#include "fw.webex.object.context.th"
+
+static __jCustomRoutes    := JSONObject():New() as json
+static __bCustomFallback  := NIL as codeblock
+
+class WebExCustomDispatcher
+
+    static method RegisterRoute(cEvent as character,xHandler as variant,cReplyEvent as character,cTargetId as character) as logical
+    static method UnregisterRoute(cEvent as character,cTargetId as character) as logical
+    static method HasRoute(cEvent as character,cTargetId as character) as logical
+    static method ListRoutes() as array
+    static method Clear() as logical
+    static method SetFallbackHandler(bFallback as codeblock) as logical
+
+    static method Dispatch(oTWebChannel as object,cCodeType as character,cCodeContent as character) as logical
+
+endclass
+
+static function __BuildRouteKey(cEvent as character,cTargetId as character) as character
+    local cEvt := Upper(AllTrim(cEvent)) as character
+    local cTgt := Upper(AllTrim(cTargetId)) as character
+    if (!Empty(cTgt))
+        return(cEvt + "@" + cTgt)
+    endif
+return(cEvt)
+
+static method RegisterRoute(cEvent,xHandler,cReplyEvent,cTargetId) class WebExCustomDispatcher
+    local cEvt   := "" as character
+    local cKey   := "" as character
+    local cReply := "" as character
+    local jRoute := JSONObject():New() as json
+
+    paramtype 1 var cEvent      as character
+    paramtype 2 var xHandler    as block,character,object
+    paramtype 3 var cReplyEvent as character optional default ""
+    paramtype 4 var cTargetId   as character optional default ""
+
+    cEvt := Upper(AllTrim(cEvent))
+    if (Empty(cEvt))
+        return(.F.)
+    endif
+
+    cReply := Upper(AllTrim(cReplyEvent))
+    if (Empty(cReply))
+        cReply := cEvt + "_RESULT"
+    endif
+
+    cKey := __BuildRouteKey(cEvt,cTargetId)
+
+    jRoute["event"]      := cEvt
+    jRoute["replyEvent"] := cReply
+    jRoute["targetId"]   := AllTrim(cTargetId)
+    jRoute["handler"]    := xHandler
+    __jCustomRoutes[cKey] := jRoute
+return(.T.)
+
+static method UnregisterRoute(cEvent,cTargetId) class WebExCustomDispatcher
+    local cKey := "" as character
+    paramtype 1 var cEvent    as character
+    paramtype 2 var cTargetId as character optional default ""
+    cKey := __BuildRouteKey(cEvent,cTargetId)
+    if (__jCustomRoutes:HasProperty(cKey))
+        __jCustomRoutes:DelName(cKey)
+        return(.T.)
+    endif
+return(.F.)
+
+static method HasRoute(cEvent,cTargetId) class WebExCustomDispatcher
+    local cEvt := Upper(AllTrim(cEvent)) as character
+    local cKey := "" as character
+    paramtype 1 var cEvent    as character
+    paramtype 2 var cTargetId as character optional default ""
+    cKey := __BuildRouteKey(cEvt,cTargetId)
+    if (__jCustomRoutes:HasProperty(cKey))
+        return(.T.)
+    endif
+return(__jCustomRoutes:HasProperty(cEvt))
+
+static method ListRoutes() class WebExCustomDispatcher
+    local aNames := __jCustomRoutes:GetNames() as array
+return(aNames)
+
+static method Clear() class WebExCustomDispatcher
+    FreeObj(@__jCustomRoutes)
+    __jCustomRoutes   := JSONObject():New()
+    __bCustomFallback := NIL
+return(.T.)
+
+static method SetFallbackHandler(bFallback) class WebExCustomDispatcher
+    paramtype 1 var bFallback as block optional
+    __bCustomFallback := bFallback
+return(.T.)
+
+static method Dispatch(oTWebChannel,cCodeType,cCodeContent) class WebExCustomDispatcher
+    local bExec       as codeblock
+    local cBrowseID   := "" as character
+    local cEvent      := "" as character
+    local cFuncName   := "" as character
+    local cReplyEvent := "" as character
+    local cReqID      := "" as character
+    local cScopedKey  := "" as character
+    local jRequest    := JSONObject():New() as json
+    local jResponse   as json
+    local jRoute      as json
+    local lJsonOk     := .F. as logical
+    local oError      as object
+    local oTarget     as object
+    local xHandler    as variant
+    local xRet        as variant
+
+    paramtype 1 var oTWebChannel as object class TWEBCHANNEL
+    paramtype 2 var cCodeType    as character
+    paramtype 3 var cCodeContent as character optional default ""
+
+    cEvent := Upper(AllTrim(cCodeType))
+    if (Empty(cEvent))
+        FreeObj(@jRequest)
+        return(.F.)
+    endif
+
+    try
+        lJsonOk := Empty(jRequest:FromJSON(cCodeContent))
+    catch oError
+        lJsonOk := .F.
+        FreeObj(@oError)
+    endtry
+
+    if (lJsonOk)
+        if (jRequest:HasProperty("id") .and. ValType(jRequest["id"]) == "C")
+            cReqID := jRequest["id"]
+        endif
+        if (jRequest:HasProperty("browseId") .and. ValType(jRequest["browseId"]) == "C")
+            cBrowseID := jRequest["browseId"]
+        elseif (jRequest:HasProperty("targetId") .and. ValType(jRequest["targetId"]) == "C")
+            cBrowseID := jRequest["targetId"]
+        endif
+    endif
+
+    cScopedKey := __BuildRouteKey(cEvent,cBrowseID)
+    if (!Empty(cBrowseID) .and. __jCustomRoutes:HasProperty(cScopedKey))
+        jRoute := __jCustomRoutes[cScopedKey]
+    elseif (__jCustomRoutes:HasProperty(cEvent))
+        jRoute := __jCustomRoutes[cEvent]
+    endif
+
+    if (ValType(jRoute) != "J" .and. ValType(__bCustomFallback) != "B")
+        FreeObj(@jRequest)
+        return(.F.)
+    endif
+
+    cReplyEvent := if(ValType(jRoute) == "J" .and. jRoute:HasProperty("replyEvent"), jRoute["replyEvent"], cEvent + "_RESULT")
+
+    try
+        if (!lJsonOk)
+            jResponse := JSONObject():New()
+            jResponse["ok"]    := .F.
+            jResponse["error"] := "Payload JSON invalido na rota customizada."
+        else
+            if (!Empty(cBrowseID))
+                oTarget := WebExBrowseDispatcher():Get(cBrowseID)
+            endif
+            if (ValType(jRoute) == "J")
+                xHandler := jRoute["handler"]
+                if (ValType(xHandler) == "B")
+                    xRet := Eval(xHandler,jRequest,oTarget,oTWebChannel,cEvent)
+                elseif (ValType(xHandler) == "O")
+                    if (MethIsMemberOf(xHandler,"HANDLECUSTOMREQUEST"))
+                        xRet := xHandler:HandleCustomRequest(jRequest,cEvent,oTarget)
+                    elseif (MethIsMemberOf(xHandler,"HANDLEREQUEST"))
+                        xRet := xHandler:HandleRequest(jRequest)
+                    endif
+                elseif (ValType(xHandler) == "C")
+                    cFuncName := AllTrim(xHandler)
+                    if (!Empty(cFuncName) .and. FindFunction(cFuncName))
+                        bExec := &("{|jReq,oTgt,oChan,cEvt| " + cFuncName + "(jReq,oTgt,oChan,cEvt)}")
+                        xRet  := Eval(bExec,jRequest,oTarget,oTWebChannel,cEvent)
+                    else
+                        jResponse := JSONObject():New()
+                        jResponse["ok"]    := .F.
+                        jResponse["error"] := "Funcao customizada nao encontrada: " + cFuncName
+                    endif
+                endif
+            elseif (ValType(__bCustomFallback) == "B")
+                xRet := Eval(__bCustomFallback,cEvent,jRequest,oTarget,oTWebChannel)
+            endif
+
+            if (ValType(xRet) == "J")
+                jResponse := xRet
+            elseif (ValType(jResponse) != "J")
+                jResponse := JSONObject():New()
+                jResponse["ok"]     := if(ValType(xRet) == "L", xRet, .T.)
+                jResponse["result"] := xRet
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0) + ":" + cEvent,oError)
+        jResponse := JSONObject():New()
+        jResponse["ok"]    := .F.
+        jResponse["error"] := "Erro na rota customizada (" + cEvent + "): " + oError:Description
+        FreeObj(@oError)
+    endtry
+
+    if (ValType(jResponse) != "J")
+        jResponse := JSONObject():New()
+        jResponse["ok"]    := .F.
+        jResponse["error"] := "Resposta vazia da rota customizada."
+    endif
+
+    jResponse["id"]       := cReqID
+    jResponse["browseId"] := cBrowseID
+    jResponse["targetId"] := cBrowseID
+
+    oTWebChannel:AdvPLToJS(cReplyEvent,jResponse:ToJSON())
+
+    FreeObj(@jResponse)
+    FreeObj(@jRequest)
+
+return(.T.)

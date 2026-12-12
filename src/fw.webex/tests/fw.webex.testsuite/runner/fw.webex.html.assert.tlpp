@@ -1,0 +1,302 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+FWWebEx.Testing.WebExHtmlAssert
+  - Motor puro de assercoes headless sobre a saida HTML gerada por componentes FWWebEx.
+  - Valida conteudo nao vazio, presenca/ausencia de tokens, balanceamento de tags,
+    atributos HTML, unicidade de IDs, JSON valido embutido em chamadas mount(...)
+    e integridade basica de temas (Dark / Light / SUNSET).
+*/
+
+namespace FWWebEx.Testing
+using namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExHtmlAssert from ClassBase
+
+    public data aFailures as array
+    public data nPassed   as numeric
+
+    public method New() as object
+    public method Reset() as object
+    public method Record(lOk as logical,cMessage as character) as logical
+    public method HasFailures() as logical
+    public method GetFailures() as array
+    public method GetSummary() as character
+
+    public method AssertTrue(lCond as logical,cMessage as character) as logical
+    public method AssertNotEmpty(cHTML as character,cLabel as character) as logical
+    public method AssertContains(cHTML as character,cNeedle as character,cLabel as character) as logical
+    public method AssertNotContains(cHTML as character,cForbidden as character,cLabel as character) as logical
+    public method AssertHasAttr(cHTML as character,cAttr as character,cValue as character,cLabel as character) as logical
+    public method AssertTagBalanced(cHTML as character,cTag as character,cLabel as character) as logical
+    public method AssertUniqueIDs(cHTML as character,cLabel as character) as logical
+    public method AssertValidMountJson(cHTML as character,cMarker as character,cLabel as character) as logical
+    public method AssertNoLegacyScripts(cHTML as character,cLabel as character) as logical
+
+    public method Clean() as object
+
+endclass
+
+method New() class WebExHtmlAssert
+    ::aFailures := Array(0)
+    ::nPassed   := 0
+return(self)
+
+method Reset() class WebExHtmlAssert
+    FWFreeArray(@::aFailures)
+    ::aFailures := Array(0)
+    ::nPassed   := 0
+return(self)
+
+method Record(lOk,cMessage) class WebExHtmlAssert
+    paramtype 1 var lOk      as logical
+    paramtype 2 var cMessage as character optional default ""
+    if (lOk)
+        ::nPassed++
+    else
+        aAdd(::aFailures,cMessage)
+    endif
+return(lOk)
+
+method HasFailures() class WebExHtmlAssert
+return(Len(::aFailures) > 0)
+
+method GetFailures() class WebExHtmlAssert
+return(::aFailures)
+
+method GetSummary() class WebExHtmlAssert
+    local cMsg := "" as character
+    local nI   := 0 as numeric
+    for nI := 1 to Len(::aFailures)
+        cMsg += if(nI > 1," | ","") + ::aFailures[nI]
+    next nI
+return(cMsg)
+
+method AssertTrue(lCond,cMessage) class WebExHtmlAssert
+    paramtype 1 var lCond    as logical
+    paramtype 2 var cMessage as character optional default "Assertion failed"
+return(::Record(lCond,cMessage))
+
+method AssertNotEmpty(cHTML,cLabel) class WebExHtmlAssert
+    local lOk as logical
+    paramtype 1 var cHTML  as character
+    paramtype 2 var cLabel as character optional default "HTML"
+    lOk := (ValType(cHTML) == "C" .and. !Empty(AllTrim(cHTML)))
+return(::Record(lOk,cLabel + ": HTML vazio"))
+
+method AssertContains(cHTML,cNeedle,cLabel) class WebExHtmlAssert
+    local lOk as logical
+    paramtype 1 var cHTML   as character
+    paramtype 2 var cNeedle as character
+    paramtype 3 var cLabel  as character optional default "HTML"
+    lOk := (At(cNeedle,cHTML) > 0)
+return(::Record(lOk,cLabel + ": esperado conter '" + cNeedle + "'"))
+
+method AssertNotContains(cHTML,cForbidden,cLabel) class WebExHtmlAssert
+    local lOk as logical
+    paramtype 1 var cHTML      as character
+    paramtype 2 var cForbidden as character
+    paramtype 3 var cLabel     as character optional default "HTML"
+    lOk := (At(cForbidden,cHTML) == 0)
+return(::Record(lOk,cLabel + ": nao deveria conter '" + cForbidden + "'"))
+
+method AssertHasAttr(cHTML,cAttr,cValue,cLabel) class WebExHtmlAssert
+    local cDouble as character
+    local cSingle as character
+    local lOk     as logical
+    paramtype 1 var cHTML  as character
+    paramtype 2 var cAttr  as character
+    paramtype 3 var cValue as character optional default ""
+    paramtype 4 var cLabel as character optional default "HTML"
+    if (Empty(cValue))
+        lOk := (At(cAttr + "=",cHTML) > 0)
+    else
+        cDouble := cAttr + '="' + cValue + '"'
+        cSingle := cAttr + "='" + cValue + "'"
+        lOk := (At(cDouble,cHTML) > 0 .or. At(cSingle,cHTML) > 0)
+    endif
+return(::Record(lOk,cLabel + ": atributo ausente " + cAttr + if(!Empty(cValue),'="' + cValue + '"',"")))
+
+method AssertTagBalanced(cHTML,cTag,cLabel) class WebExHtmlAssert
+    local cClean  := Lower(cHTML) as character
+    local cClose  := "</" + Lower(AllTrim(cTag)) + ">" as character
+    local cNext   := "" as character
+    local cOpen   := "<" + Lower(AllTrim(cTag)) as character
+    local nClose  := 0 as numeric
+    local nLen    := Len(cOpen) as numeric
+    local nOpen   := 0 as numeric
+    local nPos    := 1 as numeric
+    local nSearch := 0 as numeric
+    local lOk     as logical
+
+    paramtype 1 var cHTML  as character
+    paramtype 2 var cTag   as character
+    paramtype 3 var cLabel as character optional default "HTML"
+
+    while ((nSearch := At(cOpen,cClean,nPos)) > 0)
+        cNext := SubStr(cClean,nSearch + nLen,1)
+        if (cNext $ " >" + Chr(9) + Chr(10) + Chr(13) .or. Empty(cNext))
+            nOpen++
+        endif
+        nPos := nSearch + nLen
+    enddo
+
+    nPos := 1
+    while ((nSearch := At(cClose,cClean,nPos)) > 0)
+        nClose++
+        nPos := nSearch + Len(cClose)
+    enddo
+
+    lOk := (nOpen == nClose)
+return(::Record(lOk,cLabel + ": tag <" + cTag + "> desbalanceada (open=" + AllTrim(Str(nOpen)) + ", close=" + AllTrim(Str(nClose)) + ")"))
+
+method AssertUniqueIDs(cHTML,cLabel) class WebExHtmlAssert
+    local aDups  := Array(0) as array
+    local cID    := "" as character
+    local cWork  := cHTML as character
+    local jSeen  := JSONObject():New() as json
+    local lOk    := .T. as logical
+    local nEnd   := 0 as numeric
+    local nPos   := 1 as numeric
+    local nStart := 0 as numeric
+
+    paramtype 1 var cHTML  as character
+    paramtype 2 var cLabel as character optional default "HTML"
+
+    // Remove script/style blocks to avoid scanning JS template literals
+    while ((nStart := At("<script",Lower(cWork))) > 0)
+        nEnd := At("</script>",Lower(cWork),nStart)
+        if (nEnd == 0)
+            exit
+        endif
+        cWork := Left(cWork,nStart - 1) + SubStr(cWork,nEnd + 9)
+    enddo
+
+    while ((nStart := At(' id="',cWork,nPos)) > 0)
+        nEnd := At('"',cWork,nStart + 5)
+        if (nEnd == 0)
+            exit
+        endif
+        cID := AllTrim(SubStr(cWork,nStart + 5,nEnd - (nStart + 5)))
+        if (!Empty(cID))
+            if (jSeen:HasProperty(cID))
+                if (aScan(aDups,{|cItem| cItem == cID }) == 0)
+                    aAdd(aDups,cID)
+                endif
+            else
+                jSeen[cID] := .T.
+            endif
+        endif
+        nPos := nEnd + 1
+    enddo
+
+    lOk := Empty(aDups)
+    FreeObj(@jSeen)
+    if (!lOk)
+        ::Record(.F.,cLabel + ": IDs duplicados (" + ArrTokStr(aDups,", ") + ")")
+    else
+        ::Record(.T.,"")
+    endif
+    FWFreeArray(@aDups)
+return(lOk)
+
+method AssertValidMountJson(cHTML,cMarker,cLabel) class WebExHtmlAssert
+    local cChar   := "" as character
+    local cErr    := "" as character
+    local cJson   := "" as character
+    local jParsed := JSONObject():New() as json
+    local lInStr  := .F. as logical
+    local lEsc    := .F. as logical
+    local lOk     := .F. as logical
+    local nDepth  := 0 as numeric
+    local nI      := 0 as numeric
+    local nPos    := 0 as numeric
+    local nStart  := 0 as numeric
+
+    paramtype 1 var cHTML   as character
+    paramtype 2 var cMarker as character
+    paramtype 3 var cLabel  as character optional default "HTML"
+
+    nPos := At(cMarker,cHTML)
+    if (nPos == 0)
+        FreeObj(@jParsed)
+        return(::Record(.F.,cLabel + ": marcador JSON nao encontrado (" + cMarker + ")"))
+    endif
+
+    nStart := At("{",cHTML,nPos + Len(cMarker))
+    if (nStart == 0)
+        FreeObj(@jParsed)
+        return(::Record(.F.,cLabel + ": objeto JSON nao encontrado apos " + cMarker))
+    endif
+
+    for nI := nStart to Len(cHTML)
+        cChar := SubStr(cHTML,nI,1)
+        if (lInStr)
+            if (lEsc)
+                lEsc := .F.
+            elseif (cChar == "\")
+                lEsc := .T.
+            elseif (cChar == '"')
+                lInStr := .F.
+            endif
+        else
+            if (cChar == '"')
+                lInStr := .T.
+            elseif (cChar == "{")
+                nDepth++
+            elseif (cChar == "}")
+                nDepth--
+                if (nDepth == 0)
+                    cJson := SubStr(cHTML,nStart,nI - nStart + 1)
+                    exit
+                endif
+            endif
+        endif
+    next nI
+
+    if (!Empty(cJson))
+        cErr := jParsed:FromJSON(cJson)
+        lOk  := (ValType(cErr) == "U")
+    endif
+    FreeObj(@jParsed)
+return(::Record(lOk,cLabel + ": JSON invalido em " + cMarker + if(ValType(cErr) == "C"," (" + cErr + ")","")))
+
+method AssertNoLegacyScripts(cHTML,cLabel) class WebExHtmlAssert
+    local cLow := Lower(cHTML) as character
+    local cTag := "" as character
+    local lOk  := .T. as logical
+    local nEnd := 0 as numeric
+    local nPos := 1 as numeric
+    local nIni := 0 as numeric
+    paramtype 1 var cHTML  as character
+    paramtype 2 var cLabel as character optional default "HTML"
+    while ((nIni := At("<script",cLow,nPos)) > 0)
+        nEnd := At(">",cLow,nIni)
+        if (nEnd == 0)
+            exit
+        endif
+        cTag := SubStr(cLow,nIni,nEnd - nIni + 1)
+        if (At("totvstec.js",cTag) > 0)
+            lOk := ::Record(.F.,cLabel + ": script legado totvstec.js encontrado") .and. .F.
+        endif
+        if (At("fwprotheus.js",cTag) > 0)
+            lOk := ::Record(.F.,cLabel + ": script legado fwprotheus.js encontrado") .and. .F.
+        endif
+        nPos := nEnd + 1
+    enddo
+    if (lOk)
+        ::Record(.T.,"")
+    endif
+return(lOk)
+
+method Clean() class WebExHtmlAssert
+    FWFreeArray(@::aFailures)
+return(self)

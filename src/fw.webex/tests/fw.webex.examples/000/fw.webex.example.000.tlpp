@@ -40,12 +40,12 @@ procedure u_FWWebExExample_000()
 
     aGetSrvInfo:=GetSrvInfo()
     if ((Len(aGetSrvInfo)>=1).and.(aGetSrvInfo[1]=="DNA-TECH-01"))
-        lContinue:=(cEnvServer=="PROTHEUS_FWWEBEX")
+        lContinue:=("PROTHEUS_FWWEBEX"$cEnvServer)
     endif
     FWFreeArray(@aGetSrvInfo)
 
     if (!lContinue)
-        Final(WebExHelper():Accentuation("Ambiente ["+cEnvServer+"] Inv#1lido.","aacute"),"Utilize o Ambiente: PROTHEUS_FWWEBEX")
+        Final(WebExHelper():Accentuation("Ambiente ["+cEnvServer+"] Inv#1lido.","aacute"),"Utilize os Ambientes: PROTHEUS_FWWEBEX*")
     endif
 
     private cCadastro:="FWWebEx :: Exemplos" as character
@@ -108,6 +108,8 @@ static procedure FWWebExExample_000()
     jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["HBBridge"]:=JSONObject():New()
     jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["MVC"]:=JSONObject():New()
     jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["ExecAuto"]:=JSONObject():New()
+    jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["Import & Reconcile"]:=JSONObject():New()
+    jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["WebExDBEngine & SGBD"]:=JSONObject():New()
 
     for nExample:=1 to nExamples
         cExample:="u_FWWebExExample_"+StrZero(nExample,3)
@@ -140,13 +142,13 @@ static procedure FWWebExExample_000()
             jFWWebExExamples["FWWebEx"]["ASCIIArt"][cExample]:=&("{||"+cExample+"()}")
         case (cRight$"027")
             jFWWebExExamples["FWWebEx"]["Runtime"][cExample]:=&("{||"+cExample+"()}")
-        case (cRight$"031|032|033|034")
+        case (cRight$"031|032|033|034|083")
             jFWWebExExamples["FWWebEx"]["Labels"][cExample]:=&("{||"+cExample+"()}")
         case (cRight$"038|039|040|041|042|043")
             jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["Browses & Grids"][cExample]:=&("{||"+cExample+"()}")
-        case (cRight$"044|046|050|051|062|068|070")
+        case (cRight$"044|046|050|051|062|068|070|072|073|074")
             jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["Forms & Lookups"][cExample]:=&("{||"+cExample+"()}")
-        case (cRight$"045|047|054|055|056|057")
+        case (cRight$"045|047|054|055|056|057|075")
             jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["Charts & BI"][cExample]:=&("{||"+cExample+"()}")
         case (cRight$"048|049|052|061|063")
             jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["Workflow & Tree"][cExample]:=&("{||"+cExample+"()}")
@@ -158,6 +160,10 @@ static procedure FWWebExExample_000()
             jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["MVC"][cExample]:=&("{||"+cExample+"()}")
         case (cRight$"071")
             jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["ExecAuto"][cExample]:=&("{||"+cExample+"()}")
+        case (cRight$"076|077|078|079|080|081")
+            jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["Import & Reconcile"][cExample]:=&("{||"+cExample+"()}")
+        case (cRight$"082")
+            jFWWebExExamples["FWWebEx"]["TOTVSFeatures"]["WebExDBEngine & SGBD"][cExample]:=&("{||"+cExample+"()}")
         endcase
     next nExample
 
@@ -209,7 +215,7 @@ static procedure FWWebExExample_000()
         oTDlg:SetMenu(oTMenu)
         oTDlg:lCentered:=(lRedefineBottom)
 
-    ACTIVATE DIALOG oTDlg
+    ACTIVATE DIALOG oTDlg ON INIT (if(!FWWebExLogin(),oTDlg:End(),.T.))
 
     WebFileTools():ObliterateFWWebExTmpFiles(.T.)
 
@@ -597,3 +603,57 @@ static procedure ExternalHBBridgeTlpp(jFWWebExExamples as json)
         jFWWebExExamples["HBBridge"]["HBBridgeTurnover"]["HBBridgeTurnoverRealHTTP"]:={||HBBridge.Examples.U_HBBridgeTurnoverRealHTTP()}
     endif
 return
+
+static function FWWebExLogin() as logical
+
+    local cUSR:=Space(50) as character
+    local cPWD:=Space(50) as character
+
+    local cUsrSay as character
+    local cPswSay as character
+
+    local lRet:=.F. as logical
+    local lFWMONITORMSG:=FindFunction("FWMONITORMSG") as logical
+
+    local oOk as object
+    local oDlg as object
+    local oBmp as object
+    local oPanel as object
+    local oCancel as object
+
+    DEFINE MSDIALOG oDlg FROM 0,0 TO 135,305 TITLE "Login" PIXEL OF oMainWnd
+
+        @ 000,000 MSPANEL oPanel OF oDlg
+        oPanel:Align:=CONTROL_ALIGN_ALLCLIENT
+
+        cUsrSay:=WebExHelper():Accentuation("Usu#1rio","aacute")
+        @ 005,005 SAY cUsrSay SIZE 60,07 OF oPanel PIXEL
+        @ 013,005 MSGET cUSR SIZE 80,08 OF oPanel PIXEL
+
+        cPswSay:="Senha"
+        @ 028,05 SAY cPswSay SIZE 53,07 OF oPanel PIXEL
+        @ 036,05 MSGET cPWD  SIZE 80,08 PASSWORD OF oPanel PIXEL
+
+        @ 001,085 BITMAP oBmp RESNAME "DNA_TECH_LOGO_BLACK_PANTER" SIZE 69,66 OF oPanel PIXEL
+        oBmp:SetCSS("{background-size: 100% 100%;}")
+
+        DEFINE SBUTTON oOk FROM 53,27 TYPE 1 ENABLE OF oPanel ;
+        ACTION (FWMsgRun(nil,{||lRet:=(PswAdmin(Alltrim(cUSR),Alltrim(cPWD))==0)},nil,"Validando ..."),if(lRet,oDlg:End(),nil))
+
+        DEFINE SBUTTON oCancel FROM 53,57 Type 2 ENABLE OF oPanel ACTION oDlg:End()
+
+    ACTIVATE MSDIALOG oDlg CENTER ON INIT (oDlg:SetFocus())
+
+    FreeObj(@oDlg)
+    FreeObj(@oBmp)
+    FreeObj(@oPanel)
+    FreeObj(@oOk)
+    FreeObj(@oCancel)
+
+    DelClassIntF()
+
+    if ((lRet).and.(lFWMONITORMSG))
+        FWMonitorMsg("FWWebEx :: Logged : "+Alltrim(cUsr))
+    endif
+
+return(lRet)

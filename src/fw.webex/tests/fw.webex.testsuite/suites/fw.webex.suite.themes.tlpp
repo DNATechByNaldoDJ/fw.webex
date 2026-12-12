@@ -1,0 +1,121 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Suite Full Page & Themes (Dark / Light / SUNSET):
+  - Valida integracao completa de WebExPage + WebExGroupGrid + WebExReport + WebExModal
+    nos 3 temas oficiais do FWWebEx (DARK, LIGHT e SUNSET) sem interface grafica.
+*/
+
+namespace FWWebEx.Testing
+
+using namespace FWWebEx
+
+#include "fw.webex.th"
+#include "fw.webex.object.context.th"
+
+class WebExSuiteThemes
+    static method Register(oRunner as object) as object
+    static method TestDark(oAssert as object,oRunner as object) as character
+    static method TestLight(oAssert as object,oRunner as object) as character
+    static method TestSunset(oAssert as object,oRunner as object) as character
+    static method BuildPage(cTheme as character,lDark as logical) as character
+endclass
+
+method Register(oRunner) class WebExSuiteThemes
+    paramtype 1 var oRunner as object
+
+    oRunner:AddCase("Themes","FullPageDark",{|oA,oR| WebExSuiteThemes():TestDark(oA,oR) })
+    oRunner:AddCase("Themes","FullPageLight",{|oA,oR| WebExSuiteThemes():TestLight(oA,oR) })
+    oRunner:AddCase("Themes","FullPageSunset",{|oA,oR| WebExSuiteThemes():TestSunset(oA,oR) })
+return(oRunner)
+
+method BuildPage(cTheme,lDark) class WebExSuiteThemes
+    local aRows := Array(0) as array
+    local cHtml := "" as character
+    local jRow  := JSONObject():New() as json
+    local oGrid := WebExGroupGrid():New("Teste Tema " + cTheme,"Validacao CLI") as object
+    local oPage as object
+
+    jRow["GRUPO"] := "Grupo A"
+    jRow["ITEM"]  := "Item 01"
+    jRow["VALOR"] := 999.90
+    aAdd(aRows,jRow)
+
+    oGrid:SetFixedID("gg_theme_" + Lower(cTheme))
+    oGrid:AddColumn("ITEM","Item","C","left")
+    oGrid:AddColumn("VALOR","Valor","N","right","R$","SUM")
+    oGrid:AddGroupLevel("GRUPO","Grupo")
+    oGrid:SetData(aRows)
+
+    BEGIN FWWEBEX oPage CLASS WebExPage ARGS "FWWebEx Theme " + cTheme
+        WITH WEBEXOBJECT CLASS WebExBody
+            WITH WEBEXOBJECT CLASS WebExMain
+                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                    .:AddChild(oGrid)
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END FWWEBEX
+
+    oPage:cTheme := cTheme
+    oPage:DisableDarkTheme(!lDark)
+    cHtml := oPage:RenderHTML()
+
+    oGrid:Clean()
+    FreeObj(@oGrid)
+    oPage:Clean()
+    FreeObj(@oPage)
+    FWFreeArray(@aRows)
+return(cHtml)
+
+method TestDark(oAssert,oRunner) class WebExSuiteThemes
+    local cHtml := "" as character
+    if (!Empty(oRunner:cThemeFilter) .and. oRunner:cThemeFilter != "DARK")
+        return("")
+    endif
+    cHtml := WebExSuiteThemes():BuildPage("DARK",.T.)
+    oAssert:AssertNotEmpty(cHtml,"ThemeDark")
+    oAssert:AssertHasAttr(cHtml,"data-bs-theme","dark","ThemeDark")
+    oAssert:AssertContains(cHtml,'[data-bs-theme="dark"] .fwwebex-groupgrid',"ThemeDark")
+    oAssert:AssertContains(cHtml,'[data-bs-theme="dark"] #fwwebex_gg_detail_modal .modal-title',"ThemeDark")
+    oAssert:AssertNoLegacyScripts(cHtml,"ThemeDark")
+    oAssert:AssertUniqueIDs(cHtml,"ThemeDark")
+return(cHtml)
+
+method TestLight(oAssert,oRunner) class WebExSuiteThemes
+    local cHtml    := "" as character
+    local cHtmlTag := "" as character
+    local nStart   := 0 as numeric
+    local nEnd     := 0 as numeric
+    if (!Empty(oRunner:cThemeFilter) .and. oRunner:cThemeFilter != "LIGHT")
+        return("")
+    endif
+    cHtml  := WebExSuiteThemes():BuildPage("LIGHT",.F.)
+    nStart := At("<html",Lower(cHtml))
+    nEnd   := if(nStart > 0,At(">",cHtml,nStart),0)
+    cHtmlTag := if(nStart > 0 .and. nEnd > nStart,SubStr(cHtml,nStart,nEnd - nStart + 1),"")
+    oAssert:AssertNotEmpty(cHtml,"ThemeLight")
+    oAssert:AssertNotContains(Lower(cHtmlTag),'data-bs-theme="dark"',"ThemeLight")
+    oAssert:AssertContains(cHtml,"--fwwebex-gg-accent","ThemeLight")
+    oAssert:AssertNoLegacyScripts(cHtml,"ThemeLight")
+    oAssert:AssertUniqueIDs(cHtml,"ThemeLight")
+return(cHtml)
+
+method TestSunset(oAssert,oRunner) class WebExSuiteThemes
+    local cHtml := "" as character
+    if (!Empty(oRunner:cThemeFilter) .and. oRunner:cThemeFilter != "SUNSET")
+        return("")
+    endif
+    cHtml := WebExSuiteThemes():BuildPage("SUNSET",.F.)
+    oAssert:AssertNotEmpty(cHtml,"ThemeSunset")
+    oAssert:AssertContains(cHtml,"--totvs-red","ThemeSunset")
+    oAssert:AssertContains(cHtml,"var(--totvs-red","ThemeSunset")
+    oAssert:AssertNoLegacyScripts(cHtml,"ThemeSunset")
+    oAssert:AssertUniqueIDs(cHtml,"ThemeSunset")
+return(cHtml)

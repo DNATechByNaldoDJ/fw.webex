@@ -28,6 +28,7 @@ class WebExBrowse from WebExControl
 
     public data cAlias         as character
     public data cDescription   as character
+    public data cDensity       as character
     public data cFeedbackMode  as character
     public data cFilterDefault as character
     public data cQuery         as character
@@ -91,6 +92,8 @@ class WebExBrowse from WebExControl
     public method SetDoubleClick(bLDblClick as codeblock) as object
     public method SetServerSide(lEnable as logical) as object
     public method SetPageLength(nPageLength as numeric) as object
+    public method SetDensity(cDensity as character) as object
+    public method GetDensity() as character
     public method SetFeedbackMode(cMode as character) as object
     public method SetToastOptions(cPosition as character,nDurationMs as numeric,lEnabled as logical) as object
     public method SetLegendFilter(lEnabled as logical) as object
@@ -116,6 +119,8 @@ class WebExBrowse from WebExControl
     public method HandleMarkRequest(jRequest as json) as json
 
     public method Activate() as object
+    public method __BuildPrefsDropdown(cBrowseID as character) as object
+    public method GetRequiredResources() as array
     public method RenderHTML() as character
     public method Clean() as object
 
@@ -133,6 +138,7 @@ method New(cDescription) class WebExBrowse
 
     ::cAlias         := ""
     ::cDescription   := cDescription
+    ::cDensity       := "compact"
     ::cFeedbackMode  := "FOOTER"
     ::cFilterDefault := ""
     ::cQuery         := ""
@@ -372,6 +378,20 @@ method SetPageLength(nPageLength) class WebExBrowse
     paramtype 1 var nPageLength as numeric
     ::nPageLength := Max(1,nPageLength)
 return(self)
+
+method SetDensity(cDensity) class WebExBrowse
+    local cNorm as character
+    paramtype 1 var cDensity as character
+    cNorm := Lower(AllTrim(cDensity))
+    if (cNorm == "normal" .or. cNorm == "comfortable" .or. cNorm == "compact")
+        ::cDensity := cNorm
+    else
+        ::cDensity := "compact"
+    endif
+return(self)
+
+method GetDensity() class WebExBrowse
+return(::cDensity)
 
 method SetFeedbackMode(cMode) class WebExBrowse
     local cNorm as character
@@ -1123,6 +1143,8 @@ method __BuildToolbar() class WebExBrowse
     oBtn:SetContent("Atualizar")
     oBtnGroup:AddChild(oBtn)
 
+    oBtnGroup:AddChild(::__BuildPrefsDropdown(cBrowseID))
+
     oToolbar:AddChild(oBtnGroup)
 
 return(oToolbar)
@@ -1205,1092 +1227,16 @@ method __ReportRuntimeJS() class WebExBrowse
     FreeObj(@oRpt)
 return(cJS)
 
+
+method GetRequiredResources() class WebExBrowse
+return({"fw.webex.browse.css","fw.webex.browse.js"})
+
 method __RuntimeScript() class WebExBrowse
     local cScript as character
-    beginContent var cScript
-/* FWWebEx.Browse.Runtime.Start */
-(function (root) {
-    'use strict';
-
-    root.FWWebEx = root.FWWebEx || {};
-    if (root.FWWebEx.Browse && root.FWWebEx.Browse.__initialized) {
-        return;
-    }
-
-    let requestSeq = 0;
-    const instances = new Map();
-
-    const LEGEND_COLORS = {
-        GREEN: 'bg-success',
-        VERDE: 'bg-success',
-        RED: 'bg-danger',
-        VERMELHO: 'bg-danger',
-        YELLOW: 'bg-warning',
-        AMARELO: 'bg-warning',
-        BLUE: 'bg-primary',
-        AZUL: 'bg-primary',
-        ORANGE: 'bg-warning',
-        LARANJA: 'bg-warning',
-        BLACK: 'bg-dark',
-        PRETO: 'bg-dark',
-        WHITE: 'bg-light border',
-        BRANCO: 'bg-light border',
-        GRAY: 'bg-secondary',
-        CINZA: 'bg-secondary'
-    };
-
-    function escapeHtml(text) {
-        return String(text == null ? '' : text)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
-    }
-
-    function getRowActions(browseId) {
-        const doc = root.document;
-        const hostEl = doc && doc.getElementById ? doc.getElementById(browseId) : null;
-        if (!hostEl || !hostEl.getAttribute) {
-            return [];
-        }
-        const raw = hostEl.getAttribute('data-fwwebex-row-actions');
-        if (!raw) {
-            return [];
-        }
-        try {
-            const parsed = JSON.parse(raw);
-            return Array.isArray(parsed.items) ? parsed.items : [];
-        } catch (e) {
-            return [];
-        }
-    }
-
-    function mapActionTone(cls) {
-        const lower = String(cls || '').toLowerCase();
-        if (lower.indexOf('danger') >= 0) return 'text-danger';
-        if (lower.indexOf('success') >= 0) return 'text-success';
-        if (lower.indexOf('warning') >= 0) return 'text-warning';
-        if (lower.indexOf('info') >= 0) return 'text-info';
-        if (lower.indexOf('primary') >= 0) return 'text-primary';
-        return '';
-    }
-
-    function renderEditableCell(browseId, rowKey, fieldName, colType, picture, lookupCode, val, maxLen) {
-        const keyStr = String(rowKey == null ? '' : rowKey);
-        const safeKey = escapeHtml(keyStr);
-        const safeField = escapeHtml(String(fieldName || ''));
-        const safeType = escapeHtml(String(colType || 'C').toUpperCase());
-        const safePic = escapeHtml(String(picture || ''));
-        const safeLkp = escapeHtml(String(lookupCode || ''));
-        const inputId = escapeHtml(String(browseId || 'brw') + '_cell_' + keyStr.replace(/[^a-zA-Z0-9_]/g, '_') + '_' + String(fieldName || '').toLowerCase());
-        let strVal = val == null ? '' : String(val).trim();
-        let inputType = 'text';
-        let extraCls = '';
-        if (safeType === 'D') {
-            inputType = 'date';
-            const dm = strVal.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-            if (dm) strVal = dm[3] + '-' + dm[2] + '-' + dm[1];
-        } else if (safeType === 'N') {
-            extraCls = ' text-end';
-        }
-        const hostEl = root.document && root.document.getElementById ? root.document.getElementById(browseId) : null;
-        const formHost = hostEl && hostEl.closest ? hostEl.closest('.fwwebex-formview') : null;
-        const isLocked = (hostEl && hostEl.getAttribute && hostEl.getAttribute('data-fwwebex-browse-readonly') === 'true') ||
-            (formHost && (Number(formHost.__fwwebexFvOp) === 1 || Number(formHost.__fwwebexFvOp) === 5));
-        const roAttr = isLocked ? ' readonly="readonly" disabled="disabled"' : '';
-        const lkpAttr = safeLkp ? (' data-fwwebex-lookup="' + safeLkp + '"') : '';
-        const maxLenNum = Number(maxLen) > 0 ? Math.floor(Number(maxLen)) : 0;
-        const maxLenAttr = (maxLenNum > 0 && inputType === 'text') ? (' maxlength="' + maxLenNum + '"') : '';
-        const inputHtml = '<input id="' + inputId + '" type="' + inputType + '" autocomplete="off" spellcheck="false" data-lpignore="true" data-form-type="other" class="form-control form-control-sm fwwebex-grid-input' + extraCls + '" value="' + escapeHtml(strVal) + '" data-fwwebex-grid-edit="true" data-browse="' + escapeHtml(String(browseId || '')) + '" data-key="' + safeKey + '" data-field="' + safeField + '" data-type="' + safeType + '" data-picture="' + safePic + '"' + lkpAttr + maxLenAttr + roAttr + ' />';
-        if (safeLkp) {
-            const disAttr = isLocked ? ' disabled="disabled"' : '';
-            return '<div class="input-group input-group-sm fwwebex-grid-lkp-grp">' + inputHtml +
-                '<button type="button" class="btn btn-outline-secondary btn-sm px-1" data-fwwebex-lookup-btn="' + safeLkp + '" data-fwwebex-lookup-target="' + inputId + '" title="Consulta Padr&atilde;o (F3)"' + disAttr + '>' +
-                '<svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85zm-5.242.656a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg></button></div>';
-        }
-        return inputHtml;
-    }
-
-    function renderRowActions(browseId, key) {
-        const items = getRowActions(browseId);
-        if (!items.length) {
-            return '';
-        }
-        const safeId = escapeHtml(browseId);
-        const safeKey = escapeHtml(key);
-        if (items.length === 1) {
-            const item = items[0];
-            const cls = escapeHtml(item.cls || 'btn btn-sm btn-outline-primary');
-            const actId = escapeHtml(item.id || '');
-            const label = escapeHtml(item.label || '');
-            return '<button type="button" class="' + cls + '" data-fwwebex-browse-row-action="' + actId + '" data-fwwebex-browse-id="' + safeId + '" data-key="' + safeKey + '">' + label + '</button>';
-        }
-        const menuItems = items.map(function (item) {
-            const actId = escapeHtml(item.id || '');
-            const label = escapeHtml(item.label || '');
-            const tone = mapActionTone(item.cls);
-            return '<li><button type="button" class="dropdown-item py-1 px-3 small fw-medium ' + tone + '" data-fwwebex-browse-row-action="' + actId + '" data-fwwebex-browse-id="' + safeId + '" data-key="' + safeKey + '">' + label + '</button></li>';
-        }).join('');
-        return '<div class="dropdown d-inline-block fwwebex-row-actions-dd">' +
-            '<button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle fwwebex-row-actions-btn" data-bs-toggle="dropdown" data-bs-auto-close="true" aria-expanded="false">A&ccedil;&otilde;es</button>' +
-            '<ul class="dropdown-menu dropdown-menu-end shadow-sm fwwebex-row-actions-menu">' + menuItems + '</ul>' +
-            '</div>';
-    }
-
-    function renderMark(browseId, key, checked) {
-        const safeId = escapeHtml(browseId);
-        const safeKey = escapeHtml(key);
-        return '<input type="checkbox" class="form-check-input" data-fwwebex-browse-mark="' + safeId + '" data-key="' + safeKey + '"' + (checked ? ' checked' : '') + '/>';
-    }
-
-    function ensureToastEngine() {
-        root.FWWebEx = root.FWWebEx || {};
-        if (root.FWWebEx.Toast && typeof root.FWWebEx.Toast.show === 'function') {
-            return root.FWWebEx.Toast;
-        }
-        const cfg = { position: 'top-center', duration: 5000, enabled: true };
-        const posStyles = {
-            'top-center':    'top:14px;left:50%;transform:translateX(-50%);align-items:center;',
-            'top-right':     'top:14px;right:16px;align-items:flex-end;',
-            'top-left':      'top:14px;left:16px;align-items:flex-start;',
-            'bottom-center': 'bottom:16px;left:50%;transform:translateX(-50%);align-items:center;',
-            'bottom-right':  'bottom:16px;right:16px;align-items:flex-end;',
-            'bottom-left':   'bottom:16px;left:16px;align-items:flex-start;',
-            'center':        'top:50%;left:50%;transform:translate(-50%,-50%);align-items:center;'
-        };
-        const palettes = {
-            info:    { accent: '#2563eb', bg: '#0f1f3d', border: '#1d4ed8', text: '#eff6ff', icon: 'i' },
-            success: { accent: '#059669', bg: '#0b2e22', border: '#10b981', text: '#ecfdf5', icon: '&#10003;' },
-            warning: { accent: '#d97706', bg: '#332208', border: '#f59e0b', text: '#fffbeb', icon: '!' },
-            danger:  { accent: '#dc2626', bg: '#3b0f14', border: '#ef4444', text: '#fef2f2', icon: '&#10005;' }
-        };
-        function getContainer(doc, position) {
-            const pos = posStyles[position] ? position : 'top-center';
-            const id = 'fwwebex-toast-container-' + pos;
-            let el = doc.getElementById ? doc.getElementById(id) : null;
-            if (!el && doc.createElement && doc.body) {
-                el = doc.createElement('div');
-                el.id = id;
-                el.setAttribute('data-fwwebex-toast-container', pos);
-                el.setAttribute('style', 'position:fixed;z-index:2050;display:flex;flex-direction:column;gap:8px;max-width:min(560px,92vw);pointer-events:none;' + posStyles[pos]);
-                doc.body.appendChild(el);
-            }
-            return el;
-        }
-        function show(message, opts) {
-            const doc = root.document;
-            if (!doc || !doc.createElement || !doc.body || !message) return null;
-            const o = opts || {};
-            if (o.enabled === false || (o.enabled !== true && cfg.enabled === false)) return null;
-            const type = palettes[o.type] ? o.type : 'info';
-            const pal = palettes[type];
-            const pos = posStyles[o.position] ? o.position : cfg.position;
-            const duration = Number(o.duration != null ? o.duration : cfg.duration);
-            const container = getContainer(doc, pos);
-            if (!container) return null;
-
-            const safeMsg = String(message).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            const toast = doc.createElement('div');
-            toast.setAttribute('role', 'status');
-            toast.setAttribute('data-fwwebex-toast-item', type);
-            toast.setAttribute('style', 'pointer-events:auto;position:relative;display:flex;align-items:stretch;min-width:280px;max-width:560px;background:' + pal.bg + ';color:' + pal.text + ';border:1px solid ' + pal.border + ';border-radius:6px;box-shadow:0 12px 30px rgba(0,0,0,0.45);overflow:hidden;font-size:0.86rem;line-height:1.38;');
-            toast.innerHTML = '<div style="width:36px;flex:0 0 36px;background:' + pal.accent + ';color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.95rem;">' + pal.icon + '</div>'
-                + '<div style="padding:10px 12px;flex:1 1 auto;word-break:break-word;">' + safeMsg + '</div>'
-                + '<button type="button" data-fwwebex-toast-close="true" aria-label="Fechar" style="background:transparent;border:0;color:' + pal.text + ';opacity:0.82;padding:6px 12px;font-size:1.05rem;line-height:1;cursor:pointer;flex:0 0 auto;">&times;</button>'
-                + (duration > 0 ? '<div data-fwwebex-toast-bar="true" style="position:absolute;left:0;bottom:0;height:3px;width:100%;background:' + pal.border + ';opacity:0.9;transition:width ' + duration + 'ms linear;"></div>' : '');
-
-            let timerId = null;
-            const dismiss = function () {
-                if (timerId) { clearTimeout(timerId); timerId = null; }
-                if (toast.parentNode) toast.parentNode.removeChild(toast);
-            };
-            const closeBtn = toast.querySelector ? toast.querySelector('[data-fwwebex-toast-close="true"]') : null;
-            if (closeBtn && typeof closeBtn.addEventListener === 'function') {
-                closeBtn.addEventListener('click', dismiss);
-            }
-            container.appendChild(toast);
-            if (duration > 0) {
-                const bar = toast.querySelector ? toast.querySelector('[data-fwwebex-toast-bar="true"]') : null;
-                if (bar) {
-                    setTimeout(function () { if (bar.style) bar.style.width = '0%'; }, 25);
-                }
-                timerId = setTimeout(dismiss, duration);
-                if (typeof toast.addEventListener === 'function') {
-                    toast.addEventListener('mouseenter', function () {
-                        if (timerId) { clearTimeout(timerId); timerId = null; }
-                    });
-                    toast.addEventListener('mouseleave', function () {
-                        if (!timerId && toast.parentNode) { timerId = setTimeout(dismiss, Math.max(1500, Math.round(duration / 2))); }
-                    });
-                }
-            }
-            return { el: toast, dismiss: dismiss };
-        }
-        function configure(nextCfg) {
-            if (!nextCfg || typeof nextCfg !== 'object') return cfg;
-            if (nextCfg.position && posStyles[nextCfg.position]) cfg.position = nextCfg.position;
-            if (nextCfg.duration != null && Number(nextCfg.duration) >= 0) cfg.duration = Number(nextCfg.duration);
-            if (typeof nextCfg.enabled === 'boolean') cfg.enabled = nextCfg.enabled;
-            return cfg;
-        }
-        root.FWWebEx.Toast = { show: show, configure: configure };
-        return root.FWWebEx.Toast;
-    }
-
-    function showFeedback(browseId, message, type) {
-        if (!message) {
-            return false;
-        }
-        const doc = root.document;
-        const bsType = (type === 'warning' || type === 'danger' || type === 'success' || type === 'info') ? type : 'info';
-        const hostEl = doc && doc.getElementById ? doc.getElementById(browseId) : null;
-        const mode = (hostEl && hostEl.getAttribute ? (hostEl.getAttribute('data-fwwebex-browse-feedback-mode') || 'FOOTER') : 'FOOTER').toUpperCase();
-
-        if (mode === 'NONE') {
-            return false;
-        }
-        if (mode === 'POPUP' && typeof root.FWWebExAlert === 'function') {
-            const titleMap = { warning: 'Aviso', danger: 'Erro', success: 'Sucesso', info: 'Informacao' };
-            root.FWWebExAlert(message, titleMap[bsType] || 'Aviso', bsType, { dismissible: true });
-            return true;
-        }
-        const toastEnabledAttr = hostEl && hostEl.getAttribute ? hostEl.getAttribute('data-fwwebex-toast-enabled') : null;
-        const toastPos = (hostEl && hostEl.getAttribute && hostEl.getAttribute('data-fwwebex-toast-pos')) || 'top-center';
-        const toastDurAttr = hostEl && hostEl.getAttribute ? hostEl.getAttribute('data-fwwebex-toast-duration') : null;
-        const toastDur = (toastDurAttr !== null && toastDurAttr !== '') ? Number(toastDurAttr) : 5000;
-        if (mode === 'TOAST' || toastEnabledAttr !== 'false') {
-            const toastApi = ensureToastEngine();
-            toastApi.show(message, { type: bsType, position: toastPos, duration: toastDur });
-            if (mode === 'TOAST') {
-                return true;
-            }
-        }
-        const slot = doc && doc.querySelector ? doc.querySelector('[data-fwwebex-browse-feedback="' + browseId + '"]') : null;
-        if (slot) {
-            slot.className = 'alert alert-' + bsType + ' py-2 px-3 small my-2';
-            slot.textContent = message;
-            return true;
-        }
-        return false;
-    }
-
-    function toggleMark(browseId, payload, onStatus, table) {
-        return sendEvent('FWWEBEX_BROWSE_MARK', 'FWWEBEX_BROWSE_MARK_RESULT', Object.assign({ browseId: browseId }, payload))
-            .then(function (res) {
-                if (typeof onStatus === 'function' && res) {
-                    if (res.message) {
-                        onStatus(res.message);
-                    } else if (typeof res.markedCount === 'number') {
-                        onStatus(res.markedCount + ' registro(s) marcado(s).');
-                    }
-                }
-                if (res && res.message) {
-                    showFeedback(browseId, res.message, res.feedbackType || (res.rejectedCount > 0 ? 'warning' : 'info'));
-                }
-                if (res && res.refresh && table && table.ajax && typeof table.ajax.reload === 'function') {
-                    table.ajax.reload(null, false);
-                }
-                return res;
-            })
-            .catch(function (err) {
-                if (typeof onStatus === 'function') {
-                    onStatus(err.message);
-                }
-                throw err;
-            });
-    }
-
-    function openModal(modalId, modalTitle) {
-        if (!modalId || !root.document || !root.document.getElementById) {
-            return false;
-        }
-        const modalEl = root.document.getElementById(modalId);
-        if (!modalEl) {
-            return false;
-        }
-        if (typeof modalTitle === 'string' && modalTitle.length > 0 && root.document.querySelector) {
-            const titleEl = root.document.querySelector('[data-fwwebex-modal-title="' + modalId + '"]');
-            if (titleEl) {
-                titleEl.textContent = modalTitle;
-            }
-        }
-        if (root.bootstrap && root.bootstrap.Modal && typeof root.bootstrap.Modal.getOrCreateInstance === 'function') {
-            root.bootstrap.Modal.getOrCreateInstance(modalEl).show();
-            return true;
-        }
-        modalEl.classList.add('show');
-        modalEl.style.display = 'block';
-        return true;
-    }
-
-    function reloadTargets(targetIds) {
-        if (!Array.isArray(targetIds)) {
-            return 0;
-        }
-        let reloaded = 0;
-        targetIds.forEach(function (targetId) {
-            const inst = instances.get(targetId);
-            if (inst && inst.table && inst.table.ajax && typeof inst.table.ajax.reload === 'function') {
-                inst.table.ajax.reload();
-                reloaded += 1;
-            }
-        });
-        return reloaded;
-    }
-
-    function renderLegend(legend) {
-        if (!legend || typeof legend !== 'object') {
-            return '';
-        }
-        const rawColor = String(legend.color || '').trim();
-        const title = escapeHtml(legend.title || '');
-        if (/^(#|rgb\(|rgba\(|var\()/i.test(rawColor)) {
-            return '<span class="d-inline-block rounded-circle" title="' + title + '" style="width:12px;height:12px;background-color:' + escapeHtml(rawColor) + ';"></span>';
-        }
-        const colorKey = rawColor.toUpperCase();
-        const badgeClass = LEGEND_COLORS[colorKey] || 'bg-secondary';
-        return '<span class="d-inline-block rounded-circle ' + badgeClass + '" title="' + title + '" style="width:12px;height:12px;"></span>';
-    }
-
-    function getBridge() {
-        const bridge = root.FWWebEx && root.FWWebEx.TWebChannel;
-        if (!bridge || typeof bridge.send !== 'function' || typeof bridge.onAdvplToJs !== 'function') {
-            throw new Error('FWWebEx.TWebChannel nao esta disponivel.');
-        }
-        return bridge;
-    }
-
-    function sendEvent(sendType, replyType, payload, timeoutMs) {
-        const timeout = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : 30000;
-        const bridge = getBridge();
-        const id = Date.now().toString(36) + '-' + (++requestSeq);
-        const body = Object.assign({}, payload, { id: id });
-
-        return new Promise(function (resolve, reject) {
-            let settled = false;
-            let timer = null;
-            let unsubscribe = function () {};
-
-            const finish = function (err, data) {
-                if (settled) {
-                    return;
-                }
-                settled = true;
-                clearTimeout(timer);
-                unsubscribe();
-                if (err) {
-                    reject(err);
-                } else {
-                    resolve(data);
-                }
-            };
-
-            unsubscribe = bridge.onAdvplToJs(function (type, content) {
-                if (type !== replyType) {
-                    return false;
-                }
-                let parsed;
-                try {
-                    parsed = typeof content === 'string' ? JSON.parse(content) : content;
-                } catch (e) {
-                    return true;
-                }
-                if (!parsed || parsed.id !== id) {
-                    return false;
-                }
-                if (parsed.ok === false) {
-                    finish(new Error(parsed.error || 'Falha retornada pelo Protheus.'));
-                } else {
-                    finish(null, parsed);
-                }
-                return true;
-            });
-
-            timer = setTimeout(function () {
-                finish(new Error('Tempo esgotado aguardando resposta do Protheus (' + sendType + ').'));
-            }, timeout);
-
-            Promise.resolve().then(function () {
-                if (!settled) {
-                    return bridge.send(sendType, JSON.stringify(body));
-                }
-            }).catch(function (err) {
-                finish(err);
-            });
-        });
-    }
-
-    function createAjaxAdapter(browseId, onStatus) {
-        return function (dtParams, callback) {
-            const firstOrder = Array.isArray(dtParams.order) && dtParams.order.length > 0
-                ? dtParams.order[0]
-                : null;
-            const req = {
-                browseId: browseId,
-                draw: dtParams.draw || 1,
-                start: dtParams.start || 0,
-                length: dtParams.length || 10,
-                search: dtParams.search && typeof dtParams.search.value === 'string' ? dtParams.search.value : '',
-                order: firstOrder ? { column: firstOrder.column, dir: firstOrder.dir } : null
-            };
-            sendEvent('FWWEBEX_BROWSE_PAGE', 'FWWEBEX_BROWSE_PAGE_RESULT', req)
-                .then(function (res) {
-                    if (typeof onStatus === 'function') {
-                        onStatus('');
-                    }
-                    callback({
-                        draw: res.draw || req.draw,
-                        recordsTotal: res.recordsTotal || 0,
-                        recordsFiltered: res.recordsFiltered || 0,
-                        data: Array.isArray(res.data) ? res.data : []
-                    });
-                })
-                .catch(function (err) {
-                    if (typeof onStatus === 'function') {
-                        onStatus(err && err.message ? err.message : 'Erro ao carregar dados.');
-                    }
-                    callback({
-                        draw: req.draw,
-                        recordsTotal: 0,
-                        recordsFiltered: 0,
-                        data: []
-                    });
-                });
-        };
-    }
-
-    function applyFilterState(browseId, payload, table, badgeEl, onStatus) {
-        return sendEvent('FWWEBEX_BROWSE_FILTER', 'FWWEBEX_BROWSE_FILTER_RESULT', Object.assign({ browseId: browseId }, payload))
-            .then(function (res) {
-                if (badgeEl) {
-                    if (res && res.active) {
-                        badgeEl.textContent = 'Filtros ativos: ' + (res.summary || '');
-                        badgeEl.classList.remove('d-none');
-                    } else {
-                        badgeEl.textContent = '';
-                        badgeEl.classList.add('d-none');
-                    }
-                }
-                if (table && table.ajax && typeof table.ajax.reload === 'function') {
-                    table.ajax.reload();
-                }
-                return res;
-            })
-            .catch(function (err) {
-                if (typeof onStatus === 'function') {
-                    onStatus(err.message);
-                }
-                throw err;
-            });
-    }
-
-    function applySeekState(browseId, payload, table, onStatus) {
-        return sendEvent('FWWEBEX_BROWSE_SEEK', 'FWWEBEX_BROWSE_SEEK_RESULT', Object.assign({ browseId: browseId }, payload))
-            .then(function (res) {
-                if (table && table.ajax && typeof table.ajax.reload === 'function') {
-                    table.ajax.reload();
-                }
-                return res;
-            })
-            .catch(function (err) {
-                if (typeof onStatus === 'function') {
-                    onStatus(err.message);
-                }
-                throw err;
-            });
-    }
-
-    function bindEvents(browseId, table, tableEl, statusEl) {
-        const state = { browseId: browseId, table: table, selectedKey: null };
-        instances.set(browseId, state);
-
-        const doc = root.document;
-        const detailsEl = doc && doc.querySelector ? doc.querySelector('[data-fwwebex-browse-details="' + browseId + '"]') : null;
-        const badgeEl = doc && doc.querySelector ? doc.querySelector('[data-fwwebex-browse-filter-badge="' + browseId + '"]') : null;
-
-        const setStatus = function (msg) {
-            if (statusEl) {
-                statusEl.textContent = msg || '';
-            }
-        };
-
-        const tbody = tableEl && tableEl.querySelector ? tableEl.querySelector('tbody') : null;
-        if (tbody) {
-            tbody.addEventListener('keydown', function (ev) {
-                const cellInp = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-grid-edit="true"]') : null;
-                if (!cellInp) return;
-                if (ev.key === 'F3' || ev.keyCode === 114) {
-                    const grp = cellInp.closest ? cellInp.closest('.fwwebex-grid-lkp-grp') : null;
-                    const lkpBtn = grp && grp.querySelector ? grp.querySelector('[data-fwwebex-lookup-btn]') : null;
-                    if (lkpBtn && !lkpBtn.disabled) {
-                        if (ev.preventDefault) ev.preventDefault();
-                        if (ev.stopPropagation) ev.stopPropagation();
-                        if (typeof lkpBtn.click === 'function') lkpBtn.click();
-                    }
-                    return;
-                }
-                if (ev.key === 'Enter') {
-                    const allCells = tbody.querySelectorAll ? Array.prototype.slice.call(tbody.querySelectorAll('[data-fwwebex-grid-edit="true"]')).filter(function (el) {
-                        return !el.disabled && !el.readOnly;
-                    }) : [];
-                    const idx = allCells.indexOf(cellInp);
-                    const nextIdx = ev.shiftKey ? (idx - 1) : (idx + 1);
-                    if (idx >= 0 && nextIdx >= 0 && nextIdx < allCells.length) {
-                        if (ev.preventDefault) ev.preventDefault();
-                        if (typeof allCells[nextIdx].focus === 'function') allCells[nextIdx].focus();
-                        if (typeof allCells[nextIdx].select === 'function') allCells[nextIdx].select();
-                    }
-                }
-            });
-            tbody.addEventListener('change', function (ev) {
-                const cellInp = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-grid-edit="true"]') : null;
-                if (cellInp) {
-                    const keyAttr = cellInp.getAttribute('data-key');
-                    const key = /^\d+$/.test(keyAttr) ? Number(keyAttr) : keyAttr;
-                    const fld = cellInp.getAttribute('data-field') || '';
-                    const ftype = (cellInp.getAttribute('data-type') || 'C').toUpperCase();
-                    const pic = cellInp.getAttribute('data-picture') || '';
-                    let val = cellInp.value;
-                    if (root.FWWebEx && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.unformatByPicture === 'function') {
-                        if (ftype === 'N') {
-                            val = root.FWWebEx.FormView.unformatByPicture(val, 'N', pic);
-                        } else if (pic) {
-                            val = root.FWWebEx.FormView.unformatByPicture(val, ftype, pic);
-                        }
-                    } else if (ftype === 'N') {
-                        val = Number(String(val || '0').replace(/\./g, '').replace(',', '.')) || 0;
-                    }
-                    sendEvent('FWWEBEX_BROWSE_ACTION', 'FWWEBEX_BROWSE_ACTION_RESULT', {
-                        targetId: browseId,
-                        actionId: '__CELL_EDIT__',
-                        key: key,
-                        field: fld,
-                        value: val
-                    }).then(function (res) {
-                        if (res && res.message) {
-                            setStatus(res.message, res.ok === false);
-                            if (res.ok === false || res.showToast === true) {
-                                showFeedback(browseId, res.message, res.feedbackType || (res.ok === false ? 'warning' : 'info'));
-                            }
-                        }
-                        let reloadedSelf = false;
-                        if (res && res.refresh && table && table.ajax && typeof table.ajax.reload === 'function') {
-                            table.ajax.reload(null, false);
-                            reloadedSelf = true;
-                        }
-                        if (res && Array.isArray(res.reloadTargets)) {
-                            const targets = reloadedSelf ? res.reloadTargets.filter(function (id) { return id !== browseId; }) : res.reloadTargets;
-                            if (targets.length > 0) {
-                                reloadTargets(targets);
-                            }
-                        }
-                    }).catch(function (err) {
-                        setStatus(err && err.message ? err.message : 'Erro ao atualizar celula.', true);
-                    });
-                    return;
-                }
-                const chk = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-browse-mark="' + browseId + '"]') : null;
-                if (!chk) {
-                    return;
-                }
-                const keyAttr = chk.getAttribute('data-key');
-                const key = /^\d+$/.test(keyAttr) ? Number(keyAttr) : keyAttr;
-                toggleMark(browseId, { all: false, key: key, checked: !!chk.checked }, setStatus);
-            });
-
-            tbody.addEventListener('show.bs.dropdown', function (ev) {
-                const td = ev.target && ev.target.closest ? ev.target.closest('td.fwwebex-actions-col') : null;
-                if (td && td.classList) {
-                    td.classList.add('fwwebex-actions-open');
-                }
-                const dd = ev.target && ev.target.closest ? ev.target.closest('.fwwebex-row-actions-dd') : null;
-                const firstItem = dd && dd.querySelector ? dd.querySelector('.dropdown-item') : null;
-                if (firstItem && typeof firstItem.focus === 'function') {
-                    setTimeout(function () { firstItem.focus(); }, 0);
-                }
-            });
-            tbody.addEventListener('hide.bs.dropdown', function (ev) {
-                const td = ev.target && ev.target.closest ? ev.target.closest('td.fwwebex-actions-col') : null;
-                if (td && td.classList) {
-                    td.classList.remove('fwwebex-actions-open');
-                }
-            });
-
-            tbody.addEventListener('click', function (ev) {
-                if (ev.target && ev.target.closest && ev.target.closest('[data-fwwebex-grid-edit="true"], [data-fwwebex-lookup-btn]')) {
-                    return;
-                }
-                if (ev.target && ev.target.closest && ev.target.closest('.fwwebex-row-actions-btn')) {
-                    ev.stopPropagation();
-                    return;
-                }
-                if (ev.target && ev.target.closest && ev.target.closest('[data-fwwebex-browse-mark]')) {
-                    return;
-                }
-                const rowBtn = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-browse-row-action][data-fwwebex-browse-id="' + browseId + '"]') : null;
-                if (rowBtn) {
-                    ev.stopPropagation();
-                    const openDd = rowBtn.closest ? rowBtn.closest('.fwwebex-row-actions-dd') : null;
-                    if (openDd) {
-                        const toggleBtn = openDd.querySelector('[data-bs-toggle="dropdown"]');
-                        if (toggleBtn && root.bootstrap && root.bootstrap.Dropdown) {
-                            const ddInst = root.bootstrap.Dropdown.getInstance(toggleBtn);
-                            if (ddInst && typeof ddInst.hide === 'function') ddInst.hide();
-                        }
-                        const openTd = openDd.closest('td.fwwebex-actions-col');
-                        if (openTd && openTd.classList) openTd.classList.remove('fwwebex-actions-open');
-                    }
-                    const actionId = rowBtn.getAttribute('data-fwwebex-browse-row-action');
-                    const keyAttr = rowBtn.getAttribute('data-key');
-                    const key = /^\d+$/.test(keyAttr) ? Number(keyAttr) : keyAttr;
-                    sendEvent('FWWEBEX_BROWSE_ACTION', 'FWWEBEX_BROWSE_ACTION_RESULT', {
-                        browseId: browseId,
-                        actionId: actionId,
-                        key: key
-                    }).then(function (res) {
-                        if (res && res.message) {
-                            setStatus(res.message);
-                            showFeedback(browseId, res.message, res.feedbackType || "info");
-                        }
-                        if (res && res.refresh) {
-                            table.ajax.reload(null, false);
-                        }
-                        if (detailsEl && res && typeof res.detailsHtml === 'string') {
-                            detailsEl.innerHTML = res.detailsHtml;
-                        }
-                        if (res && Array.isArray(res.reloadTargets)) {
-                            reloadTargets(res.reloadTargets);
-                        }
-                        if (res && res.formId && res.formOperation != null && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.setOperation === 'function') {
-                            root.FWWebEx.FormView.setOperation(res.formId, res.formOperation);
-                        }
-                        if (res && res.formId && res.formValues && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.loadValues === 'function') {
-                            root.FWWebEx.FormView.loadValues(res.formId, res.formValues);
-                        }
-                        if (res && res.formId && res.fieldStates && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.applyFieldStates === 'function') {
-                            root.FWWebEx.FormView.applyFieldStates(res.formId, res.fieldStates);
-                        }
-                        if (res && res.openModal) {
-                            openModal(res.openModal, res.modalTitle);
-                        }
-                    }).catch(function (err) {
-                        setStatus(err.message);
-                    });
-                    return;
-                }
-                const tr = ev.target && ev.target.closest ? ev.target.closest('tr') : null;
-                if (!tr) {
-                    return;
-                }
-                const rowData = table.row(tr).data();
-                if (!rowData) {
-                    return;
-                }
-                tbody.querySelectorAll('tr.fwwebex-row-selected, tr.table-active').forEach(function (el) {
-                    el.classList.remove('fwwebex-row-selected');
-                    el.classList.remove('table-active');
-                    el.removeAttribute('aria-selected');
-                });
-                tr.classList.add('fwwebex-row-selected');
-                tr.setAttribute('aria-selected', 'true');
-                state.selectedKey = rowData.__key;
-
-                sendEvent('FWWEBEX_BROWSE_SELECT', 'FWWEBEX_BROWSE_SELECT_RESULT', {
-                    browseId: browseId,
-                    key: state.selectedKey
-                }).then(function (res) {
-                    if (res && typeof res.details === 'string') {
-                        setStatus(res.details);
-                    }
-                    if (detailsEl && res && typeof res.detailsHtml === 'string') {
-                        detailsEl.innerHTML = res.detailsHtml;
-                    }
-                    if (res && Array.isArray(res.reloadTargets)) {
-                        reloadTargets(res.reloadTargets);
-                    }
-                }).catch(function (err) {
-                    setStatus(err.message);
-                });
-            });
-
-            tbody.addEventListener('dblclick', function (ev) {
-                const td = ev.target && ev.target.closest ? ev.target.closest('td') : null;
-                const tr = td && td.closest ? td.closest('tr') : null;
-                if (!tr) {
-                    return;
-                }
-                const rowData = table.row(tr).data();
-                if (!rowData) {
-                    return;
-                }
-                const colIndex = td ? td.cellIndex : 0;
-                sendEvent('FWWEBEX_BROWSE_DBLCLICK', 'FWWEBEX_BROWSE_DBLCLICK_RESULT', {
-                    browseId: browseId,
-                    key: rowData.__key,
-                    colIndex: colIndex
-                }).then(function (res) {
-                    if (res && res.message) {
-                        setStatus(res.message);
-                        showFeedback(browseId, res.message, res.feedbackType || "info");
-                    }
-                    if (res && res.refresh) {
-                        table.ajax.reload(null, false);
-                    }
-                    if (detailsEl && res && typeof res.detailsHtml === 'string') {
-                        detailsEl.innerHTML = res.detailsHtml;
-                    }
-                    if (res && Array.isArray(res.reloadTargets)) {
-                        reloadTargets(res.reloadTargets);
-                    }
-                    if (res && res.formId && res.formOperation != null && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.setOperation === 'function') {
-                        root.FWWebEx.FormView.setOperation(res.formId, res.formOperation);
-                    }
-                    if (res && res.formId && res.formValues && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.loadValues === 'function') {
-                        root.FWWebEx.FormView.loadValues(res.formId, res.formValues);
-                    }
-                    if (res && res.formId && res.fieldStates && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.applyFieldStates === 'function') {
-                        root.FWWebEx.FormView.applyFieldStates(res.formId, res.fieldStates);
-                    }
-                    if (res && res.openModal) {
-                        openModal(res.openModal, res.modalTitle);
-                    }
-                }).catch(function (err) {
-                    setStatus(err.message);
-                });
-            });
-        }
-
-        if (doc && typeof doc.querySelectorAll === 'function') {
-            // Botoes de acao (toolbar ou painel lateral de opcoes)
-            doc.querySelectorAll('[data-fwwebex-browse-action][data-fwwebex-browse-id="' + browseId + '"]').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    const actionId = btn.getAttribute('data-fwwebex-browse-action');
-                    sendEvent('FWWEBEX_BROWSE_ACTION', 'FWWEBEX_BROWSE_ACTION_RESULT', {
-                        browseId: browseId,
-                        actionId: actionId,
-                        key: state.selectedKey
-                    }).then(function (res) {
-                        if (res && res.message) {
-                            setStatus(res.message);
-                            showFeedback(browseId, res.message, res.feedbackType || "info");
-                        }
-                        if (res && res.refresh) {
-                            table.ajax.reload(null, false);
-                        }
-                        if (detailsEl && res && typeof res.detailsHtml === 'string') {
-                            detailsEl.innerHTML = res.detailsHtml;
-                        }
-                        if (res && Array.isArray(res.reloadTargets)) {
-                            reloadTargets(res.reloadTargets);
-                        }
-                        if (res && res.formId && res.formOperation != null && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.setOperation === 'function') {
-                            root.FWWebEx.FormView.setOperation(res.formId, res.formOperation);
-                        }
-                        if (res && res.formId && res.formValues && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.loadValues === 'function') {
-                            root.FWWebEx.FormView.loadValues(res.formId, res.formValues);
-                        }
-                        if (res && res.formId && res.fieldStates && root.FWWebEx.FormView && typeof root.FWWebEx.FormView.applyFieldStates === 'function') {
-                            root.FWWebEx.FormView.applyFieldStates(res.formId, res.fieldStates);
-                        }
-                        if (res && res.openModal) {
-                            openModal(res.openModal, res.modalTitle);
-                        }
-                    }).catch(function (err) {
-                        setStatus(err.message);
-                    });
-                });
-            });
-
-            // Checkbox Marcar / Desmarcar pagina (WebExMarkBrowse - injetado via DOM sem aspas em JSON)
-            const hostElForMark = doc.getElementById ? doc.getElementById(browseId) : null;
-            let markAllEl = doc.querySelector ? doc.querySelector('[data-fwwebex-browse-mark-all="' + browseId + '"]') : null;
-            if (!markAllEl && hostElForMark && hostElForMark.getAttribute && hostElForMark.getAttribute('data-fwwebex-browse-mark-enabled') === 'true' && tableEl && tableEl.querySelector && doc.createElement) {
-                const thMark = tableEl.querySelector('thead th.fwwebex-mark-col') || tableEl.querySelector('thead th');
-                if (thMark) {
-                    markAllEl = doc.createElement('input');
-                    markAllEl.type = 'checkbox';
-                    markAllEl.className = 'form-check-input';
-                    markAllEl.setAttribute('data-fwwebex-browse-mark-all', browseId);
-                    markAllEl.setAttribute('title', 'Marcar / Desmarcar pagina');
-                    thMark.textContent = '';
-                    thMark.appendChild(markAllEl);
-                }
-            }
-            if (markAllEl) {
-                markAllEl.addEventListener('change', function () {
-                    const checked = !!markAllEl.checked;
-                    const keys = [];
-                    if (tbody) {
-                        tbody.querySelectorAll('[data-fwwebex-browse-mark="' + browseId + '"]').forEach(function (chk) {
-                            chk.checked = checked;
-                            const keyAttr = chk.getAttribute('data-key');
-                            keys.push(/^\d+$/.test(keyAttr) ? Number(keyAttr) : keyAttr);
-                        });
-                    }
-                    toggleMark(browseId, { all: true, keys: keys, checked: checked }, setStatus, table);
-                });
-            }
-
-            // Botoes Marcar Todos / Desmarcar Todos / Inverter Selecao (WebExMarkBrowse)
-            doc.querySelectorAll('[data-fwwebex-browse-mark-cmd][data-fwwebex-browse-id="' + browseId + '"]').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    const mode = btn.getAttribute('data-fwwebex-browse-mark-cmd');
-                    toggleMark(browseId, { mode: mode }, setStatus, table);
-                });
-            });
-
-            // Timer de auto-refresh (WebExMBrowse:SetTimer)
-            const hostEl = doc.getElementById ? doc.getElementById(browseId) : null;
-            const timerMs = hostEl && hostEl.getAttribute ? Number(hostEl.getAttribute('data-fwwebex-browse-timer') || 0) : 0;
-            if (timerMs >= 1000 && typeof root.setInterval === 'function') {
-                state.timerId = root.setInterval(function () {
-                    if (table && table.ajax && typeof table.ajax.reload === 'function') {
-                        table.ajax.reload(null, false);
-                    }
-                }, timerMs);
-            }
-
-            // Botao Relatorio (Imprimir / Excel .xlsx / CSV / Markdown .md)
-            doc.querySelectorAll('[data-fwwebex-browse-report-btn="' + browseId + '"]').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    triggerReport(browseId, 'preview');
-                });
-            });
-
-            // Botao Atualizar
-            doc.querySelectorAll('[data-fwwebex-browse-refresh="' + browseId + '"]').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    table.ajax.reload(null, false);
-                });
-            });
-
-            // Filtro: Aplicar e Limpar
-            const applyFilterBtn = doc.querySelector('[data-fwwebex-browse-filter-apply="' + browseId + '"]');
-            const clearFilterBtn = doc.querySelector('[data-fwwebex-browse-filter-clear="' + browseId + '"]');
-            if (applyFilterBtn) {
-                applyFilterBtn.addEventListener('click', function () {
-                    const activeIds = [];
-                    doc.querySelectorAll('[data-fwwebex-browse-filter-check="' + browseId + '"]').forEach(function (chk) {
-                        if (chk.checked) {
-                            activeIds.push(chk.value);
-                        }
-                    });
-                    const fieldEl = doc.querySelector('[data-fwwebex-browse-filter-field="' + browseId + '"]');
-                    const operEl = doc.querySelector('[data-fwwebex-browse-filter-oper="' + browseId + '"]');
-                    const valEl = doc.querySelector('[data-fwwebex-browse-filter-value="' + browseId + '"]');
-                    const dynamic = (fieldEl && fieldEl.value && valEl && valEl.value)
-                        ? { field: fieldEl.value, operator: operEl ? operEl.value : 'CONTAINS', value: valEl.value }
-                        : null;
-                    applyFilterState(browseId, { clear: false, activeIds: activeIds, dynamic: dynamic }, table, badgeEl, setStatus);
-                });
-            }
-            const activeLegends = new Set();
-            const syncLegendButtons = function () {
-                doc.querySelectorAll('[data-fwwebex-legend-filter="' + browseId + '"]').forEach(function (btn) {
-                    const idx = Number(btn.getAttribute('data-fwwebex-legend-idx') || 0);
-                    const isAll = (idx === 0);
-                    const isActive = isAll ? (activeLegends.size === 0) : activeLegends.has(idx);
-                    if (btn.classList) {
-                        btn.classList.toggle('btn-primary', isActive);
-                        btn.classList.toggle('active', isActive);
-                        btn.classList.toggle('btn-outline-secondary', !isActive);
-                    }
-                });
-            };
-            doc.querySelectorAll('[data-fwwebex-legend-filter="' + browseId + '"]').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    const idx = Number(btn.getAttribute('data-fwwebex-legend-idx') || 0);
-                    if (idx === 0) {
-                        activeLegends.clear();
-                    } else if (activeLegends.has(idx)) {
-                        activeLegends.delete(idx);
-                    } else {
-                        activeLegends.add(idx);
-                    }
-                    syncLegendButtons();
-                    applyFilterState(browseId, {
-                        clear: false,
-                        legendOnly: true,
-                        legendIndices: Array.from(activeLegends)
-                    }, table, badgeEl, setStatus);
-                });
-            });
-
-            if (clearFilterBtn) {
-                clearFilterBtn.addEventListener('click', function () {
-                    doc.querySelectorAll('[data-fwwebex-browse-filter-check="' + browseId + '"]').forEach(function (chk) {
-                        chk.checked = false;
-                    });
-                    const fieldEl = doc.querySelector('[data-fwwebex-browse-filter-field="' + browseId + '"]');
-                    const valEl = doc.querySelector('[data-fwwebex-browse-filter-value="' + browseId + '"]');
-                    if (fieldEl) fieldEl.value = '';
-                    if (valEl) valEl.value = '';
-                    activeLegends.clear();
-                    syncLegendButtons();
-                    applyFilterState(browseId, { clear: true }, table, badgeEl, setStatus);
-                });
-            }
-
-            // Pesquisa (Seek): Aplicar e Limpar
-            const seekBtn = doc.querySelector('[data-fwwebex-browse-seek-apply="' + browseId + '"]');
-            const seekClearBtn = doc.querySelector('[data-fwwebex-browse-seek-clear="' + browseId + '"]');
-            const seekTermEl = doc.querySelector('[data-fwwebex-browse-seek-term="' + browseId + '"]');
-            const seekFieldEl = doc.querySelector('[data-fwwebex-browse-seek-field="' + browseId + '"]');
-            const runSeek = function () {
-                const field = seekFieldEl ? seekFieldEl.value : '';
-                const selectedOpt = seekFieldEl && seekFieldEl.options ? seekFieldEl.options[seekFieldEl.selectedIndex] : null;
-                const order = selectedOpt && selectedOpt.getAttribute ? Number(selectedOpt.getAttribute('data-order') || 0) : 0;
-                const term = seekTermEl ? seekTermEl.value : '';
-                applySeekState(browseId, { clear: false, field: field, term: term, order: order }, table, setStatus);
-            };
-            if (seekBtn) {
-                seekBtn.addEventListener('click', runSeek);
-            }
-            if (seekTermEl) {
-                seekTermEl.addEventListener('keydown', function (ev) {
-                    if (ev.key === 'Enter') {
-                        ev.preventDefault();
-                        runSeek();
-                    }
-                });
-            }
-            if (seekClearBtn) {
-                seekClearBtn.addEventListener('click', function () {
-                    if (seekTermEl) seekTermEl.value = '';
-                    applySeekState(browseId, { clear: true }, table, setStatus);
-                });
-            }
-        }
-
-        const syncSelectionHighlight = function () {
-            if (!tbody || state.selectedKey === null || state.selectedKey === undefined) {
-                return 0;
-            }
-            let matched = 0;
-            tbody.querySelectorAll('tr').forEach(function (tr) {
-                const rowData = table && typeof table.row === 'function' ? table.row(tr).data() : null;
-                if (rowData && String(rowData.__key) === String(state.selectedKey)) {
-                    tr.classList.add('fwwebex-row-selected');
-                    tr.setAttribute('aria-selected', 'true');
-                    matched += 1;
-                } else {
-                    tr.classList.remove('fwwebex-row-selected');
-                    tr.removeAttribute('aria-selected');
-                }
-            });
-            return matched;
-        };
-
-        state.syncSelectionHighlight = syncSelectionHighlight;
-
-        if (table && typeof table.on === 'function') {
-            table.on('draw', syncSelectionHighlight);
-        }
-
-        return state;
-    }
-
-    function setReportBusy(active, label) {
-        if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') return;
-        const overlayId = 'fwwebex_browse_report_busy';
-        let el = document.getElementById(overlayId);
-        if (!active) {
-            if (el) el.style.display = 'none';
-            return;
-        }
-        if (!el) {
-            el = document.createElement('div');
-            el.id = overlayId;
-            el.setAttribute('role', 'status');
-            el.setAttribute('aria-live', 'polite');
-            el.style.cssText = 'position:fixed;inset:0;z-index:2050;display:flex;align-items:center;justify-content:center;background:rgba(15,18,24,0.42);backdrop-filter:blur(2px);';
-            el.innerHTML = '<div class="border rounded-3 shadow-lg px-4 py-3 d-flex flex-column gap-2" style="min-width:290px;max-width:90vw;background:var(--bs-body-bg,#212529);color:var(--bs-body-color,#f8f9fa);border-color:var(--bs-border-color,rgba(255,255,255,0.18)) !important;">' +
-                '<div class="d-flex align-items-center gap-2">' +
-                    '<span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>' +
-                    '<span id="' + overlayId + '_lbl" class="fw-semibold small"></span>' +
-                '</div>' +
-                '<div class="progress" style="height:4px;">' +
-                    '<div class="progress-bar progress-bar-striped progress-bar-animated" style="width:100%;"></div>' +
-                '</div>' +
-            '</div>';
-            document.body.appendChild(el);
-        }
-        const lbl = document.getElementById(overlayId + '_lbl');
-        if (lbl) lbl.textContent = label || 'Carregando dados para o relat\u00f3rio...';
-        el.style.display = 'flex';
-    }
-
-    function triggerReport(browseId, mode, scope) {
-        const inst = instances.get(browseId);
-        const tbl = inst && inst.table;
-        const sc = String(scope || 'all').toLowerCase() === 'current' ? 'current' : 'all';
-        const m = String(mode || 'preview').toLowerCase();
-        const busyLabels = {
-            xlsx: 'Carregando dados para Excel...',
-            csv: 'Carregando dados para CSV...',
-            md: 'Carregando dados para Markdown...',
-            pdf: 'Carregando dados para PDF...',
-            print: 'Preparando impress\u00e3o do relat\u00f3rio...',
-            preview: 'Carregando dados para o relat\u00f3rio...'
-        };
-        setReportBusy(true, busyLabels[m] || busyLabels.preview);
-        const pageInfo = (sc === 'current' && tbl && tbl.page && typeof tbl.page.info === 'function') ? tbl.page.info() : null;
-        const currentSearch = (tbl && typeof tbl.search === 'function') ? (tbl.search() || '') : '';
-        const rawOrder = (tbl && typeof tbl.order === 'function') ? tbl.order() : [];
-        const currentOrder = (Array.isArray(rawOrder) && rawOrder.length && Array.isArray(rawOrder[0]))
-            ? { column: Number(rawOrder[0][0]), dir: String(rawOrder[0][1] || 'asc') }
-            : null;
-        return sendEvent('FWWEBEX_BROWSE_ACTION', 'FWWEBEX_BROWSE_ACTION_RESULT', {
-            browseId: browseId,
-            actionId: '__REPORT__',
-            scope: sc,
-            start: pageInfo ? Number(pageInfo.start || 0) : 0,
-            length: pageInfo ? Number(pageInfo.length || 0) : 0,
-            search: currentSearch,
-            order: currentOrder
-        }).then(function (res) {
-            setReportBusy(false);
-            const rpt = root.FWWebEx && root.FWWebEx.Report;
-            if (res && res.ok && res.reportConfig && rpt) {
-                if (typeof rpt.exportDirect === 'function') {
-                    rpt.exportDirect(res.reportConfig, mode || 'preview');
-                } else if (typeof rpt.openQuickReport === 'function') {
-                    rpt.openQuickReport(res.reportConfig);
-                }
-            } else if (res && res.message) {
-                showFeedback(browseId, res.message, 'warning');
-            }
-            return res;
-        }).catch(function (err) {
-            setReportBusy(false);
-            showFeedback(browseId, err && err.message ? err.message : 'Erro ao gerar relat\u00f3rio.', 'danger');
-            return null;
-        });
-    }
-
-    root.FWWebEx.Browse = {
-        __initialized: true,
-        triggerReport: triggerReport,
-        renderLegend: renderLegend,
-        renderMark: renderMark,
-        renderEditableCell: renderEditableCell,
-        renderRowActions: renderRowActions,
-        toggleMark: toggleMark,
-        showFeedback: showFeedback,
-        reloadTargets: reloadTargets,
-        openModal: openModal,
-        sendEvent: sendEvent,
-        createAjaxAdapter: createAjaxAdapter,
-        applyFilterState: applyFilterState,
-        applySeekState: applySeekState,
-        bindEvents: bindEvents,
-        getInstance: function (browseId) {
-            return instances.get(browseId);
-        }
-    };
-})(typeof window !== 'undefined' ? window : globalThis);
-/* FWWebEx.Browse.Runtime.End */
-    endContent
+    cScript := ::GetResourceContent("fw.webex.browse.js")
+    if (Empty(cScript))
+        ConOut("[FWWebEx.WebExBrowse][ERROR] Resource fw.webex.browse.js nao encontrado no RPO.")
+    endif
 return(cScript)
 
 method __InitScript() class WebExBrowse
@@ -2319,233 +1265,10 @@ method __SelectionStyle() class WebExBrowse
     local cCss as character
     local oStyle as object
 
-    beginContent var cCss
-        :root {
-            --fwwebex-browse-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
-            --fwwebex-browse-selected-bg: color-mix(in srgb, var(--fwwebex-browse-accent) 18%, transparent);
-            --fwwebex-browse-text: var(--totvs-text, var(--bs-body-color, inherit));
-        }
-        .fwwebex-browse,
-        .fwwebex-browse h1, .fwwebex-browse h2, .fwwebex-browse h3,
-        .fwwebex-browse h4, .fwwebex-browse h5, .fwwebex-browse h6,
-        .fwwebex-browse .modal-title,
-        .fwwebex-browse .form-label,
-        .fwwebex-layer .card-header,
-        .fwwebex-layer h1, .fwwebex-layer h2, .fwwebex-layer h3,
-        .fwwebex-layer h4, .fwwebex-layer h5, .fwwebex-layer h6,
-        .fwwebex-chart,
-        .fwwebex-chart .card-header,
-        .modal .modal-title,
-        .modal .modal-header,
-        .modal h1, .modal h2, .modal h3, .modal h4, .modal h5, .modal h6 {
-            color: var(--fwwebex-browse-text) !important;
-            font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important;
-        }
-        .fwwebex-browse table.dataTable tbody tr {
-            cursor: pointer;
-            transition: background-color 0.12s ease-in-out;
-        }
-        .fwwebex-browse table.dataTable tbody tr.fwwebex-row-selected,
-        .fwwebex-browse table.dataTable tbody tr.fwwebex-row-selected:hover {
-            background-color: var(--fwwebex-browse-selected-bg) !important;
-        }
-        .fwwebex-browse table.dataTable tbody tr.fwwebex-row-selected > td,
-        .fwwebex-browse table.dataTable tbody tr.fwwebex-row-selected:hover > td {
-            box-shadow: inset 0 0 0 9999px var(--fwwebex-browse-selected-bg) !important;
-            color: var(--totvs-text, var(--bs-emphasis-color, inherit)) !important;
-            font-weight: 600;
-        }
-        .fwwebex-browse table.dataTable tbody tr.fwwebex-row-selected > td:first-child {
-            border-left: 4px solid var(--fwwebex-browse-accent) !important;
-        }
-        .fwwebex-browse .form-check-input {
-            cursor: pointer;
-            accent-color: var(--fwwebex-browse-accent);
-        }
-        .fwwebex-browse .form-check-input:checked,
-        .fwwebex-browse .form-check-input[type="checkbox"]:indeterminate {
-            background-color: var(--fwwebex-browse-accent) !important;
-            border-color: var(--fwwebex-browse-accent) !important;
-        }
-        .fwwebex-browse .form-check-input:focus {
-            border-color: var(--fwwebex-browse-accent) !important;
-            box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--fwwebex-browse-accent) 28%, transparent) !important;
-        }
-        .fwwebex-legend-tabs .nav-link {
-            color: var(--fwwebex-browse-text) !important;
-            background-color: transparent !important;
-            border-color: transparent transparent var(--bs-border-color) transparent !important;
-        }
-        .fwwebex-legend-tabs .nav-link.active {
-            background-color: var(--bs-body-bg) !important;
-            border-color: var(--bs-border-color) var(--bs-border-color) transparent var(--bs-border-color) !important;
-            border-top: 3px solid var(--fwwebex-browse-accent) !important;
-            color: var(--fwwebex-browse-accent) !important;
-            font-weight: 600;
-        }
-        table.dataTable thead th {
-            background-color: #182334 !important;
-            color: #93c5fd !important;
-            font-size: 0.78rem !important;
-            font-weight: 600 !important;
-            letter-spacing: 0.01em;
-            white-space: nowrap;
-            border-bottom: 2px solid rgba(56, 189, 248, 0.38) !important;
-            padding-top: 0.48rem !important;
-            padding-bottom: 0.48rem !important;
-        }
-        .fwwebex-browse .fwwebex-dt-topbar .dt-buttons,
-        .fwwebex-browse .fwwebex-dt-topbar .dataTables_length,
-        .fwwebex-browse .fwwebex-dt-topbar .dataTables_filter {
-            margin: 0 !important;
-        }
-        .fwwebex-browse .dataTables_scrollBody,
-        .fwwebex-browse .table-responsive {
-            scrollbar-width: thin;
-            scrollbar-color: #475569 #0f172a;
-        }
-        .fwwebex-browse .dataTables_scrollBody::-webkit-scrollbar,
-        .fwwebex-browse .table-responsive::-webkit-scrollbar {
-            height: 7px;
-            width: 7px;
-        }
-        .fwwebex-browse .dataTables_scrollBody::-webkit-scrollbar-track,
-        .fwwebex-browse .table-responsive::-webkit-scrollbar-track {
-            background: #0f172a;
-            border-radius: 4px;
-        }
-        .fwwebex-browse .dataTables_scrollBody::-webkit-scrollbar-thumb,
-        .fwwebex-browse .table-responsive::-webkit-scrollbar-thumb {
-            background: #475569;
-            border-radius: 4px;
-        }
-        .fwwebex-browse .dataTables_scrollBody::-webkit-scrollbar-thumb:hover,
-        .fwwebex-browse .table-responsive::-webkit-scrollbar-thumb:hover {
-            background: #64748b;
-        }
-        [data-bs-theme="light"] table.dataTable thead th {
-            background-color: #e8f1fb !important;
-            color: #0f172a !important;
-            border-bottom: 2px solid #93c5fd !important;
-        }
-        table.dataTable td.fwwebex-actions-col,
-        table.dataTable th.fwwebex-actions-col {
-            position: sticky;
-            right: 0;
-            z-index: 4;
-            background-color: var(--bs-body-bg, #212529) !important;
-            border-left: 1px solid rgba(148, 163, 184, 0.25) !important;
-            box-shadow: -8px 0 12px -6px rgba(0, 0, 0, 0.45);
-        }
-        table.dataTable tbody tr.fwwebex-row-selected td.fwwebex-actions-col {
-            background-color: #163a70 !important;
-        }
-        [data-bs-theme="light"] table.dataTable tbody tr.fwwebex-row-selected td.fwwebex-actions-col {
-            background-color: #cfe2ff !important;
-        }
-        table.dataTable thead th.fwwebex-actions-col {
-            z-index: 5;
-            background-color: #182334 !important;
-        }
-        [data-bs-theme="light"] table.dataTable thead th.fwwebex-actions-col {
-            background-color: #e8f1fb !important;
-        }
-        .fwwebex-grid-input {
-            min-width: 72px;
-            padding: 0.15rem 0.4rem !important;
-            font-size: 0.78rem !important;
-            height: 1.7rem !important;
-        }
-        .fwwebex-grid-lkp-grp {
-            min-width: 112px;
-            flex-wrap: nowrap !important;
-        }
-        .fwwebex-grid-lkp-grp .btn {
-            height: 1.7rem !important;
-            line-height: 1 !important;
-        }
-        .fwwebex-row-actions-btn {
-            padding: 0.2rem 0.65rem;
-            font-size: 0.78rem;
-            border-radius: 6px;
-        }
-        table.dataTable td.fwwebex-actions-col:has(.dropdown-menu.show),
-        table.dataTable td.fwwebex-actions-col.fwwebex-actions-open {
-            z-index: 1020 !important;
-        }
-        .fwwebex-row-actions-menu {
-            z-index: 1025 !important;
-            min-width: 160px;
-            border-radius: 8px;
-            background-color: var(--bs-body-bg, #212529) !important;
-            border: 1px solid var(--bs-border-color, rgba(255,255,255,0.18)) !important;
-            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48) !important;
-        }
-        .fwwebex-browse .dt-buttons .btn,
-        .fwwebex-browse .dt-buttons button.dt-button {
-            font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important;
-            font-size: 0.78rem !important;
-            font-weight: 500 !important;
-            line-height: 1.25 !important;
-            padding: 0.2rem 0.65rem !important;
-            min-height: 26px !important;
-            background-color: var(--bs-body-bg, #212529) !important;
-            color: var(--fwwebex-browse-text, var(--bs-body-color, #e9ecef)) !important;
-            border: 1px solid var(--bs-border-color, rgba(255,255,255,0.22)) !important;
-            box-shadow: none !important;
-        }
-        .fwwebex-browse .dt-buttons .btn:hover,
-        .fwwebex-browse .dt-buttons button.dt-button:hover {
-            background-color: color-mix(in srgb, var(--fwwebex-browse-accent) 16%, var(--bs-body-bg, #212529)) !important;
-            border-color: color-mix(in srgb, var(--fwwebex-browse-accent) 55%, var(--bs-border-color, rgba(255,255,255,0.22))) !important;
-            color: var(--fwwebex-browse-accent) !important;
-        }
-        div.dt-button-collection {
-            background: transparent !important;
-            border: 0 !important;
-            padding: 0 !important;
-            box-shadow: none !important;
-            z-index: 1040 !important;
-        }
-        div.dt-button-collection > .dropdown-menu {
-            background-color: var(--bs-body-bg, #212529) !important;
-            border: 1px solid var(--bs-border-color, rgba(255,255,255,0.18)) !important;
-            border-radius: 6px !important;
-            padding: 0.25rem 0 !important;
-            min-width: 195px !important;
-            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48) !important;
-            margin-top: 2px !important;
-        }
-        div.dt-button-collection .dropdown-item,
-        div.dt-button-collection .dt-button,
-        div.dt-button-collection button.dt-button {
-            font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important;
-            font-size: 0.78rem !important;
-            font-weight: 500 !important;
-            line-height: 1.35 !important;
-            padding: 0.32rem 0.75rem !important;
-            color: var(--fwwebex-browse-text, var(--bs-body-color, #e9ecef)) !important;
-            background-color: transparent !important;
-            border: 0 !important;
-        }
-        div.dt-button-collection .dropdown-item > *,
-        div.dt-button-collection .dt-button > *,
-        div.dt-button-collection .dropdown-item:hover > *,
-        div.dt-button-collection .dt-button:hover > * {
-            background: transparent !important;
-            background-color: transparent !important;
-            border: 0 !important;
-            padding: 0 !important;
-            margin: 0 !important;
-            box-shadow: none !important;
-        }
-        div.dt-button-collection .dropdown-item:hover,
-        div.dt-button-collection .dt-button:hover,
-        div.dt-button-collection button.dt-button:hover {
-            background-color: color-mix(in srgb, var(--fwwebex-browse-accent) 22%, var(--bs-body-bg, #212529)) !important;
-            color: var(--totvs-text, var(--bs-emphasis-color, #ffffff)) !important;
-        }
-    endContent
+    cCss := ::GetResourceContent("fw.webex.browse.css")
+    if (Empty(cCss))
+        ConOut("[FWWebEx.WebExBrowse][WARN] Resource fw.webex.browse.css nao encontrado no RPO.")
+    endif
 
     oStyle := WebExStyle():New()
     oStyle:SetFixedID("fwwebex_browse_selection_style")
@@ -2593,6 +1316,9 @@ method __ConfigureDataTable() class WebExBrowse
     WebExBrowseDispatcher():Register(self)
     ::AddInHeader(::__SelectionStyle())
     ::SetAttr("data-fwwebex-browse-feedback-mode",::cFeedbackMode)
+    ::SetAttr("data-fwwebex-browse-density",::cDensity)
+    ::SetAttr("data-fwwebex-state-key",::GetStateKey("browse",""))
+    ::AddClass("fwwebex-density-" + ::cDensity)
     if (!Empty(::aRowActions))
         ::SetAttr("data-fwwebex-row-actions",::__SerializeRowActions())
     endif
@@ -2796,3 +1522,50 @@ method Clean() class WebExBrowse
 
     _Super:Clean()
 return(self)
+
+method __BuildPrefsDropdown(cBrowseID) class WebExBrowse
+    local cGearSvg as character
+    local oWrap as object
+    paramtype 1 var cBrowseID as character
+
+    cGearSvg := '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">' +;
+        '<path d="M8 4.754a3.246 3.246 0 1 0 0 6.492 3.246 3.246 0 0 0 0-6.492M5.754 8a2.246 2.246 0 1 1 4.492 0 2.246 2.246 0 0 1-4.492 0"/>' +;
+        '<path d="M9.796 1.343c-.527-1.79-3.065-1.79-3.592 0l-.094.319a.873.873 0 0 1-1.255.52l-.292-.16c-1.64-.892-3.433.902-2.54 2.541l.159.292a.873.873 0 0 1-.52 1.255l-.319.094c-1.79.527-1.79 3.065 0 3.592l.319.094a.873.873 0 0 1 .52 1.255l-.16.292c-.892 1.64.901 3.434 2.541 2.54l.292-.159a.873.873 0 0 1 1.255.52l.094.319c.527 1.79 3.065 1.79 3.592 0l.094-.319a.873.873 0 0 1 1.255-.52l.292.16c1.64.893 3.434-.902 2.54-2.541l-.159-.292a.873.873 0 0 1 .52-1.255l.319-.094c1.79-.527 1.79-3.065 0-3.592l-.319-.094a.873.873 0 0 1-.52-1.255l.16-.292c.893-1.64-.902-3.433-2.541-2.54l-.292.159a.873.873 0 0 1-1.255-.52zm-2.633.283c.246-.835 1.428-.835 1.674 0l.094.319a1.873 1.873 0 0 0 2.693 1.115l.291-.16c.764-.415 1.6.42 1.184 1.185l-.159.292a1.873 1.873 0 0 0 1.116 2.692l.318.094c.835.246.835 1.428 0 1.674l-.319.094a1.873 1.873 0 0 0-1.115 2.693l.16.291c.415.764-.42 1.6-1.185 1.184l-.291-.159a1.873 1.873 0 0 0-2.693 1.116l-.094.318c-.246.835-1.428.835-1.674 0l-.094-.319a1.873 1.873 0 0 0-2.692-1.115l-.292.16c-.764.415-1.6-.42-1.184-1.185l.159-.291A1.873 1.873 0 0 0 1.945 8.93l-.319-.094c-.835-.246-.835-1.428 0-1.674l.319-.094A1.873 1.873 0 0 0 3.06 4.377l-.16-.292c-.415-.764.42-1.6 1.185-1.184l.292.159a1.873 1.873 0 0 0 2.692-1.115z"/>' +;
+        '</svg>'
+
+    oWrap := WebExDiv():New()
+    oWrap:AddClass("dropdown d-inline-block fwwebex-browse-prefs-wrap")
+    oWrap:SetAttr("data-fwwebex-browse-prefs-wrap",cBrowseID)
+    oWrap:SetContent(;
+        '<button type="button" class="btn btn-sm btn-outline-secondary fwwebex-browse-prefs-btn" ' +;
+            'data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" ' +;
+            'aria-label="Configura&ccedil;&otilde;es da tabela" title="Configura&ccedil;&otilde;es da tabela" ' +;
+            'data-fwwebex-browse-prefs-toggle="' + cBrowseID + '">' +;
+            cGearSvg +;
+        '</button>' +;
+        '<div class="dropdown-menu dropdown-menu-end p-2 shadow-sm fwwebex-browse-prefs-menu" data-fwwebex-browse-prefs-menu="' + cBrowseID + '">' +;
+            '<div class="fw-semibold small mb-2 pb-1 border-bottom text-body-secondary">Exibi&ccedil;&atilde;o da Tabela</div>' +;
+            '<div class="small text-body-secondary mb-1">Densidade</div>' +;
+            '<div class="btn-group btn-group-sm w-100 mb-2" role="group" aria-label="Densidade">' +;
+                '<button type="button" class="btn btn-outline-secondary" data-fwwebex-browse-density-opt="compact" data-fwwebex-browse-id="' + cBrowseID + '">Compacto</button>' +;
+                '<button type="button" class="btn btn-outline-secondary" data-fwwebex-browse-density-opt="normal" data-fwwebex-browse-id="' + cBrowseID + '">Padr&atilde;o</button>' +;
+                '<button type="button" class="btn btn-outline-secondary" data-fwwebex-browse-density-opt="comfortable" data-fwwebex-browse-id="' + cBrowseID + '">Confort.</button>' +;
+            '</div>' +;
+            '<div class="form-check form-switch small mb-1">' +;
+                '<input class="form-check-input" type="checkbox" id="' + cBrowseID + '_pref_striped" data-fwwebex-browse-pref="striped" data-fwwebex-browse-id="' + cBrowseID + '" checked/>' +;
+                '<label class="form-check-label" for="' + cBrowseID + '_pref_striped">Linhas zebradas</label>' +;
+            '</div>' +;
+            '<div class="form-check form-switch small mb-1">' +;
+                '<input class="form-check-input" type="checkbox" id="' + cBrowseID + '_pref_bordered" data-fwwebex-browse-pref="bordered" data-fwwebex-browse-id="' + cBrowseID + '"/>' +;
+                '<label class="form-check-label" for="' + cBrowseID + '_pref_bordered">Bordas verticais</label>' +;
+            '</div>' +;
+            '<div class="form-check form-switch small mb-2">' +;
+                '<input class="form-check-input" type="checkbox" id="' + cBrowseID + '_pref_wrap" data-fwwebex-browse-pref="wrap" data-fwwebex-browse-id="' + cBrowseID + '"/>' +;
+                '<label class="form-check-label" for="' + cBrowseID + '_pref_wrap">Quebra de texto</label>' +;
+            '</div>' +;
+            '<div class="border-top pt-1 text-end">' +;
+                '<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none small" data-fwwebex-browse-prefs-reset="' + cBrowseID + '">Restaurar padr&atilde;o</button>' +;
+            '</div>' +;
+        '</div>';
+    )
+return(oWrap)

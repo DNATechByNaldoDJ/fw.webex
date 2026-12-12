@@ -4,7 +4,9 @@
 >
 > **Linha evolutiva ativa:** `main` única permanente, branches temporárias e releases por tags (`CONTRIBUTING.md`).
 >
-> **Qualidade atual:** `123/123` testes automatizados aprovados (`21` core + `102` features), `0 W0004`, `0 non-ASCII`, `0 RemoveClass`, todos os bridges operando sobre `FWWebEx.TWebChannel`.
+> **Última conciliação:** `2026-12-11` (`FWWEBEX_VERSION = 2026.12.11-fase20.8` | `FWWEBEX_TESTSUITE_VERSION = 1.7.3`).
+>
+> **Qualidade atual:** `184/184` testes Node.js aprovados (`22` bridge + `118` browse/features + `44` enterprise) + **TestSuite Headless Protheus v1.7.3 ALL GREEN** (`73` casos CLI, `53` HTMLs validados, `0` avisos A11y), `187 .tlpp`, `4 .th`, `60 .js`, `28 .css`, `0 W0003`, `0 W0004`, `0 non-ASCII`, `0 RemoveClass`, `0` erros JS/CSS, limite `<= 4096 bytes/linha` validado, todos os bridges operando sobre `FWWebEx.TWebChannel`.
 
 ## 1) Visão da Geração
 
@@ -12,18 +14,19 @@ Esta geração consolida o **FWWebEx** como plataforma completa de interface web
 
 - inicializador de DOM configurável (`FWWebEx.init(config)`);
 - bridge explícito, observável e 100% isolado sobre `FWWebEx.TWebChannel`;
-- modelo produtivo para telas de ERP (`WebExBrowse`, `WebExFormView`, `WebExMVCAdapter`, `WebExExecAutoAdapter`, `WebExDictHelper`, `WebExBranchHelper`, `FWWebEx.MessageCenter`);
-- modularização e externalização de JavaScript/CSS com build determinístico para RPO (`NX-009`), mantendo os `.tlpp` gerados versionados no Git (zero dependência de Node.js para quem compila no Protheus);
+- modelo produtivo para telas de ERP (`WebExBrowse`, `WebExFormView`, `WebExMVCAdapter`, `WebExExecAutoAdapter`, `WebExDictHelper`, `WebExBranchHelper`, `WebExStateStore`, `FWWebEx.MessageCenter`);
+- componentes analíticos e operacionais 100% offline (`WebExGroupGrid`, `WebExDashboard`, `WebExReport` vetorial/OOXML/carrossel, `WebExImportWizard` & `WebExReconciler`);
+- base JS/CSS 100% externalizada em `src/resource/` e embarcada como resources do RPO (`NX-009` concluído, zero dependência de Node.js para quem compila no Protheus);
 - escaping e sanitização centralizados no `core` (`NX-019`);
 - política **Offline-First** e governança de assets sem dependência silenciosa de CDN (`NX-017`);
 - encapsulamento de bibliotecas transversais em features independentes (`jsPDF` ≠ `PDF.js` ≠ domínios consumidores);
 - integração normalizada com MVC padrão Protheus/TOTVS e `MSExecAuto`;
-- exemplos reais de aplicações ERP ponta a ponta além dos exemplos isolados por componente;
+- exemplos reais de aplicações ERP ponta a ponta além dos exemplos isolados por componente (`000` a `081`);
 - qualidade operacional contínua (CI, catálogo automático de exemplos e geração reproduzível de patches).
 
-## 2) Entregas Consolidadas (`fw.webex.totvs.features` — Fases 1 a 13)
+## 2) Entregas Consolidadas (Fases 1 a 19.5)
 
-Antes da consolidação deste roadmap, foram entregues e validadas em WebApp real as **Fases 1 a 13**:
+### 2.1) Fases 1 a 13 — Base ERP, Dicionário SX3, MVC, ExecAuto e Mensageria
 
 - **Grid & Navegação ERP:** `WebExBrowse` (server-side DataTables via `TWebChannel`, edição inline com F3 e `maxlength` SX3), `WebExMarkBrowse`, `WebExBrowseLegend` (Quick Filter por legenda), `WebExBrowseFilter`, `WebExFormBrowse` com árvore de filiais (`SetBranchTree` + `WebExBranchHelper` via `SM0`/`PswRet` e toggle *Ocultar Filiais*).
 - **Formulários & Dicionário Nativo Protheus:** `WebExFormView` + `WebExDictHelper` com suporte a `X3_CONTEXT == "V"` (virtuais), `X3_VISUAL == "V"` (somente leitura), `X3_RELACAO`, `X3_INIBRW`, `X3_FOLDER`/`SXA`, `X3_TRIGGER`/`SX7`, `X3_TAMANHO` (`maxlength`), **F1 Ajuda/Validação** (`GetHlpSoluc`), máscaras Clipper/Protheus completas e barra de ações atracada automaticamente no cabeçalho do `WebExModal` (com agrupamento responsivo em **Outras Ações ▾**).
@@ -31,24 +34,64 @@ Antes da consolidação deste roadmap, foram entregues e validadas em WebApp rea
 - **Mensageria & Feedback:** `FWWebEx.Toast` (7 posições, temporizador configurável) e `FWWebEx.MessageCenter` (pill flutuante arrastável com persistência em `localStorage`, drawer de logs completos com *Ver detalhes* e *Copiar log*, e notificações opt-in da Central de Ações do sistema/Windows via `Notification API`), demonstrados no exemplo `070`.
 - **Componentes Ricos Offline:** `WebExChart` (Chart.js/ApexCharts/SVG offline), `WebExWizard`, `WebExCalendar`, `WebExTree`, `WebExKanban`, `WebExLookup` (F3), `WebExParamBox`, `WebExTimeline`, `WebExUpload`, `WebExGantt`, `WebExPivot`, `WebExReport`, `WebExApproval`, `WebExSignature`, `WebExCommandPalette`, `WebExRichEditor` e `WebExNotificationCenter`.
 
-## 3) Próxima Entrega de Produto — Fase 14 (`WebExGroupGrid`)
+### 2.2) Fase 14 — `WebExGroupGrid` & `WebExReport` Vetorial / Carrossel (Exemplos `072`, `073`, `074`)
 
-- **Objetivo:** construir o componente analítico **DataGrid / Tree-Grid Agrupado** (`WebExGroupGrid`) 100% offline + `TWebChannel`, voltado a telas de conferência fiscal, financeira e operacional (agrupamento multinível, subtotais por grupo, expansão/recolhimento e ações contextuais).
+- **`WebExGroupGrid` Enterprise:** DataGrid / Tree-Grid analítico agrupado multinível 100% offline + `TWebChannel`, com subtotais dinâmicos (`SUM`, `AVG`, `MIN`, `MAX`, `COUNT`), ordenação por subtotal, reagrupamento interativo (drag/reorder/presets), seleção em cascata (grupo + linha + todos), `column chooser`, modo `summary-only`, paginação e ações em lote.
+- **`WebExReport` Evoluído:** exportação nativa offline OOXML `.xlsx`, Markdown GFM (`.md`), impressão limpa, geração de **PDF vetorial via `jsPDF`** (sem `html2canvas`, com barra de progresso para centenas de linhas) e modo **Carrossel Executivo** standalone.
+- **Exemplos reais validados:** `072` (Folha/RH `SRA`/`SRD`/`SRV`/`CTT`/`SRJ` + `ParamBox`), `073` (Pedidos `SC5`/`SC6`/`SA1`/`SB1`/`SE4`) e `074` (Turnover Analítico `SRA`/`CTT`/`SRJ`).
+
+### 2.3) Fase 15 — `WebExDashboard` BI Executivo & Cross-Filtering (Exemplo `075`)
+
+- **Dashboard Builder 100% Offline:** widgets KPI, gráficos SVG, tabela e árvore hierárquica (`TREE`) com alternância Árvore/Tabela, redimensionamento, reordenação, presets de layout e persistência.
+- **Cross-Filtering & Apresentação:** filtro cruzado sincronizado entre todos os widgets, exportação direta para `WebExReport` respeitando o filtro ativo e geração de **Carrossel Executivo** standalone em slides.
+
+### 2.4) Fase 16 — Polimento Enterprise, Precisão PT-BR & Ergonomia UX
+
+- **Menu de preferências da grade (engrenagem):** densidade compacta por padrão, alternância de listrado, bordas, quebra de linha e reset limpo.
+- **Precisão numérica PT-BR:** preservação fiel de decimais (`1,50`, `1,5`, `0,05`, `1.234,56`) em células editáveis, `FormView.Picture` e filtros sem corromper o ponto decimal JSON.
+- **Padronização visual:** botão fechar (`X`) uniforme `0.65rem` em Modal, Page, Report e GroupGrid e respeito integral aos tokens de tema claro/escuro/TOTVS.
+
+### 2.5) Fase 17 — Externalização 100% da Base JS/CSS para Resources RPO (`NX-009` Concluído)
+
+- **Migração completa em 5 blocos:** toda a base cliente (`57 .js` e `25 .css` na Fase 19.5) externalizada sob `src/resource/`, carregada via `GetRequiredResources()` e `GetResourceContent()` (Core, Page, DataTable, GroupGrid, FormView, Browse, Chart, Labels, Features e 15 componentes Enterprise).
+- **Conformidade RPO garantida:** zero dependência de Node.js para compilação no Protheus e validação automatizada do limite de `4096 bytes/linha` nos fontes `.tlpp`.
+
+### 2.6) Fase 18 — `WebExStateStore` & Polimento de Lookup
+
+- **`WebExStateStore`:** persistência de preferências, layouts de grade/dashboard e templates no servidor Protheus via `TWebChannel`, com Optimistic UI, debounce, flush e fallback offline (`localStorage`).
+- **`WebExLookup` (F3):** decodificação de entidades HTML nos cabeçalhos e posicionamento automático no código atual via `seekValue` sem filtrar o catálogo.
+
+### 2.7) Fase 19 — `WebExImportWizard` & `WebExReconciler` (Exemplos `076`, `077`, `078`)
+
+- **Importador multi-formato complementar ao MILE:** leitura 100% offline no navegador de `.xlsx` nativo, `.csv`/`.tsv` (auto-delimitador/encoding), `.xml`, `.json`/`.jsonl` e `.dbf`, além de upload em blocos (`48 KB`) e leitura nativa de `.sqlite`/`.db` no Protheus (`SQLITE_SYS`).
+- **Mapeamento SX3 & Conciliação Visual (Diff):** auto-match de colunas, transformações PT-BR/data/dígitos, templates persistidos no `WebExStateStore`, comparação **Antes -> Depois** contra a base Protheus (`NEW`, `UPDATE`, `UNCHANGED`, `ERROR`) e `Dry-Run`.
+- **Correção inline + Revalidação + Progresso em lotes:** edição direta na grade com conversão de tipo SX3 e revalidação automática da linha contra o Protheus, barra de progresso em tempo real (leitura, upload SQLite em blocos, conciliação em lotes de `200` e efetivação em lotes de `50`).
+- **Auditoria pós-importação & Nova Conciliação:** Etapa 4 com grade de registros afetados, coluna **Ajuste Manual**, exportação `.xlsx` de rejeitados e auditoria, botão **Nova Conciliação (Pós-Importação)**, integração com **Mensageria** (`FWWebEx.MessageCenter`) e trilha JSONL persistida no servidor (`\fwwebex\imports\<emp>\<fil>\audit\`).
+- **Exemplos reais validados:** `076` (`SB1` Produtos / `MATA010`), `077` (Pedidos `MATA410` `SC5`/`SC6` e Compras `MATA120` `SC7`) e `078` (RH/GPE `RGB` cruzando `SRA` e `SRV`).
+
+### 2.8) Fase 19.5 — `WebExFileConverter` Conversor Universal de Arquivos (Exemplo `079`)
+
+- **Motor Tabular N×N (100% offline + SQLite Protheus):** converte entre `.xlsx`, `.csv`/`.tsv`, `.txt` (delimitado `|` / `;` / `TAB` / `,` / SPED e posicional), `.xml`, `.json`/`.jsonl`, `.dbf` e `.sqlite`/`.db` (leitura **e geração** de banco SQLite via `SQLITE_SYS` no Protheus), além de exportar qualquer tabela diretamente para `.md`, `.html` ou `.pdf`.
+- **Motor de Documentos Offline:** converte `.md` ↔ `.html` ↔ `.txt` ↔ `.pdf` com gerador **PDF 1.4 vetorial puro offline** (zero CDN) e suporte a extração de texto PDF (`WebExFeaturePDFJS` / fallback offline).
+- **Conversão em Lote (.ZIP) & Pré-visualização:** drag & drop de múltiplos arquivos com preview ao vivo, seleção de encoding (`UTF-8` / `Windows-1252`), delimitador, empacotamento `.zip` offline e integração com `FWWebEx.MessageCenter`.
+
+### 2.9) Fase 19.6 — `WebExDataStudio` Auto-Dashboard, Homologação & Gerador TL++ (Exemplos `080` e `081`)
+
+- **Auto-Schema & Modo Real vs Homologação:** leitura universal (`.xlsx`, `.csv`, `.txt`, `.json`, `.xml`, `.dbf`, `.sqlite`) com classificação automática de Métricas, Dimensões, Datas e Chaves; opera com **Dados Reais** por padrão e oferece toggle 1-clique para **Homologação (Anonimizar Massa)** preservando estrutura e distribuição.
+- **Auto-Dashboard + BI + Relatórios:** monta `WebExDashboard` instantâneo (KPIs, Gráficos SVG, Árvore 2 níveis, Tabela e Cross-Filtering) integrado ao `WebExReport` (QuickReport, PDF, XLSX, Carrossel Executivo), exportação multi-formato/SQLite/Lote `.ZIP` e **Gerador de Fonte TL++** pronto para o RPO.
+
+## 3) Próxima Entrega de Produto — Fase 20 (`NX-014` — Cockpit ERP Ponta a Ponta)
+
+- **Objetivo:** construir a primeira aplicação ERP real ponta a ponta demonstrando a orquestração completa do framework em um único fluxo operacional — **Cockpit de Pedidos & Faturamento** integrando `SetBranchTree`, `WebExBrowse`, `MATA410` (`WebExExecAutoAdapter`), `WebExGroupGrid`, `WebExDashboard`, `WebExImportWizard`, `WebExReport` e `FWWebEx.MessageCenter`.
 - **Ritmo adotado:** cadência equilibrada **2 por 1** — alternar entregas de produto de alto valor com etapas focadas do Plano de Hardening abaixo, mantendo o projeto produtivo e sustentável.
 
 ## 4) Plano de Profissionalização e Hardening Arquitetural
 
-Quatro pilares estruturais para elevar o **FWWebEx** de projeto autoral a plataforma pronta para escala e contribuidores externos:
+Pilares estruturais para consolidar o **FWWebEx** como plataforma pronta para escala e contribuidores externos:
 
-### 4.1) Modularização de JavaScript/CSS com Build para RPO (`NX-009`)
+### 4.1) Modularização de JavaScript/CSS em Resources RPO (`NX-009` — Concluído na Fase 17)
 
-- **Diagnóstico:** componentes complexos (como `fw.webex.totvs.feature.form.view.tlpp`, hoje acima de 3.600 linhas) misturam TL++, CSS e >1.000 linhas de JS inline em `beginContent`, dificultando debug no DevTools, lint/typecheck nativo e PRs externos.
-- **Arquitetura alvo:**
-  - Separar código cliente em módulos sob `src/web/` (`src/web/core/twebchannel.js`, `src/web/features/form-view.js`, `src/web/features/message-center.js`, `src/web/features/browse.js` e CSS correspondentes).
-  - Criar `scripts/build-web-assets.mjs` determinístico (valida sintaxe JS, garante saída 7-bit ASCII e gera artefatos `.tlpp` embutíveis no RPO mantendo **deploy único e 100% offline**).
-  - **Regra zero-atrito:** os `.tlpp` gerados permanecem **versionados no Git**, de modo que o desenvolvedor Protheus que apenas compila o framework no RPO nunca precise instalar Node.js (Node fica restrito a quem edita o código-fonte do próprio framework).
-  - Migrar testes Node para importar diretamente os módulos `.js` reais.
-- **Aceite:** `form.view.tlpp` focado apenas em TL++; build idempotente (diff zero em reexecução); `check-fwwebex.mjs` 100% verde.
+- **Entregue:** `57 .js` e `25 .css` externalizados em `src/resource/`, carregamento padronizado via `GetRequiredResources()`/`GetResourceContent()`, testes Node importando diretamente os módulos `.js` reais e validação automatizada no `scripts/check-fwwebex.mjs`.
 
 ### 4.2) Escaping e Sanitização Centralizados (`NX-019`)
 
@@ -60,7 +103,7 @@ Quatro pilares estruturais para elevar o **FWWebEx** de projeto autoral a plataf
 
 ### 4.3) Política 100% Offline e Governança de Assets (`NX-017`)
 
-- **Diagnóstico:** `totvs.features` já opera 100% offline, mas features legadas em `contrib/fw.webex.features` ainda dependem de CDNs externas — ponto de falha frequente em ambientes Protheus sob firewall restrito.
+- **Diagnóstico:** `totvs.features` e os novos componentes Enterprise (`GroupGrid`, `Dashboard`, `Report`, `StateStore`, `ImportWizard`) já operam 100% offline, mas features legadas em `contrib/fw.webex.features` ainda dependem de CDNs externas.
 - **Arquitetura alvo:**
   - Política explícita **Offline-First** para todo o `core` e `contrib`.
   - Carregamento local/embutido por padrão para libs de terceiros; quando CDN for opt-in, exigir versão fixa (pinned) + `SRI`.
@@ -72,16 +115,26 @@ Quatro pilares estruturais para elevar o **FWWebEx** de projeto autoral a plataf
 - Remover contadores manuais hardcoded no catálogo de exemplos (`000/fw.webex.example.000.tlpp`) e validar links/READMEs automaticamente na esteira de CI.
 - Automatizar a geração de `bin/patches/makepatch.lst` a partir da árvore real de arquivos.
 
-### Ordem Recomendada de Execução (Hardening)
+### 4.5) Profissionalização da Execução de Apps FWWebEx (`NX-029`)
+
+- **Diagnóstico:** hoje a inicialização de ambiente, janela host, canal `TWebChannel` e exibição de HTML dos aplicativos FWWebEx depende de `FWExampleTools` (`src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.tools.tlpp`), acoplando rotinas de produção a um utilitário de `tests/`.
+- **Arquitetura alvo:**
+  - Criar Feature oficial em `src/fw.webex/contrib/fw.webex.totvs.features/` (ex.: `WebExAppRunner` em `fw.webex.totvs.feature.app.runner.tlpp`) encapsulando preparação de ambiente (`RPCSetEnv`/Empresa/Filial), host WebApp/SmartClient (`WebEngine` + `TWebChannel`), integração nativa com `WebExBrowseDispatcher` + `WebExCustomDispatcher`, ciclo de vida de temporários e tratamento padronizado de erros.
+  - Permitir execução direta a partir de `WebExPage` (`ShowPage`) ou HTML/arquivo, com registro/limpeza automática de rotas customizadas e restauração segura de `bJSToAdvPL`.
+  - Refatorar `FWExampleTools` (`Execute` e `HtmlFileShow`) para delegar integralmente à nova Feature, mantendo 100% de retrocompatibilidade nos exemplos `000`–`083`.
+- **Aceite:** apps de produção executando sem nenhuma referência a `tests/fw.webex.examples`, exemplos existentes preservados via delegação e cobertura na suíte automatizada.
+
+### Ordem Recomendada de Execução (Próximos Ciclos)
 
 | Etapa | Item | Objetivo Principal | Impacto |
 | :--- | :--- | :--- | :--- |
-| **1** | `ROADMAP.md` + `NX-013` / `NX-015` | Alinhar backlog real, catálogo automático e CI | Clareza para mantenedor e contribuidores |
-| **2** | `NX-019` (Escaping Centralizado) | `WebExEscape` (TL++) + `FWWebEx.Safe` (JS) | Segurança contra XSS e fim de duplicação |
-| **3** | `NX-009` (Extração JS/CSS + Build RPO) | Módulos `.js`/`.css` com `.tlpp` gerados commitados | Manutenibilidade, lint e debug profissional |
-| **4** | `NX-017` (Offline-First & Manifesto) | Eliminar dependência silenciosa de CDN | Confiabilidade em 100% dos ambientes ERP |
+| **1** | `NX-019` (Escaping Centralizado) | `WebExEscape` (TL++) + `FWWebEx.Safe` (JS) | Segurança contra XSS e fim de duplicação |
+| **2** | `NX-014` (Fase 20 — Cockpit ERP) | App ponta a ponta unindo Browse, ExecAuto, GroupGrid, Dashboard, ImportWizard e Report | Showcase definitivo de produção ERP |
+| **3** | `NX-017` (Offline-First & Manifesto) | Eliminar dependência silenciosa de CDN nas features legadas | Confiabilidade em 100% dos ambientes ERP |
+| **4** | `NX-013` / `NX-015` / `NX-016` | Catálogo automático (`000`), CI completo e `makepatch.lst` gerado | Governança e release sem atrito |
+| **5** | `NX-029` (`WebExAppRunner`) | Desacoplar execução de apps de `FWExampleTools` via Feature oficial em `totvs.features` | Pronto para produção sem acoplamento a `tests/` |
 
-## 5) Backlog Priorizado (Enxuto e Focado)
+## 5) Backlog Priorizado (Conciliado — Fases 1 a 19.5)
 
 Legenda: **Prioridade** `P0` (crítico), `P1` (alto), `P2` (médio) · **Status** `TODO` | `IN_PROGRESS` | `DONE`.
 
@@ -91,14 +144,25 @@ Legenda: **Prioridade** `P0` (crítico), `P1` (alto), `P2` (médio) · **Status*
 | NX-002 | P0 | contrib/datatable | Finalizar fluxo do datatable form e estabilizar uso | Sim | DONE |
 | NX-005 | P0 | core/bootstrap | Criar inicializador de DOM configurável com hooks (`FWWebEx.init`) | Sim | DONE |
 | NX-023 | P0 | core/twebchannel | Isolar `FWWebEx.TWebChannel`, remover scripts privados do WebApp e validar em WebApp real | Sim | DONE |
+| NX-009 | P1 | core/assets | Externalizar 100% do JS/CSS em `src/resource/` como resources RPO (Fase 17) | Não | DONE |
+| NX-024 | P1 | core/analytics | `WebExGroupGrid` multinível + `WebExReport` vetorial/OOXML/Carrossel (Fase 14 — Ex. `072`–`074`) | Sim | DONE |
+| NX-025 | P1 | core/analytics | `WebExDashboard` BI Executivo + Cross-Filtering + Carrossel (Fase 15 — Ex. `075`) | Sim | DONE |
+| NX-026 | P1 | core/state | `WebExStateStore` persistência de estado/templates no Protheus via `TWebChannel` (Fase 18) | Não | DONE |
+| NX-027 | P1 | core/import | `WebExImportWizard` & `WebExReconciler` multi-formato + edição inline + progresso + auditoria (Fase 19 — Ex. `076`–`078`) | Sim | DONE |
+| NX-028 | P1 | core/converter | `WebExFileConverter` conversor universal Tabular N×N + Documentos (`.md`/`.html`/`.txt`/`.pdf`) + Lote `.ZIP` + SQLite Protheus (Fase 19.5 — Ex. `079`) | Sim | DONE |
 | NX-007 | P1 | architecture/mvc | Modelo MVC para WebEx (base entregue em `WebExFormView`/`WebExFormBrowse`; formalizar contrato) | Sim | IN_PROGRESS |
 | NX-008 | P1 | integrations/protheus-mvc | Suporte a MVC padrão Protheus (`WebExMVCAdapter` + Exemplos `065`–`069` validados; consolidar docs) | Sim | IN_PROGRESS |
 | NX-015 | P1 | quality/ci | Consolidar esteira de CI (validação de roadmap/catálogo, checagem estática e testes Node) | Não | IN_PROGRESS |
 | NX-022 | P1 | features/pdf | Feature genérica `WebExFeatureJsPDF` e `WebExFeaturePDFJS` desacopladas de Labels/Markdown | Sim | IN_PROGRESS |
 | NX-019 | P1 | security/render | Centralizar escaping/sanitização (`WebExEscape` + `FWWebEx.Safe`) | Não | TODO |
-| NX-009 | P1 | core/assets | Externalizar JavaScript/CSS inline crítico em módulos sob `src/web/` com build para RPO | Não | TODO |
-| NX-017 | P1 | core/assets | Política Offline-First e governança de assets externos/CDN (versões fixas, fallback local e SRI) | Não | TODO |
-| NX-014 | P1 | examples/real-app | Aplicação ERP real ponta a ponta: Cockpit de Pedidos/Faturamento (`SetBranchTree` + `WebExBrowse` + `MATA410` + `WebExGroupGrid` + `WebExReport` + `MessageCenter`) | Sim | TODO |
+| NX-029 | P1 | features/runtime | Profissionalizar execução de apps FWWebEx (`WebExAppRunner` em `totvs.features`), desacoplando de `FWExampleTools` (mantido como fachada de compatibilidade) | Sim | DONE |
+| NX-030 | P1 | core/dbstudio | `WebExDBStudio` + `WebExDBEngine` (Fase 20.0–20.8 — Ex. `082`): TOPCONN, hb.Bridge (TCP/HTTP), SQLite (`.SDB`/`.DTC`/`.DBF`), paginação incremental do catálogo, índices SIX/SGBD/SQLite com ordenação, alternância automática de conector, SQL Beautifier e exportação completa (`CSV`/`JSON`/`XML`/`SDF`/`REPORT`) | Sim | DONE |
+| NX-031 | P1 | core/dbstudio-bi | **Fase 21.1 — DBStudio BI Instantâneo:** 1 clique para *Abrir no Dashboard* (`WebExDashboard` + `WebExDataStudio` + Carrossel + Homologação), *Agrupar/Pivotar* (`WebExGroupGrid` + `WebExPivot`) e visões contextuais (Kanban / Timeline por data) sobre qualquer tabela ou query SQL | Sim | DONE |
+| NX-032 | P1 | core/dbstudio-etl | **Fase 21.2 — DBStudio ETL & Diff Multi-Conector:** importação direta via `WebExImportWizard` (Auto-Match + Diff Antes × Depois), comparador de estrutura/dados entre conectores (`TOPCONN` × `SQLite` × `hb.Bridge`) com script `INSERT`/`UPDATE` e exportação em lote `.ZIP` via `WebExFileConverter` | Sim | TODO |
+| NX-033 | P1 | core/dbstudio-dev | **Fase 21.3 — DBStudio Dev AdvPL/TL++:** gerador de código (`BeginSql`/`FWPreparedStatement`/`TCSetField`, esqueletos `WebExBrowse`/`WebExFormView`/`WebExReport`, `INSERT`/`UPDATE` de linhas), biblioteca de queries salvas com parâmetros (`WebExStateStore` + `WebExParamBox`) e Command Palette `Ctrl+K` (`WebExCommandPalette`) | Sim | TODO |
+| NX-034 | P1 | core/dbstudio-gov | **Fase 21.4 — DBStudio Governança, SX9 & Profiling:** visualizador da trilha de auditoria JSONL com rollback assistido, navegação pai→filho via `SX9` já filtrada pela chave do registro e Data Profiling por coluna (distintos, nulos, mín/máx, média e Top 10) | Sim | TODO |
+| NX-014 | P1 | examples/real-app | Fase 20 — Cockpit de Pedidos/Faturamento (`SetBranchTree` + `WebExBrowse` + `MATA410` + `WebExGroupGrid` + `WebExDashboard` + `WebExImportWizard` + `WebExReport` + `MessageCenter`) | Sim | TODO |
+| NX-017 | P1 | core/assets | Política Offline-First e governança de assets externos/CDN nas features legadas (versões fixas, fallback local e SRI) | Não | TODO |
 | NX-018 | P1 | integrations/datatable | Padronizar contrato server-side de DataTable para Protheus REST | Sim | TODO |
 | NX-011 | P1 | core/webapp | Automatizar descoberta de `AppRootURI`/remote origin e reduzir config manual em `appserver.ini` | Não | TODO |
 | NX-003 | P2 | features/markdown | Revisar TODOs de plugins markdown e avaliar adaptador Markdown -> PDF | Sim | TODO |
@@ -121,18 +185,27 @@ Módulos de grande porte mantêm seu detalhamento tático próprio em `TODO.md` 
 
 ### 7.1) `NX-022` — Infraestrutura Genérica de PDF (`jsPDF` e `PDF.js`)
 
-- **Concluído:** `WebExFeatureJsPDF` (autoria) e `WebExFeaturePDFJS` (visualização) isoladas, carregamento idempotente, `WebExFeatureLabels` consumindo `WebExFeatureJsPDF` sem duplicar URL/versão.
+- **Concluído:** `WebExFeatureJsPDF` (autoria) e `WebExFeaturePDFJS` (visualização) isoladas, carregamento idempotente, `WebExFeatureLabels` e `WebExReport` (PDF vetorial offline) consumindo `jsPDF` sem duplicar URL/versão.
 - **Pendente:** exemplo mínimo direto de `WebExFeatureJsPDF`, política offline/SRI vinculada a `NX-017` e adaptador opcional `Markdown -> PDF` (fora da feature genérica, vinculado a `NX-003`).
 
 ### 7.2) `NX-023` — Bridge `FWWebEx.TWebChannel` (Concluído)
 
-- Remoção da injeção incondicional de scripts privados do WebApp; `FWWebEx.TWebChannel` com `load`, `connect`, `send`, receptor aditivo multiplexado, `responseTimeout` de 30s, `21/21` testes de bridge + validação real em WebApp nas Fases 1–13.
+- Remoção da injeção incondicional de scripts privados do WebApp; `FWWebEx.TWebChannel` com `load`, `connect`, `send`, receptor aditivo multiplexado, `responseTimeout` de 30s, `22/22` testes de bridge + validação real em WebApp nas Fases 1–19.
+
+### 7.3) Fase 21 — Evolução `WebExDBStudio` (`NX-031` a `NX-034`)
+
+Expansão incremental do `WebExDBStudio` (`Example 082`) reutilizando os módulos Enterprise já prontos em `src/resource/js/`:
+
+- **Onda 21.1 (`NX-031`) — BI Instantâneo:** integração direta da grade (`TOP_FILES`, `Files` e `Console SQL`) com `fw.webex.dashboard.js` + `fw.webex.data.studio.js` (Auto-Dashboard, Cross-Filtering e Carrossel Executivo), `fw.webex.group.grid.js` (agrupamento multinível com subtotais `SUM`/`AVG`/`MIN`/`MAX`/`COUNT`), `fw.webex.pivot.js` (tabela dinâmica) e visões contextuais (`fw.webex.kanban.js`, `fw.webex.timeline.js`, `fw.webex.gantt.js`).
+- **Onda 21.2 (`NX-032`) — ETL, Migração & Diff entre Ambientes:** botão *Importar* na aba da tabela conectado ao `fw.webex.import.wizard.js` (com schema pré-carregado do `SX3`/`DbStruct`, Auto-Match, Diff Antes × Depois e gravação auditada); comparador visual entre duas abas/conectores (`TOPCONN` × `SQLite` × `hb.Bridge`) destacando diferenças de estrutura e registros com geração de `INSERT`/`UPDATE`; exportação multi-tabela em `.ZIP` via `fw.webex.file.converter.js`.
+- **Onda 21.3 (`NX-033`) — Produtividade Dev AdvPL/TL++:** gerador de código a partir de qualquer tabela ou query (`BeginSql`/`FWPreparedStatement`/`TCGenQry` + `TCSetField`, esqueletos `WebExBrowse`/`WebExFormView`/`WebExReport` e `INSERT`/`UPDATE` das linhas selecionadas); biblioteca de queries favoritas por usuário/empresa via `fw.webex.state.store.js` (`PROFILE`) com parâmetros nomeados (`:PARAM`) abertos em `fw.webex.parambox.js`; atalho global `Ctrl+K` via `fw.webex.commandpalette.js`.
+- **Onda 21.4 (`NX-034`) — Governança, SX9 & Data Profiling:** visualizador da trilha de auditoria JSONL (`\fwwebex\webexdbengine\<emp>\<fil>\audit\`) com filtros e script de rollback; navegação por relacionamentos `SX9` (abrir tabela filha filtrada pela chave do registro selecionado); painel de Data Profiling por coluna (distintos, vazios/nulos, mínimo, máximo, média e Top 10 valores).
 
 ## 8) Governança, DoR e DoD
 
 - **Compatibilidade:** a linha **v0** permanece congelada como referência estável (`V0_FREEZE.md`); mudanças estruturais com breaking changes devem ser documentadas em `MIGRATION.md`.
 - **Definition of Ready (DoR):** critério funcional objetivo, impacto mapeado (`core`, `contrib`, docs e testes), estratégia de teste local definida e plano de exemplo quando alterar comportamento.
-- **Definition of Done (DoD):** implementação concluída (`0 W0004`, estritamente 7-bit ASCII, sem menções a fontes internos de terceiros), `node scripts/check-fwwebex.mjs` 100% verde, `README.md`/`ROADMAP.md`/`ChangeLog.txt` atualizados e exemplo executável validado.
+- **Definition of Done (DoD):** implementação concluída (`0 W0003`, `0 W0004`, estritamente 7-bit ASCII em `.tlpp`/`.th`, limite `<= 4096 bytes/linha`, sem menções a fontes internos de terceiros), `node scripts/check-fwwebex.mjs` 100% verde, `README.md`/`ROADMAP.md`/`ChangeLog.txt` atualizados e exemplo executável validado.
 
 ### 8.1) Padrão Oficial de Excelência UI/UX e Acentuação ASCII-Safe
 

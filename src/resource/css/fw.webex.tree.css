@@ -1,0 +1,100 @@
+:root {
+    --fwwebex-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
+    --fwwebex-text: var(--totvs-text, var(--bs-body-color, inherit));
+}
+.fwwebex-tree,
+.fwwebex-tree .card-header,
+.fwwebex-tree h1, .fwwebex-tree h2, .fwwebex-tree h3,
+.fwwebex-tree h4, .fwwebex-tree h5, .fwwebex-tree h6 {
+    color: var(--fwwebex-text) !important;
+}
+.fwwebex-tree-list {
+    list-style: none;
+    padding-left: 0;
+    margin: 0;
+}
+.fwwebex-tree-children {
+    list-style: none;
+    padding-left: 1.15rem;
+    margin: 0.1rem 0 0.1rem 0.45rem;
+    border-left: 1px dashed var(--bs-border-color);
+}
+.fwwebex-tree-row {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.25rem 0.45rem;
+    border-radius: 0.35rem;
+    cursor: pointer;
+    font-size: 0.84rem;
+    color: var(--fwwebex-text);
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+    border: 1px solid transparent;
+}
+.fwwebex-tree-row:hover {
+    background-color: color-mix(in srgb, var(--fwwebex-accent) 10%, transparent);
+}
+.fwwebex-tree-row.is-selected {
+    background-color: color-mix(in srgb, var(--fwwebex-accent) 18%, transparent);
+    border-color: color-mix(in srgb, var(--fwwebex-accent) 55%, var(--bs-border-color));
+    font-weight: 600;
+}
+.fwwebex-tree-toggle {
+    width: 18px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    color: var(--fwwebex-text);
+    font-size: 0.72rem;
+    padding: 0;
+    cursor: pointer;
+    opacity: 0.8;
+}
+.fwwebex-tree-toggle:hover {
+    color: var(--fwwebex-accent);
+    opacity: 1;
+}
+.fwwebex-tree-badge {
+    margin-left: auto;
+    font-size: 0.7rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 999px;
+    border: 1px solid var(--bs-border-color);
+    background-color: var(--bs-tertiary-bg, transparent);
+    color: var(--fwwebex-text);
+}
+.fwwebex-tree-btn-tool {
+    padding: 0.15rem 0.45rem !important;
+    font-size: 0.75rem !important;
+    background-color: var(--bs-body-bg) !important;
+    color: var(--fwwebex-text) !important;
+    border: 1px solid var(--bs-border-color) !important;
+}
+.fwwebex-tree-btn-tool:hover {
+    border-color: var(--fwwebex-accent) !important;
+    color: var(--fwwebex-accent) !important;
+}
+.fwwebex-tree-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+}
+.fwwebex-tree-dot {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.fwwebex-tree-img {
+    width: 14px;
+    height: 14px;
+    object-fit: contain;
+    flex-shrink: 0;
+}

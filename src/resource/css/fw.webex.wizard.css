@@ -1,0 +1,65 @@
+:root {
+    --fwwebex-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
+    --fwwebex-text: var(--totvs-text, var(--bs-body-color, inherit));
+}
+.fwwebex-wizard,
+.fwwebex-wizard h1, .fwwebex-wizard h2, .fwwebex-wizard h3,
+.fwwebex-wizard h4, .fwwebex-wizard h5, .fwwebex-wizard h6,
+.fwwebex-wizard .card-header,
+.fwwebex-wizard .form-label {
+    color: var(--fwwebex-text) !important;
+}
+.fwwebex-wizard-stepper {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    border-bottom: 1px solid var(--bs-border-color);
+    padding-bottom: 0.75rem;
+    margin-bottom: 1rem;
+}
+.fwwebex-wizard-step-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.75rem;
+    border-radius: 999px;
+    border: 1px solid var(--bs-border-color);
+    font-size: 0.85rem;
+    opacity: 0.65;
+    transition: all 0.15s ease-in-out;
+}
+.fwwebex-wizard-step-pill.is-active {
+    opacity: 1;
+    border-color: var(--fwwebex-accent);
+    background-color: color-mix(in srgb, var(--fwwebex-accent) 16%, transparent);
+    font-weight: 600;
+}
+.fwwebex-wizard-step-pill.is-done {
+    opacity: 0.9;
+    border-color: var(--fwwebex-accent);
+}
+.fwwebex-wizard-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    font-size: 0.75rem;
+    font-weight: 700;
+    border: 1px solid var(--fwwebex-accent);
+    color: var(--fwwebex-accent);
+}
+.fwwebex-wizard-step-pill.is-active .fwwebex-wizard-step-num,
+.fwwebex-wizard-step-pill.is-done .fwwebex-wizard-step-num {
+    background-color: var(--fwwebex-accent);
+    color: #ffffff;
+}
+.fwwebex-wizard-btn-primary {
+    background-color: var(--fwwebex-accent) !important;
+    border-color: var(--fwwebex-accent) !important;
+    color: #ffffff !important;
+}
+.fwwebex-wizard-btn-primary:hover {
+    filter: brightness(0.92);
+}

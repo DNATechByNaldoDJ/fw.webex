@@ -63,113 +63,25 @@ endclass
 
 static method Execute(bExecute,cTitle,lPrepareEnvironment,lChangeCompanyAndBranch) class FWExampleTools
 
-    local bInit as codeblock
-
-    local cEmp as character
-    local cFil as character
-
-    local lMainWnd as logical
-    local lContinue as logical
-    local lWebAgent as logical
-    local lSetCentury:=__SetCentury("ON") as logical
-
-    local oMainBmp as object
-    local oMainPanel as object
+    local bBeforeExecute as codeblock
+    local jOptions := JSONObject():New() as json
 
     paramtype 1 var bExecute as block
     paramtype 2 var cTitle as character optional default ProcName(1)
     paramtype 3 var lPrepareEnvironment as logical optional default .F.
     paramtype 4 var lChangeCompanyAndBranch as logical optional default .F.
 
-    private __lRedefineBottom as logical
-
-    bInit:={||;
-         if(lChangeCompanyAndBranch,FWExampleTools():ChangeCompanyAndBranch(@cEmp,@cFil,.T.,ProcName()),nil);
-        ,Eval(bExecute);
-    }
-
-    lMainWnd:=(Type("oMainWnd")=="O")
-    lWebAgent:=WebApp():WebAgentIsConnected()
-    lContinue:=lWebAgent.or.ApMsgYesNo("Continue without WebAgent?",ProcName())
-    if (!lMainWnd)
-        if (lPrepareEnvironment)
-            OpenSM0()
-            SM0->(dbGoTop())
-            cEmp:=SM0->M0_CODIGO
-            cFil:=SM0->M0_CODFIL
-            FWMsgRun(nil,{||RPCSetEnv(cEmp,cFil,GetEnvServer())},"Wait...","Preparing environment")
-            cEmp:=cEmpAnt
-            cFil:=cFilAnt
-            if ((Type("__cInternet")=="C").and.(__cInternet=="AUTOMATICO"))
-                //Redefine modo Blind
-                __cInternet:=NIL
-            endif
-            SetsDefault()
-            lSetCentury:=__SetCentury("ON")
-        endif
-            if (lContinue)
-                private oMainWnd as object
-                __lRedefineBottom:=.T.
-                DEFINE WINDOW oMainWnd FROM 00,00 TO 1024,768 TITLE cTitle
-                    @ 000,000 MSPANEL oMainPanel OF oMainWnd
-                    oMainPanel:Align:=CONTROL_ALIGN_ALLCLIENT
-                    @ 000,000 BITMAP oMainBmp RESNAME "DNA_TECH_LOGO_BLACK_PANTER" SIZE 1024,1024 BORDER OF oMainPanel PIXEL
-                    oMainBmp:Align:=CONTROL_ALIGN_ALLCLIENT
-                    oMainBmp:SetCSS("{background-size: 100% 100%;}")
-                ACTIVATE WINDOW oMainWnd MAXIMIZED ON INIT (Eval(bInit),oMainWnd:End())
-                FreeObj(@oMainBmp)
-                FreeObj(@oMainPanel)
-                FreeObj(@oMainWnd)
-            else
-                ApMsgAlert("WebAgent is not connected",ProcName())
-            endif
-        if (lPrepareEnvironment)
-            RPCClearEnv()
-        endif
-    else
-        __lRedefineBottom:=(FWIsInCallStack("u_FWWebExExample_000"))
-        cEmp:=cEmpAnt
-        cFil:=cFilAnt
-        if (lContinue)
-            Eval(bInit)
-        else
-            ApMsgAlert("WebAgent is not connected",ProcName())
-        endif
+    jOptions["panelResName"] := "DNA_TECH_LOGO_BLACK_PANTER"
+    if (lChangeCompanyAndBranch)
+        bBeforeExecute := {|cEmp,cFil| FWExampleTools():ChangeCompanyAndBranch(@cEmp,@cFil,.T.,ProcName()) }
     endif
 
-    if (!lSetCentury)
-        __SetCentury("OFF")
-    endif
+    WebExAppRunner():Execute(bExecute,cTitle,lPrepareEnvironment,bBeforeExecute,jOptions)
+    FreeObj(@jOptions)
 
 return
 
 static method HtmlFileShow(cHTML,cTitle,cHTMLFile,oTWebChannel,bJSToAdvPL,bCallBack,cCallBackActRet) class FWExampleTools
-
-    local aButtons as array
-    local aButtonsObj as array
-
-    local bDialogInit as codeblock
-    local bErrorBlock as codeblock
-
-    local cHTMLFileTmpFile as character
-    local cHTMLFileServer as character
-    local cHTMLFileNavigate as character
-
-    local jSplitPath as json
-
-    local lOpen as logical
-    local lWebAgent as logical
-    local lTWebChannel as logical
-
-    local nTop as numeric
-    local nLeft as numeric
-    local nBottom as numeric
-    local nRight as numeric
-
-    local oDlg as object
-    local oError as object
-    local oFWDefSize as object
-    local oTWebEngine as object
 
     paramtype 1 var cHTML as character
     paramtype 2 var cTitle as character
@@ -179,183 +91,7 @@ static method HtmlFileShow(cHTML,cTitle,cHTMLFile,oTWebChannel,bJSToAdvPL,bCallB
     paramtype 6 var bCallBack as block optional
     paramtype 7 var cCallBackActRet as character optional
 
-    lTWebChannel:=(ValType(oTWebChannel)=="O")
-
-    begin sequence
-
-        if (!lTWebChannel)
-            oTWebChannel:=TWebChannel():New()
-            oTWebChannel:Connect()
-        endif
-
-        if (!oTWebChannel:lConnected)
-            oTWebChannel:Connect()
-            if (!oTWebChannel:lConnected)
-                ApMsgInfo("Falha ao Conectar ao WebSocket",ProcName())
-                break
-            endif
-        endif
-
-        if (ValType(bJSToAdvPL)=="B")
-            oTWebChannel:bJSToAdvPL:=bJSToAdvPL
-        endif
-
-        if (ValType(bCallBack)=="B")
-            oTWebChannel:bSetGet:=bCallBack
-        endif
-
-        if (ValType(cCallBackActRet)=="C")
-            oTWebChannel:cMSG:=cCallBackActRet
-        endif
-
-        aButtons:=array(0)
-        aAdd(aButtons,{"&Print",{||oTWebEngine:Print()},OemToAnsi("Print"),OemtoAnsi("Print")})
-        aAdd(aButtons,{"Print PD&F",{||oTWebEngine:PrintPDF()},OemToAnsi("Print PDF"),OemtoAnsi("Print PDF")})
-
-        lOpen:=file(cHTMLFile)
-
-        if (lOpen)
-            bErrorBlock:=ErrorBlock({|oError|Break(oError)})
-            begin sequence
-                //CpyF2Web(<cOrigem>,[lIsUserDiskDir],[lCompactCopy],[lChangeCase],[lUnZipFile])
-                /* HTMLFromControl grava cHTMLFile no filesystem do AppServer. */
-                cHTMLFileNavigate:=CpyF2Web(cHTMLFile,.F.,.F.,.F.,.F.)
-            recover
-                begin sequence
-                    //CpyF2Web(<cOrigem>,[lIsUserDiskDir],[lCompactCopy],[lChangeCase],[lUnZipFile])
-                    /* Compatibilidade para caminhos explicitamente locais. */
-                    cHTMLFileNavigate:=CpyF2Web(cHTMLFile,.T.,.F.,.F.,.F.)
-                end sequence
-            end sequence
-            ErrorBlock(bErrorBlock)
-            if ((Empty(cHTMLFileNavigate)).and.(lIsDir(FWWEBEX_WEB_TMP_PATH)))
-                jSplitPath:=WebFileTools():SplitPath(cHTMLFile)
-                    cHTMLFileServer:=FWWEBEX_WEB_TMP_PATH
-                    cHTMLFileServer+=jSplitPath["file"]
-                    cHTMLFileServer+=jSplitPath["ext"]
-                    cHTMLFileNavigate:=cHTMLFileServer
-                FreeObj(@jSplitPath)
-                bErrorBlock:=ErrorBlock({|oError|Break(oError)})
-                begin sequence
-                    //CpyF2Web(<cOrigem>,[lIsUserDiskDir],[lCompactCopy],[lChangeCase],[lUnZipFile])
-                    cHTMLFileNavigate:=CpyF2Web(cHTMLFileNavigate,.F.,.F.,.F.,.F.)
-                recover
-                    begin sequence
-                        //CpyF2Web(<cOrigem>,[lIsUserDiskDir],[lCompactCopy],[lChangeCase],[lUnZipFile])
-                        cHTMLFileNavigate:=CpyF2Web(cHTMLFileNavigate,.T.,.F.,.F.,.F.)
-                    recover
-                        cHTMLFileNavigate:=cHTMLFileServer
-                    end sequence
-                end sequence
-                ErrorBlock(bErrorBlock)
-            endif
-            jSplitPath:=WebFileTools():SplitPath(cHTMLFile)
-                cHTMLFileTmpFile:=GetTempPath()
-                cHTMLFileTmpFile+=jSplitPath["file"]
-                cHTMLFileTmpFile+=jSplitPath["ext"]
-            FreeObj(@jSplitPath)
-            lWebAgent:=(WebApp():WebAgentIsConnected())
-            if (lWebAgent)
-                WebFileTools():CopyFile(cHTMLFile,cHTMLFileTmpFile)
-                aAdd(aButtons,{"&Abrir",{||ShellExecute("open",cHTMLFileTmpFile,"","",SW_SHOWMAXIMIZED)},OemToAnsi("Abir"),OemtoAnsi("Abir")})
-            endif
-            aAdd(aButtons,{"Go&Back",{||oTWebEngine:GoBack()},OemToAnsi("Go Back"),OemtoAnsi("Go Back")})
-            aAdd(aButtons,{"Go&Home",{||oTWebEngine:GoHome()},OemToAnsi("Go Home"),OemtoAnsi("Go Home")})
-            aAdd(aButtons,{"Go&Forward",{||oTWebEngine:GoForward()},OemToAnsi("Go Forward"),OemtoAnsi("Go Forward")})
-        endif
-
-        aAdd(aButtons,{"&Sair",{||oDlg:End()},OemToAnsi("Sair"),OemtoAnsi("Sair")})
-
-        oFWDefSize:=FWDefSize():New(.F.,.F.)
-        oFWDefSize:lLateral:=.F.
-        oFWDefSize:AddObject("TWebEngine",100,100,.T.,.T.)
-
-        oFWDefSize:Process()
-
-        if (oFWDefSize:aWindSize[3]==0)
-            nTop:=0
-            nLeft:=0
-            nBottom:=530
-            nRight:=1330
-        else
-            nTop:=oFWDefSize:aWindSize[1]
-            nLeft:=oFWDefSize:aWindSize[2]
-            nBottom:=oFWDefSize:aWindSize[3]
-            nRight:=oFWDefSize:aWindSize[4]
-        endif
-
-        if (Type("__lRedefineBottom")!="L")
-            private __lRedefineBottom:=.T. as logical
-        endif
-
-        if (__lRedefineBottom)
-            nBottom-=15
-        endif
-
-        DEFINE MSDIALOG oDlg TITLE cTitle FROM nTop,nLeft TO nBottom,nRight OF GetWndDefault() STATUS PIXEL
-
-            if (oFWDefSize:aWindSize[3]>0)
-                nTop:=oFWDefSize:GetDimension("TWebEngine","LININI")
-                nLeft:=oFWDefSize:GetDimension("TWebEngine","COLINI")
-                nBottom:=oFWDefSize:GetDimension("TWebEngine","LINEND")
-                nRight:=oFWDefSize:GetDimension("TWebEngine","COLEND")
-                nTop-=5
-                nBottom+=1
-                nRight-=5
-                if (__lRedefineBottom)
-                    nBottom-=25
-                endif
-            endif
-
-            oTWebEngine:=TWebEngine():New(oDlg,nTop,nLeft,nRight,nBottom,/*cURL*/,oTWebChannel:nPort)
-            oTWebEngine:Align:=CONTROL_ALIGN_ALLCLIENT
-            WebApp():SetTWebEngine(oTWebEngine)
-
-            oDlg:lEscClose:=.F.
-
-            oTWebEngine:Navigate(cHTMLFileNavigate)
-
-            oDlg:lCentered:=(!__lRedefineBottom)
-
-            bDialogInit:={||aButtonsObj:=FWWebEx.Tools.ButtonBar():BuildTopButtonBar(oDlg,aButtons,nTop,nRight,nil,nil,3/*nButtonCol*/,65/*nButtonSize*/,15/*nButtonHeight*/,.F./*lAddOkCancelButtons*/)}
-
-        ACTIVATE MSDIALOG oDlg ON INIT Eval(bDialogInit)
-
-        FWWebEx.Tools.ButtonBar():CleanButtonBar(@aButtonsObj)
-
-        if ((!lTWebChannel).and.(valType(oTWebChannel)=="O"))
-            oTWebChannel:Disconnect()
-        endif
-
-        if ((!Empty(cHTMLFile)).and.(File(cHTMLFile)))
-            fErase(cHTMLFile)
-        endif
-
-        if ((!Empty(cHTMLFileNavigate)).and.(File(cHTMLFileNavigate)))
-            fErase(cHTMLFileNavigate)
-        endif
-
-        if ((!Empty(cHTMLFileServer)).and.(File(cHTMLFileServer)))
-            fErase(cHTMLFileServer)
-        endif
-
-        if ((!Empty(cHTMLFileTmpFile)).and.(File(cHTMLFileTmpFile)))
-            fErase(cHTMLFileTmpFile)
-        endif
-
-    end sequence
-
-    FWFreeArray(@aButtons)
-
-    FreeObj(@oDlg)
-    FreeObj(@oFWDefSize)
-
-    FreeObj(@oTWebEngine)
-    if (!lTWebChannel)
-        FreeObj(@oTWebChannel)
-    endif
-
-    DelClassIntF()
+    WebExAppRunner():ShowHtml(cHTML,cTitle,cHTMLFile,oTWebChannel,bJSToAdvPL,bCallBack,cCallBackActRet)
 
 return
 

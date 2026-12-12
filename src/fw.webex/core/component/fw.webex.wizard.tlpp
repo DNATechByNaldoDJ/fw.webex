@@ -53,6 +53,9 @@ class WebExWizard from WebExDiv
     public method RenderHTML() as character
     public method Clean() as object
 
+
+    public method GetRequiredResources() as array
+
 endclass
 
 method New(cTitle,cSubtitle) class WebExWizard
@@ -291,73 +294,10 @@ method __StyleTag() class WebExWizard
     local cCss as character
     local oStyle as object
 
-    beginContent var cCss
-        :root {
-            --fwwebex-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
-            --fwwebex-text: var(--totvs-text, var(--bs-body-color, inherit));
-        }
-        .fwwebex-wizard,
-        .fwwebex-wizard h1, .fwwebex-wizard h2, .fwwebex-wizard h3,
-        .fwwebex-wizard h4, .fwwebex-wizard h5, .fwwebex-wizard h6,
-        .fwwebex-wizard .card-header,
-        .fwwebex-wizard .form-label {
-            color: var(--fwwebex-text) !important;
-        }
-        .fwwebex-wizard-stepper {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.5rem;
-            border-bottom: 1px solid var(--bs-border-color);
-            padding-bottom: 0.75rem;
-            margin-bottom: 1rem;
-        }
-        .fwwebex-wizard-step-pill {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            padding: 0.35rem 0.75rem;
-            border-radius: 999px;
-            border: 1px solid var(--bs-border-color);
-            font-size: 0.85rem;
-            opacity: 0.65;
-            transition: all 0.15s ease-in-out;
-        }
-        .fwwebex-wizard-step-pill.is-active {
-            opacity: 1;
-            border-color: var(--fwwebex-accent);
-            background-color: color-mix(in srgb, var(--fwwebex-accent) 16%, transparent);
-            font-weight: 600;
-        }
-        .fwwebex-wizard-step-pill.is-done {
-            opacity: 0.9;
-            border-color: var(--fwwebex-accent);
-        }
-        .fwwebex-wizard-step-num {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 22px;
-            height: 22px;
-            border-radius: 50%;
-            font-size: 0.75rem;
-            font-weight: 700;
-            border: 1px solid var(--fwwebex-accent);
-            color: var(--fwwebex-accent);
-        }
-        .fwwebex-wizard-step-pill.is-active .fwwebex-wizard-step-num,
-        .fwwebex-wizard-step-pill.is-done .fwwebex-wizard-step-num {
-            background-color: var(--fwwebex-accent);
-            color: #ffffff;
-        }
-        .fwwebex-wizard-btn-primary {
-            background-color: var(--fwwebex-accent) !important;
-            border-color: var(--fwwebex-accent) !important;
-            color: #ffffff !important;
-        }
-        .fwwebex-wizard-btn-primary:hover {
-            filter: brightness(0.92);
-        }
-    endContent
+    cCss := ::GetResourceContent("fw.webex.wizard.css")
+    if (Empty(cCss))
+        ConOut("[FWWebEx][WARN] WebExWizard: resource 'fw.webex.wizard.css' nao encontrado no RPO.")
+    endif
 
     oStyle := WebExStyle():New()
     oStyle:SetFixedID("fwwebex_core_wizard_style")
@@ -367,222 +307,10 @@ return(oStyle)
 method __RuntimeScript() class WebExWizard
     local cJS as character
 
-    beginContent var cJS
-(function (root) {
-    root.FWWebEx = root.FWWebEx || {};
-    if (root.FWWebEx.Wizard) {
-        return;
-    }
-
-    const states = {};
-
-    function sendEvent(payload) {
-        const timeout = 20000;
-        const reqId = 'wiz_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
-        const body = Object.assign({}, payload, { id: reqId });
-        const bridge = root.FWWebEx && root.FWWebEx.TWebChannel;
-
-        if (bridge && typeof bridge.send === 'function' && typeof bridge.onAdvplToJs === 'function') {
-            return new Promise(function (resolve, reject) {
-                let settled = false;
-                let unsubscribe = function () {};
-                const finish = function (err, data) {
-                    if (settled) return;
-                    settled = true;
-                    clearTimeout(timer);
-                    unsubscribe();
-                    if (err) reject(err); else resolve(data);
-                };
-                unsubscribe = bridge.onAdvplToJs(function (codeType, codeContent) {
-                    if (codeType !== 'FWWEBEX_WIZARD_STEP_RESULT') return false;
-                    let parsed;
-                    try {
-                        parsed = typeof codeContent === 'string' ? JSON.parse(codeContent) : codeContent;
-                    } catch (e) {
-                        return true;
-                    }
-                    if (!parsed || parsed.id !== reqId) return false;
-                    finish(null, parsed);
-                    return true;
-                });
-                const timer = setTimeout(function () {
-                    finish(new Error('Timeout aguardando ' + 'FWWEBEX_WIZARD_STEP_RESULT'));
-                }, timeout);
-                Promise.resolve().then(function () {
-                    if (!settled) return bridge.send('FWWEBEX_WIZARD_STEP', JSON.stringify(body));
-                }).catch(function (err) {
-                    finish(err);
-                });
-            });
-        }
-
-        return new Promise(function (resolve, reject) {
-            const ws = root.twebchannel;
-            if (!ws || typeof ws.jsToAdvpl !== 'function') {
-                resolve({ ok: true, allow: true, step: payload.nextFallback || payload.step });
-                return;
-            }
-            const prev = ws.advplToJs;
-            let settled = false;
-            const timer = setTimeout(function () {
-                if (!settled) {
-                    settled = true;
-                    reject(new Error('Timeout aguardando ' + 'FWWEBEX_WIZARD_STEP_RESULT'));
-                }
-            }, timeout);
-            ws.advplToJs = function (codeType, codeContent) {
-                if (codeType === 'FWWEBEX_WIZARD_STEP_RESULT') {
-                    try {
-                        const data = typeof codeContent === 'string' ? JSON.parse(codeContent) : codeContent;
-                        if (data && data.id === reqId) {
-                            if (!settled) {
-                                settled = true;
-                                clearTimeout(timer);
-                                resolve(data);
-                            }
-                            return;
-                        }
-                    } catch (e) {
-                        if (!settled) {
-                            settled = true;
-                            clearTimeout(timer);
-                            reject(e);
-                        }
-                        return;
-                    }
-                }
-                if (typeof prev === 'function') {
-                    return prev(codeType, codeContent);
-                }
-            };
-            ws.jsToAdvpl('FWWEBEX_WIZARD_STEP', JSON.stringify(body));
-        });
-    }
-
-    function collectValues(host) {
-        const vals = {};
-        if (!host || !host.querySelectorAll) return vals;
-        host.querySelectorAll('[data-fwwebex-wiz-field], input[name], select[name], textarea[name]').forEach(function (el) {
-            const key = el.getAttribute('data-fwwebex-wiz-field') || el.getAttribute('name');
-            if (!key) return;
-            if (el.type === 'checkbox') {
-                vals[key] = !!el.checked;
-            } else if (el.type === 'number') {
-                vals[key] = el.value === '' ? 0 : Number(el.value);
-            } else {
-                vals[key] = el.value;
-            }
-        });
-        return vals;
-    }
-
-    function showFeedback(wizId, message, type) {
-        const doc = root.document;
-        if (!doc || !doc.getElementById) return false;
-        const slot = doc.getElementById(wizId + '_feedback');
-        if (!slot) return false;
-        if (!message) {
-            slot.innerHTML = '';
-            return true;
-        }
-        const bsType = (type === 'danger' || type === 'warning' || type === 'success' || type === 'info') ? type : 'info';
-        slot.innerHTML = '<div class="alert alert-' + bsType + ' py-2 px-3 small mb-2" role="alert">'
-            + String(message).replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</div>';
-        return true;
-    }
-
-    function goToStep(wizId, stepNum) {
-        const doc = root.document;
-        const st = states[wizId];
-        if (!doc || !st) return false;
-        const host = doc.getElementById(wizId);
-        if (!host) return false;
-
-        const target = Math.max(1, Math.min(st.total, Number(stepNum) || 1));
-        st.current = target;
-
-        host.querySelectorAll('[data-fwwebex-wiz-pane]').forEach(function (pane) {
-            const idx = Number(pane.getAttribute('data-fwwebex-wiz-pane'));
-            pane.style.display = idx === target ? 'block' : 'none';
-        });
-        host.querySelectorAll('[data-fwwebex-wiz-pill]').forEach(function (pill) {
-            const idx = Number(pill.getAttribute('data-fwwebex-wiz-pill'));
-            pill.classList.remove('is-active');
-            pill.classList.remove('is-done');
-            if (idx === target) {
-                pill.classList.add('is-active');
-            } else if (idx < target) {
-                pill.classList.add('is-done');
-            }
-        });
-
-        const btnBack = host.querySelector('[data-fwwebex-wiz-act="BACK"]');
-        const btnNext = host.querySelector('[data-fwwebex-wiz-act="NEXT"]');
-        const btnFin  = host.querySelector('[data-fwwebex-wiz-act="FINISH"]');
-        if (btnBack) btnBack.disabled = (target <= 1);
-        if (btnNext) btnNext.style.display = (target < st.total) ? '' : 'none';
-        if (btnFin)  btnFin.style.display  = (target === st.total) ? '' : 'none';
-        return true;
-    }
-
-    function bind(wizId, totalSteps) {
-        const doc = root.document;
-        if (!doc || !doc.getElementById) return false;
-        const host = doc.getElementById(wizId);
-        if (!host || host.__fwwebexWizBound) return false;
-        host.__fwwebexWizBound = true;
-
-        states[wizId] = { current: 1, total: Math.max(1, Number(totalSteps) || 1) };
-        goToStep(wizId, 1);
-
-        host.querySelectorAll('[data-fwwebex-wiz-act]').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                const action = btn.getAttribute('data-fwwebex-wiz-act');
-                const st = states[wizId];
-                const values = collectValues(host);
-                const fallbackStep = action === 'NEXT' ? Math.min(st.total, st.current + 1) : (action === 'BACK' ? Math.max(1, st.current - 1) : st.current);
-
-                sendEvent({
-                    targetId: wizId,
-                    action: action,
-                    step: st.current,
-                    values: values,
-                    nextFallback: fallbackStep
-                }).then(function (res) {
-                    if (res && res.message) {
-                        showFeedback(wizId, res.message, res.feedbackType || (res.allow ? 'info' : 'warning'));
-                    } else if (res && res.allow) {
-                        showFeedback(wizId, '', 'info');
-                    }
-                    if (res && res.allow && (action === 'NEXT' || action === 'BACK')) {
-                        goToStep(wizId, res.step || fallbackStep);
-                    }
-                    if (res && Array.isArray(res.reloadTargets) && root.FWWebEx.Browse && typeof root.FWWebEx.Browse.reloadTargets === 'function') {
-                        root.FWWebEx.Browse.reloadTargets(res.reloadTargets);
-                    }
-                    if (res && res.summaryHtml) {
-                        const sumEl = doc.getElementById(wizId + '_summary');
-                        if (sumEl) sumEl.innerHTML = res.summaryHtml;
-                    }
-                }).catch(function (err) {
-                    showFeedback(wizId, err && err.message ? err.message : 'Erro ao processar etapa.', 'danger');
-                });
-            });
-        });
-
-        return true;
-    }
-
-    root.FWWebEx.Wizard = {
-        collectValues: collectValues,
-        showFeedback: showFeedback,
-        goToStep: goToStep,
-        sendEvent: sendEvent,
-        bind: bind,
-        states: states
-    };
-})(typeof window !== 'undefined' ? window : globalThis);
-    endContent
+    cJS := ::GetResourceContent("fw.webex.wizard.js")
+    if (Empty(cJS))
+        ConOut("[FWWebEx][WARN] WebExWizard: resource 'fw.webex.wizard.js' nao encontrado no RPO.")
+    endif
 return(cJS)
 
 method RenderHTML() class WebExWizard
@@ -735,3 +463,6 @@ method Clean() class WebExWizard
     ::bFinishAction := NIL
     _Super:Clean()
 return(self)
+
+method GetRequiredResources() class WebExWizard
+return({"fw.webex.wizard.css","fw.webex.wizard.js"})

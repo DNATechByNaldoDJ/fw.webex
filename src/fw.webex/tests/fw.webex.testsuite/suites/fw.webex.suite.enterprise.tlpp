@@ -1,0 +1,839 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Suite Enterprise Components (15 classes):
+  WebExGroupGrid, WebExReport, WebExPivot, WebExGantt, WebExKanban,
+  WebExCalendar, WebExTree, WebExTimeline, WebExWizard, WebExApproval,
+  WebExSignature, WebExUpload, WebExRichEditor, WebExNotificationCenter, WebExLookup
+*/
+
+namespace FWWebEx.Testing
+
+using namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExSuiteEnterprise
+    static method Register(oRunner as object) as object
+    static method TestGroupGrid(oAssert as object) as character
+    static method TestReport(oAssert as object) as character
+    static method TestPivot(oAssert as object) as character
+    static method TestGantt(oAssert as object) as character
+    static method TestKanban(oAssert as object) as character
+    static method TestCalendar(oAssert as object) as character
+    static method TestTree(oAssert as object) as character
+    static method TestTimeline(oAssert as object) as character
+    static method TestWizard(oAssert as object) as character
+    static method TestApproval(oAssert as object) as character
+    static method TestSignature(oAssert as object) as character
+    static method TestUpload(oAssert as object) as character
+    static method TestRichEd(oAssert as object) as character
+    static method TestNotify(oAssert as object) as character
+    static method TestLookup(oAssert as object) as character
+    static method TestGroupGridDeep(oAssert as object) as character
+    static method TestReportDeep(oAssert as object) as character
+    static method __GGActionCb(jReq as json,oGrid as object) as json
+    static method TestDashboard(oAssert as object) as character
+    static method TestDashboardResources(oAssert as object) as character
+    static method TestReportResources(oAssert as object) as character
+    static method TestGroupGridResources(oAssert as object) as character
+    static method TestEnterpriseAllResources(oAssert as object) as character
+    static method TestContribResources(oAssert as object) as character
+    static method __DashActionCb(jReq as json,oDash as object) as json
+    static method TestImportWizard(oAssert as object) as character
+    static method TestImportWizardResources(oAssert as object) as character
+    static method TestFileConverter(oAssert as object) as character
+    static method TestFileConverterResources(oAssert as object) as character
+    static method TestDataStudio(oAssert as object) as character
+    static method TestDataStudioResources(oAssert as object) as character
+endclass
+
+method Register(oRunner) class WebExSuiteEnterprise
+    paramtype 1 var oRunner as object
+
+    oRunner:AddCase("Enterprise","WebExGroupGrid",{|oA| WebExSuiteEnterprise():TestGroupGrid(oA) })
+    oRunner:AddCase("Enterprise","WebExReport",{|oA| WebExSuiteEnterprise():TestReport(oA) })
+    oRunner:AddCase("Enterprise","WebExPivot",{|oA| WebExSuiteEnterprise():TestPivot(oA) })
+    oRunner:AddCase("Enterprise","WebExGantt",{|oA| WebExSuiteEnterprise():TestGantt(oA) })
+    oRunner:AddCase("Enterprise","WebExKanban",{|oA| WebExSuiteEnterprise():TestKanban(oA) })
+    oRunner:AddCase("Enterprise","WebExCalendar",{|oA| WebExSuiteEnterprise():TestCalendar(oA) })
+    oRunner:AddCase("Enterprise","WebExTree",{|oA| WebExSuiteEnterprise():TestTree(oA) })
+    oRunner:AddCase("Enterprise","WebExTimeline",{|oA| WebExSuiteEnterprise():TestTimeline(oA) })
+    oRunner:AddCase("Enterprise","WebExWizard",{|oA| WebExSuiteEnterprise():TestWizard(oA) })
+    oRunner:AddCase("Enterprise","WebExApproval",{|oA| WebExSuiteEnterprise():TestApproval(oA) })
+    oRunner:AddCase("Enterprise","WebExSignature",{|oA| WebExSuiteEnterprise():TestSignature(oA) })
+    oRunner:AddCase("Enterprise","WebExUpload",{|oA| WebExSuiteEnterprise():TestUpload(oA) })
+    oRunner:AddCase("Enterprise","WebExRichEditor",{|oA| WebExSuiteEnterprise():TestRichEd(oA) })
+    oRunner:AddCase("Enterprise","WebExNotificationCenter",{|oA| WebExSuiteEnterprise():TestNotify(oA) })
+    oRunner:AddCase("Enterprise","WebExLookup",{|oA| WebExSuiteEnterprise():TestLookup(oA) })
+    oRunner:AddCase("Enterprise","WebExGroupGridDeep",{|oA| WebExSuiteEnterprise():TestGroupGridDeep(oA) })
+    oRunner:AddCase("Enterprise","WebExReportDeep",{|oA| WebExSuiteEnterprise():TestReportDeep(oA) })
+    oRunner:AddCase("Enterprise","WebExGroupGridResources",{|oA| WebExSuiteEnterprise():TestGroupGridResources(oA) })
+    oRunner:AddCase("Enterprise","WebExEnterpriseAllResources",{|oA| WebExSuiteEnterprise():TestEnterpriseAllResources(oA) })
+    oRunner:AddCase("Enterprise","WebExContribResources",{|oA| WebExSuiteEnterprise():TestContribResources(oA) })
+    oRunner:AddCase("Enterprise","WebExReportResources",{|oA| WebExSuiteEnterprise():TestReportResources(oA) })
+    oRunner:AddCase("Enterprise","WebExDashboardResources",{|oA| WebExSuiteEnterprise():TestDashboardResources(oA) })
+    oRunner:AddCase("Enterprise","WebExDashboard",{|oA| WebExSuiteEnterprise():TestDashboard(oA) })
+    oRunner:AddCase("Enterprise","WebExImportWizardResources",{|oA| WebExSuiteEnterprise():TestImportWizardResources(oA) })
+    oRunner:AddCase("Enterprise","WebExImportWizard",{|oA| WebExSuiteEnterprise():TestImportWizard(oA) })
+    oRunner:AddCase("Enterprise","WebExFileConverterResources",{|oA| WebExSuiteEnterprise():TestFileConverterResources(oA) })
+    oRunner:AddCase("Enterprise","WebExFileConverter",{|oA| WebExSuiteEnterprise():TestFileConverter(oA) })
+    oRunner:AddCase("Enterprise","WebExDataStudioResources",{|oA| WebExSuiteEnterprise():TestDataStudioResources(oA) })
+    oRunner:AddCase("Enterprise","WebExDataStudio",{|oA| WebExSuiteEnterprise():TestDataStudio(oA) })
+return(oRunner)
+
+method TestGroupGrid(oAssert) class WebExSuiteEnterprise
+    local aRows := Array(0) as array
+    local cHtml := "" as character
+    local jRow  := JSONObject():New() as json
+    local oObj  := WebExGroupGrid():New("Grade Analitica CLI","Subtitulo CLI") as object
+
+    jRow["DEPTO"] := "Engenharia"
+    jRow["NOME"]  := "Item CLI"
+    jRow["VALOR"] := 1250.50
+    aAdd(aRows,jRow)
+
+    oObj:SetFixedID("gg_cli_01")
+    oObj:AddColumn("NOME","Nome","C","left")
+    oObj:AddColumn("VALOR","Valor","N","right","R$","SUM")
+    oObj:AddGroupLevel("DEPTO","Departamento")
+    oObj:AddGroupPreset("Por Depto",{"DEPTO"})
+    oObj:EnableSelection(.T.)
+    oObj:AddGroupAction("AUD_GRP","Auditar Grupo")
+    oObj:AddBulkAction("BULK_OK","Aprovar Lote")
+    oObj:SetData(aRows)
+
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExGroupGrid")
+    oAssert:AssertHasAttr(cHtml,"id","gg_cli_01","WebExGroupGrid")
+    oAssert:AssertContains(cHtml,"FWWebEx.GroupGrid.mount(","WebExGroupGrid")
+    oAssert:AssertValidMountJson(cHtml,"FWWebEx.GroupGrid.mount(","WebExGroupGrid")
+    oAssert:AssertContains(cHtml,"FWWebEx.Report","WebExGroupGrid")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExGroupGrid")
+    oAssert:AssertUniqueIDs(cHtml,"WebExGroupGrid")
+
+    oObj:Clean()
+    FreeObj(@oObj)
+    FWFreeArray(@aRows)
+return(cHtml)
+
+method TestReport(oAssert) class WebExSuiteEnterprise
+    local cHtml := "" as character
+    local oObj  := WebExReport():New("Relatorio CLI","Headless") as object
+    oObj:SetFixedID("rpt_cli_01")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExReport")
+    oAssert:AssertHasAttr(cHtml,"id","rpt_cli_01","WebExReport")
+    oAssert:AssertContains(cHtml,"FWWebEx.Report","WebExReport")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExReport")
+    oAssert:AssertUniqueIDs(cHtml,"WebExReport")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestPivot(oAssert) class WebExSuiteEnterprise
+    local cHtml := "" as character
+    local oObj  := WebExPivot():New("Pivot CLI","Cubo") as object
+    oObj:SetFixedID("piv_cli_01")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExPivot")
+    oAssert:AssertHasAttr(cHtml,"id","piv_cli_01","WebExPivot")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExPivot")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestGantt(oAssert) class WebExSuiteEnterprise
+    local cHtml := "" as character
+    local oObj  := WebExGantt():New("Cronograma CLI","Projeto") as object
+    oObj:SetFixedID("gnt_cli_01")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExGantt")
+    oAssert:AssertHasAttr(cHtml,"id","gnt_cli_01","WebExGantt")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExGantt")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestKanban(oAssert) class WebExSuiteEnterprise
+    local cHtml := "" as character
+    local oObj  := WebExKanban():New("Kanban CLI","Fluxo") as object
+    oObj:SetFixedID("knb_cli_01")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExKanban")
+    oAssert:AssertHasAttr(cHtml,"id","knb_cli_01","WebExKanban")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExKanban")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestCalendar(oAssert) class WebExSuiteEnterprise
+    local cHtml := "" as character
+    local oObj  := WebExCalendar():New("Agenda CLI",Date()) as object
+    oObj:SetFixedID("cal_cli_01")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExCalendar")
+    oAssert:AssertHasAttr(cHtml,"id","cal_cli_01","WebExCalendar")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExCalendar")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestTree(oAssert) class WebExSuiteEnterprise
+    local cHtml := "" as character
+    local oObj  := WebExTree():New("Arvore CLI",.T.) as object
+    oObj:SetFixedID("tre_cli_01")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExTree")
+    oAssert:AssertHasAttr(cHtml,"id","tre_cli_01","WebExTree")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExTree")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestTimeline(oAssert) class WebExSuiteEnterprise
+    local cHtml := "" as character
+    local oObj  := WebExTimeline():New("Linha do Tempo","Eventos") as object
+    oObj:SetFixedID("tml_cli_01")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExTimeline")
+    oAssert:AssertHasAttr(cHtml,"id","tml_cli_01","WebExTimeline")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExTimeline")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestWizard(oAssert) class WebExSuiteEnterprise
+    local cHtml := "" as character
+    local oObj  := WebExWizard():New("Assistente CLI","Etapas") as object
+    oObj:SetFixedID("wiz_cli_01")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExWizard")
+    oAssert:AssertHasAttr(cHtml,"id","wiz_cli_01","WebExWizard")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExWizard")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestApproval(oAssert) class WebExSuiteEnterprise
+    local cHtml := "" as character
+    local oObj  := WebExApproval():New("Alcada CLI","Aprovacao") as object
+    oObj:SetFixedID("apr_cli_01")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExApproval")
+    oAssert:AssertHasAttr(cHtml,"id","apr_cli_01","WebExApproval")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExApproval")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestSignature(oAssert) class WebExSuiteEnterprise
+    local cHtml := "" as character
+    local oObj  := WebExSignature():New("Assinatura CLI","Digital") as object
+    oObj:SetFixedID("sig_cli_01")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExSignature")
+    oAssert:AssertHasAttr(cHtml,"id","sig_cli_01","WebExSignature")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExSignature")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestUpload(oAssert) class WebExSuiteEnterprise
+    local cHtml := "" as character
+    local oObj  := WebExUpload():New("Upload CLI","Anexos") as object
+    oObj:SetFixedID("upl_cli_01")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExUpload")
+    oAssert:AssertHasAttr(cHtml,"id","upl_cli_01","WebExUpload")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExUpload")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestRichEd(oAssert) class WebExSuiteEnterprise
+    local cHtml := "" as character
+    local oObj  := WebExRichEditor():New("Editor CLI","Documento") as object
+    oObj:SetFixedID("red_cli_01")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExRichEditor")
+    oAssert:AssertHasAttr(cHtml,"id","red_cli_01","WebExRichEditor")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExRichEditor")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestNotify(oAssert) class WebExSuiteEnterprise
+    local cHtml := "" as character
+    local oObj  := WebExNotificationCenter():New("Notificacoes CLI","Alertas") as object
+    oObj:SetFixedID("ntf_cli_01")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExNotificationCenter")
+    oAssert:AssertHasAttr(cHtml,"id","ntf_cli_01","WebExNotificationCenter")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExNotificationCenter")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method TestLookup(oAssert) class WebExSuiteEnterprise
+    local cHtml := "" as character
+    local oObj  := WebExLookup():New("Consulta F3 CLI","SA1") as object
+    oObj:SetFixedID("lkp_cli_01")
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExLookup")
+    oAssert:AssertHasAttr(cHtml,"id","lkp_cli_01","WebExLookup")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExLookup")
+    oObj:Clean()
+    FreeObj(@oObj)
+return(cHtml)
+
+method __GGActionCb(jReq,oGrid) class WebExSuiteEnterprise
+    local jRes := JSONObject():New() as json
+    jRes["ok"]      := .T.
+    jRes["message"] := "Acao E2E executada: " + if(jReq:HasProperty("actionId"),cValToChar(jReq["actionId"]),"")
+return(jRes)
+
+method TestGroupGridDeep(oAssert) class WebExSuiteEnterprise
+    local aRows := Array(0) as array
+    local cHtml := "" as character
+    local jReq  := JSONObject():New() as json
+    local jRes  as json
+    local jRow1 := JSONObject():New() as json
+    local jRow2 := JSONObject():New() as json
+    local jRow3 := JSONObject():New() as json
+    local oObj  := WebExGroupGrid():New("GroupGrid E2E Deep","2 Niveis + Selecao + Acoes") as object
+
+    jRow1["DEPTO"] := "Engenharia"
+    jRow1["CARGO"] := "Senior"
+    jRow1["NOME"]  := "Ana"
+    jRow1["VALOR"] := 12000.50
+    aAdd(aRows,jRow1)
+
+    jRow2["DEPTO"] := "Engenharia"
+    jRow2["CARGO"] := "Pleno"
+    jRow2["NOME"]  := "Bruno"
+    jRow2["VALOR"] := 7500.25
+    aAdd(aRows,jRow2)
+
+    jRow3["DEPTO"] := "Comercial"
+    jRow3["CARGO"] := "Pleno"
+    jRow3["NOME"]  := "Carla"
+    jRow3["VALOR"] := 6000.00
+    aAdd(aRows,jRow3)
+
+    oObj:SetFixedID("gg_deep_01")
+    oObj:AddColumn("DEPTO","Departamento","C","left")
+    oObj:AddColumn("CARGO","Cargo","C","left")
+    oObj:AddColumn("NOME","Colaborador","C","left")
+    oObj:AddColumn("VALOR","Salario","N","right","R$","SUM")
+    oObj:AddGroupLevel("DEPTO","Departamento")
+    oObj:AddGroupLevel("CARGO","Cargo")
+    oObj:AddGroupOption("DEPTO","Departamento")
+    oObj:AddGroupOption("CARGO","Cargo")
+    oObj:AddGroupPreset("Depto > Cargo",{"DEPTO","CARGO"})
+    oObj:AddQuickFilter("DEPTO","Departamento")
+    oObj:AddRowAction("DET","Detalhes","outline-info")
+    oObj:AddGroupAction("AUD_GRP","Auditar Grupo","outline-warning")
+    oObj:AddBulkAction("BULK_OK","Aprovar Lote","primary")
+    oObj:EnableSelection(.T.)
+    oObj:SetPersistState(.T.)
+    oObj:SetPageSize(2)
+    oObj:SetExpandedDepth(2)
+    oObj:SetData(aRows)
+    oObj:SetOnAction({|jR,oG| WebExSuiteEnterprise():__GGActionCb(jR,oG) })
+
+    jReq["actionId"] := "BULK_OK"
+    jRes := oObj:HandleGroupGridRequest(jReq)
+    oAssert:AssertTrue(ValType(jRes) == "J" .and. jRes:HasProperty("ok") .and. jRes["ok"],"GroupGrid HandleGroupGridRequest deve retornar ok=.T.")
+    oAssert:AssertContains(jRes["message"],"BULK_OK","GroupGrid HandleGroupGridRequest deve ecoar actionId")
+
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExGroupGridDeep")
+    oAssert:AssertHasAttr(cHtml,"id","gg_deep_01","WebExGroupGridDeep")
+    oAssert:AssertValidMountJson(cHtml,"FWWebEx.GroupGrid.mount(","WebExGroupGridDeep")
+    oAssert:AssertContains(cHtml,"BULK_OK","WebExGroupGridDeep bulkAction")
+    oAssert:AssertContains(cHtml,"AUD_GRP","WebExGroupGridDeep groupAction")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExGroupGridDeep")
+    oAssert:AssertUniqueIDs(cHtml,"WebExGroupGridDeep")
+
+    oObj:Clean()
+    FreeObj(@oObj)
+    FreeObj(@jReq)
+    FreeObj(@jRes)
+    FWFreeArray(@aRows)
+return(cHtml)
+
+method TestReportDeep(oAssert) class WebExSuiteEnterprise
+    local aCols   := Array(0) as array
+    local aRows   := {{"001","Notebook Pro","5.200,00"},{"002","Mouse Sem Fio","150,00"}} as array
+    local cHtml   := "" as character
+    local jCol1   := JSONObject():New() as json
+    local jCol2   := JSONObject():New() as json
+    local jCol3   := JSONObject():New() as json
+    local jTotals := JSONObject():New() as json
+    local oObj    := WebExReport():New("Relatorio E2E Deep","Headless Multi-Secao") as object
+
+    jCol1["field"] := "COD"
+    jCol1["title"] := "Codigo"
+    jCol1["align"] := "left"
+    aAdd(aCols,jCol1)
+
+    jCol2["field"] := "DESC"
+    jCol2["title"] := "Descricao"
+    jCol2["align"] := "left"
+    aAdd(aCols,jCol2)
+
+    jCol3["field"] := "VAL"
+    jCol3["title"] := "Valor"
+    jCol3["align"] := "right"
+    aAdd(aCols,jCol3)
+
+    jTotals["VAL"] := "5.350,00"
+
+    oObj:SetFixedID("rpt_deep_01")
+    oObj:SetCompanyInfo("Empresa 99","Filial 01","RPT_CLI_DEEP","naldodj")
+    oObj:SetOrientation("landscape")
+    oObj:SetFooterText("Rodape E2E FWWebEx TestSuite")
+    oObj:SetReportFileName("FWWebEx_Report_Deep")
+    oObj:AddSummaryItem("Total Geral","R$ 5.350,00","primary")
+    oObj:AddSection("sec_itens","Itens do Pedido",aCols,aRows,jTotals)
+
+    cHtml := oObj:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExReportDeep")
+    oAssert:AssertHasAttr(cHtml,"id","rpt_deep_01","WebExReportDeep")
+    oAssert:AssertContains(cHtml,"FWWebEx.Report.mount(cfg)","WebExReportDeep mount")
+    oAssert:AssertContains(cHtml,"5.350,00","WebExReportDeep totals")
+    oAssert:AssertContains(cHtml,"RPT_CLI_DEEP","WebExReportDeep reportCode")
+    oAssert:AssertContains(cHtml,"Notebook Pro","WebExReportDeep row data")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExReportDeep")
+    oAssert:AssertUniqueIDs(cHtml,"WebExReportDeep")
+
+    oObj:Clean()
+    FreeObj(@oObj)
+    FreeObj(@jTotals)
+    FWFreeArray(@aCols)
+    FWFreeArray(@aRows)
+return(cHtml)
+
+method __DashActionCb(jReq,oDash) class WebExSuiteEnterprise
+    local jRes := JSONObject():New() as json
+    jRes["ok"]      := .T.
+    jRes["message"] := "Dashboard E2E OK: " + if(jReq:HasProperty("actionId"),cValToChar(jReq["actionId"]),"")
+return(jRes)
+
+method TestDashboard(oAssert) class WebExSuiteEnterprise
+    local aCols  := Array(0) as array
+    local aRows  := Array(0) as array
+    local cHtml  := "" as character
+    local jCol1  := JSONObject():New() as json
+    local jCol2  := JSONObject():New() as json
+    local jReq   := JSONObject():New() as json
+    local jRes   as json
+    local jRow1  := JSONObject():New() as json
+    local jRow2  := JSONObject():New() as json
+    local oDash  := WebExDashboard():New("Dashboard BI CLI","Cross-Filtering Headless") as object
+
+    jRow1["STATUS"] := "Faturado"
+    jRow1["CLI"]    := "Alpha"
+    jRow1["VALOR"]  := 15000.00
+    aAdd(aRows,jRow1)
+
+    jRow2["STATUS"] := "Em Aberto"
+    jRow2["CLI"]    := "Beta"
+    jRow2["VALOR"]  := 8500.50
+    aAdd(aRows,jRow2)
+
+    jCol1["field"] := "CLI"
+    jCol1["label"] := "Cliente"
+    jCol1["type"]  := "C"
+    jCol1["align"] := "left"
+    aAdd(aCols,jCol1)
+
+    jCol2["field"] := "VALOR"
+    jCol2["label"] := "Valor"
+    jCol2["type"]  := "N"
+    jCol2["align"] := "right"
+    jCol2["mask"]  := "R$"
+    jCol2["agg"]   := "SUM"
+    aAdd(aCols,jCol2)
+
+    oDash:SetFixedID("dash_cli_01")
+    oDash:AddGlobalFilter("STATUS","Status")
+    oDash:AddKPIWidget("kpi_tot","Faturamento","VALOR","SUM","R$","primary",4)
+    oDash:AddChartWidget("ch_st","Por Status","DONUT","STATUS","VALOR","SUM","R$",4,6)
+    oDash:AddChartWidget("ch_cli","Por Cliente","HBAR","CLI","VALOR","SUM","R$",4,6)
+    oDash:AddTableWidget("tbl_01","Itens",aCols,12,10)
+    oDash:AddTreeWidget("tree_01","Arvore",{"STATUS","CLI"},aCols,12,1)
+    oDash:AddLayoutPreset("Executivo",{"kpi_tot","ch_st","ch_cli","tbl_01"})
+    oDash:SetEditable(.T.)
+    oDash:SetPersistLayout(.T.)
+    oDash:SetData(aRows)
+    oDash:SetOnAction({|jR,oD| WebExSuiteEnterprise():__DashActionCb(jR,oD) })
+
+    jReq["actionId"] := "ROW_CLICK"
+    jRes := oDash:HandleDashboardRequest(jReq)
+    oAssert:AssertTrue(ValType(jRes) == "J" .and. jRes:HasProperty("ok") .and. jRes["ok"],"WebExDashboard HandleDashboardRequest deve retornar ok=.T.")
+    oAssert:AssertContains(jRes["message"],"ROW_CLICK","WebExDashboard HandleDashboardRequest deve ecoar actionId")
+
+    cHtml := oDash:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExDashboard")
+    oAssert:AssertHasAttr(cHtml,"id","dash_cli_01","WebExDashboard")
+    oAssert:AssertContains(cHtml,".fwwebex-dash-widget","WebExDashboard CSS resource embutido")
+    oAssert:AssertContains(cHtml,"window.FWWebEx.Dashboard","WebExDashboard JS resource embutido")
+    oAssert:AssertContains(cHtml,"FWWebEx.Dashboard.mount(_cfg)","WebExDashboard mount")
+    oAssert:AssertContains(cHtml,"FWWebEx.Report","WebExDashboard Report integration")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExDashboard")
+    oAssert:AssertUniqueIDs(cHtml,"WebExDashboard")
+
+    oDash:Clean()
+    FreeObj(@oDash)
+    FreeObj(@jReq)
+    FreeObj(@jRes)
+    FWFreeArray(@aCols)
+    FWFreeArray(@aRows)
+return(cHtml)
+
+method TestDashboardResources(oAssert) class WebExSuiteEnterprise
+    local aMissing := Array(0) as array
+    local aReq     := Array(0) as array
+    local cCSS     := "" as character
+    local cJS      := "" as character
+    local oAlert   := WebExAlert():New("Sem resources externos") as object
+    local oDash    := WebExDashboard():New("Check RPO Resources") as object
+
+    // Contrato base herdado de WebExControl: componente sem assets externos
+    oAssert:AssertTrue(!oAlert:HasRequiredResources(),"WebExAlert nao declara resources externos")
+    oAssert:AssertTrue(oAlert:HasCompiledResources(),"WebExAlert sem resources deve retornar HasCompiledResources=.T.")
+
+    // Contrato polimorfico em WebExDashboard: declara JS + CSS e valida compilacao no RPO
+    aReq     := oDash:GetRequiredResources()
+    aMissing := oDash:GetMissingResources()
+    oAssert:AssertTrue(oDash:HasRequiredResources(),"WebExDashboard deve declarar resources obrigatorios")
+    oAssert:AssertTrue(Len(aReq) == 2,"WebExDashboard deve declarar 2 resources (js + css)")
+    oAssert:AssertTrue(Empty(aMissing),"Resources faltantes no RPO: " + if(Empty(aMissing),"nenhum",cValToChar(aMissing[1])))
+    oAssert:AssertTrue(oDash:HasCompiledResources(),"WebExDashboard:HasCompiledResources() deve retornar .T.")
+
+    cJS  := oDash:GetDashboardJS()
+    cCSS := oDash:GetDashboardCSS()
+    oAssert:AssertContains(cJS,"window.FWWebEx.Dashboard","Resource fw.webex.dashboard.js deve expor window.FWWebEx.Dashboard")
+    oAssert:AssertContains(cCSS,".fwwebex-dash-widget","Resource fw.webex.dashboard.css deve conter .fwwebex-dash-widget")
+    oAssert:AssertContains(cCSS,"0.65rem","Resource fw.webex.dashboard.css deve manter botao fechar 0.65rem")
+
+    oAlert:Clean()
+    FreeObj(@oAlert)
+    oDash:Clean()
+    FreeObj(@oDash)
+    FWFreeArray(@aMissing)
+    FWFreeArray(@aReq)
+return("")
+
+method TestReportResources(oAssert) class WebExSuiteEnterprise
+    local aMissing := Array(0) as array
+    local aReq     := Array(0) as array
+    local cCSS     := "" as character
+    local cJS      := "" as character
+    local oRpt     := WebExReport():New("Check RPO Resources") as object
+
+    aReq     := oRpt:GetRequiredResources()
+    aMissing := oRpt:GetMissingResources()
+    oAssert:AssertTrue(oRpt:HasRequiredResources(),"WebExReport deve declarar resources obrigatorios")
+    oAssert:AssertTrue(Len(aReq) == 2,"WebExReport deve declarar 2 resources (js + css)")
+    oAssert:AssertTrue(Empty(aMissing),"Resources faltantes no RPO: " + if(Empty(aMissing),"nenhum",cValToChar(aMissing[1])))
+    oAssert:AssertTrue(oRpt:HasCompiledResources(),"WebExReport:HasCompiledResources() deve retornar .T.")
+
+    cJS  := oRpt:ReportRuntimeJS()
+    cCSS := oRpt:GetResourceContent("fw.webex.report.css")
+    oAssert:AssertContains(cJS,"openCarousel","Resource fw.webex.report.js deve expor openCarousel")
+    oAssert:AssertContains(cJS,"exportCarouselHtml","Resource fw.webex.report.js deve expor exportCarouselHtml")
+    oAssert:AssertContains(cCSS,".fwwebex-report-sheet","Resource fw.webex.report.css deve conter .fwwebex-report-sheet")
+    oAssert:AssertContains(cCSS,"0.65rem","Resource fw.webex.report.css deve manter botao fechar 0.65rem")
+
+    oRpt:Clean()
+    FreeObj(@oRpt)
+    FWFreeArray(@aMissing)
+    FWFreeArray(@aReq)
+return("")
+
+method TestGroupGridResources(oAssert) class WebExSuiteEnterprise
+    local aMissing := Array(0) as array
+    local aReq     := Array(0) as array
+    local cCSS     := "" as character
+    local cJS      := "" as character
+    local oGrid    := WebExGroupGrid():New("Check RPO Resources") as object
+
+    aReq     := oGrid:GetRequiredResources()
+    aMissing := oGrid:GetMissingResources()
+    oAssert:AssertTrue(oGrid:HasRequiredResources(),"WebExGroupGrid deve declarar resources obrigatorios")
+    oAssert:AssertTrue(Len(aReq) == 2,"WebExGroupGrid deve declarar 2 resources (js + css)")
+    oAssert:AssertTrue(Empty(aMissing),"Resources faltantes no RPO: " + if(Empty(aMissing),"nenhum",cValToChar(aMissing[1])))
+    oAssert:AssertTrue(oGrid:HasCompiledResources(),"WebExGroupGrid:HasCompiledResources() deve retornar .T.")
+
+    cJS  := oGrid:GetResourceContent("fw.webex.group.grid.js")
+    cCSS := oGrid:GetResourceContent("fw.webex.group.grid.css")
+    oAssert:AssertContains(cJS,"FWWebEx.GroupGrid","Resource fw.webex.group.grid.js deve expor FWWebEx.GroupGrid")
+    oAssert:AssertContains(cCSS,".fwwebex-gg-","Resource fw.webex.group.grid.css deve conter classes .fwwebex-gg-")
+    oAssert:AssertContains(cCSS,"0.65rem","Resource fw.webex.group.grid.css deve manter botao fechar 0.65rem")
+
+    oGrid:Clean()
+    FreeObj(@oGrid)
+    FWFreeArray(@aMissing)
+    FWFreeArray(@aReq)
+return("")
+
+method TestEnterpriseAllResources(oAssert) class WebExSuiteEnterprise
+    local aObjs := {;
+        {"WebExTree",               WebExTree():New("res_tree")},;
+        {"WebExLookup",             WebExLookup():New("res_lkp")},;
+        {"WebExKanban",             WebExKanban():New("res_knb")},;
+        {"WebExCalendar",           WebExCalendar():New("res_cal")},;
+        {"WebExGantt",              WebExGantt():New("res_gnt")},;
+        {"WebExWizard",             WebExWizard():New("res_wiz")},;
+        {"WebExPivot",              WebExPivot():New("res_piv")},;
+        {"WebExUpload",             WebExUpload():New("res_upl")},;
+        {"WebExCommandPalette",     WebExCommandPalette():New("res_cmd")},;
+        {"WebExParamBox",           WebExParamBox():New("res_pbx")},;
+        {"WebExNotificationCenter", WebExNotificationCenter():New("res_ntf")},;
+        {"WebExRichEditor",         WebExRichEditor():New("res_red")},;
+        {"WebExTimeline",           WebExTimeline():New("res_tml")},;
+        {"WebExApproval",           WebExApproval():New("res_apr")},;
+        {"WebExSignature",          WebExSignature():New("res_sig")};
+    } as array
+    local nIdx := 0 as numeric
+    local cName := "" as character
+    local oItem as object
+
+    for nIdx := 1 to Len(aObjs)
+        cName := aObjs[nIdx][1]
+        oItem := aObjs[nIdx][2]
+        oAssert:AssertTrue(oItem:HasRequiredResources(), cName + " deve declarar resources RPO")
+        oAssert:AssertTrue(oItem:HasCompiledResources(), cName + ": resources RPO devem estar compilados")
+        oItem:Clean()
+        FreeObj(@oItem)
+    next nIdx
+return("")
+
+method TestContribResources(oAssert) class WebExSuiteEnterprise
+    local aObjs := {;
+        {"WebExFeatureLabels",       WebExFeatureLabels():Enable()},;
+        {"WebExLabelDesigner",       WebExLabelDesigner():New()},;
+        {"WebExLabelPDFGenerator",   WebExLabelPDFGenerator():New()},;
+        {"WebExLabelGeneratorPanel", WebExLabelGeneratorPanel():New()},;
+        {"WebExFeatureASCIILoader",  WebExFeatureASCIILoader():Enable()},;
+        {"WebExFeatureExifReader",   WebExFeatureExifReader():Enable()},;
+        {"WebExFeatureDataTable",    WebExFeatureDataTable():Enable()},;
+        {"WebExFeatureMarkDown",     WebExFeatureMarkDown():Enable()},;
+        {"WebExFeaturePDFJS",        WebExFeaturePDFJS():Enable()},;
+        {"WebExFeatureJsPDF",        WebExFeatureJsPDF():Enable()},;
+        {"WebExFeatureJsPDFHTML",    WebExFeatureJsPDFHTML():Enable()},;
+        {"WebExFeatureFWLoader",     WebExFeatureFWLoader():Enable()},;
+        {"WebExFWLoader",            WebExFWLoader():New()},;
+        {"WebExAsciiLoader",         WebExAsciiLoader():New({})},;
+        {"WebExDataTable",           WebExDataTable():New("DT Res")};
+    } as array
+    local nIdx  := 0 as numeric
+    local cName := "" as character
+    local oItem as object
+
+    for nIdx := 1 to Len(aObjs)
+        cName := aObjs[nIdx][1]
+        oItem := aObjs[nIdx][2]
+        oAssert:AssertTrue(oItem:HasRequiredResources(), cName + " deve declarar resources RPO")
+        oAssert:AssertTrue(oItem:HasCompiledResources(), cName + ": resources RPO devem estar compilados")
+        oItem:Clean()
+        FreeObj(@oItem)
+    next nIdx
+return("")
+
+method TestImportWizardResources(oAssert) class WebExSuiteEnterprise
+    local aMissing := Array(0) as array
+    local aReq     := Array(0) as array
+    local cCSS     := "" as character
+    local cJS      := "" as character
+    local cParsers := "" as character
+    local oWiz     := WebExImportWizard():New("Check RPO Resources") as object
+
+    aReq     := oWiz:GetRequiredResources()
+    aMissing := oWiz:GetMissingResources()
+    oAssert:AssertTrue(oWiz:HasRequiredResources(),"WebExImportWizard deve declarar resources obrigatorios")
+    oAssert:AssertTrue(Len(aReq) == 3,"WebExImportWizard deve declarar 3 resources (parsers + wizard + css)")
+    oAssert:AssertTrue(Empty(aMissing),"Resources faltantes no RPO: " + if(Empty(aMissing),"nenhum",cValToChar(aMissing[1])))
+    oAssert:AssertTrue(oWiz:HasCompiledResources(),"WebExImportWizard:HasCompiledResources() deve retornar .T.")
+
+    cParsers := oWiz:GetResourceContent("fw.webex.import.parsers.js")
+    cJS      := oWiz:GetResourceContent("fw.webex.import.wizard.js")
+    cCSS     := oWiz:GetResourceContent("fw.webex.import.wizard.css")
+    oAssert:AssertContains(cParsers,"FWWebEx.ImportParsers","Resource fw.webex.import.parsers.js deve expor FWWebEx.ImportParsers")
+    oAssert:AssertContains(cJS,"FWWebEx.ImportWizard","Resource fw.webex.import.wizard.js deve expor FWWebEx.ImportWizard")
+    oAssert:AssertContains(cCSS,".fwwebex-imp-","Resource fw.webex.import.wizard.css deve conter classes .fwwebex-imp-")
+
+    oWiz:Clean()
+    FreeObj(@oWiz)
+    FWFreeArray(@aMissing)
+    FWFreeArray(@aReq)
+return("")
+
+method TestImportWizard(oAssert) class WebExSuiteEnterprise
+    local aRows    := Array(0) as array
+    local cHtml    := "" as character
+    local jDryReq  := JSONObject():New() as json
+    local jDryRes  as json
+    local jRecReq  := JSONObject():New() as json
+    local jRecRes  as json
+    local jRow     := JSONObject():New() as json
+    local oWiz     := WebExImportWizard():New("Importador CLI","SB1 Teste") as object
+
+    jRow["B1_COD"]  := "CLI001"
+    jRow["B1_DESC"] := "PRODUTO CLI"
+    jRow["B1_PRV1"] := 199.90
+    aAdd(aRows,jRow)
+
+    oWiz:SetFixedID("imp_cli_01")
+    oWiz:SetStateId("suite_cli_import_01")
+    oWiz:SetTargetAlias("SB1")
+    oWiz:AddTargetField("B1_COD","Codigo","C",15,.T.)
+    oWiz:AddTargetField("B1_DESC","Descricao","C",40,.T.)
+    oWiz:AddTargetField("B1_PRV1","Preco","N",12,.F.)
+    oWiz:SetKeyFields({"B1_COD"})
+    oWiz:SetSampleRows(aRows)
+
+    cHtml := oWiz:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExImportWizard")
+    oAssert:AssertHasAttr(cHtml,"id","imp_cli_01","WebExImportWizard")
+    oAssert:AssertContains(cHtml,"data-fwwebex-import-for=","WebExImportWizard")
+    oAssert:AssertContains(cHtml,"webeximportwizard.import.suite_cli_import_01","WebExImportWizard")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExImportWizard")
+    oAssert:AssertUniqueIDs(cHtml,"WebExImportWizard")
+
+    jRecReq["op"]   := "RECONCILE"
+    jRecReq["rows"] := aRows
+    jRecRes := oWiz:HandleImportRequest(jRecReq)
+    oAssert:AssertTrue(ValType(jRecRes) == "J" .and. jRecRes["ok"],"WebExImportWizard RECONCILE ok")
+    oAssert:AssertTrue(Len(jRecRes["rows"]) == 1,"WebExImportWizard RECONCILE 1 linha")
+
+    jDryReq["op"]   := "DRY_RUN"
+    jDryReq["rows"] := jRecRes["rows"]
+    jDryRes := oWiz:HandleImportRequest(jDryReq)
+    oAssert:AssertTrue(ValType(jDryRes) == "J" .and. jDryRes["ok"] .and. jDryRes["dryRun"],"WebExImportWizard DRY_RUN ok")
+
+    oWiz:Clean()
+    FreeObj(@oWiz)
+    FreeObj(@jRecReq)
+    FreeObj(@jRecRes)
+    FreeObj(@jDryReq)
+    FreeObj(@jDryRes)
+    FWFreeArray(@aRows)
+return(cHtml)
+
+method TestFileConverterResources(oAssert) class WebExSuiteEnterprise
+    local aMissing := Array(0) as array
+    local aReq     := Array(0) as array
+    local cCSS     := "" as character
+    local cJS      := "" as character
+    local cParsers := "" as character
+    local oConv    := WebExFileConverter():New("Check RPO Resources") as object
+
+    aReq     := oConv:GetRequiredResources()
+    aMissing := oConv:GetMissingResources()
+    oAssert:AssertTrue(oConv:HasRequiredResources(),"WebExFileConverter deve declarar resources obrigatorios")
+    oAssert:AssertTrue(Len(aReq) == 4,"WebExFileConverter deve declarar 4 resources (form.view + parsers + converter + css)")
+    oAssert:AssertTrue(Empty(aMissing),"Resources faltantes no RPO: " + if(Empty(aMissing),"nenhum",cValToChar(aMissing[1])))
+    oAssert:AssertTrue(oConv:HasCompiledResources(),"WebExFileConverter:HasCompiledResources() deve retornar .T.")
+
+    cParsers := oConv:GetResourceContent("fw.webex.import.parsers.js")
+    cJS      := oConv:GetResourceContent("fw.webex.file.converter.js")
+    cCSS     := oConv:GetResourceContent("fw.webex.file.converter.css")
+    oAssert:AssertContains(cParsers,"FWWebEx.ImportParsers","Resource fw.webex.import.parsers.js deve expor FWWebEx.ImportParsers")
+    oAssert:AssertContains(cJS,"FWWebEx.FileConverter","Resource fw.webex.file.converter.js deve expor FWWebEx.FileConverter")
+    oAssert:AssertContains(cCSS,".fwwebex-conv-","Resource fw.webex.file.converter.css deve conter classes .fwwebex-conv-")
+
+    oConv:Clean()
+    FreeObj(@oConv)
+    FWFreeArray(@aMissing)
+    FWFreeArray(@aReq)
+return("")
+
+method TestFileConverter(oAssert) class WebExSuiteEnterprise
+    local cHtml   := "" as character
+    local jBadReq := JSONObject():New() as json
+    local jBadRes as json
+    local oConv   := WebExFileConverter():New("Conversor CLI") as object
+
+    oConv:SetFixedID("conv_cli_01")
+    oConv:SetSubtitle("Tabular + Documentos + SQLite")
+
+    cHtml := oConv:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExFileConverter")
+    oAssert:AssertHasAttr(cHtml,"id","conv_cli_01","WebExFileConverter")
+    oAssert:AssertContains(cHtml,"data-fwwebex-converter-for=","WebExFileConverter")
+    oAssert:AssertContains(cHtml,"fwwebex-converter-host","WebExFileConverter")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExFileConverter")
+    oAssert:AssertUniqueIDs(cHtml,"WebExFileConverter")
+
+    jBadReq["op"]    := "PING_TEST"
+    jBadReq["reqId"] := "cli_conv_req_1"
+    jBadRes := oConv:HandleConverterRequest(jBadReq)
+    oAssert:AssertTrue(ValType(jBadRes) == "J" .and. !jBadRes["ok"],"WebExFileConverter rejeita op desconhecida com ok=.F.")
+    oAssert:AssertTrue(jBadRes["reqId"] == "cli_conv_req_1","WebExFileConverter preserva reqId na resposta")
+
+    oConv:Clean()
+    FreeObj(@oConv)
+    FreeObj(@jBadReq)
+    FreeObj(@jBadRes)
+return(cHtml)
+
+method TestDataStudioResources(oAssert) class WebExSuiteEnterprise
+    local aMissing := Array(0) as array
+    local aReq     := Array(0) as array
+    local cCSS     := "" as character
+    local cJS      := "" as character
+    local oStudio  := WebExDataStudio():New("Check RPO Resources") as object
+
+    aReq     := oStudio:GetRequiredResources()
+    aMissing := oStudio:GetMissingResources()
+    oAssert:AssertTrue(oStudio:HasRequiredResources(),"WebExDataStudio deve declarar resources obrigatorios")
+    oAssert:AssertTrue(Len(aReq) == 9,"WebExDataStudio deve declarar 9 resources")
+    oAssert:AssertTrue(Empty(aMissing),"Resources faltantes no RPO: " + if(Empty(aMissing),"nenhum",cValToChar(aMissing[1])))
+    oAssert:AssertTrue(oStudio:HasCompiledResources(),"WebExDataStudio:HasCompiledResources() deve retornar .T.")
+
+    cJS  := oStudio:GetResourceContent("fw.webex.data.studio.js")
+    cCSS := oStudio:GetResourceContent("fw.webex.data.studio.css")
+    oAssert:AssertContains(cJS,"FWWebEx.DataStudio","Resource fw.webex.data.studio.js deve expor FWWebEx.DataStudio")
+    oAssert:AssertContains(cCSS,".fwwebex-studio-","Resource fw.webex.data.studio.css deve conter classes .fwwebex-studio-")
+
+    oStudio:Clean()
+    FreeObj(@oStudio)
+    FWFreeArray(@aMissing)
+    FWFreeArray(@aReq)
+return("")
+
+method TestDataStudio(oAssert) class WebExSuiteEnterprise
+    local cHtml   := "" as character
+    local jBadReq := JSONObject():New() as json
+    local jBadRes as json
+    local oStudio := WebExDataStudio():New("DataStudio CLI") as object
+
+    oStudio:SetFixedID("studio_cli_01")
+    cHtml := oStudio:RenderHTML()
+    oAssert:AssertNotEmpty(cHtml,"WebExDataStudio")
+    oAssert:AssertHasAttr(cHtml,"id","studio_cli_01","WebExDataStudio")
+    oAssert:AssertContains(cHtml,"data-fwwebex-studio-for=","WebExDataStudio")
+    oAssert:AssertContains(cHtml,"fwwebex-studio-host","WebExDataStudio")
+    oAssert:AssertTagBalanced(cHtml,"div","WebExDataStudio")
+    oAssert:AssertUniqueIDs(cHtml,"WebExDataStudio")
+
+    jBadReq["op"]    := "PING_TEST"
+    jBadReq["reqId"] := "cli_ds_req_1"
+    jBadRes := oStudio:HandleStudioRequest(jBadReq)
+    oAssert:AssertTrue(ValType(jBadRes) == "J" .and. !jBadRes["ok"],"WebExDataStudio rejeita op desconhecida com ok=.F.")
+
+    oStudio:Clean()
+    FreeObj(@oStudio)
+    FreeObj(@jBadReq)
+    FreeObj(@jBadRes)
+return(cHtml)

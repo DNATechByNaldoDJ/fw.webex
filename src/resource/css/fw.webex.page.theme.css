@@ -1,0 +1,129 @@
+:root,
+html[data-bs-theme] {
+    --font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
+    --font-family-heading: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
+}
+
+html[data-bs-theme],
+html[data-bs-theme] body {
+    background-color: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important;
+}
+
+html[data-bs-theme] h1,
+html[data-bs-theme] h2,
+html[data-bs-theme] h3,
+html[data-bs-theme] h4,
+html[data-bs-theme] h5,
+html[data-bs-theme] h6,
+html[data-bs-theme] .h1,
+html[data-bs-theme] .h2,
+html[data-bs-theme] .h3,
+html[data-bs-theme] .h4,
+html[data-bs-theme] .h5,
+html[data-bs-theme] .h6,
+html[data-bs-theme] .card-title,
+html[data-bs-theme] .card-header,
+html[data-bs-theme] .modal-title,
+html[data-bs-theme] .po-font-display,
+html[data-bs-theme] .po-font-title,
+html[data-bs-theme] .po-font-subtitle,
+html[data-bs-theme] .po-font-text,
+html[data-bs-theme] .po-font-text-large,
+html[data-bs-theme] .po-font-text-bold {
+    font-family: var(--bs-body-font-family, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif) !important;
+}
+
+html[data-bs-theme] .card {
+    --bs-card-bg: var(--bs-body-bg);
+    --bs-card-border-color: var(--bs-border-color);
+    --bs-card-color: var(--bs-body-color);
+    background-color: var(--bs-card-bg);
+    border-color: var(--bs-card-border-color);
+    color: var(--bs-card-color);
+}
+
+html[data-bs-theme] .modal-content {
+    --bs-modal-bg: var(--bs-body-bg);
+    --bs-modal-border-color: var(--bs-border-color);
+    --bs-modal-color: var(--bs-body-color);
+    background-color: var(--bs-modal-bg);
+    border-color: var(--bs-modal-border-color);
+    color: var(--bs-modal-color);
+}
+
+.modal .modal-header .btn-close {
+    width: 0.65rem;
+    height: 0.65rem;
+    padding: 0.42rem;
+    background-size: 0.65rem 0.65rem;
+    opacity: 0.65;
+}
+.modal .modal-header .btn-close:hover {
+    opacity: 1;
+}
+
+html[data-bs-theme] .table {
+    --bs-table-bg: transparent;
+    --bs-table-border-color: var(--bs-border-color);
+    --bs-table-color: var(--bs-body-color);
+    border-color: var(--bs-table-border-color);
+    color: var(--bs-table-color);
+}
+
+html[data-bs-theme] .form-control,
+html[data-bs-theme] .form-select {
+    background-color: var(--bs-body-bg);
+    border-color: var(--bs-border-color);
+    color: var(--bs-body-color);
+}
+
+html[data-bs-theme] .form-control::placeholder {
+    color: var(--bs-secondary-color);
+    opacity: 1;
+}
+
+html[data-bs-theme] pre,
+html[data-bs-theme] code,
+html[data-bs-theme] kbd,
+html[data-bs-theme] samp {
+    color: inherit;
+}
+
+html[data-bs-theme] pre {
+    background-color: var(--bs-tertiary-bg);
+    border-color: var(--bs-border-color);
+    color: var(--bs-body-color);
+}
+
+html[data-bs-theme] .bg-body,
+html[data-bs-theme] .bg-body-secondary,
+html[data-bs-theme] .bg-body-tertiary {
+    color: var(--bs-body-color);
+}
+
+html[data-bs-theme] .text-muted {
+    color: var(--bs-secondary-color) !important;
+}
+html[data-bs-theme] :is(h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6, .card-title, .modal-title):not([class*="text-"]) {
+    color: var(--totvs-text, var(--bs-emphasis-color, var(--bs-body-color))) !important;
+}
+
+html[data-bs-theme] :is(strong, b, label, .form-label, .form-check-label):not([class*="text-"]) {
+    color: var(--totvs-text, var(--bs-body-color));
+}
+
+html[data-bs-theme] .table th,
+html[data-bs-theme] .table td {
+    color: var(--totvs-text, var(--bs-table-color, var(--bs-body-color)));
+    border-color: var(--bs-table-border-color, var(--bs-border-color));
+}
+
+html[data-bs-theme] code:not(pre code) {
+    background-color: var(--bs-tertiary-bg, rgba(148, 163, 184, 0.16));
+    color: var(--totvs-red, var(--bs-code-color, var(--bs-info-text-emphasis, #38bdf8)));
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.3));
+    border-radius: 4px;
+    padding: 0.1em 0.38em;
+}

@@ -47,6 +47,9 @@ class WebExModal from WebExDiv
     public method EnableDefaultCloseFooter(cLabel as character) as object
     public method Clean() as object
 
+
+    public method GetRequiredResources() as array
+
 endclass
 
 method New(cModalID,cTitle,cSize,lCentered,lScrollable) class WebExModal
@@ -143,48 +146,10 @@ method __StyleTag() class WebExModal
     local cCss as character
     local oStyle as object
 
-    beginContent var cCss
-        .fwwebex-modal .modal-title,
-        .fwwebex-modal .modal-header,
-        .fwwebex-modal h1, .fwwebex-modal h2, .fwwebex-modal h3,
-        .fwwebex-modal h4, .fwwebex-modal h5, .fwwebex-modal h6 {
-            color: var(--totvs-text, var(--bs-body-color, inherit)) !important;
-        }
-        .fwwebex-modal[data-fwwebex-draggable="true"] .modal-header {
-            cursor: grab;
-            user-select: none;
-            touch-action: none;
-        }
-        .fwwebex-modal[data-fwwebex-draggable="true"] .modal-header:active {
-            cursor: grabbing;
-        }
-        .fwwebex-modal-expand-btn {
-            color: var(--totvs-text, var(--bs-body-color, inherit)) !important;
-            opacity: 0.72;
-            text-decoration: none !important;
-            line-height: 1;
-            font-size: 0.95rem;
-        }
-        .fwwebex-modal-expand-btn:hover {
-            opacity: 1;
-        }
-        .fwwebex-modal[data-fwwebex-expandable="false"] .fwwebex-modal-expand-btn {
-            display: none !important;
-        }
-        .fwwebex-modal .modal-dialog:not(.modal-fullscreen) .modal-content {
-            resize: both;
-            overflow: hidden;
-            min-width: 340px;
-            min-height: 220px;
-            max-width: 98vw;
-            max-height: 96vh;
-        }
-        .fwwebex-modal .modal-dialog.modal-fullscreen .modal-content {
-            resize: none !important;
-            width: 100% !important;
-            height: 100% !important;
-        }
-    endContent
+    cCss:=::GetResourceContent("fw.webex.modal.css")
+    if (Empty(cCss))
+        ConOut("[FWWebEx][WARN] WebExModal: resource 'fw.webex.modal.css' nao encontrado no RPO.")
+    endif
 
     oStyle := WebExStyle():New()
     oStyle:SetFixedID("fwwebex_core_modal_style")
@@ -195,133 +160,10 @@ method __DragScript() class WebExModal
     local cJS as character
     local oScript as object
 
-    beginContent var cJS
-(function (root) {
-    root.FWWebEx = root.FWWebEx || {};
-    if (root.FWWebEx.__modalDragInit) return;
-    root.FWWebEx.__modalDragInit = true;
-
-    const doc = root.document;
-    if (!doc || typeof doc.addEventListener !== 'function') return;
-
-    let activeDlg = null;
-    let startX = 0;
-    let startY = 0;
-    let baseX = 0;
-    let baseY = 0;
-
-    doc.addEventListener('pointerdown', function (ev) {
-        if (ev.button !== 0 && ev.pointerType === 'mouse') return;
-        const header = ev.target && ev.target.closest ? ev.target.closest('.fwwebex-modal[data-fwwebex-draggable="true"] .modal-header') : null;
-        if (!header) return;
-        if (ev.target.closest('button, input, select, textarea, a, .btn-close')) return;
-        const dlg = header.closest('.modal-dialog');
-        if (!dlg || (dlg.classList && dlg.classList.contains('modal-fullscreen'))) return;
-        activeDlg = dlg;
-        startX = ev.clientX;
-        startY = ev.clientY;
-        baseX = Number(dlg.__fwDragX || 0);
-        baseY = Number(dlg.__fwDragY || 0);
-        if (typeof header.setPointerCapture === 'function' && ev.pointerId != null) {
-            try { header.setPointerCapture(ev.pointerId); } catch (e) {}
-        }
-    });
-
-    doc.addEventListener('pointermove', function (ev) {
-        if (!activeDlg) return;
-        const nx = baseX + (ev.clientX - startX);
-        const ny = baseY + (ev.clientY - startY);
-        activeDlg.__fwDragX = nx;
-        activeDlg.__fwDragY = ny;
-        activeDlg.style.transform = 'translate3d(' + nx + 'px,' + ny + 'px,0)';
-    });
-
-    function endDrag() {
-        activeDlg = null;
-    }
-
-    doc.addEventListener('pointerup', endDrag);
-    doc.addEventListener('pointercancel', endDrag);
-
-    function toggleExpand(modal) {
-        if (!modal || modal.getAttribute('data-fwwebex-expandable') === 'false') return false;
-        const dlg = modal.querySelector ? modal.querySelector('.modal-dialog') : null;
-        if (!dlg || !dlg.classList) return false;
-        const isFull = dlg.classList.toggle('modal-fullscreen');
-        const content = dlg.querySelector ? dlg.querySelector('.modal-content') : null;
-        if (isFull) {
-            dlg.__fwDragX = 0;
-            dlg.__fwDragY = 0;
-            dlg.style.transform = '';
-            if (content && content.style) {
-                content.style.width = '';
-                content.style.height = '';
-            }
-        }
-        const btn = modal.querySelector('[data-fwwebex-modal-expand="true"]');
-        if (btn) {
-            btn.setAttribute('aria-pressed', isFull ? 'true' : 'false');
-            btn.setAttribute('title', isFull ? 'Restaurar' : 'Expandir');
-        }
-        return isFull;
-    }
-
-    doc.addEventListener('click', function (ev) {
-        const btn = ev.target && ev.target.closest ? ev.target.closest('[data-fwwebex-modal-expand="true"]') : null;
-        if (!btn) return;
-        const modal = btn.closest('.fwwebex-modal');
-        if (modal) toggleExpand(modal);
-    });
-
-    doc.addEventListener('dblclick', function (ev) {
-        const header = ev.target && ev.target.closest ? ev.target.closest('.fwwebex-modal[data-fwwebex-expandable="true"] .modal-header') : null;
-        if (!header) return;
-        if (ev.target.closest('button, input, select, textarea, a, .btn-close')) return;
-        const modal = header.closest('.fwwebex-modal');
-        if (modal) toggleExpand(modal);
-    });
-
-    doc.addEventListener('show.bs.modal', function (ev) {
-        const modal = ev.target;
-        if (!modal || !modal.style || !doc.querySelectorAll) return;
-        const openCount = doc.querySelectorAll('.modal.show').length;
-        const baseZ = 1055 + (openCount * 10);
-        modal.style.zIndex = String(baseZ);
-        setTimeout(function () {
-            const backs = doc.querySelectorAll('.modal-backdrop');
-            if (backs.length > 0) {
-                backs[backs.length - 1].style.zIndex = String(baseZ - 5);
-            }
-        }, 0);
-    });
-
-    doc.addEventListener('hidden.bs.modal', function (ev) {
-        const modal = ev.target;
-        if (modal && modal.style) {
-            modal.style.zIndex = '';
-        }
-        if (doc.querySelectorAll && doc.body && doc.body.classList && doc.querySelectorAll('.modal.show').length > 0) {
-            doc.body.classList.add('modal-open');
-        }
-        const dlg = modal && modal.querySelector ? modal.querySelector('.modal-dialog') : null;
-        if (dlg) {
-            dlg.__fwDragX = 0;
-            dlg.__fwDragY = 0;
-            dlg.style.transform = '';
-            if (dlg.classList) dlg.classList.remove('modal-fullscreen');
-        }
-        const btn = modal && modal.querySelector ? modal.querySelector('[data-fwwebex-modal-expand="true"]') : null;
-        if (btn) {
-            btn.setAttribute('aria-pressed', 'false');
-            btn.setAttribute('title', 'Expandir / Restaurar');
-        }
-    });
-
-    root.FWWebEx.Modal = {
-        toggleExpand: toggleExpand
-    };
-})(typeof window !== 'undefined' ? window : globalThis);
-    endContent
+    cJS:=::GetResourceContent("fw.webex.modal.js")
+    if (Empty(cJS))
+        ConOut("[FWWebEx][WARN] WebExModal: resource 'fw.webex.modal.js' nao encontrado no RPO.")
+    endif
 
     oScript := WebExScript():New()
     oScript:SetFixedID("fwwebex_core_modal_drag_script")
@@ -403,3 +245,6 @@ return(self)
 method Clean() class WebExModal
     _Super:Clean()
 return(self)
+
+method GetRequiredResources() class WebExModal
+return({"fw.webex.modal.css","fw.webex.modal.js"})

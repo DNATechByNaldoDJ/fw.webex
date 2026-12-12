@@ -1,0 +1,126 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+U_FWWebExHtmlTestCli
+  - Ponto de entrada CLI headless para validar todas as classes e componentes FWWebEx
+    diretamente via appserver.exe sem abrir interface grafica.
+  - Recebe argumentos via TL++ variadic (oArguments as variadic / oArguments:vArgs),
+    garantindo parsing independente de ordem e resistente a parametros extras
+    injetados pelo TOTVS Application Server.
+  - Prepara ambiente Protheus via RpcSetEnv(cEmp,cFil) (padrao 99/01 ou secao
+    [FWWebExTestSuite] do appserver.ini, configuravel via --emp=XX --fil=YY ou --noenv).
+  - Cria diretorio no RootPath do Protheus via FWMakeDir() (padrao: \fwwebex\testsuite\)
+    e grava os arquivos .html + manifest.json para validacao profunda via validate_html.py.
+  - Exemplos:
+      .\appserver.exe -env=PROTHEUS -run=U_FWWebExHtmlTestCli --emp=99 --fil=01
+      .\appserver.exe -env=PROTHEUS -run=U_FWWebExHtmlTestCli --out=\fwwebex\testsuite\ --suite=Enterprise
+*/
+
+using namespace FWWebEx.Testing
+
+#include "fw.webex.th"
+
+procedure U_FWWebExHtmlTestCli(oArguments as variadic)
+    local aArgs       := Array(0) as array
+    local aDefaults   := Array(0) as array
+    local cArg        := "" as character
+    local cEmp        := "99" as character
+    local cFil        := "01" as character
+    local cFlag       := "" as character
+    local cIniFile    := GetSrvIniName() as character
+    local cOutDir     := "\fwwebex\testsuite\" as character
+    local cSuite      := "" as character
+    local cTheme      := "" as character
+    local lEnvOpen    := .F. as logical
+    local lSaveAll    := .T. as logical
+    local lUseEnv     := .T. as logical
+    local nDefault    := 0 as numeric
+    local nDefaults   := 0 as numeric
+    local nFlagLength := 0 as numeric
+    local nI          := 0 as numeric
+    local oError      as object
+    local oRunner     as object
+
+    if (ValType(oArguments) == "O" .and. ValType(oArguments:vArgs) == "A")
+        aArgs := oArguments:vArgs
+    endif
+
+    aAdd(aDefaults,{"--emp=",GetPvProfString("FWWebExTestSuite","Emp","99",cIniFile)})
+    aAdd(aDefaults,{"--fil=",GetPvProfString("FWWebExTestSuite","Fil","01",cIniFile)})
+    aAdd(aDefaults,{"--out=",GetPvProfString("FWWebExTestSuite","OutDir","\fwwebex\testsuite\",cIniFile)})
+
+    nDefaults := Len(aDefaults)
+    for nDefault := 1 to nDefaults
+        cFlag       := aDefaults[nDefault][1]
+        nFlagLength := Len(cFlag)
+        if (aScan(aArgs,{|x| ValType(x) == "C" .and. Left(Lower(AllTrim(x)),nFlagLength) == cFlag }) == 0)
+            aAdd(aArgs,cFlag + AllTrim(aDefaults[nDefault][2]))
+        endif
+    next nDefault
+    FWFreeArray(@aDefaults)
+
+    for nI := 1 to Len(aArgs)
+        if (ValType(aArgs[nI]) == "C" .and. !Empty(aArgs[nI]))
+            cArg := AllTrim(aArgs[nI])
+            do case
+            case (Left(Lower(cArg),6) == "--emp=")
+                cEmp := AllTrim(SubStr(cArg,7))
+            case (Left(Lower(cArg),6) == "--fil=")
+                cFil := AllTrim(SubStr(cArg,7))
+            case (Lower(cArg) == "--noenv")
+                lUseEnv := .F.
+            case (Left(Lower(cArg),8) == "--suite=")
+                cSuite := AllTrim(SubStr(cArg,9))
+            case (Left(Lower(cArg),8) == "--theme=")
+                cTheme := AllTrim(SubStr(cArg,9))
+            case (Left(Lower(cArg),6) == "--out=")
+                cOutDir := AllTrim(SubStr(cArg,7))
+            case (Left(Lower(cArg),7) == "--dump=")
+                cOutDir := AllTrim(SubStr(cArg,8))
+            case (Lower(cArg) == "--nosave")
+                lSaveAll := .F.
+            endcase
+        endif
+    next nI
+
+    if (lUseEnv .and. FindFunction("RpcSetEnv"))
+        try
+            if (FindFunction("RpcSetType"))
+                RpcSetType(3)
+            endif
+            lEnvOpen := RpcSetEnv(cEmp,cFil)
+            ConOut("FWWebEx HTML env=" + cEmp + "/" + cFil + " (RpcSetEnv=" + if(lEnvOpen,"OK","FAIL") + ")")
+        catch oError
+            ConOut("FWWebEx HTML env=" + cEmp + "/" + cFil + " ERROR: " + oError:Description)
+            FreeObj(@oError)
+        endtry
+    endif
+
+    oRunner := WebExHtmlTestRunner():New()
+    oRunner:SetSuiteFilter(cSuite)
+    oRunner:SetThemeFilter(cTheme)
+    oRunner:SetOutDir(cOutDir)
+    oRunner:SetSaveAll(lSaveAll)
+
+    WebExSuiteCore():Register(oRunner)
+    WebExSuiteForms():Register(oRunner)
+    WebExSuiteNav():Register(oRunner)
+    WebExSuiteEnterprise():Register(oRunner)
+    WebExSuiteTotvs():Register(oRunner)
+    WebExSuiteThemes():Register(oRunner)
+    WebExSuiteHelpers():Register(oRunner)
+
+    oRunner:Run()
+    oRunner:Clean()
+    FreeObj(@oRunner)
+
+    if (lEnvOpen .and. FindFunction("RpcClearEnv"))
+        RpcClearEnv()
+    endif
+return

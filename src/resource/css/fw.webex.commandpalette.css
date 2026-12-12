@@ -1,0 +1,7 @@
+.fwwebex-cmdpalette-item { cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.fwwebex-cmdpalette-item.active { background-color: var(--totvs-red, var(--bs-primary, #0d6efd)) !important; border-color: var(--totvs-red, var(--bs-primary, #0d6efd)) !important; color: #ffffff !important; }
+.fwwebex-cmdpalette-item.active .text-body-secondary { color: rgba(255,255,255,0.85) !important; }
+.fwwebex-cmdpalette-kbd { font-size: 0.75rem; padding: 0.15rem 0.45rem; border-radius: 0.25rem; border: 1px solid var(--bs-border-color, #dee2e6); background: var(--bs-tertiary-bg, rgba(128,128,128,0.12)); font-family: monospace; white-space: nowrap; }
+.fwwebex-cmdpalette-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.58); z-index: 1080; display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh; }
+.fwwebex-cmdpalette-dialog { width: min(640px, 92vw); max-height: 72vh; overflow: hidden; }
+.fwwebex-cmdpalette-modal-body { max-height: 55vh; overflow-y: auto; }

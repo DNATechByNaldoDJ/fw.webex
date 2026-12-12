@@ -252,16 +252,10 @@ static method HTMLDumpDOMFromControl(oFWWebExControl,cHTMLFilePath,cHTMLFileName
             END WEBEXOBJECT
             //Style
             WITH WEBEXOBJECT CLASS WebExStyle
-                beginContent var cStyle
-                    #webex-sidebar {
-                        transition: all 0.3s ease;
-                        width: 250px;
-                        overflow: hidden;
-                    }
-                    .navbar-brand.collapse-hide {
-                        display: none !important;
-                    }
-                endContent
+                cStyle:=oFWWebExPage:GetResourceContent("fw.webex.file.tools.css")
+                if (Empty(cStyle))
+                    ConOut("[FWWebEx][WARN] WebFileTools: resource 'fw.webex.file.tools.css' nao encontrado no RPO.")
+                endif
                 .:SetContent(cStyle)
             END WEBEXOBJECT
             WITH WEBEXOBJECT CLASS WebExScript
@@ -274,31 +268,10 @@ static method HTMLDumpDOMFromControl(oFWWebExControl,cHTMLFilePath,cHTMLFileName
                     | `data-user-id="42"`      | `el.dataset.userId`     |
                     | `data-coisa-louca="sim"` | `el.dataset.coisaLouca` |
                 */
-                beginContent var cScript
-                    document.addEventListener("DOMContentLoaded",()=>{
-                        document.querySelectorAll("[data-toggledump]").forEach(el=>{
-                            el.addEventListener("click",()=>{
-                            ["dumpdata","dump","dumpclone"].forEach(id=>{
-                                document.getElementById(id).style.display = (id === el.dataset.toggledump) ? "block" : "none";
-                                });
-                            });
-                        });
-                    });
-                    document.addEventListener("DOMContentLoaded", ()=>{
-                        const sidebar = document.getElementById("webex-sidebar");
-                        const brand = document.querySelector(".navbar-brand");
-
-                        const observer = new MutationObserver(() => {
-                            if (!sidebar.classList.contains("show")) {
-                                brand.classList.add("collapse-hide");
-                            } else {
-                                brand.classList.remove("collapse-hide");
-                            }
-                        });
-
-                        observer.observe(sidebar, { attributes: true, attributeFilter: ["class"] });
-                    });
-                endContent
+                cScript:=oFWWebExPage:GetResourceContent("fw.webex.file.tools.js")
+                if (Empty(cScript))
+                    ConOut("[FWWebEx][WARN] WebFileTools: resource 'fw.webex.file.tools.js' nao encontrado no RPO.")
+                endif
                 .:SetContent(cScript)
             END WEBEXOBJECT
         END WEBEXOBJECT

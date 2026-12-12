@@ -48,6 +48,7 @@ class WebExDataTable from WebExTable
 
     public method RenderHTML() as character
 
+    public method GetRequiredResources() as array
 endclass
 
 method __BuildColumns() class WebExDataTable
@@ -74,17 +75,10 @@ method __GenerateActionRender(cID,cStyle) class WebExDataTable
     cIDIcon:=::NewID()
 
     // Base JS render function
-    beginContent var cRenderJS
-        function (data, type, row) {
-            let buttons = "";
-            buttons += '<button id="__ID__" type="button" class="__CLASS__" onclick="__ON_CLICK__" style="__STYLE__">';
-            if (__HAS_ICON__) {
-                buttons += '<i id="__ID_ICON__" class="__ICON__ me-1"></i>';
-            }
-            buttons += '__LABEL__</button>';
-            return buttons;
-        }
-    endContent
+    cRenderJS := ::GetResourceContent("fw.webex.datatable.action.render.js")
+    if (Empty(cRenderJS))
+        ConOut("[FWWebEx][WARN] WebExDataTable: resource 'fw.webex.datatable.action.render.js' nao encontrado no RPO.")
+    endif
 
     cRenderJS:=WebExHelper():StrReplaceEx(;
         cRenderJS;
@@ -257,23 +251,10 @@ method RenderHTML() class WebExDataTable
     // Finaliza colunas
     ::__BuildColumns()
 
-    beginContent var cScript
-        (function () {
-            function __fwwebexInitDT() {
-                __PRE_INIT_JS__
-                const table = new DataTable(
-                    "#__ID_TABLE__"
-                    ,__DATATABLE_OPTIONS__
-                );
-                __POST_INIT_JS__
-            }
-            if (document.readyState === "loading") {
-                document.addEventListener("DOMContentLoaded", __fwwebexInitDT);
-            } else {
-                __fwwebexInitDT();
-            }
-        })();
-    endContent
+    cScript := ::GetResourceContent("fw.webex.datatable.init.js")
+    if (Empty(cScript))
+        ConOut("[FWWebEx][WARN] WebExDataTable: resource 'fw.webex.datatable.init.js' nao encontrado no RPO.")
+    endif
 
     cScript:=WebExHelper():StrReplaceEx(;
         cScript;
@@ -288,3 +269,6 @@ method RenderHTML() class WebExDataTable
     cHTML:=_Super:RenderHTML()
 
 return(cHTML)
+
+method GetRequiredResources() class WebExDataTable
+return({"fw.webex.datatable.action.render.js","fw.webex.datatable.init.js"})

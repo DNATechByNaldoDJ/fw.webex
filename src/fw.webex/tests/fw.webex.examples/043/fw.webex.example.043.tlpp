@@ -79,6 +79,7 @@ static procedure FWWebExRelationModal043()
     try
         // Browse de Itens que sera embutido no Modal Bootstrap
         oBrwItens := WebExBrowse():New("")
+    oBrwItens:SetStateId("example_043_order_items")
         oBrwItens:SetDataArray()
         oBrwItens:SetArray(Array(0))
         oBrwItens:SetPageLength(10)

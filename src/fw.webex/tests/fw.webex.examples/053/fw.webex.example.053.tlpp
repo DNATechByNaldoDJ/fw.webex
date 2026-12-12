@@ -50,6 +50,7 @@ static procedure FWWebExExample053Run()
     oUpload:SetOnRemove({|oUp,cUpID,cName,jReq| OnUploadRemove053(cName,@aFiles,oBrowse) })
 
     oBrowse := WebExBrowse():New("Arquivos Recebidos no Servidor Protheus")
+    oBrowse:SetStateId("example_053_uploaded_files")
     oBrowse:SetFixedID("brw_053_files")
     oBrowse:SetDataArray()
     oBrowse:SetServerSide(.T.)

@@ -74,7 +74,11 @@ method New(cDescription) class WebExMarkBrowse
 
     ::cFieldMark  := ""
     ::cLastRejectMsg := ""
-    ::cMark          := GetMark()
+    if (Select("SX6") > 0 .and. FindFunction("GetMark"))
+        ::cMark := GetMark()
+    else
+        ::cMark := "MK"
+    endif
     ::cValidMessage  := "Acao nao pode ser completada: registro bloqueado pela validacao."
     ::jMarkedKeys := JSONObject():New()
     ::lInvert     := .F.

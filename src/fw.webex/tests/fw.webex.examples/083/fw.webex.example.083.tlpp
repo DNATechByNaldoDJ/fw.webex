@@ -1,0 +1,248 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Example 083 - Example 033 recriado com FWWebEx.WebExCustomDispatcher
+Demonstra rotas customizadas (JS <-> TL++) sem callback manual no bJSToAdvPL.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+#include "fw.webex.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+procedure u_FWWebExExample_083()
+    local bExecute as codeblock
+    local bHTMLGet as codeblock
+    local bPrevious as codeblock
+    local cHTML := "" as character
+    local cHTMLFile := "" as character
+    local cSVGFile := "" as character
+    local cProcName := ProcName() as character
+    local oTWebChannel as object
+
+    bHTMLGet := {|| cHTMLFile := FWWebExExample_083(@cHTML, @cSVGFile) }
+    bExecute := {|| FWMsgRun(nil, bHTMLGet, "Aguarde", cProcName) }
+    FWExampleTools():Execute(bExecute, cProcName, .F., .F.)
+
+    if (!Empty(cHTMLFile) .and. File(cHTMLFile))
+        oTWebChannel := WebApp():GetTWebChannel(.T.)
+
+        // Registra rotas customizadas no WebExCustomDispatcher (sem sobrescrever callback manualmente)
+        WebExCustomDispatcher():RegisterRoute("CUSTOM_083_PROBE_REPORT", {|jReq| Ex083HandleProbe(jReq) })
+        WebExCustomDispatcher():RegisterRoute("CUSTOM_083_PING", {|jReq| Ex083HandlePing(jReq) })
+
+        bPrevious := WebExBrowseDispatcher():BindChannel(oTWebChannel)
+        FWExampleTools():HtmlFileShow(cHTML, cProcName, cHTMLFile, oTWebChannel, oTWebChannel:bJSToAdvPL)
+        oTWebChannel:bJSToAdvPL := bPrevious
+
+        WebExCustomDispatcher():UnregisterRoute("CUSTOM_083_PROBE_REPORT")
+        WebExCustomDispatcher():UnregisterRoute("CUSTOM_083_PING")
+        fErase(cHTMLFile)
+    endif
+
+    if (!Empty(cSVGFile) .and. File(cSVGFile))
+        fErase(cSVGFile)
+    endif
+    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+return
+
+static function Ex083HandleProbe(jReq as json) as json
+    local aResults := Array(0) as array
+    local jRes := JSONObject():New() as json
+
+    if (jReq:HasProperty("results") .and. ValType(jReq["results"]) == "A")
+        aResults := jReq["results"]
+    endif
+    ConOut("FWWebEx Example 083 (WebExCustomDispatcher): " + cValToChar(Len(aResults)) + " probe(s) recebidos.")
+    jRes["ok"]      := .T.
+    jRes["count"]   := Len(aResults)
+    jRes["summary"] := "WebExCustomDispatcher recebeu " + AllTrim(Str(Len(aResults))) + " teste(s) em " + Time()
+return(jRes)
+
+static function Ex083HandlePing(jReq as json) as json
+    local cMsg := "" as character
+    local jRes := JSONObject():New() as json
+
+    if (jReq:HasProperty("message"))
+        cMsg := cValToChar(jReq["message"])
+    endif
+    jRes["ok"]         := .T.
+    jRes["echo"]       := cMsg
+    jRes["serverDate"] := DToC(Date())
+    jRes["serverTime"] := Time()
+    jRes["empFil"]     := if(Type("cEmpAnt") == "C", cEmpAnt, "00") + "/" + if(Type("cFilAnt") == "C", cFilAnt, "01")
+return(jRes)
+
+static function FWWebExExample_083(cHTML as character, cSVGFile as character) as character
+    local cHTMLFile := ProcName() as character
+    local cSVG := "" as character
+    local cSVGWeb := "" as character
+    local cSVGName := "" as character
+    local cScript := "" as character
+    local jPath as json
+    local oFWWebExPage as object
+
+    FWMakeDir(FWWEBEX_WEB_TMP_PATH, .F.)
+    cSVGFile := FWWEBEX_WEB_TMP_PATH + "fwwebex-example-083-probe.svg"
+
+    BeginContent var cSVG
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="160" viewBox="0 0 600 160">
+  <rect width="600" height="160" rx="16" fill="#0f172a"/>
+  <circle cx="84" cy="80" r="46" fill="#3b82f6"/>
+  <text x="150" y="72" fill="#fff" font-family="Arial" font-size="24" font-weight="700">WebExCustomDispatcher</text>
+  <text x="150" y="106" fill="#93c5fd" font-family="Arial" font-size="16">Exemplo 033 recriado com rotas customizadas</text>
+</svg>
+    EndContent
+    if (!MemoWrite(cSVGFile, cSVG))
+        return("")
+    endif
+
+    cSVGWeb := CpyF2Web(cSVGFile, .F., .F., .F., .F.)
+    if (Empty(cSVGWeb))
+        return("")
+    endif
+    jPath := WebFileTools():SplitPath(cSVGFile)
+    cSVGName := jPath["file"] + jPath["ext"]
+    FreeObj(@jPath)
+
+    BeginContent var cScript
+(function(){
+    const raw = '__CPY_SVG_PATH__';
+    const fileName = '__SVG_FILE_NAME__';
+    const esc = v => String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+    function sendCustomRoute(eventName, payload) {
+        return new Promise(function (resolve) {
+            const reqId = 'ex083_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+            const replyEvent = eventName + '_RESULT';
+            const off = FWWebEx.TWebChannel.onAdvplToJs(function (ev, rawJson) {
+                if (ev !== replyEvent) return;
+                try {
+                    const data = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+                    if (data && data.id === reqId) {
+                        if (typeof off === 'function') off();
+                        resolve(data);
+                    }
+                } catch (_e) {}
+            });
+            const body = Object.assign({ id: reqId, targetId: 'EX083' }, payload || {});
+            FWWebEx.TWebChannel.send(eventName, JSON.stringify(body));
+        });
+    }
+
+    async function runProbe(){
+        const clean = new URL(document.baseURI);
+        clean.search = '';
+        clean.hash = '';
+        const candidates = [
+            ['Retorno bruto do CpyF2Web', raw],
+            ['Retorno resolvido pelo document.baseURI', new URL(raw, document.baseURI).href],
+            ['Arquivo relativo ao HTML', new URL('./' + fileName, clean).href]
+        ];
+        const results = [];
+        let preview = '';
+        for (const candidate of candidates) {
+            const result = { name: candidate[0], url: candidate[1], ok: false, status: 0 };
+            try {
+                const response = await fetch(candidate[1], { cache: 'no-store' });
+                const content = await response.text();
+                result.status = response.status;
+                result.ok = response.ok && content.includes('<svg');
+                result.bytes = content.length;
+                if (result.ok && !preview) preview = content;
+            } catch (error) {
+                result.error = error.message || String(error);
+            }
+            results.push(result);
+        }
+        document.getElementById('fwwebex-example-083-results').innerHTML = results.map(r =>
+            '<div class="border-bottom py-2"><b class="' + (r.ok ? 'text-success' : 'text-danger') + '">' +
+            (r.ok ? 'OK' : 'FALHA') + '</b> | ' + esc(r.name) + '<br><small class="text-break">' +
+            esc(r.url) + '</small><br>HTTP ' + r.status + (r.bytes ? ' | ' + r.bytes + ' bytes' : '') + '</div>'
+        ).join('');
+        if (preview) document.getElementById('fwwebex-example-083-preview').innerHTML = preview;
+
+        const rep = await sendCustomRoute('CUSTOM_083_PROBE_REPORT', { results: results });
+        document.getElementById('fwwebex-example-083-reply').textContent = rep.summary || JSON.stringify(rep);
+
+        const btnPing = document.getElementById('fwwebex-example-083-ping');
+        if (btnPing) {
+            btnPing.addEventListener('click', async function () {
+                const r = await sendCustomRoute('CUSTOM_083_PING', { message: 'Ola WebExCustomDispatcher!' });
+                document.getElementById('fwwebex-example-083-reply').textContent =
+                    'PING OK | Echo: ' + r.echo + ' | Servidor: ' + r.serverDate + ' ' + r.serverTime + ' | Emp/Fil: ' + r.empFil;
+            });
+        }
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', runProbe, { once: true });
+    else runProbe();
+})();
+    EndContent
+
+    cScript := WebExHelper():StrReplaceEx(;
+         cScript;
+        ,{"__CPY_SVG_PATH__", FWWebEx083JSEscape(cSVGWeb)};
+        ,{"__SVG_FILE_NAME__", FWWebEx083JSEscape(cSVGName)};
+    )
+
+    BEGIN FWWEBEX oFWWebExPage CLASS WebExPage ARGS "FWWebEx :: Example 083 - WebExCustomDispatcher"
+        WITH WEBEXOBJECT CLASS WebExBody
+            WITH WEBEXOBJECT CLASS WebExMain
+                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                    .:AddClass("py-3")
+                    WITH WEBEXOBJECT CLASS WebExH2
+                        .:SetContent("Example 083 - WebExCustomDispatcher (Ex. 033)")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExParagraph
+                        .:SetContent("Exemplo 033 recriado usando rotas customizadas via WebExCustomDispatcher sem callback manual.")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExControl TYPE div
+                        .:SetFixedID("fwwebex-example-083-reply")
+                        .:AddClass("alert alert-info mb-3")
+                        .:SetContent("Aguardando retorno da rota customizada...")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExControl TYPE button
+                        .:SetFixedID("fwwebex-example-083-ping")
+                        .:SetAttr("type", "button")
+                        .:AddClass("btn btn-sm btn-primary mb-3")
+                        .:SetContent("Testar Rota CUSTOM_083_PING")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExControl TYPE div
+                        .:SetFixedID("fwwebex-example-083-results")
+                        .:AddClass("card card-body mb-3")
+                        .:SetContent("Executando testes...")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExControl TYPE div
+                        .:SetFixedID("fwwebex-example-083-preview")
+                        .:AddClass("card card-body")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExScript
+                        .:SetExternalAssets(.T.)
+                        .:SetContent(cScript)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END FWWEBEX
+
+    WebFileTools():HTMLFromControl(oFWWebExPage, oFWWebExPage:GetFWWebExTmpPath(), @cHTMLFile, @cHTML, .T.)
+    WEBEXOBJECT CLEAN
+return(cHTMLFile)
+
+static function FWWebEx083JSEscape(cValue as character) as character
+    cValue := WebExHelper():StrReplaceEx(;
+         cValue;
+        ,{BACK_SLASH, "__BACK_SLASH__"};
+        ,{"__BACK_SLASH__", BACK_SLASH + BACK_SLASH};
+        ,{"'", BACK_SLASH + "'"};
+        ,{Chr(13), BACK_SLASH + "r"};
+        ,{Chr(10), BACK_SLASH + "n"};
+    )
+return(cValue)

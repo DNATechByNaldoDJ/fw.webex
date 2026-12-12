@@ -1,11 +1,57 @@
 import assert from "node:assert/strict";
-import {readFile} from "node:fs/promises";
+import {readFile as fsReadFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import test from "node:test";
 import vm from "node:vm";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const resRootDir = resolve(__dirname, "../../../../resource");
+
+const EXTERNAL_ASSET_MAP = {
+    "fw.webex.totvs.feature.browse.tlpp": ["js/fw.webex.browse.js", "css/fw.webex.browse.css"],
+    "fw.webex.totvs.feature.form.view.tlpp": ["js/fw.webex.form.view.js", "css/fw.webex.form.view.css"],
+    "fw.webex.totvs.feature.chart.tlpp": ["js/fw.webex.chart.js"],
+    "fw.webex.totvs.feature.form.browse.tlpp": ["js/fw.webex.form.browse.branch.js"],
+    "fw.webex.group.grid.tlpp": ["js/fw.webex.group.grid.js", "css/fw.webex.group.grid.css"],
+    "fw.webex.page.tlpp": ["js/fw.webex.page.js", "js/fw.webex.page.assets.loader.js", "css/fw.webex.page.sunset.css", "css/fw.webex.page.theme.css"],
+    "fw.webex.modal.tlpp": ["js/fw.webex.modal.js", "css/fw.webex.modal.css"],
+    "fw.webex.tabs.tlpp": ["css/fw.webex.tabs.css"],
+    "fw.webex.table.tlpp": ["js/fw.webex.table.js"],
+    "fw.webex.tree.tlpp": ["js/fw.webex.tree.js", "css/fw.webex.tree.css"],
+    "fw.webex.lookup.tlpp": ["js/fw.webex.lookup.js", "css/fw.webex.lookup.css"],
+    "fw.webex.kanban.tlpp": ["js/fw.webex.kanban.js", "css/fw.webex.kanban.css"],
+    "fw.webex.calendar.tlpp": ["js/fw.webex.calendar.js", "css/fw.webex.calendar.css"],
+    "fw.webex.gantt.tlpp": ["js/fw.webex.gantt.js"],
+    "fw.webex.wizard.tlpp": ["js/fw.webex.wizard.js", "css/fw.webex.wizard.css"],
+    "fw.webex.pivot.tlpp": ["js/fw.webex.pivot.js"],
+    "fw.webex.upload.tlpp": ["js/fw.webex.upload.js"],
+    "fw.webex.commandpalette.tlpp": ["js/fw.webex.commandpalette.js", "css/fw.webex.commandpalette.css"],
+    "fw.webex.parambox.tlpp": ["js/fw.webex.parambox.js", "css/fw.webex.parambox.css"],
+    "fw.webex.notifications.tlpp": ["js/fw.webex.notifications.js", "css/fw.webex.notifications.css"],
+    "fw.webex.richeditor.tlpp": ["js/fw.webex.richeditor.js", "css/fw.webex.richeditor.css"],
+    "fw.webex.timeline.tlpp": ["js/fw.webex.timeline.js"],
+    "fw.webex.approval.tlpp": ["js/fw.webex.approval.js"],
+    "fw.webex.signature.tlpp": ["js/fw.webex.signature.js"],
+    "fw.webex.feature.datatable.tlpp": ["css/fw.webex.feature.datatable.css", "js/fw.webex.feature.datatable.js"]
+};
+
+async function readFile(filePath, enc) {
+    const base = String(filePath).split(/[\\/]/).pop();
+    const content = await fsReadFile(filePath, enc);
+    const extras = EXTERNAL_ASSET_MAP[base];
+    if (!extras || enc !== "utf8") return content;
+    const parts = [content];
+    for (const rel of extras) {
+        parts.push(await fsReadFile(resolve(resRootDir, rel), "utf8"));
+    }
+    return parts.join("\n");
+}
+
+async function readResource(relPath) {
+    return await fsReadFile(resolve(resRootDir, relPath), "utf8");
+}
+
 const browseTlppPath = resolve(__dirname, "../fw.webex.totvs.feature.browse.tlpp");
 const browseSource = await readFile(browseTlppPath, "utf8");
 
@@ -494,17 +540,26 @@ test("syncSelectionHighlight reaplica classe fwwebex-row-selected apos draw/relo
 // Fase 4: Testes de contrato para WebExFormView e WebExChart
 // =========================================================================
 async function extractBeginContent(relPath, methodMarker) {
-    const src = await readFile(resolve(__dirname, "..", relPath), "utf8");
-    const idx = src.indexOf(methodMarker);
-    assert.ok(idx >= 0, `Metodo ${methodMarker} nao encontrado em ${relPath}`);
-    const start = src.indexOf("beginContent var cJS", idx);
-    const end = src.indexOf("endContent", start);
-    assert.ok(start >= 0 && end > start, `Bloco beginContent nao encontrado em ${relPath}`);
-    return src.slice(start + "beginContent var cJS".length, end);
+    const base = String(relPath).split(/[\\/]/).pop();
+    const extras = EXTERNAL_ASSET_MAP[base];
+    if (extras) {
+        const jsRel = extras.find((r) => r.endsWith(".js"));
+        if (jsRel) {
+            return await readResource(jsRel);
+        }
+    }
+    const raw = await fsReadFile(resolve(__dirname, relPath), "utf8");
+    const mIdx = raw.indexOf(methodMarker);
+    assert.ok(mIdx >= 0, `Method marker not found: ${methodMarker} in ${relPath}`);
+    const bIdx = raw.indexOf("beginContent", mIdx);
+    const eIdx = raw.indexOf("endContent", bIdx);
+    assert.ok(bIdx >= 0 && eIdx > bIdx, `beginContent/endContent not found after ${methodMarker}`);
+    const lineEnd = raw.indexOf("\n", bIdx);
+    return raw.slice(lineEnd + 1, eIdx);
 }
 
-const formViewRuntimeCode = await extractBeginContent("fw.webex.totvs.feature.form.view.tlpp", "method __RuntimeScript() class WebExFormView");
-const chartRuntimeCode = await extractBeginContent("fw.webex.totvs.feature.chart.tlpp", "method __RuntimeScript() class WebExChart");
+const formViewRuntimeCode = await fsReadFile(resolve(resRootDir, "js/fw.webex.form.view.js"), "utf8");
+const chartRuntimeCode = await fsReadFile(resolve(resRootDir, "js/fw.webex.chart.js"), "utf8");
 
 test("FormView.collectValues extrai campos C, N e L com tipagem correta", () => {
     const windowObj = { FWWebEx: {} };
@@ -1751,7 +1806,7 @@ test("Pivot.sendDrillDown envia FWWEBEX_PIVOT_ACTION via TWebChannel e limpa lis
 // =========================================================================
 // Fase 10: Testes de contrato para WebExReport, WebExApproval e WebExSignature
 // =========================================================================
-const reportRuntimeCode = await extractBeginContent("../../core/component/fw.webex.report.tlpp", "method __RuntimeScript() class WebExReport");
+const reportRuntimeCode = await readFile(resolve(__dirname, "../../../../resource/js/fw.webex.report.js"), "utf8");
 const approvalRuntimeCode = await extractBeginContent("../../core/component/fw.webex.approval.tlpp", "method __RuntimeScript() class WebExApproval");
 const signatureRuntimeCode = await extractBeginContent("../../core/component/fw.webex.signature.tlpp", "method __RuntimeScript() class WebExSignature");
 
@@ -2629,7 +2684,7 @@ test("FormView.submit bloqueia reenvio duplicado apos INSERT e fecha modal quand
 });
 
 test("WebExModal.toggleExpand alterna modal-fullscreen e limpa transform de arrasto", async () => {
-    const modalCode = await extractBeginContent("../../core/component/fw.webex.modal.tlpp", "method __DragScript() class WebExModal");
+    const modalCode = await readResource("js/fw.webex.modal.js");
     const cls = new Set();
     const dlg = {
         __fwDragX: 120,
@@ -2665,7 +2720,7 @@ test("WebExModal.toggleExpand alterna modal-fullscreen e limpa transform de arra
 });
 
 test('FormView.Picture cobre padroes reais do SX3 (colados, CNPJ alfanum, sufixos, aspas, nao-pictures e bind inicial)', async () => {
-    const js = await extractBeginContent("fw.webex.totvs.feature.form.view.tlpp", "method __RuntimeScript() class WebExFormView");
+    const js = await fsReadFile(resolve(resRootDir, "js/fw.webex.form.view.js"), "utf8");
     const sandbox = {
         window: {}, document: {}, console, Intl, Number, String, Array, Object, RegExp, Math,
         setTimeout, clearTimeout, Promise, Date, Error, JSON
@@ -2728,7 +2783,7 @@ test('FormView.Picture cobre padroes reais do SX3 (colados, CNPJ alfanum, sufixo
 });
 
 test('FormView.Picture atende 100% dos Clipper 5.3 Picture Codes (@B, @(, @), @X, L, Y, $, *)', async () => {
-    const js = await extractBeginContent("fw.webex.totvs.feature.form.view.tlpp", "method __RuntimeScript() class WebExFormView");
+    const js = await fsReadFile(resolve(resRootDir, "js/fw.webex.form.view.js"), "utf8");
     const sandbox = {
         window: {}, document: {}, console, Intl, Number, String, Array, Object, RegExp, Math,
         setTimeout, clearTimeout, Promise, Date, Error, JSON
@@ -2803,8 +2858,9 @@ test("WebExMVCAdapter CommitFromForm preserves jValues and WebExFormView default
     assert.ok(!commitBlock.includes("oFormView:SetModel(::oModel)"), "CommitFromForm must not call syncing SetModel(::oModel)");
 
     // Verify JS runtime clears is-invalid on input/change and toggles collapse button '-' <-> '+'
-    const jsMatch = fvSrc.match(/beginContent var cJS([\s\S]*?)endContent/);
-    assert.ok(jsMatch, "FormView JS content must exist");
+    const fvJs = await readResource("js/fw.webex.form.view.js");
+    const jsMatch = [fvJs, fvJs];
+    assert.ok(fvJs.length > 0, "FormView JS content must exist");
     const listeners = {};
     const fieldClassSet = new Set(["is-invalid"]);
     const fbEl = { textContent: "Erro anterior" };
@@ -2870,8 +2926,9 @@ test("FormView CommitToModel respects CanSetValue and applyFieldStates formats t
     assert.ok(fvSrc.includes("oSubModel:CanSetValue(cFieldID)"), "CommitToModel must check CanSetValue()");
     assert.ok(fvSrc.includes('jResult["fieldStates"] := xRet["fieldStates"]'), "HandleValidRequest must forward fieldStates");
 
-    const jsMatch = fvSrc.match(/beginContent var cJS([\s\S]*?)endContent/);
-    assert.ok(jsMatch);
+    const fvJs = await readResource("js/fw.webex.form.view.js");
+    const jsMatch = [fvJs, fvJs];
+    assert.ok(fvJs.length > 0);
     const valClassSet = new Set(["is-invalid"]);
     const totalInput = {
         value: "0,00",
@@ -2922,8 +2979,9 @@ test("FWWebEx.Toast displays timed floating banner at configurable position alon
     assert.ok(fvSrc.includes("method SetToastOptions(cPosition,nDurationMs,lEnabled) class WebExFormView"));
     assert.ok(brwSrc.includes("method SetToastOptions(cPosition,nDurationMs,lEnabled) class WebExBrowse"));
 
-    const jsMatch = fvSrc.match(/beginContent var cJS([\s\S]*?)endContent/);
-    assert.ok(jsMatch);
+    const fvJs = await readResource("js/fw.webex.form.view.js");
+    const jsMatch = [fvJs, fvJs];
+    assert.ok(fvJs.length > 0);
 
     const containers = {};
     const makeEl = (tag) => {
@@ -3007,8 +3065,9 @@ test("Browse editable cell exposes data-fwwebex-lookup for F3 and avoids toast s
 // 90) FormView.showFeedback suporta override por resposta (toastPosition, toastDuration, feedbackMode) usado no Exemplo 070
 test("FormView.showFeedback supports per-response toastPosition, toastDuration and feedbackMode overrides", async () => {
     const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
-    const jsMatch = fvSrc.match(/beginContent var cJS([\s\S]*?)endContent/);
-    assert.ok(jsMatch);
+    const fvJs = await readResource("js/fw.webex.form.view.js");
+    const jsMatch = [fvJs, fvJs];
+    assert.ok(fvJs.length > 0);
 
     const containers = {};
     const makeEl = (tag) => {
@@ -3266,11 +3325,9 @@ test('F1 Field Help and Validation: BuildFieldHelp uses GetHlpSoluc/SX3 and JS t
 });
 
 test('WebExFormBrowse Ocultar Filiais hides LEFT column completely and expands CENTER col-md-*', async () => {
-    const fbSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.browse.tlpp"), "utf8");
-    const sIdx = fbSrc.indexOf("beginContent var cBranchJS");
-    const eIdx = fbSrc.indexOf("endContent", sIdx);
-    assert.ok(sIdx >= 0 && eIdx > sIdx, "beginContent var cBranchJS should exist");
-    let js = fbSrc.slice(sIdx + "beginContent var cBranchJS".length, eIdx)
+    const branchJs = await readResource("js/fw.webex.form.browse.branch.js");
+    assert.ok(branchJs.length > 0, "fw.webex.form.browse.branch.js should exist");
+    let js = branchJs
         .replace(/__BROWSE_ID__/g, "brw_071")
         .replace(/__EXP_CLS__/g, "col-md-10")
         .replace(/__BASE_CLS__/g, "col-md-7");
@@ -3376,10 +3433,7 @@ test('FWWebEx.MessageCenter records messages, renders Ver detalhes button and sh
         }
     };
     const win = { document: doc, FWWebEx: {} };
-    const fvSrc2 = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
-    const sIdx = fvSrc2.indexOf("beginContent var cJS");
-    const eIdx = fvSrc2.indexOf("endContent", sIdx);
-    const fvCode = fvSrc2.slice(sIdx + "beginContent var cJS".length, eIdx);
+    const fvCode = await readResource("js/fw.webex.form.view.js");
     vm.runInNewContext(fvCode, {
         window: win, globalThis: win, document: doc, setTimeout, clearTimeout,
         Promise, Date, Map, Object, Array, String, Number, Error, JSON
@@ -3400,9 +3454,7 @@ test('FWWebEx.MessageCenter records messages, renders Ver detalhes button and sh
 
 test('FWWebEx.MessageCenter: supports opt-in OS/Windows Notification API when hidden and focuses window on click', async () => {
     const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
-    const sIdx = fvSrc.indexOf("beginContent var cJS");
-    const eIdx = fvSrc.indexOf("endContent", sIdx);
-    const fvCode = fvSrc.slice(sIdx + "beginContent var cJS".length, eIdx);
+    const fvCode = await readResource("js/fw.webex.form.view.js");
 
     const appended = [];
     const fakeBody = {
@@ -3498,9 +3550,7 @@ test('FWWebEx.MessageCenter: supports opt-in OS/Windows Notification API when hi
 
 test('FWWebEx.MessageCenter: FAB pill is draggable, clamps to viewport, persists in localStorage and suppresses click after drag', async () => {
     const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
-    const sIdx = fvSrc.indexOf("beginContent var cJS");
-    const eIdx = fvSrc.indexOf("endContent", sIdx);
-    const fvCode = fvSrc.slice(sIdx + "beginContent var cJS".length, eIdx);
+    const fvCode = await readResource("js/fw.webex.form.view.js");
 
     const appended = [];
     const winListeners = {};
@@ -3569,9 +3619,7 @@ test('FWWebEx.MessageCenter: FAB pill is draggable, clamps to viewport, persists
 
 test('WebExFormView: auto-docks action bar into modal header and groups >2 user buttons into Outras Acoes', async () => {
     const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
-    const sIdx = fvSrc.indexOf("beginContent var cJS");
-    const eIdx = fvSrc.indexOf("endContent", sIdx);
-    const fvCode = fvSrc.slice(sIdx + "beginContent var cJS".length, eIdx);
+    const fvCode = await readResource("js/fw.webex.form.view.js");
 
     function makeClassList(initial = []) {
         const set = new Set(initial);
@@ -3696,9 +3744,7 @@ test('UX Excellence Standard: removes forced uppercase on headers, uses Exportar
 
 test('UX Keyboard Ergonomics: Ctrl+S submits form, Enter advances focus, submit shows Gravando spinner', async () => {
     const fvSrc = await readFile(resolve(__dirname, "../fw.webex.totvs.feature.form.view.tlpp"), "utf8");
-    const sIdx = fvSrc.indexOf("beginContent var cJS");
-    const eIdx = fvSrc.indexOf("endContent", sIdx);
-    const fvCode = fvSrc.slice(sIdx + "beginContent var cJS".length, eIdx);
+    const fvCode = await readResource("js/fw.webex.form.view.js");
 
     const listeners = {};
     let submitClicked = 0;
@@ -3741,10 +3787,8 @@ test('105) WebExReport exports native offline OOXML .xlsx, GFM Markdown (.md), a
     assert.ok(rptSrc.includes('oBtnXlsx:SetContent("Excel")'));
     assert.ok(rptSrc.includes('oBtnMd:SetContent("Markdown")'));
 
-    const sIdx = rptSrc.indexOf('beginContent var cJS');
-    assert.ok(sIdx > 0, 'beginContent var cJS should exist in fw.webex.report.tlpp');
-    const eIdx = rptSrc.indexOf('endContent', sIdx);
-    const rptCode = rptSrc.slice(sIdx + 'beginContent var cJS'.length, eIdx);
+    assert.ok(rptSrc.includes('method GetRequiredResources()'), 'GetRequiredResources should exist in fw.webex.report.tlpp');
+    const rptCode = await readFile(resolve(__dirname, '../../../../resource/js/fw.webex.report.js'), 'utf8');
 
     const elements = new Map();
     const makeEl = (id) => {
@@ -3944,10 +3988,7 @@ test('106) WebExBrowse integrates native Relatorio toolbar button, __REPORT__ ha
 });
 
 test('107) WebExReport decodes HTML entities for accents, supports orientation/font/size, clean print HTML, and PDF Blob', async () => {
-    const reportSrc = await readFile(resolve(__dirname, '../../../core/component/fw.webex.report.tlpp'), 'utf8');
-    const jsStart = reportSrc.indexOf('window.FWWebEx = window.FWWebEx || {};');
-    const jsEnd = reportSrc.indexOf('    endContent', jsStart);
-    const runtimeCode = reportSrc.slice(jsStart, jsEnd);
+    const runtimeCode = await readFile(resolve(__dirname, '../../../../resource/js/fw.webex.report.js'), 'utf8');
 
     const nodes = new Map();
     const makeEl = (tag) => {
@@ -4026,16 +4067,13 @@ test('107) WebExReport decodes HTML entities for accents, supports orientation/f
 
 test('108) WebExReport exportPdfVector handles 585 rows via jsPDF without html2canvas, animates progress, widens zoom, and fixes dt-button-collection double border', async () => {
     const dtSrc = await readFile(resolve(__dirname, '../../fw.webex.features/features/fw.webex.feature.datatable.tlpp'), 'utf8');
-    const reportSrc = await readFile(resolve(__dirname, '../../../core/component/fw.webex.report.tlpp'), 'utf8');
     assert.ok(dtSrc.includes('div.dt-button-collection {') && dtSrc.includes('background: transparent !important;'), 'datatable.tlpp must reset outer div.dt-button-collection box');
     assert.ok(browseSource.includes('div.dt-button-collection {') && browseSource.includes('background: transparent !important;'), 'browse.tlpp must reset outer div.dt-button-collection box');
     assert.ok(!browseSource.includes('&#9656;'), 'browse.tlpp must not duplicate caret arrow in Pagina atual');
     assert.ok(browseSource.includes('fwwebex_browse_report_busy') && browseSource.includes('setReportBusy(true'), 'browse.tlpp must animate loading overlay during report fetch');
     assert.ok(browseSource.includes('FWSFAllUsers({cUserID},aFields)'), 'browse.tlpp must resolve current user name via FWSFAllUsers');
 
-    const jsStart = reportSrc.indexOf('window.FWWebEx = window.FWWebEx || {};');
-    const jsEnd = reportSrc.indexOf('    endContent', jsStart);
-    const runtimeCode = reportSrc.slice(jsStart, jsEnd);
+    const runtimeCode = await readFile(resolve(__dirname, '../../../../resource/js/fw.webex.report.js'), 'utf8');
 
     const nodes = new Map();
     const makeEl = (tag) => {
@@ -4151,4 +4189,466 @@ test('108) WebExReport exportPdfVector handles 585 rows via jsPDF without html2c
     assert.equal(modal.attrs['data-fwwebex-draggable'], 'true', 'QuickReport modal must be draggable');
     assert.equal(modal.attrs['data-fwwebex-expandable'], 'true', 'QuickReport modal must be expandable');
     assert.ok(modal.innerHTML.includes('data-fwwebex-modal-expand="true"'), 'QuickReport modal must include expand button');
+});
+
+test('109) WebExGroupGrid builds multilevel group tree, computes SUM/AVG subtotals, filters rows, and exports CSV/Markdown', async () => {
+    const ggSrc = await readFile(resolve(__dirname, '../../../core/component/fw.webex.group.grid.tlpp'), 'utf8');
+    const runtimeCode = await fsReadFile(resolve(resRootDir, 'js/fw.webex.group.grid.js'), 'utf8');
+
+    const nodes = new Map();
+    const makeEl = (tag) => ({
+        tagName: String(tag || 'DIV').toUpperCase(),
+        id: '', className: '', innerHTML: '', textContent: '', value: '', disabled: false,
+        style: {}, attrs: {}, children: [],
+        setAttribute(k, v) { this.attrs[k] = v; },
+        addEventListener() {},
+        appendChild(c) { this.children.push(c); if (c && c.id) nodes.set(c.id, c); return c; },
+        removeChild() {}
+    });
+    const host = makeEl('DIV'); host.id = 'gg109_host'; nodes.set(host.id, host);
+    const chips = makeEl('DIV'); chips.id = 'gg109_chips'; nodes.set(chips.id, chips);
+    const addSel = makeEl('SELECT'); addSel.id = 'gg109_add_grp'; nodes.set(addSel.id, addSel);
+    const fakeDoc = {
+        head: makeEl('HEAD'), body: makeEl('BODY'),
+        getElementById(id) { return nodes.get(id) || null; },
+        createElement(tag) { return makeEl(tag); }
+    };
+    const ctx = {
+        window: {}, globalThis: {}, document: fakeDoc,
+        setTimeout, clearTimeout, Promise, Date, Map, Set, Object, Array, String, Number, Math, Error, JSON
+    };
+    ctx.window = ctx; ctx.globalThis = ctx;
+    vm.runInNewContext(runtimeCode, ctx);
+
+    const gg = ctx.FWWebEx.GroupGrid;
+    const cfg = {
+        id: 'gg109',
+        title: 'Ficha Financeira',
+        expandedDepth: 2,
+        columns: [
+            { field: 'RA_NOME', label: 'Funcion&aacute;rio', type: 'C', align: 'left' },
+            { field: 'PROVENTO', label: 'Proventos', type: 'N', align: 'right', mask: 'R$', agg: 'SUM' },
+            { field: 'DESCONTO', label: 'Descontos', type: 'N', align: 'right', mask: 'R$', agg: 'SUM' }
+        ],
+        groupLevels: ['CTT_DESC01', 'RJ_DESC'],
+        groupOptions: [
+            { field: 'CTT_DESC01', label: 'Centro de Custo' },
+            { field: 'RJ_DESC', label: 'Fun&ccedil;&atilde;o' },
+            { field: 'RA_NOME', label: 'Funcion&aacute;rio' }
+        ],
+        rowActions: [{ id: 'AUDITAR', label: 'Auditar', variant: 'outline-info' }],
+        data: [
+            { CTT_DESC01: 'Engenharia', RJ_DESC: 'Arquiteto', RA_NOME: 'Ana Paula', PROVENTO: 10000, DESCONTO: 1500 },
+            { CTT_DESC01: 'Engenharia', RJ_DESC: 'Analista', RA_NOME: 'Carlos Silva', PROVENTO: 8000, DESCONTO: 1000 },
+            { CTT_DESC01: 'Fiscal', RJ_DESC: 'Analista', RA_NOME: 'Fernanda Lima', PROVENTO: 7500, DESCONTO: 900 }
+        ]
+    };
+    gg.mount(cfg);
+    assert.ok(host.innerHTML.includes('Engenharia') && host.innerHTML.includes('Fiscal'), 'Group level 0 rows must render');
+    assert.ok(host.innerHTML.includes('Total Geral (3)'), 'Grand total row must render with count');
+    assert.ok(host.innerHTML.includes('25.500,00'), 'Grand total SUM of Proventos must be 25.500,00');
+    assert.ok(chips.innerHTML.includes('Centro de Custo') && chips.innerHTML.includes('Função'), 'Group chips must render decoded accents');
+
+    const csv = gg.buildCsv('gg109');
+    assert.ok(csv.startsWith('﻿') && csv.includes('Ana Paula') && csv.includes('10.000,00'));
+    const md = gg.buildMarkdown('gg109');
+    assert.ok(md.includes('# Ficha Financeira') && md.includes('| Funcionário | Proventos | Descontos |'));
+});
+
+test('110) WebExGroupGrid sendAction uses FWWebEx.TWebChannel and Examples 072 (SRA/SRD/SRV/CTT/SRJ) & 073 (SC5/SC6/SA1/SB1/SE4) are registered', async () => {
+    const ggSrc = await readFile(resolve(__dirname, '../../../core/component/fw.webex.group.grid.tlpp'), 'utf8');
+    const ex072 = await readFile(resolve(__dirname, '../../../tests/fw.webex.examples/072/fw.webex.example.072.tlpp'), 'utf8');
+    const ex073 = await readFile(resolve(__dirname, '../../../tests/fw.webex.examples/073/fw.webex.example.073.tlpp'), 'utf8');
+    const ex000 = await readFile(resolve(__dirname, '../../../tests/fw.webex.examples/000/fw.webex.example.000.tlpp'), 'utf8');
+    const dispSrc = await readFile(resolve(__dirname, '../fw.webex.totvs.feature.dispatcher.tlpp'), 'utf8');
+
+    assert.ok(dispSrc.includes('FWWEBEX_GROUPGRID_EVT_ACTION') && dispSrc.includes('HandleGroupGridRequest'));
+    assert.ok(ex000.includes('072') && ex000.includes('073'), 'Examples 072 and 073 must be registered in Example 000');
+    assert.ok(ex072.includes('RetSQLName("SRD")') && ex072.includes('RetSQLName("SRA")') && ex072.includes('RetSQLName("SRV")') && ex072.includes('RetSQLName("CTT")') && ex072.includes('RetSQLName("SRJ")'));
+    assert.ok(ex073.includes('RetSQLName("SC5")') && ex073.includes('RetSQLName("SC6")') && ex073.includes('RetSQLName("SA1")') && ex073.includes('RetSQLName("SB1")') && ex073.includes('RetSQLName("SE4")'));
+
+    const ggJs = await readResource('js/fw.webex.group.grid.js');
+    const listeners = new Set();
+    const sent = [];
+    const ctx = {
+        window: {}, globalThis: {}, document: { getElementById: () => null },
+        setTimeout, clearTimeout, Promise, Date, Map, Set, Object, Array, String, Number, Math, Error, JSON,
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+                send(evt, raw) {
+                    sent.push({ evt, payload: JSON.parse(raw) });
+                    const req = JSON.parse(raw);
+                    listeners.forEach((fn) => fn('FWWEBEX_GROUPGRID_ACTION_RESULT', JSON.stringify({ id: req.id, ok: true, message: 'Auditado' })));
+                }
+            }
+        }
+    };
+    ctx.window = ctx; ctx.globalThis = ctx;
+    vm.runInNewContext(ggJs, ctx);
+    const res = await ctx.FWWebEx.GroupGrid.sendAction('gg_folha_072', 'AUDITAR', { row: { RA_MAT: '000101' } });
+    assert.equal(res.ok, true);
+    assert.equal(sent[0].evt, 'FWWEBEX_GROUPGRID_ACTION');
+    assert.equal(sent[0].payload.targetId, 'gg_folha_072');
+    assert.equal(listeners.size, 0, 'TWebChannel listener must be cleaned up after response');
+});
+
+test('111) WebExGroupGrid v7 respects theme tokens, integrates WebExReport (.xlsx/.pdf/.csv/.md), supports full regrouping (drag/reorder/presets) and Example 074 Turnover + 072 ParamBox', async () => {
+    const ggSrc = await readFile(resolve(__dirname, '../../../core/component/fw.webex.group.grid.tlpp'), 'utf8');
+    const ex072 = await readFile(resolve(__dirname, '../../../tests/fw.webex.examples/072/fw.webex.example.072.tlpp'), 'utf8');
+    const ex073 = await readFile(resolve(__dirname, '../../../tests/fw.webex.examples/073/fw.webex.example.073.tlpp'), 'utf8');
+    const ex074 = await readFile(resolve(__dirname, '../../../tests/fw.webex.examples/074/fw.webex.example.074.tlpp'), 'utf8');
+    const ex000 = await readFile(resolve(__dirname, '../../../tests/fw.webex.examples/000/fw.webex.example.000.tlpp'), 'utf8');
+
+    // 1. Theme tokens (Light / Dark / SUNSET)
+    assert.ok(ggSrc.includes('--fwwebex-gg-accent: var(--totvs-red, var(--bs-primary'), 'GroupGrid CSS must respect --totvs-red and --bs-primary');
+    assert.ok(ggSrc.includes('[data-bs-theme="dark"] .fwwebex-groupgrid'), 'GroupGrid CSS must have dedicated dark theme override');
+    assert.ok(ggSrc.includes('[data-bs-theme="dark"] #fwwebex_gg_detail_modal .modal-title'), 'Detail modal title must have explicit dark/light contrast');
+
+    // 2. WebExReport integration (.xlsx, .pdf, .csv, .md, Preview)
+    assert.ok(ggSrc.includes('__AttachReportAssets') && ggSrc.includes('ReportRuntimeJS') && ggSrc.includes('FWSFAllUsers'), 'GroupGrid must attach WebExReport assets and resolve user via FWSFAllUsers');
+    assert.ok(ggSrc.includes('_xlsx') && ggSrc.includes('_pdf') && ggSrc.includes('_qrep'), 'GroupGrid dropdown must expose Preview, PDF and Excel (.xlsx)');
+
+    // 3. Period selector on 072 and Turnover Example 074 registered in 000
+    assert.ok(ex072.includes('ParamBox') && ex072.includes('RD_PERIODO') && ex072.includes('AddGroupPreset'), 'Example 072 must have ParamBox period selector and regroup presets');
+    assert.ok(ex073.includes('AddGroupPreset'), 'Example 073 must define regroup presets');
+    assert.ok(ex074.includes('ParamBox') && ex074.includes('RetSQLName("SRA")') && ex074.includes('Saudavel (< 2%)') && ex074.includes('Critico (> 5%)'), 'Example 074 must compute Turnover from SRA/CTT/SRJ with ParamBox');
+    assert.ok(ex000.includes('072|073|074'), 'Example 074 must be registered in Example 000');
+
+    // 4. Runtime regrouping + exportDirect delegation
+    const ggJs = await readResource('js/fw.webex.group.grid.js');
+    const makeEl = () => ({ innerHTML: '', value: '', disabled: false, addEventListener() {}, querySelectorAll: () => [] });
+    const host = makeEl(), chips = makeEl(), addSel = makeEl(), prsMenu = makeEl();
+    const els = { gg111_host: host, gg111_chips: chips, gg111_add_grp: addSel, gg111_presets_menu: prsMenu };
+    const reportCalls = [];
+    const ctx = {
+        window: {}, globalThis: {},
+        document: { getElementById: (id) => els[id] || null },
+        setTimeout, clearTimeout, Promise, Date, Map, Set, Object, Array, String, Number, Math, Error, JSON,
+        FWWebEx: {
+            Report: {
+                exportDirect(cfg, mode) { reportCalls.push({ cfg, mode }); return true; }
+            }
+        }
+    };
+    ctx.window = ctx; ctx.globalThis = ctx;
+    vm.runInNewContext(ggJs, ctx);
+    const gg = ctx.FWWebEx.GroupGrid;
+    gg.mount({
+        id: 'gg111',
+        title: 'Turnover Anal&iacute;tico',
+        company: 'Empresa 99',
+        branch: '01',
+        user: 'Marinaldo',
+        expandedDepth: 1,
+        columns: [
+            { field: 'RJ_DESC', label: 'Fun&ccedil;&atilde;o', type: 'C', align: 'left' },
+            { field: 'ATIVOS', label: 'Ativos', type: 'N', align: 'right', mask: 'INT', agg: 'SUM' },
+            { field: 'TURNOVER', label: 'Turnover %', type: 'N', align: 'right', mask: '%', agg: 'AVG' }
+        ],
+        groupLevels: ['COMPETENCIA', 'CTT_DESC01'],
+        groupOptions: [
+            { field: 'COMPETENCIA', label: 'Compet&ecirc;ncia' },
+            { field: 'CTT_DESC01', label: 'Centro de Custo' },
+            { field: 'RJ_DESC', label: 'Fun&ccedil;&atilde;o' }
+        ],
+        groupPresets: [
+            { label: 'Por Centro de Custo', levels: ['CTT_DESC01', 'COMPETENCIA'] }
+        ],
+        data: [
+            { COMPETENCIA: '01/2026', CTT_DESC01: 'Engenharia', RJ_DESC: 'Dev TL++', ATIVOS: 40, TURNOVER: 2.5 },
+            { COMPETENCIA: '01/2026', CTT_DESC01: 'Fiscal', RJ_DESC: 'Analista', ATIVOS: 20, TURNOVER: 1.0 }
+        ]
+    });
+
+    assert.ok(chips.innerHTML.includes('draggable="true"'), 'Group chips must be draggable for regrouping');
+    assert.ok(prsMenu.innerHTML.includes('Por Centro de Custo'), 'Presets menu must render configured presets');
+
+    // Test reorderLevel and promoteGroupField
+    gg.reorderLevel('gg111', 1, 0);
+    assert.ok(chips.innerHTML.includes('1. Centro de Custo'), 'reorderLevel must move Centro de Custo to level 1');
+    gg.promoteGroupField('gg111', 'RJ_DESC');
+    assert.ok(chips.innerHTML.includes('1. Função'), 'promoteGroupField must promote column to level 1');
+
+    // Test exportGrid delegation to FWWebEx.Report.exportDirect
+    gg.exportGrid('gg111', 'xlsx');
+    gg.exportGrid('gg111', 'pdf');
+    assert.equal(reportCalls.length, 2);
+    assert.equal(reportCalls[0].mode, 'xlsx');
+    assert.equal(reportCalls[1].mode, 'pdf');
+    assert.equal(reportCalls[0].cfg.user, 'Marinaldo');
+    assert.ok(reportCalls[0].cfg.sections[0].rows.length >= 3, 'Exported rows must include grouped rows and Grand Total');
+});
+
+test('112) WebExGroupGrid v8 Enterprise: sort by subtotal, group/bulk actions, cascading selection, column chooser, dynamic agg, quick filters, summary-only, localStorage persistence and pagination', async () => {
+    const ggSrc = await readFile(resolve(__dirname, '../../../core/component/fw.webex.group.grid.tlpp'), 'utf8');
+    const ggJs = await readResource('js/fw.webex.group.grid.js');
+    const makeEl = () => ({ innerHTML: '', className: '', value: '', disabled: false, addEventListener() {}, querySelectorAll: () => [] });
+    const els = {};
+    ['host','chips','add_grp','presets_menu','cols_menu','qfilters','bulkbar','lvl_bar','pager','summary_btn'].forEach((k) => { els['gg112_' + k] = makeEl(); });
+    const store = {};
+    const ctx = {
+        window: {}, globalThis: {},
+        document: { getElementById: (id) => els[id] || null },
+        localStorage: {
+            getItem: (k) => (k in store ? store[k] : null),
+            setItem: (k, v) => { store[k] = String(v); },
+            removeItem: (k) => { delete store[k]; }
+        },
+        setTimeout, clearTimeout, Promise, Date, Map, Set, Object, Array, String, Number, Math, Error, JSON,
+        FWWebEx: {}
+    };
+    ctx.window = ctx; ctx.globalThis = ctx;
+    vm.runInNewContext(ggJs, ctx);
+    const gg = ctx.FWWebEx.GroupGrid;
+
+    const badgeMap = { 'Saudavel (< 2%)': 'text-bg-success', 'Critico (> 5%)': 'text-bg-danger' };
+    gg.mount({
+        id: 'gg112',
+        title: 'Enterprise Grid',
+        selection: true,
+        persistState: true,
+        pageSize: 2,
+        expandedDepth: 2,
+        columns: [
+            { field: 'NOME', label: 'Nome', type: 'C', align: 'left' },
+            { field: 'STATUS', label: 'Status', type: 'C', align: 'center', badgeMap },
+            { field: 'VALOR', label: 'Valor', type: 'N', align: 'right', mask: 'R$', agg: 'SUM' }
+        ],
+        groupLevels: ['DEPTO'],
+        groupOptions: [{ field: 'DEPTO', label: 'Depto' }, { field: 'STATUS', label: 'Status' }],
+        groupActions: [{ id: 'AUD_GRP', label: 'Auditar Grupo', variant: 'outline-secondary' }],
+        bulkActions: [{ id: 'BULK_OK', label: 'Aprovar Lote', variant: 'primary' }],
+        data: [
+            { DEPTO: 'Alpha', NOME: 'Item 1', STATUS: 'Saudavel (< 2%)', VALOR: 100 },
+            { DEPTO: 'Beta',  NOME: 'Item 2', STATUS: 'Critico (> 5%)',  VALOR: 500 },
+            { DEPTO: 'Gamma', NOME: 'Item 3', STATUS: 'Critico (> 5%)',  VALOR: 300 }
+        ]
+    });
+
+    // 1. Pagination (pageSize=2 on 3 root groups) & Global Grand Total (900,00)
+    assert.ok(els.gg112_pager.innerHTML.includes('Pág. 1 / 2'), 'Pagination must split 3 root groups into 2 pages');
+    assert.ok(els.gg112_host.innerHTML.includes('900,00'), 'Grand total must always reflect all 3 filtered records');
+    gg.setPage('gg112', 2);
+    assert.ok(els.gg112_host.innerHTML.includes('Gamma'), 'Page 2 must show Gamma group');
+    gg.setPageSize('gg112', 0);
+
+    // 2. Sort by subtotal descending (Beta=500 -> Gamma=300 -> Alpha=100)
+    gg.toggleSort('gg112', 'VALOR'); // asc
+    gg.toggleSort('gg112', 'VALOR'); // desc
+    const idxBeta = els.gg112_host.innerHTML.indexOf('Beta');
+    const idxGamma = els.gg112_host.innerHTML.indexOf('Gamma');
+    const idxAlpha = els.gg112_host.innerHTML.indexOf('Alpha');
+    assert.ok(idxBeta < idxGamma && idxGamma < idxAlpha, 'Sort desc by subtotal must order Beta > Gamma > Alpha');
+
+    // 3. Group actions rendered
+    assert.ok(els.gg112_host.innerHTML.includes('data-gg-grp-act="AUD_GRP"'), 'Group actions button must render on group rows');
+
+    // 4. Cascading selection + bulk bar
+    gg.toggleSelectGroup('gg112', '0:Beta');
+    assert.equal(gg.getSelectedRows('gg112').length, 1);
+    assert.ok(els.gg112_bulkbar.innerHTML.includes('1 registro(s) selecionado(s)') && els.gg112_bulkbar.innerHTML.includes('Aprovar Lote'));
+    gg.toggleSelectAll('gg112');
+    assert.equal(gg.getSelectedRows('gg112').length, 3);
+
+    // 5. Column chooser (hide STATUS) reflected in table & CSV export
+    gg.toggleColumnVisibility('gg112', 'STATUS');
+    assert.ok(!gg.buildCsv('gg112').includes('"Status"'), 'Hidden column must be omitted from CSV export');
+
+    // 6. Dynamic aggregator cycle (SUM -> AVG -> MIN -> MAX -> COUNT)
+    gg.setColumnAgg('gg112', 'VALOR', 'MAX');
+    assert.ok(els.gg112_host.innerHTML.includes('500,00'), 'Grand total with MAX agg must show 500,00');
+
+    // 7. Quick filter by badge
+    assert.ok(els.gg112_qfilters.innerHTML.includes('Critico (&gt; 5%)'), 'Quick filter chips must render badge values');
+    gg.setColumnFilter('gg112', 'STATUS', 'Critico (> 5%)');
+    assert.ok(els.gg112_host.innerHTML.includes('Total Geral (2)'), 'Quick filter must narrow to 2 Critico rows');
+    gg.setColumnFilter('gg112', 'STATUS', '');
+
+    // 8. Summary-only mode hides leaf rows
+    gg.setSummaryOnly('gg112', true);
+    assert.ok(!els.gg112_host.innerHTML.includes('fwwebex-gg-leaf-row'), 'Summary-only mode must hide leaf rows');
+
+    // 9. Persistence saved to localStorage and cleared by resetLayout
+    assert.ok(store['fwwebex_gg_state_gg112'] && store['fwwebex_gg_state_gg112'].includes('"summaryOnly":true'), 'Layout state must persist to localStorage');
+    gg.resetLayout('gg112');
+    assert.equal(store['fwwebex_gg_state_gg112'], undefined, 'resetLayout must clear persisted state');
+    // 10. Duplicate mount() must be idempotent (prevents double-bound checkbox/toggle listeners)
+    assert.ok(ggSrc.includes('.fwwebex-groupgrid .card-header h6'), 'Card header h6 must respect theme foreground color');
+    let bindCount = 0;
+    const h2 = { innerHTML: '', addEventListener() { bindCount++; }, querySelectorAll: () => [] };
+    els.gg112_dup_host = h2;
+    gg.mount({ id: 'gg112_dup', title: 'Dup', columns: [{ field: 'A', label: 'A', type: 'C' }], data: [] });
+    gg.mount({ id: 'gg112_dup', title: 'Dup', columns: [{ field: 'A', label: 'A', type: 'C' }], data: [] });
+    assert.equal(bindCount, 1, 'Second mount() on same host must not re-bind listeners');
+});
+
+test('113) Numeric cell edit preserves decimals for 1,50 / 1,5 / 1.5 / 1.234,56 without stripping JSON decimal point', async () => {
+    const ex071 = await readFile(resolve(__dirname, '../../../tests/fw.webex.examples/071/fw.webex.example.071.tlpp'), 'utf8');
+    const brwFlt = await readFile(resolve(__dirname, '../fw.webex.totvs.feature.browse.filter.tlpp'), 'utf8');
+    const brwSrc = await readFile(resolve(__dirname, '../fw.webex.totvs.feature.browse.tlpp'), 'utf8');
+
+    assert.ok(ex071.includes('B71ToNum(xVal)') && ex071.includes('if (ValType(xVal) == "N")'), 'Example 071 must preserve numeric xVal without stripping decimal dot');
+    assert.ok(!ex071.includes('Val(StrTran(StrTran(cVal,".",""),",","."))'), 'Example 071 must not blindly strip dots from JSON numeric strings');
+    assert.ok(brwFlt.includes('At(",",cRowVal) > 0'), 'WebExBrowseFilter must only strip thousand dots when comma decimal separator is present');
+    assert.ok(brwSrc.includes("_ns.indexOf(',') > -1"), 'WebExBrowse JS fallback must preserve dot decimals when no comma is present');
+});
+
+test('114) FormView.Picture runtime formats and unformats PT-BR decimals (1,50 / 1,5 / 0,05 / 1.234,56 / 1.5) and masks (@!, CPF, CNPJ) accurately', () => {
+    const windowObj = { FWWebEx: {} };
+    vm.runInNewContext(formViewRuntimeCode, {
+        window: windowObj, globalThis: windowObj, document: undefined, setTimeout, clearTimeout,
+        Promise, Date, Object, Array, String, Number, Error, JSON, Intl
+    });
+    const fv = windowObj.FWWebEx.FormView;
+
+    // Numeric PT-BR & JSON round-trips (regression guard against 1,5 -> 15)
+    assert.equal(fv.unformatByPicture('1,50', 'N', '@E 999,999.99'), 1.5);
+    assert.equal(fv.unformatByPicture('1,5', 'N', '@E 999,999.99'), 1.5);
+    assert.equal(fv.unformatByPicture('0,05', 'N', '@E 999,999.99'), 0.05);
+    assert.equal(fv.unformatByPicture('1.234,56', 'N', '@E 999,999.99'), 1234.56);
+    assert.equal(fv.unformatByPicture(1.5, 'N', '@E 999,999.99'), 1.5);
+
+    assert.equal(fv.formatByPicture(1.5, 'N', '@E 999,999.99'), '1,50');
+    assert.equal(fv.formatByPicture(0.05, 'N', '@E 999,999.99'), '0,05');
+    assert.equal(fv.formatByPicture(1234.56, 'N', '@E 999,999.99'), '1.234,56');
+
+    // Text & @R pictures
+    assert.equal(fv.formatByPicture('abc123', 'C', '@!'), 'ABC123');
+    assert.equal(fv.formatByPicture('12345678901', 'C', '@R 999.999.999-99'), '123.456.789-01');
+    assert.equal(fv.formatByPicture('12345678000199', 'C', '@R 99.999.999/9999-99'), '12.345.678/0001-99');
+});
+
+test("115) WebExBrowse gear preferences menu defaults to compact, updates density/striped/bordered/wrap and resets cleanly", async () => {
+    const brwTlpp = await fsReadFile(resolve(__dirname, "../fw.webex.totvs.feature.browse.tlpp"), "utf8");
+    assert.ok(brwTlpp.includes('::cDensity       := "compact"'), "WebExBrowse must default cDensity to compact");
+    assert.ok(brwTlpp.includes("method SetDensity(cDensity) class WebExBrowse"), "SetDensity method must exist");
+    assert.ok(brwTlpp.includes('data-fwwebex-browse-prefs-toggle'), "Header must render discreet gear preferences toggle");
+    assert.ok(brwTlpp.includes('<svg xmlns="http://www.w3.org/2000/svg"'), "Preferences toggle must use inline SVG gear icon");
+    const fbTlpp = await fsReadFile(resolve(__dirname, "../fw.webex.totvs.feature.form.browse.tlpp"), "utf8");
+    assert.ok(fbTlpp.includes('__BuildPrefsDropdown(cBrowseID)'), "WebExFormBrowse must also render preferences gear dropdown");
+
+    const classes = new Set(["fwwebex-browse", "fwwebex-density-compact"]);
+    const attrs = { "data-fwwebex-browse-density": "compact" };
+    const storage = new Map();
+    const hostEl = {
+        classList: {
+            add: (c) => classes.add(c),
+            remove: (c) => classes.delete(c),
+            toggle: (c, force) => { if (force === undefined) { if (classes.has(c)) classes.delete(c); else classes.add(c); } else if (force) classes.add(c); else classes.delete(c); },
+            contains: (c) => classes.has(c)
+        },
+        getAttribute: (k) => attrs[k] || null,
+        setAttribute: (k, v) => { attrs[k] = v; }
+    };
+    const fakeWin = {
+        FWWebEx: {},
+        localStorage: {
+            getItem: (k) => storage.has(k) ? storage.get(k) : null,
+            setItem: (k, v) => storage.set(k, v),
+            removeItem: (k) => storage.delete(k)
+        },
+        document: {
+            getElementById: (id) => (id === "brw_dens" ? hostEl : null),
+            querySelectorAll: () => []
+        }
+    };
+    const brwJs = await readResource("js/fw.webex.browse.js");
+    vm.runInNewContext(brwJs, { window: fakeWin, globalThis: fakeWin, document: fakeWin.document, Map, Set, Object, Array, String, Number, JSON, Date, Promise, setTimeout, clearTimeout });
+
+    const p1 = fakeWin.FWWebEx.Browse.applyTablePrefs("brw_dens", { density: "comfortable", bordered: true, striped: false, wrap: true }, true);
+    assert.equal(p1.density, "comfortable");
+    assert.equal(classes.has("fwwebex-density-comfortable"), true);
+    assert.equal(classes.has("fwwebex-browse-bordered"), true);
+    assert.equal(classes.has("fwwebex-browse-no-striped"), true);
+    assert.equal(classes.has("fwwebex-browse-wrap"), true);
+    assert.ok(storage.get("fwwebex:browse:prefs:brw_dens").includes('"bordered":true'));
+
+    const p2 = fakeWin.FWWebEx.Browse.resetTablePrefs("brw_dens");
+    assert.equal(p2.density, "compact");
+    assert.equal(p2.striped, true);
+    assert.equal(p2.bordered, false);
+    assert.equal(p2.wrap, false);
+    assert.equal(classes.has("fwwebex-density-compact"), true);
+    assert.equal(classes.has("fwwebex-browse-bordered"), false);
+});
+
+test("116) WebExFormView instala busca padrao de campos (datalist + filtro por ID/titulo + grupos)", async () => {
+    const fvJs = await readResource("js/fw.webex.form.view.js");
+    const fvCss = await readResource("css/fw.webex.form.view.css");
+    assert.ok(fvCss.includes("fwwebex-fv-search-hidden"), "CSS do FormView deve definir fwwebex-fv-search-hidden");
+
+    const makeWrap = (fid, labelText) => {
+        const cls = new Set();
+        const lbl = { textContent: labelText };
+        const inp = { focused: false, focus() { this.focused = true; }, select() {}, getAttribute: () => fid };
+        return {
+            getAttribute: (a) => (a === "data-fwwebex-fv-field-wrap" ? fid : null),
+            classList: {
+                add: (c) => cls.add(c),
+                remove: (c) => cls.delete(c),
+                contains: (c) => cls.has(c)
+            },
+            querySelector: (sel) => {
+                if (sel === "label") return lbl;
+                if (sel === "[data-fwwebex-fv-field]") return inp;
+                return null;
+            },
+            _inp: inp
+        };
+    };
+
+    const w1 = makeWrap("A1_COD", "Codigo *");
+    const w2 = makeWrap("A1_NOME", "Razao Social");
+    const w3 = makeWrap("A1_EMAIL", "E-mail Principal");
+    const wraps = [w1, w2, w3];
+    const host = {
+        id: "fv_search_1",
+        querySelector: () => null,
+        querySelectorAll: (sel) => (sel === "[data-fwwebex-fv-field-wrap]" ? wraps : [])
+    };
+    const fakeWin = {
+        FWWebEx: {},
+        document: {
+            getElementById: (id) => (id === "fv_search_1" ? host : null),
+            querySelectorAll: () => []
+        }
+    };
+    vm.runInNewContext(fvJs, { window: fakeWin, globalThis: fakeWin, document: fakeWin.document, Set, Object, Array, String, Number, JSON, Promise, setTimeout, clearTimeout });
+
+    assert.equal(fakeWin.FWWebEx.FormView.filterFields("fv_search_1", "email"), 1);
+    assert.equal(w1.classList.contains("fwwebex-fv-search-hidden"), true);
+    assert.equal(w2.classList.contains("fwwebex-fv-search-hidden"), true);
+    assert.equal(w3.classList.contains("fwwebex-fv-search-hidden"), false);
+
+    assert.equal(fakeWin.FWWebEx.FormView.focusFieldByTerm("fv_search_1", "A1_EMAIL"), true);
+    assert.equal(w3._inp.focused, true);
+
+    assert.equal(fakeWin.FWWebEx.FormView.filterFields("fv_search_1", ""), 3);
+    assert.equal(w1.classList.contains("fwwebex-fv-search-hidden"), false);
+    assert.ok(fvJs.includes("installFieldSearch") && fvJs.includes("data-fwwebex-fv-field-search") && fvJs.includes("<datalist>") || fvJs.includes("createElement('datalist')"), "FormView deve instalar input + datalist automaticamente");
+});
+
+test("117) WebExCustomDispatcher encapsula rotas customizadas e integra com WebExBrowseDispatcher", async () => {
+    const customDispPath = resolve(__dirname, "../fw.webex.totvs.feature.custom.dispatcher.tlpp");
+    const dispPath = resolve(__dirname, "../fw.webex.totvs.feature.dispatcher.tlpp");
+    const customSrc = await fsReadFile(customDispPath, "utf8");
+    const dispSrc = await fsReadFile(dispPath, "utf8");
+    assert.ok(customSrc.includes("class WebExCustomDispatcher"), "Deve declarar WebExCustomDispatcher");
+    assert.ok(customSrc.includes("RegisterRoute") && customSrc.includes("Dispatch") && customSrc.includes("SetFallbackHandler"), "Deve expor RegisterRoute, Dispatch e SetFallbackHandler");
+    assert.ok(dispSrc.includes("WebExCustomDispatcher():Dispatch(oTWebChannel,cCodeType,cCodeContent)"), "WebExBrowseDispatcher deve delegar otherwise para WebExCustomDispatcher");
+    assert.ok(customSrc.includes("static function __BuildRouteKey("), "__BuildRouteKey deve ser static function para resolucao direta no AppMap");
+    assert.ok(!customSrc.includes("static method __BuildRouteKey"), "__BuildRouteKey nao deve ser static method chamado sem classe");
+});
+
+test("118) WebExAppRunner (NX-029) encapsula execucao de apps e FWExampleTools delega para ele", async () => {
+    const runnerPath = resolve(__dirname, "../fw.webex.totvs.feature.app.runner.tlpp");
+    const toolsPath = resolve(__dirname, "../../../tests/fw.webex.examples/000/fw.webex.example.tools.tlpp");
+    const runnerSrc = await fsReadFile(runnerPath, "utf8");
+    const toolsSrc = await fsReadFile(toolsPath, "utf8");
+    assert.ok(runnerSrc.includes("class WebExAppRunner"), "Deve declarar WebExAppRunner");
+    assert.ok(runnerSrc.includes("static method Execute(") && runnerSrc.includes("static method ShowHtml(") && runnerSrc.includes("static method ShowPage(") && runnerSrc.includes("static method Run("), "Deve expor Execute, ShowHtml, ShowPage e Run");
+    assert.ok(!runnerSrc.includes("DNA_TECH_LOGO_BLACK_PANTER") && !runnerSrc.includes("FWExampleTools"), "WebExAppRunner nao deve depender de recursos ou classes de exemplo");
+    assert.doesNotMatch(runnerSrc, /paramtype\s+\d+\s+var\s+\w+\s+as\s+(codeblock|variant)/i);
+    assert.ok(toolsSrc.includes("WebExAppRunner():Execute(") && toolsSrc.includes("WebExAppRunner():ShowHtml("), "FWExampleTools deve delegar Execute e HtmlFileShow para WebExAppRunner");
 });

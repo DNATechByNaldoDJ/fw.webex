@@ -1,0 +1,2265 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import vm from "node:vm";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(__dirname, "../../../../..");
+
+const groupGridTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.group.grid.tlpp"), "utf8");
+const groupGridJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.group.grid.js"), "utf8");
+const groupGridCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.group.grid.css"), "utf8");
+const reportTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.report.tlpp"), "utf8");
+const reportJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.report.js"), "utf8");
+const reportCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.report.css"), "utf8");
+const dashboardTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.dashboard.tlpp"), "utf8");
+const dashboardJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.dashboard.js"), "utf8");
+const dashboardCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.dashboard.css"), "utf8");
+const modalTlpp = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.modal.css"), "utf8");
+const pageTlpp = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.page.theme.css"), "utf8");
+const browseFilterTlpp = await readFile(resolve(repoRoot, "src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.filter.tlpp"), "utf8");
+const example071Tlpp = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/071/fw.webex.example.071.tlpp"), "utf8");
+
+function extractBeginContentVar(source, varName) {
+    const re = new RegExp(`beginContent\\s+var\\s+${varName}\\b([\\s\\S]*?)endContent`, "i");
+    const m = source.match(re);
+    assert.ok(m, `Bloco beginContent var ${varName} nao encontrado`);
+    return m[1].trim();
+}
+
+
+function createMockElement(id = "", tagName = "div") {
+    const attrs = new Map();
+    const listeners = new Map();
+    const classes = new Set();
+    const el = {
+        id,
+        tagName: tagName.toUpperCase(),
+        innerHTML: "",
+        textContent: "",
+        value: "",
+        disabled: false,
+        checked: false,
+        style: {},
+        dataset: {},
+        children: [],
+        parentNode: null,
+        classList: {
+            add: (...c) => c.forEach((x) => classes.add(x)),
+            remove: (...c) => c.forEach((x) => classes.delete(x)),
+            toggle: (c, force) => {
+                if (force === true) { classes.add(c); return true; }
+                if (force === false) { classes.delete(c); return false; }
+                if (classes.has(c)) { classes.delete(c); return false; }
+                classes.add(c); return true;
+            },
+            contains: (c) => classes.has(c)
+        },
+        setAttribute(k, v) { attrs.set(k, String(v)); },
+        getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+        hasAttribute(k) { return attrs.has(k); },
+        removeAttribute(k) { attrs.delete(k); },
+        addEventListener(ev, fn) {
+            if (!listeners.has(ev)) listeners.set(ev, []);
+            listeners.get(ev).push(fn);
+        },
+        dispatchEvent(ev) {
+            const list = listeners.get(ev.type) || [];
+            for (const fn of list) fn(ev);
+        },
+        appendChild(child) {
+            child.parentNode = el;
+            el.children.push(child);
+            return child;
+        },
+        remove() {
+            if (el.parentNode) {
+                el.parentNode.children = el.parentNode.children.filter((c) => c !== el);
+            }
+        },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        closest() { return null; },
+        focus() {},
+        click() {}
+    };
+    return el;
+}
+
+function createEnterpriseSandbox(handler) {
+    const elements = new Map();
+    const storage = new Map();
+    const sent = [];
+    const channelListeners = new Set();
+
+    const body = createMockElement("__body__", "body");
+    const head = createMockElement("__head__", "head");
+
+    const registerEl = (id, tag = "div") => {
+        const el = createMockElement(id, tag);
+        elements.set(id, el);
+        return el;
+    };
+
+    const documentObj = {
+        body,
+        head,
+        documentElement: createMockElement("__html__", "html"),
+        getElementById(id) {
+            return elements.get(id) || null;
+        },
+        createElement(tag) {
+            return createMockElement("", tag);
+        },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        addEventListener() {}
+    };
+
+    const localStorageObj = {
+        getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+        setItem: (k, v) => storage.set(k, String(v)),
+        removeItem: (k) => storage.delete(k),
+        clear: () => storage.clear()
+    };
+
+    const bridge = {
+        onAdvplToJs(fn) {
+            channelListeners.add(fn);
+            return () => channelListeners.delete(fn);
+        },
+        send(type, content) {
+            sent.push({ type, content });
+            const parsed = JSON.parse(content);
+            if (typeof handler === "function") {
+                queueMicrotask(() => {
+                    const reply = handler(type, parsed);
+                    if (reply) {
+                        for (const fn of [...channelListeners]) {
+                            fn(reply.type, JSON.stringify(reply.payload));
+                        }
+                    }
+                });
+            }
+            return Promise.resolve();
+        }
+    };
+
+    const windowObj = {
+        FWWebEx: { TWebChannel: bridge },
+        document: documentObj,
+        localStorage: localStorageObj,
+        navigator: { userAgent: "node-test" },
+        location: { href: "http://localhost/" },
+        URL: { createObjectURL: () => "blob:mock", revokeObjectURL: () => {} },
+        Blob: class MockBlob {
+            constructor(parts, opts) { this.parts = parts; this.type = opts?.type || ""; }
+        },
+        addEventListener() {},
+        matchMedia: () => ({ matches: false, addEventListener() {} })
+    };
+
+    const sandbox = {
+        window: windowObj,
+        globalThis: windowObj,
+        document: documentObj,
+        localStorage: localStorageObj,
+        navigator: windowObj.navigator,
+        Blob: windowObj.Blob,
+        URL: windowObj.URL,
+        TextEncoder,
+        TextDecoder,
+        Uint8Array,
+        DataView,
+        ArrayBuffer,
+        setTimeout,
+        clearTimeout,
+        setInterval: () => 0,
+        clearInterval: () => {},
+        requestAnimationFrame: (fn) => setTimeout(fn, 0),
+        Promise,
+        Date,
+        Math,
+        Map,
+        Set,
+        Object,
+        Array,
+        String,
+        Number,
+        Boolean,
+        RegExp,
+        Error,
+        JSON,
+        encodeURIComponent,
+        decodeURIComponent,
+        isNaN,
+        isFinite,
+        parseFloat,
+        parseInt,
+        console
+    };
+
+    vm.runInNewContext(reportJS, sandbox);
+    vm.runInNewContext(groupGridJS, sandbox);
+    vm.runInNewContext(dashboardJS, sandbox);
+
+    return {
+        GroupGrid: windowObj.FWWebEx.GroupGrid,
+        Report: windowObj.FWWebEx.Report,
+        Dashboard: windowObj.FWWebEx.Dashboard,
+        documentObj,
+        registerEl,
+        elements,
+        storage,
+        sent
+    };
+}
+
+function registerGroupGridDom(registerEl, id) {
+    const suffixes = [
+        "", "_host", "_chips", "_body", "_meta", "_feedback", "_pager", "_search",
+        "_levels", "_qfilters", "_bulkbar", "_presets_menu", "_cols_menu",
+        "_summary_only", "_pagesize", "_reset"
+    ];
+    for (const s of suffixes) {
+        registerEl(id + s, s === "_body" ? "tbody" : "div");
+    }
+}
+
+const sampleCols = [
+    { field: "DEPTO", label: "Departamento", type: "C", align: "left", mask: "", agg: "" },
+    { field: "CARGO", label: "Cargo", type: "C", align: "left", mask: "", agg: "" },
+    { field: "NOME", label: "Colaborador", type: "C", align: "left", mask: "", agg: "" },
+    { field: "SALARIO", label: "Sal&aacute;rio", type: "N", align: "right", mask: "R$", agg: "SUM" },
+    { field: "HORAS", label: "Horas", type: "N", align: "right", mask: "", agg: "AVG" }
+];
+
+const sampleRows = [
+    { DEPTO: "Engenharia", CARGO: "Senior", NOME: "Ana", SALARIO: 12000.5, HORAS: 160 },
+    { DEPTO: "Engenharia", CARGO: "Senior", NOME: "Bruno", SALARIO: 10000.0, HORAS: 180 },
+    { DEPTO: "Engenharia", CARGO: "Pleno", NOME: "Carla", SALARIO: 7500.25, HORAS: 170 },
+    { DEPTO: "Comercial", CARGO: "Pleno", NOME: "Diego", SALARIO: 6000.0, HORAS: 150 }
+];
+
+// ============================================================================
+// 1. WebExGroupGrid Runtime Tests
+// ============================================================================
+
+test("GroupGrid.aggregateRows calcula SUM, AVG, MIN, MAX e COUNT corretamente", () => {
+    const { GroupGrid } = createEnterpriseSandbox();
+    const col = sampleCols[3]; // SALARIO
+    assert.equal(GroupGrid.aggregateRows(sampleRows, col, "SUM"), 35500.75);
+    assert.equal(GroupGrid.aggregateRows(sampleRows, col, "AVG"), 35500.75 / 4);
+    assert.equal(GroupGrid.aggregateRows(sampleRows, col, "MIN"), 6000);
+    assert.equal(GroupGrid.aggregateRows(sampleRows, col, "MAX"), 12000.5);
+    assert.equal(GroupGrid.aggregateRows(sampleRows, col, "COUNT"), 4);
+});
+
+test("GroupGrid.buildGroupTree agrupa em 2 niveis e calcula subtotais por no", () => {
+    const { GroupGrid } = createEnterpriseSandbox();
+    const tree = GroupGrid.buildGroupTree(sampleRows, ["DEPTO", "CARGO"], sampleCols, 0, "", null, {});
+    assert.equal(tree.isLeafList, false);
+    assert.equal(tree.nodes.length, 2);
+    const eng = tree.nodes.find((n) => n.label === "Engenharia");
+    assert.ok(eng, "Grupo Engenharia deve existir");
+    assert.equal(eng.count, 3);
+    assert.equal(eng.aggs.SALARIO, 29500.75);
+    assert.equal(eng.children.isLeafList, false);
+    assert.equal(eng.children.nodes.length, 2);
+    const senior = eng.children.nodes.find((n) => n.label === "Senior");
+    assert.ok(senior, "Subgrupo Senior deve existir");
+    assert.equal(senior.count, 2);
+    assert.equal(senior.aggs.SALARIO, 22000.5);
+});
+
+test("GroupGrid.filterRows aplica busca global e filtro por coluna combinados", () => {
+    const { GroupGrid } = createEnterpriseSandbox();
+    const byGlobal = GroupGrid.filterRows(sampleRows, sampleCols, "engenharia", {});
+    assert.equal(byGlobal.length, 3);
+    const byCol = GroupGrid.filterRows(sampleRows, sampleCols, "", { DEPTO: "Engenharia", CARGO: "Pleno" });
+    assert.equal(byCol.length, 1);
+    assert.equal(byCol[0].NOME, "Carla");
+});
+
+test("GroupGrid.formatValue e decodeEntities formatam moeda PT-BR e entidades HTML", () => {
+    const { GroupGrid } = createEnterpriseSandbox();
+    const formatted = GroupGrid.formatValue(1250.5, sampleCols[3]);
+    assert.match(formatted, /R\$\s*1\.250,50/);
+    assert.equal(GroupGrid.decodeEntities("Sal&aacute;rio &amp; A&ccedil;&atilde;o"), "Salário & Ação");
+});
+
+test("GroupGrid.mount e idempotente e suporta selecao em cascata (grupo + linha + todos)", () => {
+    const { GroupGrid, registerEl, elements } = createEnterpriseSandbox();
+    const id = "gg_test_sel";
+    registerGroupGridDom(registerEl, id);
+
+    const cfg = {
+        id,
+        title: "Folha Analitica",
+        subtitle: "Teste E2E",
+        columns: sampleCols,
+        groupLevels: ["DEPTO", "CARGO"],
+        groupOptions: [{ field: "DEPTO", label: "Departamento" }, { field: "CARGO", label: "Cargo" }],
+        presets: [{ label: "Depto > Cargo", levels: ["DEPTO", "CARGO"] }],
+        data: sampleRows.map((r) => ({ ...r })),
+        selectable: true,
+        persistState: true,
+        pageSize: 2,
+        expandedDepth: 2
+    };
+
+    GroupGrid.mount(cfg);
+    // Mount 2a vez no mesmo ID e idempotente (ignora duplicata)
+    GroupGrid.mount(cfg);
+
+    assert.equal(GroupGrid.getSelectedRows(id).length, 0);
+    GroupGrid.toggleSelectAll(id);
+    assert.equal(GroupGrid.getSelectedRows(id).length, 4);
+    GroupGrid.toggleSelectAll(id);
+    assert.equal(GroupGrid.getSelectedRows(id).length, 0);
+
+    // Seleciona apenas o grupo Engenharia (3 colaboradores)
+    GroupGrid.toggleSelectGroup(id, "0:Engenharia");
+    assert.equal(GroupGrid.getSelectedRows(id).length, 3);
+
+    // Desmarca 1 linha especifica (uid 0 = Ana) -> sobram 2
+    GroupGrid.toggleSelectRow(id, 0);
+    assert.equal(GroupGrid.getSelectedRows(id).length, 2);
+
+    // Verifica que Total Geral global aparece no HTML renderizado mesmo com pageSize=2
+    const hostHtml = elements.get(id + "_host").innerHTML;
+    assert.match(hostHtml, /35\.500,75/);
+});
+
+test("GroupGrid.setColumnAgg, setSummaryOnly, setLevels, saveState e resetLayout funcionam em cadeia", () => {
+    const { GroupGrid, registerEl, storage } = createEnterpriseSandbox();
+    const id = "gg_test_state";
+    registerGroupGridDom(registerEl, id);
+
+    GroupGrid.mount({
+        id,
+        title: "Estado",
+        columns: sampleCols,
+        groupLevels: ["DEPTO"],
+        groupOptions: [{ field: "DEPTO", label: "Departamento" }, { field: "CARGO", label: "Cargo" }],
+        data: sampleRows.map((r) => ({ ...r })),
+        persistState: true,
+        pageSize: 10,
+        expandedDepth: 1
+    });
+
+    GroupGrid.setColumnAgg(id, "SALARIO", "AVG");
+    GroupGrid.setSummaryOnly(id, true);
+    GroupGrid.setLevels(id, ["CARGO", "DEPTO"]);
+    GroupGrid.saveState(id);
+    assert.ok(storage.size > 0, "Estado deve ser persistido no localStorage");
+
+    const md = GroupGrid.buildMarkdown(id);
+    assert.match(md, /\|/);
+    const csv = GroupGrid.buildCsv(id);
+    assert.match(csv, /;/);
+
+    const rptCfg = GroupGrid.buildReportConfig(id);
+    assert.equal(rptCfg.sections.length, 1);
+    assert.ok(rptCfg.sections[0].rows.length > 0);
+
+    GroupGrid.resetLayout(id);
+});
+
+test("GroupGrid.sendAction despacha FWWEBEX_GROUPGRID_ACTION via FWWebEx.TWebChannel", async () => {
+    const { GroupGrid, registerEl, sent } = createEnterpriseSandbox((type, req) => {
+        assert.equal(type, "FWWEBEX_GROUPGRID_ACTION");
+        assert.equal(req.actionId, "BULK_APPROVE");
+        return {
+            type: "FWWEBEX_GROUPGRID_ACTION_RESULT",
+            payload: { id: req.id, ok: true, message: "Lote aprovado" }
+        };
+    });
+    const id = "gg_test_act";
+    registerGroupGridDom(registerEl, id);
+    GroupGrid.mount({ id, title: "Acoes", columns: sampleCols, groupLevels: ["DEPTO"], data: sampleRows.map((r) => ({ ...r })) });
+
+    const res = await GroupGrid.sendAction(id, "BULK_APPROVE", { scope: "bulk", count: 2 });
+    assert.equal(res.ok, true);
+    assert.equal(res.message, "Lote aprovado");
+    assert.equal(sent.length, 1);
+});
+
+// ============================================================================
+// 2. WebExReport Runtime Tests
+// ============================================================================
+
+test("Report.filterSectionRows filtra registros sem diferenciar maiusculas/minusculas", () => {
+    const { Report } = createEnterpriseSandbox();
+    const rows = [
+        ["001", "Notebook Pro", "5.200,00"],
+        ["002", "Mouse Sem Fio", "150,00"]
+    ];
+    const filtered = Report.filterSectionRows(rows, "notebook");
+    assert.equal(filtered.length, 1);
+    assert.equal(filtered[0][0], "001");
+});
+
+test("Report.buildReportMarkup, buildMarkdown, buildXlsxBytes e buildPrintDocumentHtml geram saidas validas offline", () => {
+    const { Report, registerEl } = createEnterpriseSandbox();
+    const id = "rpt_test_01";
+    for (const s of ["", "_paper", "_search", "_feedback"]) registerEl(id + s);
+
+    const cfg = {
+        id,
+        title: "Relatorio de Vendas",
+        subtitle: "Periodo 12/2026",
+        company: "Empresa 99",
+        branch: "Filial 01",
+        reportCode: "RPT001",
+        reportFileName: "FWWebEx_Vendas",
+        user: "naldodj",
+        orientation: "landscape",
+        fontFamily: "system",
+        fontSize: "10pt",
+        summary: [{ label: "Total Geral", value: "R$ 5.350,00", color: "primary" }],
+        sections: [
+            {
+                id: "sec1",
+                title: "Itens",
+                columns: [
+                    { field: "COD", title: "Codigo", align: "left" },
+                    { field: "DESC", title: "Descricao", align: "left" },
+                    { field: "VAL", title: "Valor", align: "right" }
+                ],
+                rows: [
+                    ["001", "Notebook Pro", "5.200,00"],
+                    ["002", "Mouse Sem Fio", "150,00"]
+                ],
+                totals: ["Total", "", "5.350,00"]
+            }
+        ]
+    };
+
+    Report.mount(cfg);
+
+    const markup = Report.buildReportMarkup(cfg, "");
+    assert.match(markup, /Relatorio de Vendas/);
+    assert.match(markup, /Notebook Pro/);
+    assert.match(markup, /5\.350,00/);
+
+    const md = Report.buildMarkdown(id);
+    assert.match(md, /# Relatorio de Vendas/);
+    assert.match(md, /\| Codigo \| Descricao \| Valor \|/);
+
+    const xlsxBytes = Report.buildXlsxBytes(id);
+    assert.ok(xlsxBytes instanceof Uint8Array, "XLSX deve retornar Uint8Array");
+    assert.ok(xlsxBytes.length > 500, "XLSX deve ter conteudo ZIP valido");
+    // Assinatura ZIP: PK\x03\x04
+    assert.equal(xlsxBytes[0], 0x50);
+    assert.equal(xlsxBytes[1], 0x4b);
+    assert.equal(xlsxBytes[2], 0x03);
+    assert.equal(xlsxBytes[3], 0x04);
+
+    const printHtml = Report.buildPrintDocumentHtml(cfg, markup);
+    assert.match(printHtml, /<!DOCTYPE html>/i);
+    assert.match(printHtml, /landscape/i);
+    assert.equal(Report.shouldUseVectorPdf(cfg), true);
+});
+
+// ============================================================================
+// 3. UX & Regression Guardrail Contracts (Modal Close X + Decimal PT-BR)
+// ============================================================================
+
+test("Contratos UX: botao fechar (X) uniforme 0.65rem presente em Modal, Page, Report e GroupGrid", () => {
+    assert.match(modalTlpp, /0\.65rem/, "WebExModal deve manter tamanho uniforme 0.65rem no botao fechar");
+    assert.match(pageTlpp, /0\.65rem/, "WebExPage deve manter tamanho uniforme 0.65rem no botao fechar");
+    assert.match(reportCSS, /0\.65rem/, "WebExReport CSS deve manter tamanho uniforme 0.65rem no botao fechar");
+    assert.match(groupGridCSS, /0\.65rem/, "WebExGroupGrid CSS deve manter tamanho uniforme 0.65rem no botao fechar");
+});
+
+test("Contrato numerico PT-BR: Example 071 e BrowseFilter preservam decimais com ponto ou virgula sem converter 1,50 em 15", () => {
+    assert.match(example071Tlpp, /At\(",",cNum\)\s*>\s*0/, "B71ToNum deve checar virgula antes de remover ponto de milhar");
+    assert.match(browseFilterTlpp, /At\(",",cRowVal\)\s*>\s*0/, "WebExBrowseFilter deve checar virgula antes de remover ponto de milhar");
+    assert.match(browseFilterTlpp, /At\(",",cTarget\)\s*>\s*0/, "WebExBrowseFilter deve checar virgula no valor alvo antes de remover ponto");
+});
+
+// ============================================================================
+// 4. WebExDashboard Runtime Tests (Fase 16 - BI + Cross-Filtering + Builder)
+// ============================================================================
+
+function registerDashboardDom(registerEl, id) {
+    for (const s of ["", "_meta", "_feedback", "_filters", "_activebar", "_grid", "_widgets_menu", "_presets_menu", "_search"]) {
+        registerEl(id + s);
+    }
+}
+
+const dashSampleData = [
+    { C5_NUM: "PV01", A1_NOME: "Alpha", STATUS: "Faturado", E4_DESCRI: "30 Dias", C6_QTDVEN: 4, C6_VALOR: 20000 },
+    { C5_NUM: "PV01", A1_NOME: "Alpha", STATUS: "Faturado", E4_DESCRI: "30 Dias", C6_QTDVEN: 2, C6_VALOR: 10000 },
+    { C5_NUM: "PV02", A1_NOME: "Beta",  STATUS: "Liberado", E4_DESCRI: "A Vista", C6_QTDVEN: 5, C6_VALOR: 15000 },
+    { C5_NUM: "PV03", A1_NOME: "Gamma", STATUS: "Em Aberto", E4_DESCRI: "30 Dias", C6_QTDVEN: 1, C6_VALOR: 5000 }
+];
+
+test("Dashboard.aggregate calcula SUM, AVG, MIN, MAX, COUNT e DISTINCT corretamente", () => {
+    const { Dashboard } = createEnterpriseSandbox();
+    assert.equal(Dashboard.aggregate(dashSampleData, "C6_VALOR", "SUM"), 50000);
+    assert.equal(Dashboard.aggregate(dashSampleData, "C6_VALOR", "AVG"), 12500);
+    assert.equal(Dashboard.aggregate(dashSampleData, "C6_VALOR", "MIN"), 5000);
+    assert.equal(Dashboard.aggregate(dashSampleData, "C6_VALOR", "MAX"), 20000);
+    assert.equal(Dashboard.aggregate(dashSampleData, "C6_VALOR", "COUNT"), 4);
+    assert.equal(Dashboard.aggregate(dashSampleData, "C5_NUM", "DISTINCT"), 3);
+});
+
+test("Dashboard.filterData e buildSeries aplicam Cross-Filtering e agrupam series ordenadas", () => {
+    const { Dashboard } = createEnterpriseSandbox();
+    const filtered = Dashboard.filterData(dashSampleData, { E4_DESCRI: "30 Dias" }, { STATUS: "Faturado" }, "", null);
+    assert.equal(filtered.length, 2);
+    assert.equal(Dashboard.aggregate(filtered, "C6_VALOR", "SUM"), 30000);
+
+    // Excluindo dimensao STATUS para o proprio grafico de STATUS manter outras fatias visiveis
+    const forStatusChart = Dashboard.filterData(dashSampleData, { E4_DESCRI: "30 Dias" }, { STATUS: "Faturado" }, "", "STATUS");
+    assert.equal(forStatusChart.length, 3);
+
+    const series = Dashboard.buildSeries(dashSampleData, "A1_NOME", "C6_VALOR", "SUM", 5);
+    assert.equal(series[0].label, "Alpha");
+    assert.equal(series[0].value, 30000);
+});
+
+test("Dashboard.mount e idempotente, renderiza SVG/KPI/Tabela e sincroniza Cross-Filtering", () => {
+    const { Dashboard, registerEl, elements } = createEnterpriseSandbox();
+    const id = "dash_test_cf";
+    registerDashboardDom(registerEl, id);
+
+    const cfg = {
+        id,
+        title: "BI Vendas",
+        subtitle: "Fase 16",
+        editable: true,
+        persistLayout: true,
+        globalFilters: [{ field: "STATUS", label: "Status" }],
+        widgets: [
+            { id: "kpi_fat", kind: "KPI", title: "Faturamento", field: "C6_VALOR", agg: "SUM", mask: "R$", color: "primary", colSpan: 4 },
+            { id: "ch_st", kind: "CHART", title: "Status", chartType: "DONUT", dimField: "STATUS", valField: "C6_VALOR", agg: "SUM", mask: "R$", colSpan: 4, topN: 6 },
+            { id: "ch_cli", kind: "CHART", title: "Clientes", chartType: "HBAR", dimField: "A1_NOME", valField: "C6_VALOR", agg: "SUM", mask: "R$", colSpan: 4, topN: 6 },
+            { id: "tbl_1", kind: "TABLE", title: "Itens", colSpan: 12, maxRows: 10, columns: [
+                { field: "C5_NUM", label: "Pedido", type: "C", align: "center" },
+                { field: "C6_VALOR", label: "Valor", type: "N", align: "right", mask: "R$", agg: "SUM" }
+            ] }
+        ],
+        presets: [{ label: "Compacto", widgets: ["kpi_fat", "ch_st"] }],
+        data: dashSampleData
+    };
+
+    Dashboard.mount(cfg);
+    Dashboard.mount(cfg); // idempotente
+
+    assert.match(elements.get(id + "_grid").innerHTML, /50\.000,00/);
+    assert.match(elements.get(id + "_grid").innerHTML, /<svg/);
+
+    // Ativa cross-filter em STATUS = Liberado -> KPI cai para 15.000,00
+    Dashboard.toggleCrossFilter(id, "STATUS", "Liberado");
+    assert.match(elements.get(id + "_grid").innerHTML, /15\.000,00/);
+    assert.match(elements.get(id + "_activebar").innerHTML, /STATUS: Liberado/);
+
+    // Toggle novamente limpa o filtro -> volta para 50.000,00
+    Dashboard.toggleCrossFilter(id, "STATUS", "Liberado");
+    assert.match(elements.get(id + "_grid").innerHTML, /50\.000,00/);
+});
+
+test("Dashboard Builder: resizeWidget, moveWidget, applyPreset, localStorage e resetLayout funcionam", () => {
+    const { Dashboard, registerEl, storage, elements } = createEnterpriseSandbox();
+    const id = "dash_test_builder";
+    registerDashboardDom(registerEl, id);
+
+    Dashboard.mount({
+        id,
+        title: "Builder",
+        editable: true,
+        persistLayout: true,
+        widgets: [
+            { id: "w1", kind: "KPI", title: "W1", field: "C6_VALOR", agg: "SUM", colSpan: 4 },
+            { id: "w2", kind: "KPI", title: "W2", field: "C6_QTDVEN", agg: "SUM", colSpan: 4 },
+            { id: "w3", kind: "KPI", title: "W3", field: "C5_NUM", agg: "DISTINCT", colSpan: 4 }
+        ],
+        presets: [{ label: "So W1", widgets: ["w1"] }],
+        data: dashSampleData
+    });
+
+    Dashboard.resizeWidget(id, "w1", 1); // 4 -> 6
+    Dashboard.moveWidget(id, "w3", "w1");
+    assert.ok(storage.size > 0, "Layout deve ser salvo em localStorage");
+    assert.match(elements.get(id + "_grid").innerHTML, /col-lg-6/);
+
+    Dashboard.applyPreset(id, 0);
+    const afterPreset = elements.get(id + "_grid").innerHTML;
+    assert.match(afterPreset, /data-dash-widget="w1"/);
+    assert.doesNotMatch(afterPreset, /data-dash-widget="w2"/);
+
+    Dashboard.resetLayout(id);
+    assert.match(elements.get(id + "_grid").innerHTML, /data-dash-widget="w2"/);
+});
+
+test("Dashboard.buildReportConfig exporta KPIs e secoes respeitando o Cross-Filter ativo", () => {
+    const { Dashboard, registerEl } = createEnterpriseSandbox();
+    const id = "dash_test_rpt";
+    registerDashboardDom(registerEl, id);
+
+    Dashboard.mount({
+        id,
+        title: "BI Export",
+        widgets: [
+            { id: "kpi1", kind: "KPI", title: "Total", field: "C6_VALOR", agg: "SUM", mask: "R$", colSpan: 4 },
+            { id: "ch1", kind: "CHART", title: "Por Cliente", chartType: "BAR", dimField: "A1_NOME", valField: "C6_VALOR", agg: "SUM", mask: "R$", colSpan: 8, topN: 5 }
+        ],
+        data: dashSampleData
+    });
+
+    Dashboard.toggleCrossFilter(id, "A1_NOME", "Alpha");
+    const rpt = Dashboard.buildReportConfig(id);
+    assert.equal(rpt.summary.length, 1);
+    assert.match(rpt.summary[0].value, /30\.000,00/);
+    assert.equal(rpt.sections.length, 1);
+    assert.equal(rpt.sections[0].rows.length, 1);
+    assert.equal(rpt.sections[0].rows[0][0], "Alpha");
+});
+
+test("Dashboard.sendAction despacha FWWEBEX_DASHBOARD_ACTION via FWWebEx.TWebChannel e mantem botao fechar 0.65rem", async () => {
+    const { Dashboard, registerEl, sent } = createEnterpriseSandbox((type, req) => {
+        assert.equal(type, "FWWEBEX_DASHBOARD_ACTION");
+        assert.equal(req.actionId, "ROW_CLICK");
+        return {
+            type: "FWWEBEX_DASHBOARD_ACTION_RESULT",
+            payload: { id: req.id, ok: true, message: "Drill-down OK" }
+        };
+    });
+    const id = "dash_test_act";
+    registerDashboardDom(registerEl, id);
+    Dashboard.mount({ id, title: "Acao", widgets: [], data: dashSampleData });
+
+    const res = await Dashboard.sendAction(id, "ROW_CLICK", { widgetId: "tbl_1" });
+    assert.equal(res.ok, true);
+    assert.equal(res.message, "Drill-down OK");
+    assert.equal(sent.length, 1);
+    assert.match(dashboardCSS, /0\.65rem/, "WebExDashboard CSS deve manter botao fechar uniforme 0.65rem");
+});
+
+test("Dashboard.buildTreeNodes agrupa hierarquicamente e ordena ramos por subtotal", () => {
+    const { Dashboard } = createEnterpriseSandbox();
+    const tree = Dashboard.buildTreeNodes(dashSampleData, ["STATUS", "A1_NOME"], "C6_VALOR", 0, "");
+    assert.equal(tree.isLeaf, false);
+    assert.equal(tree.nodes.length, 3);
+    assert.equal(tree.nodes[0].label, "Faturado");
+    assert.equal(tree.nodes[0].totalVal, 30000);
+    assert.equal(tree.nodes[0].children.nodes[0].label, "Alpha");
+    assert.equal(tree.nodes[0].children.nodes[0].count, 2);
+});
+
+test("Dashboard TREE widget alterna nos, expande/recolhe e alterna modo Arvore/Tabela", () => {
+    const { Dashboard, registerEl, elements, documentObj } = createEnterpriseSandbox();
+    const id = "dash_test_tree";
+    registerDashboardDom(registerEl, id);
+
+    Dashboard.mount({
+        id,
+        title: "Tree BI",
+        css: dashboardCSS,
+        editable: true,
+        widgets: [
+            {
+                id: "tree_1",
+                kind: "TREE",
+                title: "Hierarquia",
+                groupFields: ["STATUS", "A1_NOME"],
+                colSpan: 12,
+                expandedDepth: 1,
+                columns: [
+                    { field: "C5_NUM", label: "Pedido", type: "C", align: "center" },
+                    { field: "C6_QTDVEN", label: "Qtd", type: "N", align: "right", agg: "SUM" },
+                    { field: "C6_VALOR", label: "Valor", type: "N", align: "right", mask: "R$", agg: "SUM" }
+                ]
+            }
+        ],
+        data: dashSampleData
+    });
+
+    assert.ok(documentObj.head.children.some((c) => c.id === 'fwwebex_dashboard_style' && c.textContent.includes('.fwwebex-dash-widget')), 'Dashboard.mount deve injetar CSS fwwebex_dashboard_style no document.head');
+    assert.match(elements.get(id + "_grid").innerHTML, /fwwebex-dash-tree/);
+    assert.match(elements.get(id + "_grid").innerHTML, /Alpha/);
+
+    Dashboard.expandAllTree(id, "tree_1", true);
+    assert.match(elements.get(id + "_grid").innerHTML, /PV01/);
+
+    Dashboard.expandAllTree(id, "tree_1", false);
+    assert.doesNotMatch(elements.get(id + "_grid").innerHTML, /PV01/);
+
+    Dashboard.toggleTreeViewMode(id, "tree_1", "table");
+    assert.match(elements.get(id + "_grid").innerHTML, /fwwebex-dash-tbl/);
+
+    Dashboard.toggleTreeViewMode(id, "tree_1", "tree");
+    assert.match(elements.get(id + "_grid").innerHTML, /fwwebex-dash-tree/);
+});
+
+test("WebExDashboard RPO resources existem, mantem contratos e TL++ respeita limite de 4096 bytes por linha", () => {
+    assert.ok(dashboardJS.length > 5000, "src/resource/js/fw.webex.dashboard.js deve estar populado");
+    assert.match(dashboardJS, /window\.FWWebEx\.Dashboard/, "fw.webex.dashboard.js deve expor window.FWWebEx.Dashboard");
+    assert.match(dashboardJS, /buildTreeNodes/, "fw.webex.dashboard.js deve conter buildTreeNodes");
+
+    assert.ok(dashboardCSS.length > 1000, "src/resource/css/fw.webex.dashboard.css deve estar populado");
+    assert.match(dashboardCSS, /\.fwwebex-dash-widget/, "fw.webex.dashboard.css deve conter .fwwebex-dash-widget");
+    assert.match(dashboardCSS, /\.fwwebex-dash-tree/, "fw.webex.dashboard.css deve conter .fwwebex-dash-tree");
+    assert.match(dashboardCSS, /0\.65rem/, "fw.webex.dashboard.css deve manter botao fechar 0.65rem");
+
+    assert.match(dashboardTlpp, /method GetRequiredResources\(\)/, "fw.webex.dashboard.tlpp deve sobrescrever GetRequiredResources()");
+    assert.match(dashboardTlpp, /"fw\.webex\.dashboard\.js"/, "fw.webex.dashboard.tlpp deve declarar fw.webex.dashboard.js");
+    assert.match(dashboardTlpp, /"fw\.webex\.dashboard\.css"/, "fw.webex.dashboard.tlpp deve declarar fw.webex.dashboard.css");
+    assert.match(dashboardTlpp, /GetResourceContent\("fw\.webex\.dashboard\.js"\)/, "fw.webex.dashboard.tlpp deve carregar JS via GetResourceContent");
+    assert.match(dashboardTlpp, /GetResourceContent\("fw\.webex\.dashboard\.css"\)/, "fw.webex.dashboard.tlpp deve carregar CSS via GetResourceContent");
+
+    const maxLineBytes = Math.max(...dashboardTlpp.split(/\r?\n/).map((line) => Buffer.byteLength(line, "utf8")));
+    assert.ok(maxLineBytes < 4096, `fw.webex.dashboard.tlpp excedeu 4096 bytes em uma linha (${maxLineBytes} bytes)`);
+});
+
+test("Dashboard Carrossel Executivo: buildPresentationSlides e buildCarouselHtml geram deck standalone com SVGs e Cross-Filter", () => {
+    const { Dashboard, registerEl } = createEnterpriseSandbox();
+    const id = "dash_test_carousel";
+    registerDashboardDom(registerEl, id);
+
+    Dashboard.mount({
+        id,
+        title: "BI Diretoria",
+        widgets: [
+            { id: "kpi1", kind: "KPI", title: "Faturamento", field: "C6_VALOR", agg: "SUM", mask: "R$", color: "primary", colSpan: 4 },
+            { id: "ch1", kind: "CHART", title: "Por Status", chartType: "DONUT", dimField: "STATUS", valField: "C6_VALOR", agg: "SUM", mask: "R$", colSpan: 8, topN: 5 },
+            { id: "tr1", kind: "TREE", title: "Resumo", groupFields: ["STATUS"], colSpan: 12, columns: [
+                { field: "C5_NUM", label: "Pedido", type: "C" },
+                { field: "C6_VALOR", label: "Valor", type: "N", mask: "R$", agg: "SUM" }
+            ] }
+        ],
+        data: dashSampleData
+    });
+
+    Dashboard.toggleCrossFilter(id, "STATUS", "Faturado");
+    const slides = Dashboard.buildPresentationSlides(id);
+    assert.equal(slides.length, 3, "Deve gerar slide KPI + slide Grafico + slide Resumo");
+    assert.match(slides[0].html, /30\.000,00/, "Slide KPI deve refletir Cross-Filter ativo");
+    assert.match(slides[1].html, /<svg/, "Slide Grafico deve conter SVG vetorial");
+
+    const html = Dashboard.buildCarouselHtml(id);
+    assert.match(html, /^<!DOCTYPE html>/, "Carrossel exportado deve ser HTML5 standalone");
+    assert.match(html, /Auto-play/, "Carrossel exportado deve conter controle de Auto-play");
+    assert.match(html, /<svg/, "Carrossel exportado deve embutir graficos SVG");
+    assert.match(html, /30\.000,00/, "Carrossel exportado deve preservar valores filtrados");
+});
+
+test("WebExReport Carrossel nativo e resources RPO: gera slides, HTML standalone e respeita limite de 4096 bytes/linha", () => {
+    const { Report } = createEnterpriseSandbox();
+    const cfg = {
+        id: "rpt_carousel_01",
+        title: "Relatorio Gerencial",
+        subtitle: "Consolidado Mensal",
+        reportFileName: "FWWebEx_Gerencial",
+        summary: [{ label: "Faturamento", value: "R$ 120.000,00", color: "primary" }],
+        sections: [{
+            id: "s1",
+            title: "Vendas por Regiao",
+            columns: [{ field: "REG", title: "Regiao", align: "left" }, { field: "VAL", title: "Valor", align: "right" }],
+            rows: [["Sudeste", "R$ 80.000,00"], ["Sul", "R$ 40.000,00"]],
+            totals: { REG: "Total", VAL: "R$ 120.000,00" }
+        }]
+    };
+
+    const slides = Report.buildCarouselSlides(cfg);
+    assert.equal(slides.length, 2, "WebExReport deve gerar slide de KPIs + slide de secao");
+    assert.match(slides[0].html, /120\.000,00/);
+    assert.match(slides[1].html, /Sudeste/);
+
+    const html = Report.buildCarouselHtml(cfg);
+    assert.match(html, /^<!DOCTYPE html>/);
+    assert.match(html, /Auto-play/);
+    assert.match(html, /Sudeste/);
+
+    assert.match(reportTlpp, /method GetRequiredResources\(\)/, "fw.webex.report.tlpp deve declarar GetRequiredResources()");
+    assert.match(reportTlpp, /"fw\.webex\.report\.js"/);
+    assert.match(reportTlpp, /"fw\.webex\.report\.css"/);
+    const maxLineBytes = Math.max(...reportTlpp.split(/\r?\n/).map((line) => Buffer.byteLength(line, "utf8")));
+    assert.ok(maxLineBytes < 4096, `fw.webex.report.tlpp excedeu 4096 bytes em uma linha (${maxLineBytes} bytes)`);
+});
+
+test("Fase 17 Bloco 2: GroupGrid, FormView, Browse e Chart declaram GetRequiredResources(), usam src/resource e respeitam limite de 4096 bytes/linha", async () => {
+    const checks = [
+        ["src/fw.webex/core/component/fw.webex.group.grid.tlpp", ["fw.webex.group.grid.js", "fw.webex.group.grid.css"]],
+        ["src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.form.view.tlpp", ["fw.webex.form.view.js", "fw.webex.form.view.css"]],
+        ["src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.tlpp", ["fw.webex.browse.js", "fw.webex.browse.css"]],
+        ["src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.chart.tlpp", ["fw.webex.chart.js"]]
+    ];
+    for (const [tlppRel, resList] of checks) {
+        const src = await readFile(resolve(repoRoot, tlppRel), "utf8");
+        assert.match(src, /method GetRequiredResources\(\)/, `${tlppRel} deve sobrescrever GetRequiredResources()`);
+        for (const res of resList) {
+            assert.ok(src.includes(`"${res}"`), `${tlppRel} deve declarar ${res}`);
+            const sub = res.endsWith(".css") ? "css" : "js";
+            const asset = await readFile(resolve(repoRoot, "src/resource", sub, res), "utf8");
+            assert.ok(asset.length > 500, `src/resource/${sub}/${res} deve estar populado`);
+        }
+        const maxLine = Math.max(...src.split(/\r?\n/).map((l) => Buffer.byteLength(l, "utf8")));
+        assert.ok(maxLine < 4096, `${tlppRel} excedeu 4096 bytes em uma linha (${maxLine})`);
+    }
+});
+
+test("Fase 17 Bloco 3: Core, Page e DataTable declaram GetRequiredResources(), usam src/resource e respeitam limite de 4096 bytes/linha", async () => {
+    const specs = [
+        {
+            tlpp: "src/fw.webex/core/component/fw.webex.page.tlpp",
+            res: ["css/fw.webex.page.sunset.css", "css/fw.webex.page.theme.css", "js/fw.webex.page.assets.loader.js", "js/fw.webex.page.js", "js/fw.webex.state.store.js"]
+        },
+        {
+            tlpp: "src/fw.webex/core/component/fw.webex.modal.tlpp",
+            res: ["css/fw.webex.modal.css", "js/fw.webex.modal.js"]
+        },
+        {
+            tlpp: "src/fw.webex/core/component/fw.webex.tabs.tlpp",
+            res: ["css/fw.webex.tabs.css"]
+        },
+        {
+            tlpp: "src/fw.webex/core/component/fw.webex.table.tlpp",
+            res: ["js/fw.webex.table.js"]
+        },
+        {
+            tlpp: "src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.form.browse.tlpp",
+            res: ["js/fw.webex.form.browse.branch.js"]
+        },
+        {
+            tlpp: "src/fw.webex/core/component/fw.webex.datatable.filter.panel.ex.tlpp",
+            res: ["js/fw.webex.datatable.filter.panel.ex.body.js", "js/fw.webex.datatable.filter.panel.ex.footer.js"]
+        },
+        {
+            tlpp: "src/fw.webex/core/component/fw.webex.datatable.filter.tlpp",
+            res: ["js/fw.webex.datatable.filter.js"]
+        },
+        {
+            tlpp: "src/fw.webex/core/component/fw.webex.datatable.search.tlpp",
+            res: ["js/fw.webex.datatable.search.js"]
+        },
+        {
+            tlpp: "src/fw.webex/core/component/fw.webex.datatable.filter.panel.tlpp",
+            res: ["js/fw.webex.datatable.filter.panel.body.js", "js/fw.webex.datatable.filter.panel.footer.js"]
+        }
+    ];
+    for (const s of specs) {
+        const tlppSrc = await readFile(resolve(repoRoot, s.tlpp), "utf8");
+        assert.ok(tlppSrc.includes("GetRequiredResources()"), `${s.tlpp} deve declarar GetRequiredResources()`);
+        assert.ok(tlppSrc.includes("GetResourceContent("), `${s.tlpp} deve carregar assets via GetResourceContent()`);
+        assert.ok(!/beginContent\s+var\s+(?:cPageStyle|cFWWebExThemeStyle|cPageScript|cCss|cJS|cScript|cBranchJS)/i.test(tlppSrc), `${s.tlpp} nao deve manter beginContent de JS/CSS`);
+        for (const line of tlppSrc.split(/\r?\n/)) {
+            assert.ok(Buffer.byteLength(line, "utf8") < 4096, `Linha > 4096 bytes em ${s.tlpp}`);
+        }
+        for (const r of s.res) {
+            const content = await readFile(resolve(repoRoot, "src/resource", r), "utf8");
+            assert.ok(content.trim().length > 50, `Resource ${r} deve existir e nao estar vazio`);
+        }
+    }
+    for (const extra of ["js/fw.webex.backurlbutton.js", "css/fw.webex.file.tools.css", "js/fw.webex.file.tools.js"]) {
+        const content = await readFile(resolve(repoRoot, "src/resource", extra), "utf8");
+        assert.ok(content.trim().length > 50, `Resource ${extra} deve existir e nao estar vazio`);
+    }
+});
+
+test("Fase 17 Bloco 4: 15 componentes Enterprise declaram GetRequiredResources(), usam src/resource e respeitam limite de 4096 bytes/linha", async () => {
+    const specs = [
+        { tlpp: "src/fw.webex/core/component/fw.webex.tree.tlpp", res: ["css/fw.webex.tree.css", "js/fw.webex.tree.js"] },
+        { tlpp: "src/fw.webex/core/component/fw.webex.lookup.tlpp", res: ["css/fw.webex.lookup.css", "js/fw.webex.lookup.js"] },
+        { tlpp: "src/fw.webex/core/component/fw.webex.kanban.tlpp", res: ["css/fw.webex.kanban.css", "js/fw.webex.kanban.js"] },
+        { tlpp: "src/fw.webex/core/component/fw.webex.calendar.tlpp", res: ["css/fw.webex.calendar.css", "js/fw.webex.calendar.js"] },
+        { tlpp: "src/fw.webex/core/component/fw.webex.gantt.tlpp", res: ["js/fw.webex.gantt.js"] },
+        { tlpp: "src/fw.webex/core/component/fw.webex.wizard.tlpp", res: ["css/fw.webex.wizard.css", "js/fw.webex.wizard.js"] },
+        { tlpp: "src/fw.webex/core/component/fw.webex.pivot.tlpp", res: ["js/fw.webex.pivot.js"] },
+        { tlpp: "src/fw.webex/core/component/fw.webex.upload.tlpp", res: ["js/fw.webex.upload.js"] },
+        { tlpp: "src/fw.webex/core/component/fw.webex.commandpalette.tlpp", res: ["css/fw.webex.commandpalette.css", "js/fw.webex.commandpalette.js"] },
+        { tlpp: "src/fw.webex/core/component/fw.webex.parambox.tlpp", res: ["css/fw.webex.parambox.css", "js/fw.webex.parambox.js"] },
+        { tlpp: "src/fw.webex/core/component/fw.webex.notifications.tlpp", res: ["css/fw.webex.notifications.css", "js/fw.webex.notifications.js"] },
+        { tlpp: "src/fw.webex/core/component/fw.webex.richeditor.tlpp", res: ["css/fw.webex.richeditor.css", "js/fw.webex.richeditor.js"] },
+        { tlpp: "src/fw.webex/core/component/fw.webex.timeline.tlpp", res: ["js/fw.webex.timeline.js"] },
+        { tlpp: "src/fw.webex/core/component/fw.webex.approval.tlpp", res: ["js/fw.webex.approval.js"] },
+        { tlpp: "src/fw.webex/core/component/fw.webex.signature.tlpp", res: ["js/fw.webex.signature.js"] }
+    ];
+    for (const s of specs) {
+        const tlppSrc = await readFile(resolve(repoRoot, s.tlpp), "utf8");
+        assert.ok(tlppSrc.includes("GetRequiredResources()"), `${s.tlpp} deve declarar GetRequiredResources()`);
+        assert.ok(tlppSrc.includes("GetResourceContent("), `${s.tlpp} deve carregar assets via GetResourceContent()`);
+        assert.ok(!/beginContent\s+var\s+(?:cCss|cCSS|cJS)\b/.test(tlppSrc), `${s.tlpp} nao deve manter beginContent de cJS/cCSS`);
+        for (const line of tlppSrc.split(/\r?\n/)) {
+            assert.ok(Buffer.byteLength(line, "utf8") < 4096, `Linha > 4096 bytes em ${s.tlpp}`);
+        }
+        for (const r of s.res) {
+            const content = await readFile(resolve(repoRoot, "src/resource", r), "utf8");
+            assert.ok(content.trim().length > 50, `Resource ${r} deve existir e nao estar vazio`);
+        }
+    }
+});
+
+test("Fase 17 Bloco 5 (100% Base Externalizada): Labels, Features e DataTable Contrib declaram GetRequiredResources() e usam src/resource", async () => {
+    const specs = [
+        { tlpp: "src/fw.webex/contrib/fw.webex.labels/fw.webex.labels.tlpp", res: ["css/fw.webex.labels.css", "js/fw.webex.labels.runtime.js", "js/fw.webex.labels.designer.js", "js/fw.webex.labels.pdf.facade.js"] },
+        { tlpp: "src/fw.webex/contrib/fw.webex.labels/fw.webex.label.generator.panel.tlpp", res: ["js/fw.webex.label.generator.panel.js"] },
+        { tlpp: "src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.asciiloader.tlpp", res: ["js/fw.webex.feature.asciiloader.js"] },
+        { tlpp: "src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.exifreader.tlpp", res: ["js/fw.webex.feature.exifreader.js"] },
+        { tlpp: "src/fw.webex/contrib/fw.webex.datatable/fw.webex.datatable.form.tlpp", res: ["css/fw.webex.datatable.form.css", "js/fw.webex.datatable.form.frame.js", "js/fw.webex.datatable.form.validation.js", "js/fw.webex.datatable.form.update.js", "js/fw.webex.datatable.form.lookup.js"] },
+        { tlpp: "src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.datatable.tlpp", res: ["css/fw.webex.feature.datatable.css", "js/fw.webex.feature.datatable.js"] },
+        { tlpp: "src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.markdown.tlpp", res: ["css/fw.webex.feature.markdown.css", "js/fw.webex.feature.markdown.js"] },
+        { tlpp: "src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.pdfjs.tlpp", res: ["js/fw.webex.feature.pdfjs.js"] },
+        { tlpp: "src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.jspdf.tlpp", res: ["js/fw.webex.feature.jspdf.js", "js/fw.webex.feature.jspdf.html.js"] },
+        { tlpp: "src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.fwloader.tlpp", res: ["js/fw.webex.feature.fwloader.js", "img/fw.webex.fwloader.svg"] },
+        { tlpp: "src/fw.webex/contrib/fw.webex.asciiloader/fw.webex.asciiloader.tlpp", res: ["js/fw.webex.asciiloader.js"] },
+        { tlpp: "src/fw.webex/contrib/fw.webex.datatable/fw.webex.datatable.tlpp", res: ["js/fw.webex.datatable.action.render.js", "js/fw.webex.datatable.init.js"] }
+    ];
+    for (const s of specs) {
+        const tlppSrc = await readFile(resolve(repoRoot, s.tlpp), "utf8");
+        assert.ok(tlppSrc.includes("GetRequiredResources()"), `${s.tlpp} deve declarar GetRequiredResources()`);
+        for (const line of tlppSrc.split(/\r?\n/)) {
+            assert.ok(Buffer.byteLength(line, "utf8") < 4096, `Linha > 4096 bytes em ${s.tlpp}`);
+        }
+        for (const r of s.res) {
+            const content = await readFile(resolve(repoRoot, "src/resource", r), "utf8");
+            assert.ok(content.trim().length > 50, `Resource ${r} deve existir e nao estar vazio`);
+        }
+    }
+});
+
+test("Fase 18: WebExStateStore JS runtime sincroniza via TWebChannel com Optimistic UI, debounce, flush e fallback offline", async () => {
+    const stateTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.state.store.tlpp"), "utf8");
+    assert.ok(stateTlpp.includes("class WebExStateStore"), "fw.webex.state.store.tlpp deve declarar WebExStateStore");
+    assert.ok(stateTlpp.includes("method Resolve("), "WebExStateStore deve suportar resolucao em cascata USER -> GROUP -> GLOBAL");
+    assert.ok(stateTlpp.includes("method HandleRequest("), "WebExStateStore deve implementar HandleRequest");
+
+    const stateJs = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.state.store.js"), "utf8");
+    const storage = new Map();
+    const sent = [];
+    let advplListener = null;
+
+    const fakeWin = {
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs: (fn) => { advplListener = fn; return () => { advplListener = null; }; },
+                send: (evt, raw) => {
+                    const payload = JSON.parse(raw);
+                    sent.push({ evt, payload });
+                    if (advplListener) {
+                        if (payload.op === "SAVE") {
+                            advplListener("FWWEBEX_STATE_ACTION_RESULT", JSON.stringify({ id: payload.id, ok: true, scope: "USER" }));
+                        } else if (payload.op === "RESOLVE") {
+                            advplListener("FWWEBEX_STATE_ACTION_RESULT", JSON.stringify({
+                                id: payload.id,
+                                ok: true,
+                                found: true,
+                                scope: "GLOBAL",
+                                state: { density: "comfortable", bordered: true, striped: true, wrap: false }
+                            }));
+                        } else if (payload.op === "DELETE") {
+                            advplListener("FWWEBEX_STATE_ACTION_RESULT", JSON.stringify({ id: payload.id, ok: true, deleted: true }));
+                        }
+                    }
+                    return Promise.resolve(true);
+                }
+            }
+        },
+        localStorage: {
+            getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+            setItem: (k, v) => storage.set(k, v),
+            removeItem: (k) => storage.delete(k)
+        }
+    };
+
+    const vmMod = await import("node:vm");
+    vmMod.default.runInNewContext(stateJs, {
+        window: fakeWin, globalThis: fakeWin,
+        Map, Set, Object, Array, String, Number, JSON, Date, Promise, setTimeout, clearTimeout
+    });
+
+    // 1) Optimistic UI save + flush imediato
+    const savePromise = fakeWin.FWWebEx.StateStore.save("browse:brw_071", { density: "compact", striped: true }, { debounceMs: 500 });
+    assert.ok(storage.get("fwwebex:state:browse:brw_071").includes('"compact"'), "Optimistic UI deve gravar em localStorage em 0ms");
+    assert.equal(sent.length, 0, "Debounce deve segurar envio imediato ao Protheus");
+
+    const flushRes = await fakeWin.FWWebEx.StateStore.flush("browse:brw_071");
+    assert.equal(flushRes.ok, true);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].evt, "FWWEBEX_STATE_ACTION");
+    assert.equal(sent[0].payload.op, "SAVE");
+
+    // 2) Resolve do servidor atualiza cache local
+    const resolved = await fakeWin.FWWebEx.StateStore.resolve("browse:brw_071");
+    assert.equal(resolved.found, true);
+    assert.equal(resolved.source, "server");
+    assert.equal(resolved.scope, "GLOBAL");
+    assert.equal(resolved.state.density, "comfortable");
+    assert.ok(storage.get("fwwebex:state:browse:brw_071").includes('"comfortable"'));
+
+    // 3) Remove limpa localStorage e envia DELETE
+    const delRes = await fakeWin.FWWebEx.StateStore.remove("browse:brw_071");
+    assert.equal(delRes.deleted, true);
+    assert.equal(storage.has("fwwebex:state:browse:brw_071"), false);
+    void savePromise;
+});
+
+test("Fase 18 Polish: WebExLookup decodifica entidades HTML nos cabecalhos e posiciona no codigo atual via seekValue sem filtrar o catalogo", async () => {
+    const lkpJs = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.lookup.js"), "utf8");
+    const sent = [];
+    let listener = null;
+    const bodyEl = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null };
+    const searchEl = { value: "", focus: () => {}, addEventListener() {} };
+    const modalEl = { classList: { add() {}, remove() {} }, setAttribute() {}, style: {}, addEventListener() {} };
+    const targetInput = { value: "FATMATA56000001" };
+    const els = { lkp_sb1_table: bodyEl, lkp_sb1_search: searchEl, lkp_sb1_modal: modalEl, fld_prod: targetInput };
+    const fakeWin = {
+        FWWebEx: {
+            TWebChannel: {
+                onAdvplToJs: (fn) => { listener = fn; return () => { listener = null; }; },
+                send: (evt, raw) => {
+                    const p = JSON.parse(raw);
+                    sent.push({ evt, p });
+                    if (listener) {
+                        listener("FWWEBEX_LOOKUP_QUERY_RESULT", JSON.stringify({
+                            id: p.id, ok: true, page: 3, totalPages: 5, total: 38, activeIndex: 1,
+                            rows: [
+                                { B1_COD: "FATMATA56000000", B1_DESC: "PROD A" },
+                                { B1_COD: "FATMATA56000001", B1_DESC: "PROD B" }
+                            ]
+                        }));
+                    }
+                    return Promise.resolve(true);
+                }
+            }
+        },
+        document: { getElementById: (id) => els[id] || null, addEventListener() {}, body: { classList: { add() {}, remove() {} } } }
+    };
+    const vmMod = await import("node:vm");
+    vmMod.default.runInNewContext(lkpJs, {
+        window: fakeWin, globalThis: fakeWin, document: fakeWin.document,
+        Object, Array, String, Number, JSON, Date, Promise, Math, parseInt, setTimeout, clearTimeout
+    });
+
+    const markup = fakeWin.FWWebEx.Lookup.buildTableMarkup(
+        [{ field: "B1_COD", title: "C&oacute;digo" }, { field: "B1_DESC", title: "Descri&ccedil;&atilde;o" }, { field: "B1_PRV1", title: "Pre&ccedil;o" }],
+        [{ B1_COD: "001", B1_DESC: "<script>x</script>", B1_PRV1: 10 }],
+        0
+    );
+    assert.ok(markup.includes("Código") && markup.includes("Descrição") && markup.includes("Preço"), "Cabecalhos F3 devem decodificar entidades PT-BR");
+    assert.ok(!markup.includes("&amp;oacute;"), "Nao deve escapar duplamente entidades HTML nos cabecalhos");
+    assert.ok(markup.includes("&lt;script&gt;"), "Dados de celula devem continuar escapados contra XSS");
+
+    fakeWin.FWWebEx.Lookup.mount({ id: "lkp_sb1", lookupCode: "SB1_071", returnField: "B1_COD", pageSize: 8, columns: [{ field: "B1_COD", title: "Codigo" }], orders: [{ field: "B1_COD", label: "Codigo" }] });
+    fakeWin.FWWebEx.Lookup.open("SB1_071", "fld_prod", { initialTerm: "FATMATA56000001" });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].p.term, "", "Abertura F3 deve manter catalogo completo (term vazio)");
+    assert.equal(sent[0].p.seekValue, "FATMATA56000001", "Abertura F3 deve enviar seekValue com codigo atual");
+    assert.ok(bodyEl.innerHTML.includes('class="fwwebex-lkp-row is-active" data-lkp-idx="1"'), "Linha ativa deve posicionar no activeIndex retornado");
+});
+
+// ============================================================================
+// Fase 19: WebExImportWizard & ImportParsers (XLSX, CSV, XML, JSON, DBF, SQLite)
+// ============================================================================
+const importParsersJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.import.parsers.js"), "utf8");
+const importWizardJS  = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.import.wizard.js"), "utf8");
+const importWizardCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.import.wizard.css"), "utf8");
+const importWizardTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.import.wizard.tlpp"), "utf8");
+
+function createImportSandbox() {
+    const windowObj = { FWWebEx: {} };
+    const ctx = vm.createContext({
+        window: windowObj,
+        globalThis: windowObj,
+        TextEncoder, TextDecoder, Uint8Array, DataView, ArrayBuffer,
+        Blob, URL, DecompressionStream: globalThis.DecompressionStream, Response: globalThis.Response,
+        setTimeout, clearTimeout, Promise, Date, Math, Map, Set, Object, Array,
+        String, Number, Boolean, RegExp, Error, JSON, isNaN, isFinite, parseFloat, parseInt, console
+    });
+    return { ctx, windowObj };
+}
+
+test("Fase 19 ImportParsers: detectFormat, CSV, JSON/JSONL, XML, DBF e XLSX round-trip", async () => {
+    const { ctx, windowObj } = createImportSandbox();
+    vm.runInContext(importParsersJS, ctx);
+    const P = windowObj.FWWebEx.ImportParsers;
+    assert.ok(P, "FWWebEx.ImportParsers deve ser registrado");
+
+    // 1. detectFormat (extensao + assinatura magica SQLite)
+    assert.equal(P.detectFormat("produtos.xlsx"), "xlsx");
+    assert.equal(P.detectFormat("dados.csv"), "csv");
+    assert.equal(P.detectFormat("pedidos.xml"), "xml");
+    assert.equal(P.detectFormat("verbas.json"), "json");
+    assert.equal(P.detectFormat("legado.dbf"), "dbf");
+    assert.equal(P.detectFormat("base.sqlite"), "sqlite");
+    const sqliteMagic = new TextEncoder().encode("SQLite format 3\0");
+    assert.equal(P.detectFormat("sem_extensao.bin", sqliteMagic), "sqlite");
+
+    // 2. CSV auto-delimitador (;) + aspas
+    const csvRes = P.parseCsv('B1_COD;B1_DESC;B1_PRV1\nIMP-001;"NOTEBOOK; 16 POL";6490,50\nIMP-002;MOUSE;149,90');
+    assert.equal(csvRes.delimiter, ";");
+    assert.deepEqual(Array.from(csvRes.columns), ["B1_COD", "B1_DESC", "B1_PRV1"]);
+    assert.equal(csvRes.rows.length, 2);
+    assert.equal(csvRes.rows[0].B1_DESC, "NOTEBOOK; 16 POL");
+
+    // 3. JSON aninhado + JSONL
+    const jsonRes = P.parseJson(JSON.stringify([{ id: 1, prod: { cod: "A1", preco: 10.5 } }]));
+    assert.equal(jsonRes.rows.length, 1);
+    assert.equal(jsonRes.rows[0]["prod.cod"], "A1");
+    const jsonlRes = P.parseJson('{"cod":"X1","val":10}\n{"cod":"X2","val":20}');
+    assert.equal(jsonlRes.rows.length, 2);
+    assert.equal(jsonlRes.rows[1].cod, "X2");
+
+    // 4. XML com auto-deteccao de no repetidor (regex fallback no Node)
+    const xmlRes = P.parseXml("<root><item><cod>P1</cod><desc>Alpha</desc></item><item><cod>P2</cod><desc>Beta</desc></item></root>");
+    assert.equal(xmlRes.rows.length, 2);
+    assert.equal(xmlRes.rows[0].cod, "P1");
+    assert.equal(xmlRes.rows[1].desc, "Beta");
+
+    // 5. DBF binario round-trip (buildDbfBytes -> parseDbf)
+    const sampleRows = [
+        { B1_COD: "IMP-001", B1_DESC: "NOTEBOOK PRO", B1_PRV1: 6490.5 },
+        { B1_COD: "IMP-002", B1_DESC: "MONITOR 4K", B1_PRV1: 2190 }
+    ];
+    const dbfBytes = P.buildDbfBytes(["B1_COD", "B1_DESC", "B1_PRV1"], sampleRows);
+    const dbfRes = P.parseDbf(dbfBytes);
+    assert.equal(dbfRes.rows.length, 2);
+    assert.equal(dbfRes.rows[0].B1_COD, "IMP-001");
+    assert.equal(Number(dbfRes.rows[0].B1_PRV1), 6490.5);
+
+    // 6. XLSX OOXML round-trip (buildXlsxBytes -> parseXlsxAsync)
+    const xlsxBytes = P.buildXlsxBytes(["B1_COD", "B1_DESC", "B1_PRV1"], sampleRows, "SB1");
+    const xlsxRes = await P.parseXlsxAsync(xlsxBytes);
+    assert.equal(xlsxRes.sheetName, "SB1");
+    assert.equal(xlsxRes.rows.length, 2);
+    assert.equal(xlsxRes.rows[1].B1_COD, "IMP-002");
+    assert.equal(Number(xlsxRes.rows[1].B1_PRV1), 2190);
+});
+
+test("Fase 19 ImportWizard: autoMatch, transforms, reconcileLocal (Diff Antes x Depois) e RPO", () => {
+    const { ctx, windowObj } = createImportSandbox();
+    vm.runInContext(importParsersJS, ctx);
+    vm.runInContext(importWizardJS, ctx);
+    const W = windowObj.FWWebEx.ImportWizard;
+    assert.ok(W, "FWWebEx.ImportWizard deve ser registrado");
+
+    // 1. autoMatchColumns + applyTransform
+    const targetFields = [
+        { field: "B1_COD", title: "Codigo", type: "C", size: 15, required: true },
+        { field: "B1_DESC", title: "Descricao", type: "C", size: 40, required: true },
+        { field: "B1_PRV1", title: "Preco", type: "N", size: 12, required: false }
+    ];
+    const mapping = W.autoMatchColumns(["b1_cod", "Descricao", "B1_PRV1"], targetFields);
+    assert.equal(mapping.B1_COD.source, "b1_cod");
+    assert.equal(mapping.B1_DESC.source, "Descricao");
+    assert.equal(W.applyTransform(" 1.234,56 ", "number_ptbr"), 1234.56);
+    assert.equal(W.applyTransform("08/12/2026", "date_iso"), "20261208");
+    assert.equal(W.applyTransform("12.345.678/0001-99", "digits"), "12345678000199");
+
+    // 2. reconcileLocal: NEW, UPDATE (Diff Antes x Depois), UNCHANGED, ERROR
+    const existingMap = {
+        P1: { B1_COD: "P1", B1_DESC: "ITEM UM", B1_PRV1: 100 },
+        P2: { B1_COD: "P2", B1_DESC: "ITEM DOIS", B1_PRV1: 200 }
+    };
+    const incoming = [
+        { B1_COD: "P1", B1_DESC: "ITEM UM", B1_PRV1: 125 },   // UPDATE
+        { B1_COD: "P2", B1_DESC: "ITEM DOIS", B1_PRV1: 200 }, // UNCHANGED
+        { B1_COD: "P3", B1_DESC: "ITEM TRES", B1_PRV1: 300 }, // NEW
+        { B1_COD: "",   B1_DESC: "SEM COD",   B1_PRV1: 50 }   // ERROR
+    ];
+    const rec = W.reconcileLocal(incoming, targetFields, existingMap, ["B1_COD"]);
+    assert.equal(rec[0].status, "UPDATE");
+    assert.equal(rec[0].changes.B1_PRV1.before, 100);
+    assert.equal(rec[0].changes.B1_PRV1.after, 125);
+    assert.equal(rec[1].status, "UNCHANGED");
+    assert.equal(rec[2].status, "NEW");
+    assert.equal(rec[3].status, "ERROR");
+    assert.ok(rec[3].errors.length > 0);
+
+    // 3. Integridade TL++ / CSS / RPO
+    assert.ok(importWizardTlpp.includes("fw.webex.import.parsers.js"), "TL++ deve declarar fw.webex.import.parsers.js");
+    assert.ok(importWizardTlpp.includes("fw.webex.import.wizard.js"), "TL++ deve declarar fw.webex.import.wizard.js");
+    assert.ok(importWizardTlpp.includes("fw.webex.import.wizard.css"), "TL++ deve declarar fw.webex.import.wizard.css");
+    assert.ok(importWizardCSS.includes(".fwwebex-imp-diff-old"), "CSS deve conter estilo de diff Antes x Depois");
+});
+
+test("Fase 19.5 FileConverter: conversao tabular NxN (.dbf/.csv/.txt/.json/.xml/.xlsx/.md/.html/.pdf) e lote .ZIP", async () => {
+    const parsersSrc = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.import.parsers.js"), "utf8");
+    const convSrc = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.file.converter.js"), "utf8");
+    const ctx = {
+        window: {},
+        globalThis: {},
+        TextDecoder,
+        TextEncoder,
+        btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+        atob: (s) => Buffer.from(s, "base64").toString("binary")
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInNewContext(parsersSrc, ctx);
+    vm.runInNewContext(convSrc, ctx);
+
+    const FC = ctx.FWWebEx.FileConverter;
+    assert.ok(FC, "FWWebEx.FileConverter deve existir");
+    const cols = ["COD", "DESC", "VALOR"];
+    const rows = [
+        { COD: "A01", DESC: "ITEM ALFA", VALOR: 120.5 },
+        { COD: "B02", DESC: "ITEM BETA", VALOR: 45.0 }
+    ];
+
+    const outCsv = FC.convertTabular(cols, rows, "csv", { delimiter: ";" });
+    assert.equal(outCsv.ext, "csv");
+    assert.ok(outCsv.previewText.includes("ITEM ALFA"));
+
+    const outTxt = FC.convertTabular(cols, rows, "txt", { delimiter: "|" });
+    assert.equal(outTxt.ext, "txt");
+    assert.ok(outTxt.previewText.includes("A01|ITEM ALFA|120.5"));
+
+    const outJson = FC.convertTabular(cols, rows, "json");
+    assert.equal(JSON.parse(outJson.previewText).length, 2);
+
+    const outXml = FC.convertTabular(cols, rows, "xml");
+    assert.ok(outXml.previewText.includes("<COD>A01</COD>"));
+
+    const outDbf = FC.convertTabular(cols, rows, "dbf");
+    assert.equal(outDbf.bytes[0], 0x03);
+
+    const outXlsx = FC.convertTabular(cols, rows, "xlsx");
+    assert.equal(outXlsx.bytes[0], 0x50);
+    assert.equal(outXlsx.bytes[1], 0x4B);
+
+    const outMd = FC.convertTabular(cols, rows, "md");
+    assert.ok(outMd.previewText.includes("| COD | DESC | VALOR |"));
+
+    const outPdf = FC.convertTabular(cols, rows, "pdf");
+    assert.ok(Buffer.from(outPdf.bytes).toString("latin1").startsWith("%PDF-1.4"));
+
+    const zipBytes = FC.buildZipBytes({ "a.csv": outCsv.bytes, "b.json": outJson.bytes });
+    assert.equal(zipBytes[0], 0x50);
+    assert.equal(zipBytes[1], 0x4B);
+});
+
+test("Fase 19.5 FileConverter Documentos: Markdown <-> HTML <-> TXT <-> PDF vetorial offline + RPO resources", async () => {
+    const parsersSrc = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.import.parsers.js"), "utf8");
+    const convSrc = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.file.converter.js"), "utf8");
+    const ctx = {
+        window: {},
+        globalThis: {},
+        TextDecoder,
+        TextEncoder
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInNewContext(parsersSrc, ctx);
+    vm.runInNewContext(convSrc, ctx);
+
+    const FC = ctx.FWWebEx.FileConverter;
+    const md = "# Titulo Demo\n\nTexto com **negrito** e [link](https://example.com).\n\n- Item 1\n- Item 2\n";
+    const htmlOut = FC.convertDocument(md, "md", "html", "Demo");
+    assert.ok(htmlOut.previewText.includes("<h1>Titulo Demo</h1>"));
+    assert.ok(htmlOut.previewText.includes("<strong>negrito</strong>"));
+
+    const mdBack = FC.convertDocument(htmlOut.previewText, "html", "md", "Demo");
+    assert.ok(mdBack.previewText.includes("# Titulo Demo"));
+    assert.ok(mdBack.previewText.includes("**negrito**"));
+
+    const pdfOut = FC.convertDocument(md, "md", "pdf", "Demo");
+    assert.ok(Buffer.from(pdfOut.bytes).toString("latin1").startsWith("%PDF-1.4"));
+    const extracted = await FC.extractPdfTextAsync(pdfOut.bytes);
+    assert.ok(extracted.includes("Titulo Demo"));
+
+    const tlppSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.file.converter.tlpp"), "utf8");
+    assert.ok(tlppSrc.includes("GetRequiredResources()"));
+    assert.ok(tlppSrc.includes("fw.webex.file.converter.js"));
+    const maxLine = Math.max(...tlppSrc.split(/\r?\n/).map((l) => Buffer.byteLength(l, "utf8")));
+    assert.ok(maxLine <= 4096, `Linha TL++ excede 4096 bytes: ${maxLine}`);
+});
+
+test("Fase 19.6 DataStudio: Auto-Schema, Modo Real vs Homologacao, Auto-Dashboard e Gerador TL++", async () => {
+    const studioSrc = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.data.studio.js"), "utf8");
+    const ctx = { window: {}, globalThis: {} };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInNewContext(studioSrc, ctx);
+
+    const DS = ctx.FWWebEx.DataStudio;
+    assert.ok(DS, "FWWebEx.DataStudio deve existir");
+
+    const cols = ["Chamado", "Modulo", "Horas_Brutas", "Fator", "Data"];
+    const realRows = [
+        { Chamado: "CHM-101", Modulo: "Bate Faturas", Horas_Brutas: 10, Fator: 1.3, Data: "2026-11-01" },
+        { Chamado: "CHM-102", Modulo: "Call Center", Horas_Brutas: 8, Fator: 1.2, Data: "2026-11-02" },
+        { Chamado: "CHM-103", Modulo: "Bate Faturas", Horas_Brutas: 12, Fator: 1.4, Data: "2026-11-03" },
+        { Chamado: "CHM-104", Modulo: "Financeiro", Horas_Brutas: 6, Fator: 1.25, Data: "2026-11-04" },
+        { Chamado: "CHM-105", Modulo: "Call Center", Horas_Brutas: 14, Fator: 1.5, Data: "2026-11-05" }
+    ];
+
+    const sch = DS.inferSchema(cols, realRows);
+    const byName = Object.fromEntries(sch.map((s) => [s.name, s]));
+    assert.equal(byName.Horas_Brutas.role, "metric");
+    assert.equal(byName.Fator.agg, "AVG");
+    assert.equal(byName.Modulo.role, "dimension");
+    assert.equal(byName.Data.role, "date");
+
+    const anon = DS.anonymizeRows(cols, realRows, sch);
+    assert.equal(anon.length, 5);
+    assert.notEqual(anon[0].Modulo, "Bate Faturas");
+    assert.equal(anon[0].Modulo, anon[2].Modulo);
+
+    const dashCfg = DS.buildDashboardConfig({ title: "Teste BI", columns: cols, rows: realRows, schema: sch, homolog: false });
+    assert.ok(dashCfg.widgets.some((w) => w.kind === "KPI"));
+    assert.ok(dashCfg.widgets.some((w) => w.kind === "CHART"));
+    assert.ok(dashCfg.widgets.some((w) => w.kind === "TABLE"));
+
+    const tlpp = DS.generateTlppSource({ title: "Teste BI", columns: cols, rows: realRows, schema: sch });
+    assert.ok(tlpp.includes("WebExDashboard():New("));
+    assert.ok(tlpp.includes("AddKPIWidget("));
+});
+
+test("Fase 19.6 DataStudio TL++ & RPO: GetRequiredResources, fw.webex.data.studio.js/css e limite <= 4096 bytes", async () => {
+    const tlppSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.data.studio.tlpp"), "utf8");
+    assert.ok(tlppSrc.includes("GetRequiredResources()"));
+    assert.ok(tlppSrc.includes("fw.webex.data.studio.js"));
+    assert.ok(tlppSrc.includes("fw.webex.data.studio.css"));
+    const maxLine = Math.max(...tlppSrc.split(/\r?\n/).map((l) => Buffer.byteLength(l, "utf8")));
+    assert.ok(maxLine <= 4096, `Linha TL++ excede 4096 bytes: ${maxLine}`);
+});
+
+test("Fase 18+ PROFILE Driver: WebExStateStore cobre IsBlind (profile.prw), Base64, EraseProfDef e isolamento cEmp/cFil", async () => {
+    const storeSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.state.store.tlpp"), "utf8");
+    assert.ok(storeSrc.includes("FindProfDef") && storeSrc.includes("RetProfDef"), "Deve suportar leitura via profile.prw em IsBlind()");
+    assert.ok(storeSrc.includes("WriteProfDef") && storeSrc.includes("WriteNewProf"), "Deve suportar gravacao via profile.prw");
+    assert.ok(storeSrc.includes("EraseProfDef"), "Deve excluir registro real no PROFALIAS via EraseProfDef");
+    assert.ok(storeSrc.includes("__EncodeProfilePayload") && storeSrc.includes("Encode64"), "Deve blindar payload Memo com Base64");
+    assert.ok(storeSrc.includes("::cEmp") && storeSrc.includes("BuildProfileCoords(cRawKey,cScope)"), "Deve isolar coordenadas por empresa/filial/escopo");
+});
+
+test("Fase 20 WebExDBStudio JS Runtime: SQL helpers, trava Read-Only e exportadores SDU (CSV/XML/SDF)", async () => {
+    const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+    const ctx = { window: {}, globalThis: {} };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInNewContext(dbStudioJS, ctx);
+
+    const SDU = ctx.FWWebEx.DBStudio;
+    assert.ok(SDU, "FWWebEx.DBStudio deve estar registrado");
+    assert.equal(SDU.validParentheses("(A = 1 AND (B = 2))"), true);
+    assert.equal(SDU.validParentheses("(A = 1"), false);
+    assert.equal(SDU.isReadOnlySql("SELECT * FROM SB1010"), true);
+    assert.equal(SDU.isReadOnlySql("UPDATE SB1010 SET B1_DESC = 'X'"), false);
+    assert.equal(SDU.isReadOnlySql("DELETE FROM SB1010"), false);
+    assert.ok(SDU.formatSqlLocal("select * from sb1010 where b1_cod='A'").includes("\nWHERE "));
+    assert.equal(SDU.stripHtmlLocal("<p>Ola &amp; <b>Mundo</b></p>"), "Ola & Mundo");
+
+    const cols = [{ name: "B1_COD", size: 6 }, { name: "B1_DESC", size: 10 }];
+    const rows = [{ B1_COD: "P01", B1_DESC: "PRODUTO;1" }];
+    assert.ok(SDU.toDelim(cols, rows, ";").includes('"PRODUTO;1"'));
+    assert.ok(SDU.toXml(cols, rows, "SB1").includes("<B1_COD>P01</B1_COD>"));
+    assert.equal(SDU.toSdf(cols, rows), "P01     PRODUTO;1 ");
+    assert.ok(!dbStudioJS.includes("ch.onAdvplToJs('FWWEBEX_DBSTUDIO_ACTION_RESULT'"), "onAdvplToJs deve receber apenas callback (evt, raw)");
+    assert.ok(dbStudioJS.includes("browseId: cfg.id") && dbStudioJS.includes("JSON.stringify(body)"), "sendAction deve enviar browseId e JSON.stringify(body)");
+    assert.ok(dbStudioJS.includes("fwwebex-dbsdu-vgrid") && dbStudioJS.includes("fwwebex-dbsdu-progress") && dbStudioJS.includes("data-sdu-row-edit") && dbStudioJS.includes("SAVE_ROW") && dbStudioJS.includes("data-sdu-pagesize"), "DBStudio JS deve ter grade vertical, barra de processamento, Edit e paginacao");
+    assert.ok(dbStudioJS.includes("openTabs") && dbStudioJS.includes("data-sdu-main-tab") && dbStudioJS.includes("data-sdu-close-tbl") && dbStudioJS.includes("data-sdu-subtab") && dbStudioJS.includes("t.table || t.alias"), "DBStudio JS deve suportar multiplas abas de tabelas com chave unica por tabela");
+    assert.deepEqual(Array.from(SDU.splitSqlStatements("SELECT * FROM SRD990; SELECT * FROM SRV990 WHERE RV_DESC = 'A;B';")), ["SELECT * FROM SRD990", "SELECT * FROM SRV990 WHERE RV_DESC = 'A;B'"]);
+    assert.ok(dbStudioJS.includes("data-sdu-close-sql") && dbStudioJS.includes("sqlres:"), "Resultados SQL devem abrir em abas ao lado do Console SQL");
+    assert.ok(dbStudioJS.includes("data-sdu-new-row") && dbStudioJS.includes("data-sdu-cell-col") && dbStudioJS.includes("data-sdu-toggle-sidebar") && dbStudioJS.includes("data-sdu-rep-where"), "Grid deve suportar edicao inline, + Novo, ocultar sidebar e modal Replace com WHERE obrigatorio");
+    assert.ok(dbStudioJS.includes("data-sdu-msgcenter") && dbStudioJS.includes("data-sdu-msgcount") && dbStudioJS.includes("data-sdu-msgtype") && dbStudioJS.includes("fwwebex:msgcenter:change") && dbStudioJS.includes("MessageCenter.open"), "DBStudio JS deve integrar sino da Central de Mensagens com cor por ultima execucao sem Toast");
+    assert.ok(dbStudioJS.includes("SQLITE_SYS") && dbStudioJS.includes("\"SQLITE\"") && dbStudioJS.includes("LIST_SERVER_FILES") && dbStudioJS.includes("data-sdu-sqlite-browse"), "DBStudio JS deve suportar SQLITE_SYS, SQLITE_TMP e explorador rootpath");
+    assert.ok(SDU.highlightSqlLocal("SELECT B1_COD FROM SB1010 WHERE B1_TIPO = 'PA'").includes('class="fwwebex-sql-kw"'), "highlightSqlLocal deve destacar palavras-chave SQL");
+});
+
+test("Fase 20 WebExDBStudio & WebExDBEngine TL++/RPO: TOPCONN, hb.Bridge, GetRequiredResources e limite <= 4096 bytes", async () => {
+    const engSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
+    const stuSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+    const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+    assert.ok(engSrc.includes("TOPCONN") && engSrc.includes("HBBRIDGE"), "WebExDBEngine deve suportar conectores TOPCONN e HBBRIDGE");
+    assert.ok(engSrc.includes("HBBRIDGE_TCP") && engSrc.includes("HBBRIDGE_HTTP") && engSrc.includes("TSocketClient") && engSrc.includes("HBBRIDGE/1|JSON|") && engSrc.includes("RPCRDD.Query"), "WebExDBEngine deve suportar hb.Bridge via TCP (classe e TSocketClient) e HTTP");
+    assert.ok(engSrc.includes("/api/v1/rpc") && engSrc.includes("HBBridge.Client.HBBridgeHTTPClient"), "WebExDBEngine HTTP deve usar /api/v1/rpc e HBBridgeHTTPClient");
+    assert.ok(engSrc.includes("SX2") && engSrc.includes("SX3") && engSrc.includes("SIX"), "WebExDBEngine deve consultar SX2/SX3/SIX");
+    assert.ok(engSrc.includes("TOPCONN_ALIAS") && engSrc.includes("RecLock(cAlias, .T.)") && engSrc.includes("Clausula WHERE obrigatoria para Replace"), "WebExDBEngine deve suportar inclusao TOPCONN via RecLock e exigir WHERE no BatchReplace");
+    assert.ok(stuSrc.includes("GetRequiredResources()") && stuSrc.includes("fw.webex.form.view.js"), "WebExDBStudio deve declarar GetRequiredResources() incluindo fw.webex.form.view.js");
+    assert.ok(stuSrc.includes("fw.webex.db.studio.js") && stuSrc.includes("fw.webex.db.studio.css"));
+    for (const [label, src] of [["WebExDBEngine", engSrc], ["WebExDBStudio", stuSrc]]) {
+        const maxLine = Math.max(...src.split(/\r?\n/).map((l) => Buffer.byteLength(l, "utf8")));
+        assert.ok(maxLine <= 4096, `${label} excede 4096 bytes: ${maxLine}`);
+    }
+});
+
+test("Fase 20.1 FileBrowser & Modais Moveis/Expansiveis: split/list, filtros (*.*), drag/max e ocultacao FAB no DBStudio", async () => {
+    const fbJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.file.browser.js"), "utf8");
+    const fbCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.file.browser.css"), "utf8");
+    const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+    const dbStudioCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.db.studio.css"), "utf8");
+    const engSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
+    const stuSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+
+    const ctx = { window: {}, globalThis: {} };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInNewContext(fbJS, ctx);
+
+    assert.ok(ctx.FWWebEx && ctx.FWWebEx.FileBrowser && typeof ctx.FWWebEx.FileBrowser.open === "function", "FWWebEx.FileBrowser.open deve existir");
+    assert.ok(Array.isArray(ctx.FWWebEx.FileBrowser.PRESET_FILTERS), "PRESET_FILTERS deve existir");
+    assert.ok(ctx.FWWebEx.FileBrowser.PRESET_FILTERS.some((f) => f.value === "*.*"), "Filtro *.* deve estar disponivel");
+
+    assert.ok(fbJS.includes("data-fb-drag") && fbJS.includes("data-fb-max") && fbJS.includes("fwwebex-fb-split") && fbJS.includes("data-fb-mode"), "FileBrowser deve ter drag, maximizar, modo split e alternancia de modo");
+    assert.ok(fbJS.includes("data-fb-filter") && fbJS.includes("data-fb-custom-filter"), "FileBrowser deve suportar filtros predefinidos e mascara personalizada");
+    assert.ok(fbCSS.includes(".fwwebex-fb-split") && fbCSS.includes(".fwwebex-fb-modal-max"), "CSS do FileBrowser deve definir split e maximizacao");
+
+    assert.ok(fbJS.includes("previewFolder") && fbJS.includes("dblclick"), "FileBrowser deve visualizar pasta no clique simples e entrar apenas no duplo clique");
+    assert.ok(dbStudioJS.includes("root.FileBrowser.open") && dbStudioJS.includes("openTable(fPath, true, activeSqliteConn, fPath)") && stuSrc.includes("lScoped") && dbStudioJS.includes("data-sdu-rep-max") && dbStudioJS.includes('data-sdu-drag-modal="replace"'), "DBStudio deve usar FWWebEx.FileBrowser, abrir arquivo SQLite em aba e tornar modal Replace movivel e expansivel");
+    assert.ok(dbStudioCSS.includes("#fwwebex-msgcenter-fab") && dbStudioCSS.includes("display: none !important"), "DBStudio CSS deve ocultar FAB redundante de Mensagens");
+    assert.ok(engSrc.includes("method ListServerFiles(cDir,cFilter)") && engSrc.includes('jRes["filter"]'), "WebExDBEngine.ListServerFiles deve aceitar cFilter");
+    assert.ok(engSrc.includes('#include "set.ch"') && engSrc.includes('local cDelMode  := "ALL" as character') && engSrc.includes("Set(_SET_DELETED, (cDelMode == \"ACTIVE\"))") && engSrc.includes("Set(_SET_DELETED, lOldDel)"), "WebExDBEngine deve iniciar cDelMode como ALL e salvar/restaurar _SET_DELETED via set.ch");
+    assert.ok(stuSrc.includes("fw.webex.file.browser.js") && stuSrc.includes("fw.webex.file.browser.css") && stuSrc.includes('jRequest:HasProperty("filter")'), "WebExDBStudio.tlpp deve carregar recursos FileBrowser e repassar filter");
+});
+
+test("Fase 20.2 WebExDBStudio DOM mount: render() e bindEvents() executam sem ReferenceError e carregam tabelas", async () => {
+    const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+    const sent = [];
+    const docListeners = {};
+    const hostEl = {
+        id: "dbsdu_test",
+        innerHTML: "",
+        addEventListener() {},
+        querySelector() { return null; },
+        querySelectorAll() { return []; }
+    };
+    const ctx = {
+        window: {},
+        globalThis: {},
+        document: {
+            readyState: "complete",
+            getElementById: (id) => (id === "dbsdu_test" ? hostEl : null),
+            querySelectorAll: () => [],
+            addEventListener: (ev, fn) => { docListeners[ev] = fn; },
+            removeEventListener() {}
+        },
+        setTimeout,
+        clearTimeout,
+        setInterval: () => 0,
+        clearInterval: () => {},
+        Promise,
+        Object,
+        Array,
+        String,
+        Number,
+        JSON,
+        Date,
+        Math
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    ctx.FWWebEx = {
+        TWebChannel: {
+            onAdvplToJs: () => () => {},
+            send: (evt, raw) => {
+                sent.push({ evt, data: JSON.parse(raw) });
+                return Promise.resolve(true);
+            }
+        }
+    };
+    vm.runInNewContext(dbStudioJS, ctx);
+    ctx.FWWebEx.DBStudio.mount({ id: "dbsdu_test", connector: "TOPCONN" });
+    assert.ok(hostEl.innerHTML.includes("Console SQL"), "render() deve montar o layout completo do DBStudio");
+    assert.equal(typeof docListeners.click, "function", "bindEvents() deve registrar click listener em document");
+    assert.ok(sent.some((s) => s.evt === "FWWEBEX_DBSTUDIO_ACTION"), "mount() deve disparar loadStatusAndTables via TWebChannel");
+});
+
+test("Fase 20.3 WebExDBEngine DeleteWhere & RecallWhere: trava WHERE, dryRun, R_E_C_D_E_L_, _SET_DELETED e BATCH_DELETE/BATCH_RECALL", async () => {
+    const engSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
+    const stuSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+    const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+
+    assert.ok(engSrc.includes("public method DeleteWhere(jParams as json) as json"), "WebExDBEngine deve declarar DeleteWhere");
+    assert.ok(engSrc.includes("public method RecallWhere(jParams as json) as json"), "WebExDBEngine deve declarar RecallWhere");
+    assert.ok(engSrc.includes("private method __BatchDeleteOrRecall(jParams as json,cOperation as character) as json"), "WebExDBEngine deve centralizar logica em __BatchDeleteOrRecall");
+    assert.ok(engSrc.includes("Clausula WHERE obrigatoria para operacao em lote"), "DeleteWhere/RecallWhere devem exigir WHERE por padrao");
+    assert.ok(engSrc.includes("hardDelete=.T."), "Tabela sem D_E_L_E_T_ deve exigir hardDelete=.T. para DELETE fisico");
+    assert.ok(engSrc.includes("R_E_C_D_E_L_ = "), "TOPCONN deve manter R_E_C_D_E_L_ sincronizado no Delete/Recall em lote");
+    assert.ok(engSrc.includes('Set(_SET_DELETED, (cOp == "DELETE"))') && engSrc.includes("Set(_SET_DELETED, lOldDel)"), "BatchDeleteOrRecall deve controlar _SET_DELETED e restaurar em finally");
+    assert.ok(stuSrc.includes("BATCH_DELETE") && stuSrc.includes("BATCH_RECALL") && stuSrc.includes("::oEngine:DeleteWhere(jRequest)") && stuSrc.includes("::oEngine:RecallWhere(jRequest)"), "WebExDBStudio deve rotear BATCH_DELETE e BATCH_RECALL");
+    assert.ok(dbStudioJS.includes("data-sdu-batch-del") && dbStudioJS.includes("data-sdu-batch-rec") && dbStudioJS.includes("data-sdu-bdel-preview") && dbStudioJS.includes("data-sdu-bdel-apply"), "DBStudio JS deve expor botoes e modal de Delete/Recall condicional");
+    assert.ok(dbStudioJS.includes("data-sdu-row-view") && dbStudioJS.includes("Visualizar Registro - ") && dbStudioJS.includes("edReadOnly"), "DBStudio JS deve exibir botao View em modo Somente Leitura e abrir formulario read-only");
+    assert.ok(engSrc.includes("__jDBTableCatalog") && dbStudioJS.includes("searchingTables") && dbStudioJS.includes("tableCatalogCache") && dbStudioJS.includes("renderTableListOnly"), "DBEngine deve cachear catalogo SX2 e DBStudio JS deve filtrar localmente e exibir spinner na busca");
+    assert.ok(engSrc.includes("__GetTimeCounterMs") && engSrc.includes("TimeCounter()") && engSrc.includes("IsSrvUnix()"), "DBEngine deve usar TimeCounter() com normalizacao IsSrvUnix() para elapsedMs");
+    assert.ok(engSrc.includes("FROM TOP_FILES") && engSrc.includes("FNAMF1") && engSrc.includes('DbUseArea(.T., "TOPCONN", "TOP_FILES"'), "ListTables deve consultar TOP_FILES via query SQL direta (TOP/ROWNUM/LIMIT) com fallback RDD");
+});
+
+test("Fase 20.4 WebExDBStudio Workspaces fixos (TOP_FILES, Files, Console SQL) com sub-abas independentes", async () => {
+    const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+    const dbStudioCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.db.studio.css"), "utf8");
+    assert.ok(dbStudioJS.includes('data-sdu-workspace="topfiles"') && dbStudioJS.includes('data-sdu-workspace="files"') && dbStudioJS.includes('data-sdu-workspace="sql"'), "DBStudio deve renderizar 3 abas fixas: TOP_FILES, Files e Console SQL");
+    assert.ok(dbStudioJS.includes("fwwebex-dbsdu-subtabs-bar") && dbStudioJS.includes("isFileTab") && dbStudioJS.includes("getWorkspaceTabs"), "DBStudio deve separar tabelas TOP_FILES, arquivos Files e consultas SQL em sub-abas proprias");
+    assert.ok(dbStudioCSS.includes(".fwwebex-dbsdu-ws-tabs") && dbStudioCSS.includes(".fwwebex-dbsdu-subtabs-bar") && dbStudioCSS.includes("overflow-x: auto"), "CSS deve manter workspaces fixos e sub-abas com rolagem horizontal");
+    const engSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
+    assert.ok(engSrc.includes("FWX_DEL_FLAG") && engSrc.includes("R_E_C_D_E_L_ = 0 WHERE R_E_C_N_O_"), "QueryPage TOPCONN deve retornar D_E_L_E_T_ via FWX_DEL_FLAG e DeleteRow deve atualizar R_E_C_D_E_L_");
+    assert.ok(dbStudioJS.includes("data-sdu-sql-view") && dbStudioJS.includes("renderGridTable(curSqlRes.columns, curSqlRes.rows, 'view-only')"), "Consulta SQL deve oferecer botao View em formulario");
+});
+
+test("Fase 20.5 FWWebEx.Modal unificado: renderHeaderControls, renderWindow e bindDrag consumidos por DBStudio e FileBrowser", async () => {
+    const modalJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.modal.js"), "utf8");
+    const modalCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.modal.css"), "utf8");
+    const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+    const dbStudioTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+    const fbJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.file.browser.js"), "utf8");
+
+    assert.ok(modalJS.includes("renderHeaderControls") && modalJS.includes("renderWindow") && modalJS.includes("bindDrag"), "fw.webex.modal.js deve exportar renderHeaderControls, renderWindow e bindDrag");
+    assert.ok(modalCSS.includes(".fwwebex-win-backdrop") && modalCSS.includes(".fwwebex-win-header") && modalCSS.includes(".fwwebex-modal-expand-btn"), "fw.webex.modal.css deve definir classes unificadas .fwwebex-win-*");
+    assert.ok(dbStudioTlpp.includes('"fw.webex.modal.js"') && dbStudioTlpp.includes('"fw.webex.modal.css"'), "WebExDBStudio deve carregar fw.webex.modal.js e fw.webex.modal.css");
+    assert.ok(dbStudioJS.includes("root.Modal.renderWindow") && dbStudioJS.includes("root.Modal.bindDrag"), "DBStudio JS deve delegar renderizacao e drag dos modais para FWWebEx.Modal");
+    assert.ok(fbJS.includes("root.Modal.renderWindow") && fbJS.includes("root.Modal.bindDrag"), "FileBrowser JS deve delegar renderizacao e drag do modal para FWWebEx.Modal");
+
+    // Execucao real de FWWebEx.Modal.renderWindow em VM isolada
+    const ctx = {
+        document: { addEventListener() {}, removeEventListener() {}, querySelectorAll: () => [] },
+        setTimeout,
+        clearTimeout,
+        Number
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInNewContext(modalJS, ctx);
+    assert.equal(typeof ctx.FWWebEx.Modal.renderWindow, "function");
+    assert.equal(typeof ctx.FWWebEx.Modal.renderHeaderControls, "function");
+    assert.equal(typeof ctx.FWWebEx.Modal.bindDrag, "function");
+
+    const winHtml = ctx.FWWebEx.Modal.renderWindow({
+        titleHtml: "<h6>Teste Modal</h6>",
+        bodyHtml: "<p>Conteudo</p>",
+        footerHtml: "<button>OK</button>",
+        expandAttr: "data-test-max",
+        closeAttr: "data-test-close",
+        maximized: false
+    });
+    assert.ok(winHtml.includes("fwwebex-win-backdrop") && winHtml.includes("fwwebex-modal-expand-btn") && winHtml.includes("&#x26F6;") && winHtml.includes('class="btn-close"'), "renderWindow deve emitir shell unificado com botoes discretos padronizados");
+    const winMaxHtml = ctx.FWWebEx.Modal.renderWindow({ titleHtml: "<h6>Max</h6>", bodyHtml: "", maximized: true });
+    assert.ok(winMaxHtml.includes("fwwebex-win-max") && winMaxHtml.includes("&#x2750;"), "renderWindow maximizado deve aplicar .fwwebex-win-max e icone Restaurar");
+});
+
+test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1 e validate_html.py coincidem", async () => {
+    const thSrc = await readFile(resolve(repoRoot, "include/fw.webex.th"), "utf8");
+    const psSrc = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1"), "utf8");
+    const pySrc = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py"), "utf8");
+
+    const thVer = (thSrc.match(/#define\s+FWWEBEX_VERSION\s+"([^"]+)"/) || [])[1];
+    const thTs  = (thSrc.match(/#define\s+FWWEBEX_TESTSUITE_VERSION\s+"([^"]+)"/) || [])[1];
+    const psVer = (psSrc.match(/\$FWWebExVersion\s*=\s*"([^"]+)"/) || [])[1];
+    const psTs  = (psSrc.match(/\$TestSuiteVersion\s*=\s*"([^"]+)"/) || [])[1];
+    const pyVer = (pySrc.match(/FWWEBEX_VERSION\s*=\s*"([^"]+)"/) || [])[1];
+    const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
+
+    assert.equal(thVer, "2026.12.11-fase20.8", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.11-fase20.8");
+    assert.equal(thTs, "1.7.3", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.7.2");
+    assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
+    assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
+    assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");
+    assert.equal(pyTs, thTs, "validate_html.py TESTSUITE_VERSION deve coincidir com include/fw.webex.th");
+});
+
+test("Fase 20.6 Navegacao celula a celula por teclado (setas, Home/End, scroll) em WebExBrowse e WebExDBStudio", async () => {
+    const browseJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.browse.js"), "utf8");
+    const browseCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.browse.css"), "utf8");
+    const studioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+    const studioCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.db.studio.css"), "utf8");
+
+    assert.ok(browseJS.includes("fwwebex-cell-selected") && browseJS.includes("ArrowRight") && browseJS.includes("ArrowLeft") && browseJS.includes("ArrowDown") && browseJS.includes("ArrowUp") && browseJS.includes("scrollIntoView"), "fw.webex.browse.js deve suportar navegacao celula a celula com setas e scrollIntoView");
+    assert.ok(browseCSS.includes(".fwwebex-cell-selected"), "fw.webex.browse.css deve estilizar .fwwebex-cell-selected");
+    assert.ok(studioJS.includes("fwwebex-dbsdu-cell-selected") && studioJS.includes("ArrowRight") && studioJS.includes("ArrowLeft") && studioJS.includes("scrollIntoView"), "fw.webex.db.studio.js deve suportar navegacao celula a celula na grade");
+    assert.ok(studioCSS.includes(".fwwebex-dbsdu-cell-selected") && studioCSS.includes(".fwwebex-dbsdu-row-selected"), "fw.webex.db.studio.css deve estilizar linha e celula selecionadas");
+
+    // Teste funcional em VM isolada do WebExBrowse: clique + ArrowRight + ArrowDown + Home + End
+    function makeEl(tag, text) {
+        const cls = new Set();
+        const attrs = {};
+        const el = {
+            tagName: tag.toUpperCase(),
+            textContent: text || "",
+            children: [],
+            parentElement: null,
+            focused: 0,
+            scrolled: 0,
+            classList: {
+                add: (c) => cls.add(c),
+                remove: (c) => cls.delete(c),
+                contains: (c) => cls.has(c)
+            },
+            setAttribute: (k, v) => { attrs[k] = String(v); },
+            getAttribute: (k) => attrs[k] ?? null,
+            removeAttribute: (k) => { delete attrs[k]; },
+            focus: () => { el.focused += 1; },
+            scrollIntoView: () => { el.scrolled += 1; },
+            closest: (sel) => {
+                let cur = el;
+                while (cur) {
+                    if (sel === "td" && cur.tagName === "TD") return cur;
+                    if (sel === "tr" && cur.tagName === "TR") return cur;
+                    cur = cur.parentElement;
+                }
+                return null;
+            },
+            querySelector: () => null,
+            querySelectorAll: () => []
+        };
+        return el;
+    }
+
+    const r0 = makeEl("tr"); const r1 = makeEl("tr");
+    const c00 = makeEl("td", "A0"); const c01 = makeEl("td", "B0"); const c02 = makeEl("td", "C0");
+    const c10 = makeEl("td", "A1"); const c11 = makeEl("td", "B1"); const c12 = makeEl("td", "C1");
+    [c00, c01, c02].forEach((c) => { c.parentElement = r0; r0.children.push(c); });
+    [c10, c11, c12].forEach((c) => { c.parentElement = r1; r1.children.push(c); });
+
+    const listeners = {};
+    const tbody = {
+        addEventListener: (ev, fn) => { listeners[ev] = fn; },
+        querySelector: (sel) => {
+            if (sel === "td.fwwebex-cell-selected") {
+                return [c00, c01, c02, c10, c11, c12].find((c) => c.classList.contains("fwwebex-cell-selected")) || null;
+            }
+            return null;
+        },
+        querySelectorAll: (sel) => {
+            if (sel === "tr") return [r0, r1];
+            if (sel.includes("td.fwwebex-cell-selected")) return [c00, c01, c02, c10, c11, c12].filter((c) => c.classList.contains("fwwebex-cell-selected"));
+            if (sel.includes("tr.fwwebex-row-selected")) return [r0, r1].filter((r) => r.classList.contains("fwwebex-row-selected"));
+            return [];
+        }
+    };
+    const tableEl = { querySelector: (s) => (s === "tbody" ? tbody : null) };
+    const tableApi = {
+        row: (tr) => ({ data: () => ({ __key: tr === r0 ? 1 : 2 }) }),
+        on: () => {}
+    };
+    const ctx = {
+        document: { querySelector: () => null, querySelectorAll: () => [], addEventListener() {} },
+        FWWebEx: { TWebChannel: { send: () => Promise.resolve(true), onAdvplToJs: () => () => {} } },
+        setTimeout, clearTimeout, Promise, Array, Object, String, Number, Math, JSON, Map, Set
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInNewContext(browseJS, ctx);
+
+    const st = ctx.FWWebEx.Browse.bindEvents("brw_nav", tableApi, tableEl, { textContent: "" });
+    // Clique em c00 -> seleciona linha 0 e celula 0
+    listeners.click({ target: c00, stopPropagation() {} });
+    assert.ok(c00.classList.contains("fwwebex-cell-selected"), "Clique deve marcar celula c00");
+    assert.equal(st.selectedColIndex, 0);
+
+    // ArrowRight -> move para c01
+    listeners.keydown({ key: "ArrowRight", target: c00, preventDefault() {} });
+    assert.ok(c01.classList.contains("fwwebex-cell-selected") && !c00.classList.contains("fwwebex-cell-selected"), "ArrowRight deve mover foco para c01");
+    assert.equal(st.selectedColIndex, 1);
+    assert.ok(c01.scrolled >= 1, "ArrowRight deve acionar scrollIntoView");
+
+    // ArrowDown -> move para c11 mantendo coluna 1 e atualizando linha selecionada
+    listeners.keydown({ key: "ArrowDown", target: c01, preventDefault() {} });
+    assert.ok(c11.classList.contains("fwwebex-cell-selected") && r1.classList.contains("fwwebex-row-selected"), "ArrowDown deve mover para c11 e selecionar linha 1");
+    assert.equal(st.selectedKey, 2);
+    assert.equal(st.selectedColIndex, 1);
+
+    // End -> move para ultima coluna (c12); Home -> primeira coluna (c10)
+    listeners.keydown({ key: "End", target: c11, preventDefault() {} });
+    assert.ok(c12.classList.contains("fwwebex-cell-selected"), "End deve mover para ultima coluna c12");
+    listeners.keydown({ key: "Home", target: c12, preventDefault() {} });
+    assert.ok(c10.classList.contains("fwwebex-cell-selected"), "Home deve mover para primeira coluna c10");
+
+    // Input readonly (modo Visualizar) dentro de c01: clicar e usar ArrowRight deve navegar para c02
+    const roInp = makeEl("input");
+    roInp.readOnly = true;
+    roInp.value = "UN";
+    roInp.parentElement = c01;
+    roInp.setAttribute("data-fwwebex-grid-edit", "true");
+    roInp.closest = (sel) => {
+        if (sel.includes("data-fwwebex-grid-edit")) return roInp;
+        if (sel === "td") return c01;
+        if (sel === "tr") return r0;
+        return null;
+    };
+    listeners.click({ target: roInp, stopPropagation() {} });
+    assert.ok(c01.classList.contains("fwwebex-cell-selected"), "Clique em input readonly deve selecionar a celula c01");
+    listeners.keydown({ key: "ArrowRight", target: roInp, preventDefault() {} });
+    assert.ok(c02.classList.contains("fwwebex-cell-selected"), "ArrowRight em input readonly deve mover para c02");
+
+    // Input editavel (modo Alterar) dentro de c01: na borda direita (selectionStart === length) ArrowRight navega para c02
+    const edInp = makeEl("input");
+    edInp.readOnly = false;
+    edInp.disabled = false;
+    edInp.value = "UN";
+    edInp.selectionStart = 2;
+    edInp.selectionEnd = 2;
+    edInp.parentElement = c01;
+    edInp.setAttribute("data-fwwebex-grid-edit", "true");
+    edInp.closest = (sel) => {
+        if (sel.includes("data-fwwebex-grid-edit")) return edInp;
+        if (sel === "td") return c01;
+        if (sel === "tr") return r0;
+        return null;
+    };
+    listeners.click({ target: edInp, stopPropagation() {} });
+    assert.ok(c01.classList.contains("fwwebex-cell-selected"), "Clique em input editavel deve destacar a celula c01");
+    listeners.keydown({ key: "ArrowRight", target: edInp, preventDefault() {} });
+    assert.ok(c02.classList.contains("fwwebex-cell-selected"), "ArrowRight na borda final do input editavel deve mover para c02");
+
+    // Input type="date" editavel: preserva ArrowUp/ArrowRight nativos (nao rouba foco para outra celula) e Esc volta para <td>
+    const dtInp = makeEl("input");
+    dtInp.type = "date";
+    dtInp.readOnly = false;
+    dtInp.disabled = false;
+    dtInp.value = "2024-01-03";
+    dtInp.parentElement = c01;
+    dtInp.setAttribute("data-fwwebex-grid-edit", "true");
+    dtInp.closest = (sel) => {
+        if (sel.includes("data-fwwebex-grid-edit")) return dtInp;
+        if (sel === "td") return c01;
+        if (sel === "tr") return r0;
+        return null;
+    };
+    listeners.click({ target: dtInp, stopPropagation() {} });
+    assert.ok(c01.classList.contains("fwwebex-cell-selected"), "Clique em input date deve destacar c01");
+    let dtPrevented = false;
+    listeners.keydown({ key: "ArrowUp", target: dtInp, preventDefault() { dtPrevented = true; } });
+    listeners.keydown({ key: "ArrowRight", target: dtInp, preventDefault() { dtPrevented = true; } });
+    assert.equal(dtPrevented, false, "Setas dentro de input type=date editavel nao devem ser interceptadas");
+    assert.ok(c01.classList.contains("fwwebex-cell-selected"), "Foco deve permanecer em c01 durante digitacao de data");
+    // Esc sai do input date e devolve foco a celula c01
+    listeners.keydown({ key: "Escape", target: dtInp, preventDefault() {} });
+    assert.ok(c01.focused >= 1, "Escape deve devolver foco para a celula c01");
+});
+
+test("Fase 20.7 Temas Light/SUNSET, edicao segura de data no WebExBrowse e filtro PROTHEUS_FWWEBEX* no Example 000", async () => {
+    const pageSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.page.tlpp"), "utf8");
+    const browseCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.browse.css"), "utf8");
+    const formCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.form.view.css"), "utf8");
+    const sunsetCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.page.sunset.css"), "utf8");
+    const browseJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.browse.js"), "utf8");
+    const ex000 = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp"), "utf8");
+
+    // 1. WebExPage emite data-bs-theme="light" no else e data-fwwebex-theme="sunset" no SUNSET
+    assert.ok(pageSrc.includes('SetAttr("data-bs-theme","light")'), "WebExPage deve definir data-bs-theme=light quando nao for tema dark");
+    assert.ok(pageSrc.includes('SetAttr("data-fwwebex-theme","sunset")'), "WebExPage deve definir data-fwwebex-theme=sunset no tema SUNSET");
+
+    // 2. CSS base em Light com override em [data-bs-theme="dark"] e SUNSET sem padding forcado em .card
+    assert.ok(browseCSS.includes("--fwwebex-browse-th-bg:") && browseCSS.includes('[data-bs-theme="dark"]') && browseCSS.includes('.fwwebex-grid-input[type="date"]'), "fw.webex.browse.css deve usar variaveis de tema Light/Dark e largura minima para input date");
+    assert.ok(formCSS.includes("--fwwebex-fv-group-hdr-bg:") && formCSS.includes('[data-bs-theme="dark"]'), "fw.webex.form.view.css deve usar variaveis de tema Light/Dark");
+    assert.ok(sunsetCSS.includes("--fwwebex-browse-th-bg: #fceaea") && !sunsetCSS.includes("padding: 15px;"), "fw.webex.page.sunset.css deve definir tokens do SUNSET e nao forcar padding: 15px em .card");
+
+    // 3. Example 000 aceita ambientes PROTHEUS_FWWEBEX*
+    assert.ok(ex000.includes('lContinue:=("PROTHEUS_FWWEBEX"$cEnvServer)'), "Example 000 deve usar operador $ para aceitar PROTHEUS_FWWEBEX*");
+    assert.ok(ex000.includes('Utilize os Ambientes: PROTHEUS_FWWEBEX*'), "Example 000 deve exibir mensagem Utilize os Ambientes: PROTHEUS_FWWEBEX*");
+
+    // 4. WebExBrowse: normalizacao YYYYMMDD/DD/MM/YYYY, bloqueio de ano parcial (0002-04-30) e preservacao de scroll/foco
+    const sent = [];
+    let reloadCount = 0;
+    const advplHandlers = [];
+    const ctx = {
+        document: {
+            activeElement: null,
+            getElementById: () => null,
+            querySelector: () => null,
+            querySelectorAll: () => [],
+            addEventListener() {}
+        },
+        FWWebEx: {
+            TWebChannel: {
+                send: (ev, payload) => {
+                    const obj = typeof payload === "string" ? JSON.parse(payload) : payload;
+                    sent.push({ ev, payload: obj });
+                    const reply = JSON.stringify({ id: obj.id, ok: true, refresh: true });
+                    advplHandlers.slice().forEach((h) => h("FWWEBEX_BROWSE_ACTION_RESULT", reply));
+                    return Promise.resolve(true);
+                },
+                onAdvplToJs: (fn) => {
+                    advplHandlers.push(fn);
+                    return () => {
+                        const i = advplHandlers.indexOf(fn);
+                        if (i >= 0) advplHandlers.splice(i, 1);
+                    };
+                }
+            }
+        },
+        setTimeout, clearTimeout, Promise, Array, Object, String, Number, Math, JSON, Map, Set
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInNewContext(browseJS, ctx);
+
+    const htmlYmd = ctx.FWWebEx.Browse.renderEditableCell("brw_d", "01", "C6_ENTREG", "D", "", "", "20260615", 0);
+    assert.ok(htmlYmd.includes('value="15/06/2026"') && htmlYmd.includes('data-orig-value="2026-06-15"') && htmlYmd.includes('data-fwwebex-date-btn="true"'), "renderEditableCell deve exibir DD/MM/YYYY com data-orig-value ISO e botao de calendario");
+    const htmlDmy = ctx.FWWebEx.Browse.renderEditableCell("brw_d", "01", "C6_ENTREG", "D", "", "", "30/04/2025", 0);
+    assert.ok(htmlDmy.includes('value="30/04/2025"') && htmlDmy.includes('data-orig-value="2025-04-30"'), "renderEditableCell deve manter DD/MM/YYYY visivel e data-orig-value ISO");
+
+    const listeners = {};
+    const tbody = {
+        addEventListener: (ev, fn) => { listeners[ev] = fn; },
+        querySelector: () => null,
+        querySelectorAll: () => []
+    };
+    const scrollHost = { scrollLeft: 320, scrollTop: 40 };
+    const tableEl = {
+        querySelector: (sel) => (sel === "tbody" ? tbody : null),
+        closest: (sel) => (sel === ".table-responsive" ? scrollHost : null)
+    };
+    let drawHandler = null;
+    const tableApi = {
+        row: () => ({ data: () => ({ __key: "01" }) }),
+        on: (ev, fn) => { if (ev === "draw") drawHandler = fn; },
+        ajax: {
+            reload: () => {
+                reloadCount += 1;
+                scrollHost.scrollLeft = 0;
+                scrollHost.scrollTop = 0;
+                if (drawHandler) drawHandler();
+            }
+        }
+    };
+    ctx.FWWebEx.Browse.bindEvents("brw_d", tableApi, tableEl, { textContent: "" });
+
+    const attrs = { "data-key": "01", "data-field": "C6_ENTREG", "data-type": "D", "data-picture": "", "data-orig-value": "2025-04-30" };
+    const cls = new Set();
+    const dateInp = {
+        type: "text",
+        value: "31022026",
+        classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) },
+        getAttribute: (k) => attrs[k] ?? null,
+        setAttribute: (k, v) => { attrs[k] = String(v); },
+        hasAttribute: (k) => Object.prototype.hasOwnProperty.call(attrs, k),
+        closest: (sel) => (sel === '[data-fwwebex-grid-edit="true"]' ? dateInp : (sel === "tbody" ? tbody : null))
+    };
+
+    // Mascara automatica 31022026 -> 31/02/2026 (data inexistente) NAO deve disparar commit e marca is-invalid
+    listeners.input({ target: dateInp });
+    assert.equal(dateInp.value, "31/02/2026", "Mascara deve formatar 8 digitos em DD/MM/AAAA");
+    listeners.focusout({ target: dateInp });
+    assert.equal(sent.length, 0, "Data invalida 31/02/2026 nao deve ser enviada ao servidor");
+    assert.ok(cls.has("is-invalid"), "Data invalida deve marcar classe is-invalid");
+
+    // Digitacao fluida 11122026 -> 11/12/2026 -> envia 2026-12-11 (ISO) ao backend
+    dateInp.value = "11122026";
+    listeners.input({ target: dateInp });
+    assert.equal(dateInp.value, "11/12/2026");
+    listeners.focusout({ target: dateInp });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(sent.length, 1, "Data valida deve disparar commit unico");
+    assert.equal(sent[0].payload.value, "2026-12-11");
+    assert.equal(attrs["data-orig-value"], "2026-12-11");
+    assert.equal(reloadCount, 1);
+    assert.equal(scrollHost.scrollLeft, 320, "draw apos reload deve restaurar scrollLeft sem ReferenceError");
+    assert.equal(scrollHost.scrollTop, 40, "draw apos reload deve restaurar scrollTop sem ReferenceError");
+
+    // Focusout repetido sem mudanca de valor NAO deve reenviar RPC
+    listeners.focusout({ target: dateInp });
+    assert.equal(sent.length, 1, "Valor inalterado nao deve reenviar __CELL_EDIT__");
+});
+
+test("Fase 20.8 WebExDBStudio UX: sem auto-open, selecao 1 clique vs duplo clique/drag-drop e paginacao incremental (ArrowDown, PageDown, End/Ctrl+End/Ctrl+PageDown)", async () => {
+    const engSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
+    const stuSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+    const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+    const dbStudioCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.db.studio.css"), "utf8");
+
+    assert.ok(engSrc.includes("method ListTables(cSearch,nLimit,nOffset,lLoadAll)") && engSrc.includes('jRes["hasMore"]'), "WebExDBEngine.ListTables deve suportar nOffset, lLoadAll e retornar hasMore");
+    assert.ok(stuSrc.includes('jRequest:HasProperty("offset")') && stuSrc.includes('jRequest:HasProperty("loadAll")'), "WebExDBStudio deve repassar offset e loadAll no LIST_TABLES");
+    assert.ok(dbStudioJS.includes('draggable="true"') && dbStudioJS.includes('data-sdu-dropzone="topfiles"') && dbStudioJS.includes("loadMoreTables"), "DBStudio JS deve suportar drag-and-drop para TOP_FILES e loadMoreTables");
+    assert.ok(dbStudioCSS.includes(".fwwebex-dbsdu-tbl-btn.selected") && dbStudioCSS.includes(".fwwebex-dbsdu-drop-active"), "DBStudio CSS deve estilizar selecao na sidebar e dropzone ativa");
+
+    const allTables = Array.from({ length: 12 }, (_, i) => ({
+        alias: "T" + String(i).padStart(2, "0"),
+        table: "TBL" + String(i).padStart(3, "0"),
+        desc: "TOP_FILES | TBL" + String(i).padStart(3, "0"),
+        source: "TOP_FILES"
+    }));
+    const actionsSent = [];
+    const advplHandlers = new Set();
+
+    function makeNode(tag, attrs = {}) {
+        const cls = new Set();
+        const listeners = {};
+        const node = {
+            tagName: tag.toUpperCase(),
+            attrs: { ...attrs },
+            textContent: "",
+            scrollTop: 0,
+            clientHeight: 200,
+            scrollHeight: 200,
+            classList: {
+                add: (c) => cls.add(c),
+                remove: (c) => cls.delete(c),
+                toggle: (c, f) => (f ? cls.add(c) : cls.delete(c)),
+                contains: (c) => cls.has(c)
+            },
+            getAttribute: (k) => (k in node.attrs ? String(node.attrs[k]) : null),
+            setAttribute: (k, v) => { node.attrs[k] = String(v); },
+            addEventListener: (ev, fn) => { listeners[ev] = listeners[ev] || []; listeners[ev].push(fn); },
+            dispatch: (ev, payload = {}) => {
+                (listeners[ev] || []).forEach((fn) => fn(payload));
+            },
+            focus: () => {},
+            scrollIntoView: () => {},
+            contains: () => false,
+            querySelector: () => null,
+            querySelectorAll: () => []
+        };
+        return node;
+    }
+
+    const listEl = makeNode("div", { "data-sdu-tbl-list": "" });
+    const countEl = makeNode("div", { "data-sdu-tbl-count": "" });
+    const dropEl = makeNode("div", { "data-sdu-dropzone": "topfiles" });
+    let btnEls = [];
+
+    function rebuildButtonsFromHtml(html) {
+        btnEls = [];
+        const re = /data-sdu-open-tbl="([^"]+)"\s+data-sdu-tbl-idx="(\d+)"/g;
+        let m;
+        while ((m = re.exec(html)) !== null) {
+            btnEls.push(makeNode("button", { "data-sdu-open-tbl": m[1], "data-sdu-tbl-idx": m[2] }));
+        }
+    }
+
+    Object.defineProperty(listEl, "innerHTML", {
+        get() { return this._html || ""; },
+        set(v) { this._html = String(v || ""); rebuildButtonsFromHtml(this._html); }
+    });
+    listEl.querySelectorAll = (sel) => (sel === "[data-sdu-open-tbl]" ? btnEls : []);
+
+    const hostEl = makeNode("div", { id: "dbsdu_208" });
+    Object.defineProperty(hostEl, "innerHTML", {
+        get() { return this._html || ""; },
+        set(v) { this._html = String(v || ""); rebuildButtonsFromHtml(this._html); }
+    });
+    hostEl.querySelector = (sel) => {
+        if (sel === "[data-sdu-tbl-list]") return listEl;
+        if (sel === "[data-sdu-tbl-count]") return countEl;
+        if (sel === '[data-sdu-dropzone="topfiles"]') return dropEl;
+        return null;
+    };
+    hostEl.querySelectorAll = (sel) => {
+        if (sel === "[data-sdu-open-tbl]") return btnEls;
+        return [];
+    };
+
+    const ctx = {
+        window: {},
+        globalThis: {},
+        document: {
+            readyState: "complete",
+            getElementById: (id) => (id === "dbsdu_208" ? hostEl : null),
+            querySelectorAll: () => [],
+            addEventListener: () => {},
+            removeEventListener: () => {}
+        },
+        setTimeout,
+        clearTimeout,
+        setInterval: () => 0,
+        clearInterval: () => {},
+        Promise, Object, Array, String, Number, JSON, Date, Math
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    ctx.FWWebEx = {
+        TWebChannel: {
+            onAdvplToJs: (fn) => {
+                advplHandlers.add(fn);
+                return () => { advplHandlers.delete(fn); };
+            },
+            send: (evt, raw) => {
+                const body = JSON.parse(raw);
+                actionsSent.push(body);
+                let resp = { ok: true };
+                if (body.action === "STATUS") {
+                    resp = { ok: true, connector: "TOPCONN", dbType: "MSSQL", allowWrite: false, topconnReady: true };
+                } else if (body.action === "LOAD_HISTORY") {
+                    resp = { ok: true, state: { items: [] } };
+                } else if (body.action === "LIST_TABLES") {
+                    const offset = Number(body.offset) || 0;
+                    const loadAll = !!body.loadAll;
+                    const slice = loadAll ? allTables.slice(offset) : allTables.slice(offset, offset + 3);
+                    resp = {
+                        ok: true,
+                        tables: slice,
+                        total: allTables.length,
+                        offset,
+                        returned: slice.length,
+                        hasMore: (offset + slice.length) < allTables.length
+                    };
+                } else if (body.action === "TABLE_META") {
+                    resp = { ok: true, fields: [{ name: "ID", type: "C", size: 6, dec: 0, title: "ID", picture: "", source: "SX3" }], indexes: [] };
+                } else if (body.action === "QUERY_PAGE") {
+                    resp = { ok: true, columns: [{ name: "ID", size: 6 }], rows: [], totalRows: 0 };
+                }
+                setTimeout(() => {
+                    for (const fn of Array.from(advplHandlers)) {
+                        fn("FWWEBEX_DBSTUDIO_ACTION_RESULT", JSON.stringify({ id: body.id, requestId: body.requestId, payload: resp }));
+                    }
+                }, 0);
+                return Promise.resolve(true);
+            }
+        }
+    };
+
+    vm.runInNewContext(dbStudioJS, ctx);
+    ctx.FWWebEx.DBStudio.mount({ id: "dbsdu_208", connector: "TOPCONN" });
+    await new Promise((r) => setTimeout(r, 30));
+
+    // 1) Startup NAO deve abrir nenhuma tabela automaticamente
+    assert.equal(actionsSent.filter((a) => a.action === "TABLE_META" || a.action === "QUERY_PAGE").length, 0, "Startup nao deve abrir a primeira tabela automaticamente");
+    assert.equal(btnEls.length, 3, "Primeira pagina deve renderizar 3 tabelas");
+
+    // 2) 1 clique apenas seleciona (nao abre)
+    btnEls[1].dispatch("click");
+    assert.ok(btnEls[1].classList.contains("selected"), "1 clique deve marcar o item como selecionado");
+    assert.equal(actionsSent.filter((a) => a.action === "TABLE_META").length, 0, "1 clique nao deve abrir tabela");
+
+    // 3) Duplo clique abre a tabela
+    btnEls[1].dispatch("dblclick");
+    await new Promise((r) => setTimeout(r, 30));
+    assert.ok(actionsSent.some((a) => a.action === "TABLE_META" && a.table === "TBL001"), "Duplo clique deve abrir TBL001");
+
+    // 4) Drag-and-drop para TOP_FILES abre a tabela
+    dropEl.dispatch("drop", {
+        preventDefault: () => {},
+        dataTransfer: { getData: (t) => (t === "text/plain" ? "TBL002" : "") }
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.ok(actionsSent.some((a) => a.action === "TABLE_META" && a.table === "TBL002"), "Drop em TOP_FILES deve abrir TBL002");
+
+    // 5) ArrowDown no ultimo item carregado busca o proximo lote (loadAll: false)
+    btnEls[2].dispatch("click");
+    listEl.dispatch("keydown", { key: "ArrowDown", preventDefault: () => {} });
+    await new Promise((r) => setTimeout(r, 30));
+    const incReq = actionsSent.find((a) => a.action === "LIST_TABLES" && a.offset === 3 && a.loadAll === false);
+    assert.ok(incReq, "ArrowDown ao fim da lista deve carregar proximo lote (offset 3, loadAll false)");
+    assert.equal(btnEls.length, 6, "Cache deve conter 6 tabelas apos lote incremental");
+
+    // 6) PageDown carrega a proxima pagina (loadAll: false)
+    listEl.dispatch("keydown", { key: "PageDown", ctrlKey: false, preventDefault: () => {} });
+    await new Promise((r) => setTimeout(r, 30));
+    const pgReq = actionsSent.find((a) => a.action === "LIST_TABLES" && a.offset === 6 && a.loadAll === false);
+    assert.ok(pgReq, "PageDown deve carregar a proxima pagina (offset 6, loadAll false)");
+    assert.equal(btnEls.length, 9, "Cache deve conter 9 tabelas apos PageDown");
+
+    // 7) End / Ctrl+End / Ctrl+PageDown vai para o final e carrega todo o restante (loadAll: true)
+    listEl.dispatch("keydown", { key: "End", ctrlKey: true, preventDefault: () => {} });
+    await new Promise((r) => setTimeout(r, 30));
+    const allReq = actionsSent.find((a) => a.action === "LIST_TABLES" && a.offset === 9 && a.loadAll === true);
+    assert.ok(allReq, "Ctrl+End deve carregar todo o restante (offset 9, loadAll true)");
+    assert.equal(btnEls.length, 12, "Cache deve conter todas as 12 tabelas apos Ctrl+End");
+    assert.ok(btnEls[11].classList.contains("selected"), "Ctrl+End deve posicionar selecao no ultimo item");
+
+    // 8) Contratos da correcao: botao fechar banner (x), sync com Limpar da Central de Mensagens, details tecnico e Aplicar Recall liberado com WHERE
+    assert.ok(dbStudioJS.includes("data-sdu-notice-close") && dbStudioJS.includes("data-sdu-notice-banner"), "Banner de alerta deve oferecer botao (x) para fechar");
+    assert.ok(dbStudioJS.includes("cnt === 0 && state.notice"), "Limpar Central de Mensagens deve limpar tambem o banner de alerta");
+    assert.ok(dbStudioJS.includes("function buildErrorDetails(") && engSrc.includes("method __BuildErrorDetails(") && engSrc.includes("method __ResolveSqliteSqlTable("), "DBStudio e DBEngine devem enviar detalhamento tecnico completo (Log) para a Central de Mensagens e resolver tabela SQLite");
+    assert.ok(engSrc.includes('Upper(StrTran(cWhere, " ", "")) == "1=1"'), "BatchDeleteOrRecall SQLite deve suportar WHERE 1=1 direto via RDD");
+    assert.ok(engSrc.includes("method __SqlWhereToAdvpl(") && engSrc.includes("method __CompileAliasWhere("), "WebExDBEngine deve avaliar filtros WHERE SQL via RDD em arquivos SQLite (.SDB/.DTC/.DBF)");
+    assert.ok(dbStudioJS.includes("if (aBtn) aBtn.disabled = !ok;") && !dbStudioJS.includes("|| bm.previewCount == null"), "Botao Aplicar Recall/Delete deve liberar assim que WHERE for informado");
+});
+
+test("Fase 21.1 (NX-031) WebExDBStudio BI Instantaneo: Auto-Dashboard, GroupGrid, Pivot, Kanban/Timeline e resources RPO", async () => {
+    const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+    const dbStudioTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+    const dbStudioCss = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.db.studio.css"), "utf8");
+    const dataStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.data.studio.js"), "utf8");
+
+    // 1) Resources RPO declarados em GetRequiredResources() e RenderHTML()
+    for (const resName of [
+        "fw.webex.dashboard.js", "fw.webex.dashboard.css",
+        "fw.webex.data.studio.js", "fw.webex.data.studio.css",
+        "fw.webex.group.grid.js", "fw.webex.group.grid.css",
+        "fw.webex.pivot.js"
+    ]) {
+        assert.ok(dbStudioTlpp.includes(resName), "WebExDBStudio deve declarar e injetar " + resName);
+    }
+    assert.ok(dbStudioCss.includes(".fwwebex-pivot-table") && dbStudioCss.includes(".fwwebex-dbsdu-bi-kanban") && dbStudioCss.includes(".fwwebex-dbsdu-bi-timeline"), "CSS do DBStudio deve estilizar Pivot, Kanban e Timeline do BI Instantaneo");
+    assert.ok(dbStudioJS.includes('data-sdu-bi-open="dashboard"') && dbStudioJS.includes("Analisar (BI)"), "Toolbar deve exibir botao Analisar (BI)");
+
+    // 2) Helpers BI puros sobre dataset Protheus (datas YYYYMMDD, metricas, dimensoes, colunas tecnicas)
+    const ctx = { window: {}, console, Date, Math, Set, Map, Array, Object, Number, String, Boolean, RegExp, JSON, isNaN, isFinite };
+    ctx.window = ctx;
+    vm.runInNewContext(dataStudioJS, ctx);
+    vm.runInNewContext(dbStudioJS, ctx);
+
+    const api = ctx.FWWebEx.DBStudio;
+    assert.equal(api.parseProtheusDate("20261211"), "2026-12-11", "Deve converter data Protheus YYYYMMDD");
+    assert.equal(api.parseProtheusDate("11/12/2026"), "2026-12-11", "Deve converter data PT-BR DD/MM/AAAA");
+
+    const cols = [
+        { name: "RA_FILIAL", type: "C" },
+        { name: "RA_SITFOLH", type: "C" },
+        { name: "RA_ADMISSA", type: "D" },
+        { name: "RA_NOME", type: "C" },
+        { name: "RA_SALARIO", type: "N" },
+        { name: "R_E_C_N_O_", type: "N" },
+        { name: "D_E_L_E_T_", type: "C" }
+    ];
+    const rows = [
+        { RA_FILIAL: "01", RA_SITFOLH: "ATIVO", RA_ADMISSA: "20250115", RA_NOME: "ANA SILVA", RA_SALARIO: 5500, R_E_C_N_O_: 1, D_E_L_E_T_: " " },
+        { RA_FILIAL: "01", RA_SITFOLH: "FERIAS", RA_ADMISSA: "20250120", RA_NOME: "BRUNO COSTA", RA_SALARIO: 4200, R_E_C_N_O_: 2, D_E_L_E_T_: " " },
+        { RA_FILIAL: "02", RA_SITFOLH: "ATIVO", RA_ADMISSA: "20250210", RA_NOME: "CARLA LIMA", RA_SALARIO: 6800, R_E_C_N_O_: 3, D_E_L_E_T_: " " },
+        { RA_FILIAL: "02", RA_SITFOLH: "DEMITIDO", RA_ADMISSA: "20250218", RA_NOME: "DIEGO SOUZA", RA_SALARIO: 3900, R_E_C_N_O_: 4, D_E_L_E_T_: " " }
+    ];
+
+    const sch = api.inferBiSchema(cols, rows);
+    const byName = Object.fromEntries(sch.map((s) => [s.name, s]));
+    assert.equal(byName.RA_ADMISSA.role, "date", "RA_ADMISSA deve ser classificada como date");
+    assert.equal(byName.RA_SALARIO.role, "metric", "RA_SALARIO deve ser classificada como metric");
+    assert.equal(byName.RA_SALARIO.agg, "SUM", "RA_SALARIO deve agregar com SUM");
+    assert.equal(byName.R_E_C_N_O_.enabled, false, "R_E_C_N_O_ deve iniciar desabilitada no Auto-Schema");
+    assert.equal(byName.D_E_L_E_T_.enabled, false, "D_E_L_E_T_ deve iniciar desabilitada no Auto-Schema");
+
+    // 3) Configuracao GroupGrid, Pivot e Visoes Contextuais (Kanban + Timeline)
+    const ggCfg = api.buildGroupGridConfig("bi_gg_1", "SRA990", "4 registros", cols, rows, sch);
+    assert.ok(ggCfg.groupLevels.length >= 1, "GroupGrid deve selecionar nivel inicial de agrupamento");
+    const salCol = ggCfg.columns.find((c) => c.field === "RA_SALARIO");
+    assert.equal(salCol.mask, "R$", "Coluna salario deve receber mascara monetaria R$");
+    assert.equal(salCol.agg, "SUM", "Coluna salario deve somar no GroupGrid");
+
+    const pvDef = api.buildPivotDefaults(cols, rows, sch);
+    assert.equal(pvDef.valueField, "RA_SALARIO", "Pivot deve eleger RA_SALARIO como medida principal");
+    assert.equal(pvDef.agg, "SUM", "Pivot deve usar SUM para medida numerica");
+    assert.equal(pvDef.measureMask, "BRL", "Pivot deve usar mascara BRL para salario");
+
+    const ctxView = api.detectContextualViews(sch, rows);
+    assert.equal(ctxView.hasKanban, true, "Deve detectar visao contextual Kanban");
+    assert.equal(ctxView.kanbanField, "RA_SITFOLH", "Kanban deve priorizar coluna de situacao/status");
+    assert.equal(ctxView.hasTimeline, true, "Deve detectar visao contextual Timeline");
+    assert.equal(ctxView.dateField, "RA_ADMISSA", "Timeline deve usar coluna de data RA_ADMISSA");
+
+    // 4) Limite <= 4096 bytes/linha e 7-bit ASCII no TL++
+    const longLines = dbStudioTlpp.split(/\r?\n/).filter((l) => Buffer.byteLength(l, "utf8") > 4096);
+    assert.equal(longLines.length, 0, "fw.webex.db.studio.tlpp deve respeitar <= 4096 bytes/linha");
+});
+
+test('Fase 21.1+ Replace Multi-Campo no WebExDBEngine e WebExDBStudio: assignments atomicos, validacao de duplicidade e previa SQL', async () => {
+    const dbStudioCode = await readFile(resolve(repoRoot, 'src/resource/js/fw.webex.db.studio.js'), 'utf8');
+    const engineCode   = await readFile(resolve(repoRoot, 'src/fw.webex/core/tools/fw.webex.db.engine.tlpp'), 'utf8');
+
+    // 1. Contrato TL++ no WebExDBEngine:BatchReplace
+    assert.ok(engineCode.includes('jParams:HasProperty("assignments")'), 'BatchReplace deve aceitar array assignments');
+    assert.ok(engineCode.includes('Campo duplicado na lista de Replace'), 'BatchReplace deve bloquear campos duplicados');
+    assert.ok(engineCode.includes('Campo de sistema nao permitido no Replace'), 'BatchReplace deve proteger R_E_C_N_O_/R_E_C_D_E_L_/D_E_L_E_T_');
+    assert.ok(engineCode.includes('ArrTokStr(aSetParts, ", ")'), 'BatchReplace deve gerar unico UPDATE SET multi-campo');
+    const maxLine = Math.max(...engineCode.split(/\r?\n/).map((l) => Buffer.byteLength(l, 'utf8')));
+    assert.ok(maxLine <= 4096, `Linha TL++ excede 4096 bytes: ${maxLine}`);
+
+    // 2. Runtime JS no WebExDBStudio
+    const sandbox = { window: {}, document: { readyState: 'complete', querySelectorAll: () => [], addEventListener: () => {} }, console };
+    sandbox.window = sandbox;
+    vm.runInNewContext(dbStudioCode, sandbox);
+    const api = sandbox.FWWebEx && sandbox.FWWebEx.DBStudio;
+    assert.ok(api && typeof api.buildMultiReplaceSql === 'function', 'buildMultiReplaceSql deve estar exposto');
+    assert.ok(typeof api.validateReplaceAssignments === 'function', 'validateReplaceAssignments deve estar exposto');
+
+    const okVal = api.validateReplaceAssignments([
+        { field: 'B1_TIPO', value: 'PA', isExpr: false },
+        { field: 'B1_PRV1', value: 'B1_PRV1 * 1.10', isExpr: true }
+    ]);
+    assert.equal(okVal.ok, true);
+    assert.equal(okVal.assignments.length, 2);
+
+    const dupVal = api.validateReplaceAssignments([
+        { field: 'B1_TIPO', value: 'PA', isExpr: false },
+        { field: 'b1_tipo', value: 'MP', isExpr: false }
+    ]);
+    assert.equal(dupVal.ok, false);
+
+    const sysVal = api.validateReplaceAssignments([
+        { field: 'D_E_L_E_T_', value: '*', isExpr: false }
+    ]);
+    assert.equal(sysVal.ok, false);
+
+    const sql = api.buildMultiReplaceSql('SB1990', okVal.assignments, "B1_FILIAL = '01'");
+    assert.equal(sql, "UPDATE SB1990 SET B1_TIPO = 'PA', B1_PRV1 = B1_PRV1 * 1.10 WHERE B1_FILIAL = '01'");
+});
+
+test('Fase 21.1+ BI Wizard 3 passos, heuristica Protheus (SRA990), biConfig completo e presets por tabela', async () => {
+    const dataStudioCode = await readFile(resolve(repoRoot, 'src/resource/js/fw.webex.data.studio.js'), 'utf8');
+    const dbStudioCode   = await readFile(resolve(repoRoot, 'src/resource/js/fw.webex.db.studio.js'), 'utf8');
+
+    const store = new Map();
+    const sandbox = {
+        window: {},
+        document: { readyState: 'complete', querySelectorAll: () => [], addEventListener: () => {} },
+        localStorage: {
+            getItem: (k) => (store.has(k) ? store.get(k) : null),
+            setItem: (k, v) => { store.set(k, String(v)); },
+            removeItem: (k) => { store.delete(k); }
+        },
+        console
+    };
+    sandbox.window = sandbox;
+    vm.runInNewContext(dataStudioCode, sandbox);
+    vm.runInNewContext(dbStudioCode, sandbox);
+
+    const dsApi = sandbox.FWWebEx && sandbox.FWWebEx.DataStudio;
+    const dbApi = sandbox.FWWebEx && sandbox.FWWebEx.DBStudio;
+    assert.ok(dsApi && typeof dsApi.buildDashboardConfig === 'function', 'DataStudio.buildDashboardConfig deve existir');
+    assert.ok(dbApi && typeof dbApi.buildDefaultBiConfig === 'function', 'DBStudio.buildDefaultBiConfig deve existir');
+
+    // Simula tabela larga SRA990 onde RA_PERFGTS/RA_HRSMES/RA_HRSEMAN aparecem antes de RA_SALARIO
+    // e campos esparsos/flags RA_ALTNASC/RA_BRNASEX/RA_EMAIL2 competem com RA_FILIAL/RA_SITFOLH/RA_SEXO/RA_CC
+    const cols = [
+        { name: 'RA_FILIAL', type: 'C', title: 'Filial' },
+        { name: 'RA_MAT', type: 'C', title: 'Matricula' },
+        { name: 'RA_NOME', type: 'C', title: 'Nome' },
+        { name: 'RA_ALTNASC', type: 'C', title: 'Alt.Dt. Nasc' },
+        { name: 'RA_BRNASEX', type: 'C', title: 'Br.Nasc.Ext' },
+        { name: 'RA_EMAIL2', type: 'C', title: 'Email Alternativo' },
+        { name: 'RA_SEXO', type: 'C', title: 'Sexo' },
+        { name: 'RA_SITFOLH', type: 'C', title: 'Sit. Folha' },
+        { name: 'RA_CC', type: 'C', title: 'Centro Custo' },
+        { name: 'RA_PERFGTS', type: 'N', title: 'Perc. FGTS' },
+        { name: 'RA_HRSMES', type: 'N', title: 'Horas Mes' },
+        { name: 'RA_HRSEMAN', type: 'N', title: 'Horas Semana' },
+        { name: 'RA_SALARIO', type: 'N', title: 'Salario' },
+        { name: 'RA_ADMISSA', type: 'D', title: 'Data Admissao' }
+    ];
+    const rows = [
+        { RA_FILIAL: '01', RA_MAT: '000001', RA_NOME: 'ANA',   RA_ALTNASC: 'N', RA_BRNASEX: '2', RA_EMAIL2: '', RA_SEXO: 'F', RA_SITFOLH: ' ', RA_CC: '100', RA_PERFGTS: 8, RA_HRSMES: 220, RA_HRSEMAN: 44, RA_SALARIO: 4500.00, RA_ADMISSA: '20220110' },
+        { RA_FILIAL: '01', RA_MAT: '000002', RA_NOME: 'BRUNO', RA_ALTNASC: 'N', RA_BRNASEX: '2', RA_EMAIL2: '', RA_SEXO: 'M', RA_SITFOLH: 'D', RA_CC: '100', RA_PERFGTS: 8, RA_HRSMES: 220, RA_HRSEMAN: 44, RA_SALARIO: 6200.50, RA_ADMISSA: '20210515' },
+        { RA_FILIAL: '02', RA_MAT: '000003', RA_NOME: 'CARLA', RA_ALTNASC: 'N', RA_BRNASEX: '2', RA_EMAIL2: '', RA_SEXO: 'F', RA_SITFOLH: 'A', RA_CC: '200', RA_PERFGTS: 8, RA_HRSMES: 220, RA_HRSEMAN: 44, RA_SALARIO: 7800.00, RA_ADMISSA: '20230320' },
+        { RA_FILIAL: '02', RA_MAT: '000004', RA_NOME: 'DIEGO', RA_ALTNASC: 'N', RA_BRNASEX: '2', RA_EMAIL2: 'a@b.c', RA_SEXO: 'M', RA_SITFOLH: 'F', RA_CC: '300', RA_PERFGTS: 8, RA_HRSMES: 220, RA_HRSEMAN: 44, RA_SALARIO: 5100.00, RA_ADMISSA: '20201101' }
+    ];
+
+    const sch = dbApi.inferBiSchema(cols, rows, cols);
+    const salMeta = sch.find((s) => s.name === 'RA_SALARIO');
+    assert.equal(salMeta.title, 'Salario', 'inferBiSchema deve preservar titulo SX3');
+    assert.equal(salMeta.nonEmptyPct, 100, 'inferBiSchema deve calcular % preenchido');
+
+    const defCfg = dbApi.buildDefaultBiConfig(sch, rows);
+    assert.equal(defCfg.metrics[0].field, 'RA_SALARIO', 'RA_SALARIO deve vencer RA_PERFGTS/RA_HRSMES/RA_HRSEMAN como metrica #1');
+    assert.equal(defCfg.metrics[0].mask, 'R$', 'RA_SALARIO deve receber mascara R$');
+    assert.ok(!defCfg.dimensions.includes('RA_ALTNASC'), 'Flag 1-valor RA_ALTNASC nao deve ser dimensao padrao');
+    assert.ok(!defCfg.dimensions.includes('RA_EMAIL2'), 'Campo esparso RA_EMAIL2 nao deve ser dimensao padrao');
+    assert.ok(defCfg.dimensions.some((d) => ['RA_FILIAL', 'RA_SITFOLH', 'RA_SEXO', 'RA_CC'].includes(d)), 'Dimensoes Protheus relevantes devem ser priorizadas');
+
+    // Preset round-trip em localStorage
+    const customCfg = {
+        includeCountKpi: true,
+        metrics: [
+            { field: 'RA_SALARIO', agg: 'SUM', mask: 'R$' },
+            { field: 'RA_SALARIO', agg: 'AVG', mask: 'R$' }
+        ],
+        dimensions: ['RA_FILIAL', 'RA_CC', 'RA_SEXO'],
+        filters: ['RA_FILIAL', 'RA_SITFOLH'],
+        detailCols: ['RA_FILIAL', 'RA_MAT', 'RA_NOME', 'RA_SEXO', 'RA_SITFOLH', 'RA_CC', 'RA_SALARIO', 'RA_HRSMES', 'RA_HRSEMAN', 'RA_PERFGTS', 'RA_ADMISSA']
+    };
+    assert.equal(dbApi.saveBiPreset('SRA990', customCfg), true, 'saveBiPreset deve salvar em localStorage');
+    const loaded = dbApi.loadBiPreset('SRA990', sch);
+    assert.ok(loaded && loaded.detailCols.length === 11, 'loadBiPreset deve recuperar todas as 11 colunas configuradas');
+
+    // buildDashboardConfig respeita biConfig sem truncar em 8 colunas
+    const dashCfg = dsApi.buildDashboardConfig({
+        id: 'dash_sra',
+        title: 'SRA990',
+        columns: cols.map((c) => c.name),
+        rows: rows,
+        schema: sch,
+        biConfig: loaded
+    });
+    const tb = dashCfg.widgets.find((w) => w.id === 'tb_detail');
+    assert.equal(tb.columns.length, 11, 'Detalhamento deve exibir todas as 11 colunas escolhidas no Wizard (sem corte em 8)');
+    const kpiSal = dashCfg.widgets.find((w) => w.kind === 'KPI' && w.field === 'RA_SALARIO');
+    assert.ok(kpiSal && kpiSal.mask.includes('R$'), 'KPI de RA_SALARIO deve usar mascara R$ configurada');
+    assert.deepEqual(Array.from(dashCfg.globalFilters, (f) => f.field), ['RA_FILIAL', 'RA_SITFOLH'], 'Filtros do cabecalho devem seguir exatamente biConfig.filters');
+
+    assert.equal(dbApi.clearBiPreset('SRA990'), true, 'clearBiPreset deve remover preset salvo');
+    assert.equal(dbApi.loadBiPreset('SRA990', sch), null, 'Preset removido nao deve mais ser carregado');
+});

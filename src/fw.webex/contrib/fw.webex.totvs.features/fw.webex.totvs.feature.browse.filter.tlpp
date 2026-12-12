@@ -193,8 +193,8 @@ method __EvalDynamic(jRowJSON) class WebExBrowseFilter
             return(cTarget $ cRowVal)
         case (cOper $ ">|>=|<|<=")
             // Remove separadores de milhar PT-BR e normaliza virgula decimal
-            nRowNum    := Val(StrTran(StrTran(cRowVal,".",""),",","."))
-            nTargetNum := Val(StrTran(StrTran(cTarget,".",""),",","."))
+            nRowNum    := Val(if(At(",",cRowVal) > 0,StrTran(StrTran(cRowVal,".",""),",","."),cRowVal))
+            nTargetNum := Val(if(At(",",cTarget) > 0,StrTran(StrTran(cTarget,".",""),",","."),cTarget))
             do case
                 case (cOper == ">")
                     return(nRowNum > nTargetNum)

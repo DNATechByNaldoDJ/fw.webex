@@ -31,8 +31,23 @@ function methodSource(source, signature, nextSignature) {
     return source.slice(start, end < 0 ? source.length : end);
 }
 
-const labelBlocks = contentBlocks(labelsSource);
-const panelBlocks = contentBlocks(panelSource);
+const [labelsCssRes, labelsRuntimeRes, labelsDesignerRes, labelsFacadeRes, panelScriptRes] = await Promise.all([
+    readFile(resolve("src/resource/css/fw.webex.labels.css"), "utf8"),
+    readFile(resolve("src/resource/js/fw.webex.labels.runtime.js"), "utf8"),
+    readFile(resolve("src/resource/js/fw.webex.labels.designer.js"), "utf8"),
+    readFile(resolve("src/resource/js/fw.webex.labels.pdf.facade.js"), "utf8"),
+    readFile(resolve("src/resource/js/fw.webex.label.generator.panel.js"), "utf8")
+]);
+const labelBlocks = [
+    { name: "cStyle", source: labelsCssRes },
+    { name: "cRuntime", source: labelsRuntimeRes },
+    { name: "cScript", source: labelsDesignerRes },
+    { name: "cFacade", source: labelsFacadeRes }
+];
+const panelBlocks = [
+    ...contentBlocks(panelSource),
+    { name: "cScript", source: panelScriptRes }
+];
 const featureLoad = methodSource(
     labelsSource,
     "method Load(oControl) class WebExFeatureLabels",
@@ -68,7 +83,7 @@ test("generator panel CSS is owned by the singleton Labels feature", () => {
         ".fwwebex-label-generator-severity"
     ]) {
         assert.ok(
-            featureLoad.includes(selector),
+            (featureLoad + labelsCssRes).includes(selector),
             `singleton Labels CSS must own ${selector}`
         );
     }
@@ -125,10 +140,10 @@ test("the per-root PDF facade stays short and domain-rule free", () => {
 
 test("designer and generator panel publish get/create/destroy factories", () => {
     const products = [
-        {name: "designer", source: labelsSource, rootSlot: "__labelDesigner"},
+        {name: "designer", source: labelsDesignerRes, rootSlot: "__labelDesigner"},
         {
             name: "generatorPanel",
-            source: panelSource,
+            source: panelScriptRes,
             rootSlot: "__labelGeneratorPanel"
         }
     ];

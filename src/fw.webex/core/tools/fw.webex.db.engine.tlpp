@@ -1,0 +1,3958 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExDBEngine (Fase 20):
+  Motor unificado de consulta, dicionario e manutencao SGBD para Protheus (MPSDU/APSDU Web).
+  - Conectores duais:
+      TOPCONN  (nativo Protheus: TCGetDB, FWGetTopInfo, TCSQLToArr, TCSQLExec, DbUseArea)
+      HBBRIDGE / HBBRIDGE_TCP (hb.Bridge TCP via HBBridgeClient/RPCRDD ou TSocketClient nativo)
+      HBBRIDGE_HTTP (hb.Bridge HTTP via [hbBridge] HTTPURL/HTTPToken)
+  - Recursos inspirados em APSDU/AP5SDU + dna.tech.*:
+      Catalogo SX2 + SGBD, Estrutura SX3 + DBStruct, Indices SIX, Paginacao por R_E_C_N_O_,
+      Filtro D_E_L_E_T_ (ACTIVE/DELETED/ALL), GoTo RecNo, Count/Sum, Replace em lote,
+      Console SQL com trava Read-Only por padrao, StripHTML, FormatSQL, ValidParentheses
+      e trilha de auditoria JSONL em \fwwebex\webexdbengine\<emp>\<fil>\audit\.
+*/
+
+#include "fw.webex.th"
+#include "set.ch"
+
+namespace FWWebEx
+
+static __jDBFieldCache := JSONObject():New() as json
+static __jDBTableCatalog := JSONObject():New() as json
+
+class WebExDBEngine from ClassBase
+
+    public data cConnector  as character
+    public data cSqliteFile as character
+    public data cAuditDir   as character
+    public data cEmp        as character
+    public data cFil        as character
+    public data lAllowWrite  as logical
+    public data nMaxRows     as numeric
+    public data nHbTimeoutMs as numeric
+
+    public method New(cConnector as character) as object
+    public method SetConnector(cConnector as character) as object
+    public method SetSqliteFile(cFile as character) as object
+    public method SetAllowWrite(lAllow as logical) as object
+    public method SetMaxRows(nMax as numeric) as object
+    public method SetHbTimeoutMs(nTimeoutMs as numeric) as object
+    public method GetHbTimeoutMs() as numeric
+
+    public method GetStatus() as json
+    public method ListServerFiles(cDir as character,cFilter as character) as json
+    public method ListTables(cSearch as character,nLimit as numeric,nOffset as numeric,lLoadAll as logical) as json
+    public method GetTableMeta(cTable as character) as json
+    public method QueryPage(jParams as json) as json
+    public method ExecSQL(cSQL as character,nLimit as numeric,nPage as numeric,nPageSize as numeric) as json
+    public method SaveRow(jParams as json) as json
+    public method DeleteOrRecallRow(jParams as json) as json
+    public method BatchReplace(jParams as json) as json
+    public method DeleteWhere(jParams as json) as json
+    public method RecallWhere(jParams as json) as json
+    public method PackTable(jParams as json) as json
+    public method ZapTable(jParams as json) as json
+    public method CountOrSum(jParams as json) as json
+
+    public method FieldGetCached(xField as variant,cAlias as character) as variant
+    public method FieldPutCached(xField as variant,xValue as variant,cAlias as character) as numeric
+
+    // Utilitarios SQL / DB inspirados nos modulos dna.tech.*
+    static method SanitizeIdent(cIdent as character) as character
+    static method ValidParentheses(cInput as character) as logical
+    static method FixParentheses(cInput as character) as character
+    static method StripHTML(cText as character) as character
+    static method FormatSQL(cSQL as character) as character
+    static method IsReadOnlySQL(cSQL as character) as logical
+    static method FieldPosCached(cField as character,cAlias as character) as numeric
+    static method ClearFieldCache(cTable as character) as variant
+    static method __GetTimeCounterMs() as numeric
+
+    private method __ExecBridgeQuery(cSQL as character,lWrite as logical,nPage as numeric,nPageSize as numeric,cOrderBy as character) as json
+    private method __ExecBridgeTCP(cSQL as character,lWrite as logical,nPage as numeric,nPageSize as numeric,cOrderBy as character) as json
+    private method __ExecBridgeHTTP(cSQL as character,lWrite as logical,nPage as numeric,nPageSize as numeric,cOrderBy as character) as json
+    private method __CallHBBridgeTCP(cHost as character,nPort as numeric,nTimeout as numeric,cService as character,jParams as json) as json
+    private method __NormalizeRPCRDDQuery(jResp as json,nPage as numeric,nPageSize as numeric,cTransport as character) as json
+    private method __IsSqliteConnector() as logical
+    private method __SqliteDriver() as character
+    private method __BindSqliteFile() as logical
+    private method __ExecSqliteSQL(cSQL as character,lReadOnly as logical,nPage as numeric,nPageSize as numeric) as json
+    private method __BuildErrorDetails(cOp as character,cError as character,cSQL as character,cTable as character,cExtra as character) as character
+    private method __ResolveSqliteSqlTable(cRealTbl as character) as character
+    private method __SqlWhereToAdvpl(cWhere as character) as character
+    private method __CompileAliasWhere(cAlias as character,cWhere as character,cErrMsg as character) as codeblock
+    private method __NormalizeOrderBy(cOrderBy as character) as character
+    private method __QuerySqlitePage(cTable as character,cWhere as character,cOrderBy as character,cDelMode as character,nPage as numeric,nPageSize as numeric,nGoRec as numeric,nIndexOrd as numeric) as json
+    private method __DecodeRowUTF8(jRow as json) as json
+    private method __ResolveRealTable(cTable as character) as character
+    private method __BuildDeleteClause(cDelMode as character) as character
+    private method __BatchDeleteOrRecall(jParams as json,cOperation as character) as json
+    private method __LogAudit(cAction as character,cTarget as character,cDetail as character,lOk as logical) as logical
+
+endclass
+
+method New(cConnector) class WebExDBEngine
+    paramtype 1 var cConnector as character optional default "TOPCONN"
+    _Super:New()
+    ::cConnector  := Upper(AllTrim(cConnector))
+    if (!(::cConnector $ "TOPCONN|HBBRIDGE|HBBRIDGE_TCP|HBBRIDGE_HTTP|SQLITE_SYS|SQLITE"))
+        ::cConnector := "TOPCONN"
+    endif
+    ::cSqliteFile := ""
+    ::cEmp        := if(Type("cEmpAnt") == "C" .and. !Empty(cEmpAnt), AllTrim(cEmpAnt), "00")
+    ::cFil        := if(Type("cFilAnt") == "C" .and. !Empty(cFilAnt), AllTrim(cFilAnt), "00")
+    ::cAuditDir   := "\fwwebex\webexdbengine\" + ::cEmp + "\" + ::cFil + "\audit\"
+    ::lAllowWrite  := .F.
+    ::nMaxRows     := 200
+    ::nHbTimeoutMs := 0
+return(self)
+
+method SetConnector(cConnector) class WebExDBEngine
+    local cNorm as character
+    paramtype 1 var cConnector as character
+    cNorm := Upper(AllTrim(cConnector))
+    if (cNorm $ "TOPCONN|HBBRIDGE|HBBRIDGE_TCP|HBBRIDGE_HTTP|SQLITE_SYS|SQLITE")
+        ::cConnector := cNorm
+    endif
+return(self)
+
+method SetSqliteFile(cFile) class WebExDBEngine
+    local cSep   := Chr(92) as character
+    local cClean := "" as character
+    paramtype 1 var cFile as character optional default ""
+    cClean := StrTran(AllTrim(cFile), "/", cSep)
+    do while ((cSep + cSep) $ cClean)
+        cClean := StrTran(cClean, cSep + cSep, cSep)
+    enddo
+    if (!Empty(cClean) .and. Left(cClean, 1) != cSep)
+        cClean := cSep + cClean
+    endif
+    ::cSqliteFile := cClean
+return(self)
+
+method SetAllowWrite(lAllow) class WebExDBEngine
+    paramtype 1 var lAllow as logical
+    ::lAllowWrite := lAllow
+return(self)
+
+method SetMaxRows(nMax) class WebExDBEngine
+    paramtype 1 var nMax as numeric
+    if (nMax > 0 .and. nMax <= 5000)
+        ::nMaxRows := Int(nMax)
+    endif
+return(self)
+
+method SetHbTimeoutMs(nTimeoutMs) class WebExDBEngine
+    paramtype 1 var nTimeoutMs as numeric
+    if (nTimeoutMs > 0)
+        ::nHbTimeoutMs := Max(5000, Min(1800000, Int(nTimeoutMs)))
+    else
+        ::nHbTimeoutMs := 0
+    endif
+return(self)
+
+method GetHbTimeoutMs() class WebExDBEngine
+    local cIni     := "" as character
+    local nTimeout := ::nHbTimeoutMs as numeric
+    if (nTimeout <= 0)
+        if (FindFunction("GetSrvIniName") .and. FindFunction("GetPvProfString"))
+            cIni     := GetSrvIniName()
+            nTimeout := Val(GetPvProfString("hbBridge","TimeoutMs","120000",cIni))
+        endif
+    endif
+    if (nTimeout <= 0)
+        nTimeout := 120000
+    endif
+return(Max(5000, Min(1800000, Int(nTimeout))))
+
+method GetStatus() class WebExDBEngine
+    local aTopInfo := Array(0) as array
+    local cDBType  := "" as character
+    local cIni     := "" as character
+    local cHbUrl   := "" as character
+    local cHbHost  := "" as character
+    local cHbProf  := "" as character
+    local jRes     := JSONObject():New() as json
+    local lTopOk   := .F. as logical
+    local lHbTcpOk := .F. as logical
+    local lHbHtpOk := .F. as logical
+    local lHbOk    := .F. as logical
+    local nHbPort  := 1512 as numeric
+
+    if (FindFunction("TCGetDB"))
+        try
+            cDBType := AllTrim(TCGetDB())
+            lTopOk  := !Empty(cDBType)
+        catch oErr1
+            cDBType := ""
+            FreeObj(@oErr1)
+        endtry
+    endif
+    if (FindFunction("FWGetTopInfo"))
+        try
+            aTopInfo := FWGetTopInfo()
+            if (ValType(aTopInfo) == "A" .and. Len(aTopInfo) >= 5)
+                cHbProf := AllTrim(cValToChar(aTopInfo[4])) + "/" + AllTrim(cValToChar(aTopInfo[5]))
+            endif
+            FWFreeArray(@aTopInfo)
+        catch oErr2
+            FreeObj(@oErr2)
+        endtry
+    endif
+    if (FindFunction("GetSrvIniName") .and. FindFunction("GetPvProfString"))
+        try
+            cIni     := GetSrvIniName()
+            cHbUrl   := AllTrim(GetPvProfString("hbBridge","HTTPURL","",cIni))
+            cHbHost  := AllTrim(GetPvProfString("hbBridge","Host","",cIni))
+            nHbPort  := Val(GetPvProfString("hbBridge","Port","1512",cIni))
+            if (Empty(cHbProf))
+                cHbProf := AllTrim(GetPvProfString("hbBridge","SQLProfile","",cIni))
+            endif
+            lHbTcpOk := !Empty(cHbHost) .or. FindClass("HBBridge.Client.HBBridgeClient")
+            lHbHtpOk := !Empty(cHbUrl) .or. FindFunction("HBBridge.Examples.U_HBBridgeHTTPTable")
+            lHbOk    := lHbTcpOk .or. lHbHtpOk
+        catch oErr3
+            lHbOk := .F.
+            FreeObj(@oErr3)
+        endtry
+    endif
+
+    jRes["ok"]           := .T.
+    jRes["connector"]    := ::cConnector
+    jRes["topconnReady"] := lTopOk
+    jRes["dbType"]       := if(Empty(cDBType),"N/D",cDBType)
+    jRes["hbBridgeReady"]    := lHbOk
+    jRes["hbBridgeTcpReady"] := lHbTcpOk
+    jRes["hbBridgeHttpReady"]:= lHbHtpOk
+    jRes["hbBridgeHost"]     := if(Empty(cHbHost),"127.0.0.1",cHbHost)
+    jRes["hbBridgePort"]     := if(nHbPort > 0,nHbPort,1512)
+    jRes["hbBridgeUrl"]       := cHbUrl
+    jRes["hbBridgeTimeoutMs"] := ::GetHbTimeoutMs()
+    jRes["topProfile"]   := cHbProf
+    jRes["allowWrite"]   := ::lAllowWrite
+    jRes["maxRows"]      := ::nMaxRows
+    jRes["sqliteReady"]  := FindFunction("DBSqlExec")
+    jRes["sqliteFile"]   := ::cSqliteFile
+    jRes["rootLabel"]    := "[SERVIDOR]" + Chr(92)
+    jRes["emp"]          := ::cEmp
+    jRes["fil"]          := ::cFil
+return(jRes)
+
+method ListTables(cSearch,nLimit,nOffset,lLoadAll) class WebExDBEngine
+    local aAllItems := Array(0) as array
+    local aItems    := Array(0) as array
+    local aRows     := Array(0) as array
+    local cFilter   := "" as character
+    local cDB       := "" as character
+    local cQry      := "" as character
+    local cTbl      := "" as character
+    local cBaseName := "" as character
+    local cCacheKey := "" as character
+    local cEsc      := "" as character
+    local cSX2Where := "" as character
+    local cTmpAlias := "" as character
+    local nPosChave := 0 as numeric
+    local nTotal    := 0 as numeric
+    local nStart    := 1 as numeric
+    local nEnd      := 0 as numeric
+    local nMaxSafe  := 25000 as numeric
+    local jItem     as json
+    local jRes      := JSONObject():New() as json
+    local nIdx      := 0 as numeric
+    local nSep      := 0 as numeric
+    local oErr1     as object
+    local oErr2     as object
+
+    paramtype 1 var cSearch  as character optional default ""
+    paramtype 2 var nLimit   as numeric   optional default 150
+    paramtype 3 var nOffset  as numeric   optional default 0
+    paramtype 4 var lLoadAll as logical   optional default .F.
+
+    cFilter := Upper(AllTrim(cSearch))
+    if (nOffset < 0)
+        nOffset := 0
+    endif
+    if (lLoadAll .or. nLimit <= 0)
+        lLoadAll := .T.
+        nLimit   := 0
+    elseif (nLimit > 1000)
+        nLimit := 1000
+    endif
+
+    if (::__IsSqliteConnector())
+        if (::cConnector == "SQLITE" .and. Empty(::cSqliteFile))
+            jRes["ok"]        := .T.
+            jRes["tables"]    := aItems
+            jRes["total"]     := 0
+            jRes["offset"]    := 0
+            jRes["limit"]     := nLimit
+            jRes["returned"]  := 0
+            jRes["hasMore"]   := .F.
+            jRes["needsFile"] := .T.
+            return(jRes)
+        endif
+        if (!Empty(::cSqliteFile) .and. ::__BindSqliteFile())
+            cTmpAlias := GetNextAlias()
+            try
+                try
+                    DBUseArea(.T., ::__SqliteDriver(), ::cSqliteFile, cTmpAlias, .T., .T.)
+                catch oErr1
+                    if (Select(cTmpAlias) == 0 .and. (Left(::cSqliteFile, 1) == Chr(92) .or. Left(::cSqliteFile, 1) == "/"))
+                        FreeObj(@oErr1)
+                        DBUseArea(.T., ::__SqliteDriver(), SubStr(::cSqliteFile, 2), cTmpAlias, .T., .T.)
+                    else
+                        Throw(oErr1)
+                    endif
+                endtry
+                if (Select(cTmpAlias) > 0)
+                    (cTmpAlias)->(DbCloseArea())
+                    nSep := Max(RAt(Chr(92), ::cSqliteFile), RAt("/", ::cSqliteFile))
+                    cBaseName := if(nSep > 0, SubStr(::cSqliteFile, nSep + 1), ::cSqliteFile)
+                    if (Empty(cFilter) .or. cFilter $ Upper(::cSqliteFile) .or. cFilter $ Upper(cBaseName))
+                        jItem := JSONObject():New()
+                        jItem["alias"]  := Left(Upper(cBaseName), 3)
+                        jItem["table"]  := ::cSqliteFile
+                        jItem["desc"]   := ::__SqliteDriver() + " | " + cBaseName
+                        jItem["source"] := ::__SqliteDriver()
+                        aAdd(aAllItems, jItem)
+                    endif
+                    nTotal := Len(aAllItems)
+                    nStart := nOffset + 1
+                    nEnd   := if(lLoadAll, nTotal, Min(nTotal, nOffset + nLimit))
+                    for nIdx := nStart to nEnd
+                        aAdd(aItems, aAllItems[nIdx])
+                    next nIdx
+                    jRes["ok"]       := .T.
+                    jRes["tables"]   := aItems
+                    jRes["total"]    := nTotal
+                    jRes["offset"]   := nOffset
+                    jRes["limit"]    := nLimit
+                    jRes["returned"] := Len(aItems)
+                    jRes["hasMore"]  := ((nOffset + Len(aItems)) < nTotal)
+                    return(jRes)
+                endif
+            catch oErr1
+                if (Select(cTmpAlias) > 0)
+                    (cTmpAlias)->(DbCloseArea())
+                endif
+                FreeObj(@oErr1)
+            endtry
+        endif
+        cQry := "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+        if (!Empty(cFilter))
+            cQry += " AND UPPER(name) LIKE '%" + StrTran(cFilter,"'","''") + "%'"
+        endif
+        cQry += " ORDER BY name"
+        jRes := ::__ExecSqliteSQL(cQry, .T., 1, nMaxSafe)
+        if (jRes["ok"] .and. ValType(jRes["rows"]) == "A")
+            for nIdx := 1 to Len(jRes["rows"])
+                cTbl := AllTrim(cValToChar(jRes["rows"][nIdx]["name"]))
+                if (Empty(cTbl))
+                    cTbl := AllTrim(cValToChar(jRes["rows"][nIdx]["NAME"]))
+                endif
+                if (!Empty(cTbl))
+                    jItem := JSONObject():New()
+                    jItem["alias"]  := Left(Upper(cTbl), 3)
+                    jItem["table"]  := cTbl
+                    jItem["desc"]   := if(Empty(::cSqliteFile), ::__SqliteDriver() + " (system)", ::cSqliteFile)
+                    jItem["source"] := ::__SqliteDriver()
+                    aAdd(aAllItems, jItem)
+                endif
+            next nIdx
+        endif
+        nTotal := Len(aAllItems)
+        nStart := nOffset + 1
+        nEnd   := if(lLoadAll, nTotal, Min(nTotal, nOffset + nLimit))
+        for nIdx := nStart to nEnd
+            aAdd(aItems, aAllItems[nIdx])
+        next nIdx
+        jRes["tables"]   := aItems
+        jRes["total"]    := nTotal
+        jRes["offset"]   := nOffset
+        jRes["limit"]    := nLimit
+        jRes["returned"] := Len(aItems)
+        jRes["hasMore"]  := ((nOffset + Len(aItems)) < nTotal)
+        return(jRes)
+    endif
+
+    // 1) Padrao SDU: consulta TOP_FILES via query SQL direta com cache incremental no servidor
+    cCacheKey := "TOP_FILES_ALL|" + cFilter
+    if (__jDBTableCatalog:HasProperty(cCacheKey) .and. ValType(__jDBTableCatalog[cCacheKey]) == "A" .and. Len(__jDBTableCatalog[cCacheKey]) > 0)
+        aAllItems := __jDBTableCatalog[cCacheKey]
+    else
+        if (FindFunction("TCGetDB") .and. FindFunction("TCSQLToArr"))
+            try
+                cDB := Upper(AllTrim(TCGetDB()))
+                cSX2Where := " WHERE FNAMF1 NOT LIKE 'TOP_%'"
+                if (!Empty(cFilter))
+                    cEsc := StrTran(cFilter, "'", "''")
+                    cSX2Where += " AND UPPER(FNAMF1) LIKE '%" + cEsc + "%'"
+                endif
+                do case
+                    case ("MSSQL" $ cDB)
+                        cQry := "SELECT TOP " + AllTrim(Str(nMaxSafe)) + " FNAMF1 FROM TOP_FILES" + cSX2Where + " ORDER BY FNAMF1"
+                    case ("ORACLE" $ cDB)
+                        cQry := "SELECT * FROM (SELECT FNAMF1 FROM TOP_FILES" + cSX2Where + " ORDER BY FNAMF1) WHERE ROWNUM <= " + AllTrim(Str(nMaxSafe))
+                    otherwise
+                        cQry := "SELECT FNAMF1 FROM TOP_FILES" + cSX2Where + " ORDER BY FNAMF1 LIMIT " + AllTrim(Str(nMaxSafe))
+                endcase
+                if (TCSQLToArr(cQry, @aRows) == 0 .and. Len(aRows) > 0)
+                    for nIdx := 1 to Len(aRows)
+                        cTbl := Upper(AllTrim(cValToChar(aRows[nIdx][1])))
+                        if (!Empty(cTbl) .and. Left(cTbl, 4) != "TOP_")
+                            jItem := JSONObject():New()
+                            jItem["alias"]  := Left(cTbl, 3)
+                            jItem["table"]  := cTbl
+                            jItem["desc"]   := "TOP_FILES | " + cTbl
+                            jItem["source"] := "TOP_FILES"
+                            aAdd(aAllItems, jItem)
+                        endif
+                    next nIdx
+                endif
+                FWFreeArray(@aRows)
+            catch oErr1
+                FreeObj(@oErr1)
+            endtry
+        endif
+        // Fallback RDD caso TOP_FILES nao responda via SQL direto
+        if (Len(aAllItems) == 0)
+            try
+                cTmpAlias := GetNextAlias()
+                DbUseArea(.T., "TOPCONN", "TOP_FILES", cTmpAlias)
+                if (!NetErr() .and. Select(cTmpAlias) > 0)
+                    nPosChave := (cTmpAlias)->(FieldPos("FNAMF1"))
+                    (cTmpAlias)->(DbGoTop())
+                    while ((cTmpAlias)->(!Eof()) .and. Len(aAllItems) < nMaxSafe)
+                        cTbl := Upper(AllTrim(if(nPosChave > 0, (cTmpAlias)->(FieldGet(nPosChave)), (cTmpAlias)->FNAMF1)))
+                        if (!Empty(cTbl) .and. Left(cTbl, 4) != "TOP_" .and. (Empty(cFilter) .or. cFilter $ cTbl))
+                            jItem := JSONObject():New()
+                            jItem["alias"]  := Left(cTbl, 3)
+                            jItem["table"]  := cTbl
+                            jItem["desc"]   := "TOP_FILES | " + cTbl
+                            jItem["source"] := "TOP_FILES"
+                            aAdd(aAllItems, jItem)
+                        endif
+                        (cTmpAlias)->(DbSkip())
+                    enddo
+                endif
+            catch oErr1
+                FreeObj(@oErr1)
+            finally
+                if (!Empty(cTmpAlias) .and. Select(cTmpAlias) > 0)
+                    (cTmpAlias)->(DbCloseArea())
+                endif
+            endtry
+        endif
+        if (Len(aAllItems) > 0)
+            __jDBTableCatalog[cCacheKey] := aAllItems
+        endif
+    endif
+
+    // 2) Complementa / fallback via catalogo nativo do SGBD (TOPCONN)
+    if (Len(aAllItems) == 0 .and. FindFunction("TCGetDB") .and. FindFunction("TCSQLToArr"))
+        try
+            cDB := Upper(AllTrim(TCGetDB()))
+            cCacheKey := "SGBD_ALL|" + cDB + "|" + cFilter
+            if (__jDBTableCatalog:HasProperty(cCacheKey) .and. ValType(__jDBTableCatalog[cCacheKey]) == "A" .and. Len(__jDBTableCatalog[cCacheKey]) > 0)
+                aAllItems := __jDBTableCatalog[cCacheKey]
+            else
+                do case
+                    case ("MSSQL" $ cDB)
+                        cQry := "SELECT TOP " + AllTrim(Str(nMaxSafe)) + " name FROM sys.tables"
+                        if (!Empty(cFilter))
+                            cQry += " WHERE UPPER(name) LIKE '%" + StrTran(cFilter,"'","''") + "%'"
+                        endif
+                        cQry += " ORDER BY name"
+                    case ("ORACLE" $ cDB)
+                        cQry := "SELECT table_name FROM user_tables"
+                        if (!Empty(cFilter))
+                            cQry += " WHERE UPPER(table_name) LIKE '%" + StrTran(cFilter,"'","''") + "%'"
+                        endif
+                        cQry += " ORDER BY table_name"
+                    case ("POSTGRES" $ cDB)
+                        cQry := "SELECT tablename FROM pg_tables WHERE schemaname='public'"
+                        if (!Empty(cFilter))
+                            cQry += " AND UPPER(tablename) LIKE '%" + StrTran(cFilter,"'","''") + "%'"
+                        endif
+                        cQry += " ORDER BY tablename LIMIT " + AllTrim(Str(nMaxSafe))
+                    otherwise
+                        cQry := "SELECT name FROM sqlite_master WHERE type='table'"
+                        if (!Empty(cFilter))
+                            cQry += " AND UPPER(name) LIKE '%" + StrTran(cFilter,"'","''") + "%'"
+                        endif
+                        cQry += " ORDER BY name"
+                endcase
+                if (TCSQLToArr(cQry,@aRows) == 0)
+                    for nIdx := 1 to Len(aRows)
+                        cTbl := AllTrim(cValToChar(aRows[nIdx][1]))
+                        jItem := JSONObject():New()
+                        jItem["alias"] := Left(cTbl,3)
+                        jItem["table"] := cTbl
+                        jItem["desc"]  := cTbl
+                        jItem["source"]:= cDB
+                        aAdd(aAllItems,jItem)
+                    next nIdx
+                endif
+                FWFreeArray(@aRows)
+                if (Len(aAllItems) > 0)
+                    __jDBTableCatalog[cCacheKey] := aAllItems
+                endif
+            endif
+        catch oErr2
+            FreeObj(@oErr2)
+        endtry
+    endif
+
+    nTotal := Len(aAllItems)
+    nStart := nOffset + 1
+    nEnd   := if(lLoadAll, nTotal, Min(nTotal, nOffset + nLimit))
+    for nIdx := nStart to nEnd
+        aAdd(aItems, aAllItems[nIdx])
+    next nIdx
+
+    jRes["ok"]       := .T.
+    jRes["tables"]   := aItems
+    jRes["total"]    := nTotal
+    jRes["offset"]   := nOffset
+    jRes["limit"]    := nLimit
+    jRes["returned"] := Len(aItems)
+    jRes["hasMore"]  := ((nOffset + Len(aItems)) < nTotal)
+return(jRes)
+
+method GetTableMeta(cTable) class WebExDBEngine
+    local aFields   := Array(0) as array
+    local aIdxRows  := Array(0) as array
+    local aIndexes  := Array(0) as array
+    local aStruct   := Array(0) as array
+    local cAlias    := "" as character
+    local cCurIdx   := "" as character
+    local cCurKey   := "" as character
+    local cCurUniq  := "" as character
+    local cDB       := "" as character
+    local cIdxKey   := "" as character
+    local cIdxName  := "" as character
+    local cIdxSQL   := "" as character
+    local cRealTbl  := "" as character
+    local cSXAlias  := "" as character
+    local cTarget   := "" as character
+    local cTmpAlias := "" as character
+    local jFld      as json
+    local jIdx      as json
+    local jRes      := JSONObject():New() as json
+    local nIdx      := 0 as numeric
+    local nOrd      := 0 as numeric
+
+    paramtype 1 var cTable as character
+
+    if (::__IsSqliteConnector())
+        cAlias   := AllTrim(cTable)
+        cRealTbl := cAlias
+        cTmpAlias := GetNextAlias()
+        try
+            if (Empty(::cSqliteFile))
+                cTarget := cRealTbl
+            elseif (Upper(cRealTbl) == Upper(AllTrim(::cSqliteFile)) .or. Chr(92) $ cRealTbl .or. "/" $ cRealTbl .or. "." $ cRealTbl)
+                cTarget := cRealTbl
+            else
+                cTarget := ::cSqliteFile + ":" + cRealTbl
+            endif
+            try
+                DBUseArea(.T., ::__SqliteDriver(), cTarget, cTmpAlias, .T., .T.)
+            catch oErr1
+                if (Select(cTmpAlias) == 0 .and. (Left(cTarget, 1) == Chr(92) .or. Left(cTarget, 1) == "/"))
+                    FreeObj(@oErr1)
+                    DBUseArea(.T., ::__SqliteDriver(), SubStr(cTarget, 2), cTmpAlias, .T., .T.)
+                else
+                    Throw(oErr1)
+                endif
+            endtry
+            if (Select(cTmpAlias) > 0)
+                aStruct := (cTmpAlias)->(DbStruct())
+                for nOrd := 1 to 30
+                    cIdxKey := AllTrim((cTmpAlias)->(IndexKey(nOrd)))
+                    if (Empty(cIdxKey))
+                        exit
+                    endif
+                    cIdxName := AllTrim((cTmpAlias)->(OrdName(nOrd)))
+                    jIdx := JSONObject():New()
+                    jIdx["order"] := AllTrim(Str(nOrd))
+                    jIdx["key"]   := cIdxKey
+                    jIdx["desc"]  := if(!Empty(cIdxName), cIdxName + " (" + ::__SqliteDriver() + ")", ::__SqliteDriver() + " #" + AllTrim(Str(nOrd)))
+                    aAdd(aIndexes, jIdx)
+                next nOrd
+                (cTmpAlias)->(DbCloseArea())
+                for nIdx := 1 to Len(aStruct)
+                    jFld := JSONObject():New()
+                    jFld["name"]    := aStruct[nIdx][1]
+                    jFld["type"]    := aStruct[nIdx][2]
+                    jFld["size"]    := aStruct[nIdx][3]
+                    jFld["dec"]     := aStruct[nIdx][4]
+                    jFld["title"]   := aStruct[nIdx][1]
+                    jFld["picture"] := ""
+                    jFld["context"] := "R"
+                    jFld["source"]  := ::__SqliteDriver()
+                    aAdd(aFields, jFld)
+                next nIdx
+                FWFreeArray(@aStruct)
+            endif
+        catch oErr1
+            if (Select(cTmpAlias) > 0)
+                (cTmpAlias)->(DbCloseArea())
+            endif
+            FreeObj(@oErr1)
+        endtry
+        jRes["ok"]      := .T.
+        jRes["alias"]   := cAlias
+        jRes["table"]   := cRealTbl
+        jRes["fields"]  := aFields
+        jRes["indexes"] := aIndexes
+        return(jRes)
+    endif
+
+    cAlias   := Upper(AllTrim(cTable))
+    cRealTbl := ::__ResolveRealTable(cAlias)
+    if (Len(cAlias) == 3)
+        cSXAlias := cAlias
+    elseif (Len(cAlias) == 6 .and. IsDigit(SubStr(cAlias, 4, 1)) .and. IsDigit(SubStr(cAlias, 5, 1)) .and. Right(cAlias, 1) == "0")
+        cSXAlias := Left(cAlias, 3)
+    endif
+
+    // Estrutura via SX3 se existir
+    if (Select("SX3") > 0 .and. Len(cSXAlias) == 3)
+        try
+            ("SX3")->(DbSetOrder(1))
+            if (("SX3")->(DbSeek(cSXAlias)))
+                while (("SX3")->(!Eof()) .and. AllTrim(("SX3")->X3_ARQUIVO) == cSXAlias)
+                    jFld := JSONObject():New()
+                    jFld["name"]    := AllTrim(("SX3")->X3_CAMPO)
+                    jFld["type"]    := AllTrim(("SX3")->X3_TIPO)
+                    jFld["size"]    := ("SX3")->X3_TAMANHO
+                    jFld["dec"]     := ("SX3")->X3_DECIMAL
+                    jFld["title"]   := AllTrim(("SX3")->(X3Titulo()))
+                    jFld["picture"] := AllTrim(("SX3")->X3_PICTURE)
+                    jFld["context"] := AllTrim(("SX3")->X3_CONTEXT)
+                    jFld["source"]  := "SX3"
+                    aAdd(aFields,jFld)
+                    ("SX3")->(DbSkip())
+                enddo
+            endif
+        catch oErr1
+            FreeObj(@oErr1)
+        endtry
+    endif
+
+    // Complementa com estrutura fisica real via TOPCONN (WHERE 1=0)
+    if (Len(aFields) == 0 .and. !Empty(cRealTbl) .and. FindFunction("TCGenQry"))
+        cTmpAlias := GetNextAlias()
+        try
+            DbUseArea(.T.,"TOPCONN",TCGenQry(,,"SELECT * FROM " + ::SanitizeIdent(cRealTbl) + " WHERE 1=0"),cTmpAlias,.F.,.T.)
+            aStruct := (cTmpAlias)->(DbStruct())
+            (cTmpAlias)->(DbCloseArea())
+            for nIdx := 1 to Len(aStruct)
+                jFld := JSONObject():New()
+                jFld["name"]    := aStruct[nIdx][1]
+                jFld["type"]    := aStruct[nIdx][2]
+                jFld["size"]    := aStruct[nIdx][3]
+                jFld["dec"]     := aStruct[nIdx][4]
+                jFld["title"]   := aStruct[nIdx][1]
+                jFld["picture"] := ""
+                jFld["context"] := "R"
+                jFld["source"]  := "SGBD"
+                aAdd(aFields,jFld)
+            next nIdx
+            FWFreeArray(@aStruct)
+        catch oErr2
+            if (Select(cTmpAlias) > 0)
+                (cTmpAlias)->(DbCloseArea())
+            endif
+            FreeObj(@oErr2)
+        endtry
+    endif
+
+    // Indices via SIX (usando alias SX2 de 3 letras, ex: SRA990 -> SRA)
+    if (Select("SIX") > 0 .and. Len(cSXAlias) == 3)
+        try
+            ("SIX")->(DbSetOrder(1))
+            if (("SIX")->(DbSeek(cSXAlias)))
+                while (("SIX")->(!Eof()) .and. AllTrim(("SIX")->INDICE) == cSXAlias)
+                    jIdx := JSONObject():New()
+                    jIdx["order"] := AllTrim(("SIX")->ORDEM)
+                    jIdx["key"]   := AllTrim(("SIX")->CHAVE)
+                    jIdx["desc"]  := AllTrim(("SIX")->(SixDescricao()))
+                    aAdd(aIndexes,jIdx)
+                    ("SIX")->(DbSkip())
+                enddo
+            endif
+        catch oErr3
+            FreeObj(@oErr3)
+        endtry
+    endif
+
+    // Fallback: indices fisicos reais no SGBD (ex: SX5990 ou tabelas sem registro na SIX)
+    if (Len(aIndexes) == 0 .and. !Empty(cRealTbl) .and. FindFunction("TCSQLToArr"))
+        cDB := if(FindFunction("TCGetDB"), Upper(AllTrim(TCGetDB())), "")
+        if ("MSSQL" $ cDB)
+            cIdxSQL := "SELECT i.name, ic.key_ordinal, c.name, i.is_unique " +;
+                       "FROM sys.indexes i " +;
+                       "INNER JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id " +;
+                       "INNER JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id " +;
+                       "WHERE i.object_id = OBJECT_ID('" + ::SanitizeIdent(cRealTbl) + "') " +;
+                       "AND i.name IS NOT NULL AND ic.is_included_column = 0 " +;
+                       "ORDER BY i.index_id, ic.key_ordinal"
+            if (TCSQLToArr(cIdxSQL, @aIdxRows) == 0 .and. Len(aIdxRows) > 0)
+                nOrd := 0
+                cCurIdx := ""
+                cCurKey := ""
+                cCurUniq := ""
+                for nIdx := 1 to Len(aIdxRows)
+                    cIdxName := AllTrim(cValToChar(aIdxRows[nIdx][1]))
+                    cIdxKey  := AllTrim(cValToChar(aIdxRows[nIdx][3]))
+                    if (cIdxName != cCurIdx)
+                        if (!Empty(cCurIdx))
+                            nOrd++
+                            jIdx := JSONObject():New()
+                            jIdx["order"] := AllTrim(Str(nOrd))
+                            jIdx["key"]   := cCurKey
+                            jIdx["desc"]  := cCurIdx + if(cCurUniq == "1" .or. Upper(cCurUniq) == "T", " [UNIQUE]", "") + " (SGBD)"
+                            aAdd(aIndexes, jIdx)
+                        endif
+                        cCurIdx  := cIdxName
+                        cCurKey  := cIdxKey
+                        cCurUniq := AllTrim(cValToChar(aIdxRows[nIdx][4]))
+                    else
+                        cCurKey += "+" + cIdxKey
+                    endif
+                next nIdx
+                if (!Empty(cCurIdx))
+                    nOrd++
+                    jIdx := JSONObject():New()
+                    jIdx["order"] := AllTrim(Str(nOrd))
+                    jIdx["key"]   := cCurKey
+                    jIdx["desc"]  := cCurIdx + if(cCurUniq == "1" .or. Upper(cCurUniq) == "T", " [UNIQUE]", "") + " (SGBD)"
+                    aAdd(aIndexes, jIdx)
+                endif
+                FWFreeArray(@aIdxRows)
+            endif
+        elseif ("POSTGRES" $ cDB)
+            cIdxSQL := "SELECT indexname, indexdef FROM pg_indexes WHERE UPPER(tablename) = UPPER('" + ::SanitizeIdent(cRealTbl) + "') ORDER BY indexname"
+            if (TCSQLToArr(cIdxSQL, @aIdxRows) == 0 .and. Len(aIdxRows) > 0)
+                for nIdx := 1 to Len(aIdxRows)
+                    jIdx := JSONObject():New()
+                    jIdx["order"] := AllTrim(Str(nIdx))
+                    jIdx["key"]   := AllTrim(cValToChar(aIdxRows[nIdx][2]))
+                    jIdx["desc"]  := AllTrim(cValToChar(aIdxRows[nIdx][1])) + " (SGBD)"
+                    aAdd(aIndexes, jIdx)
+                next nIdx
+                FWFreeArray(@aIdxRows)
+            endif
+        elseif ("ORACLE" $ cDB)
+            cIdxSQL := "SELECT ic.index_name, ic.column_position, ic.column_name FROM user_ind_columns ic WHERE UPPER(ic.table_name) = UPPER('" + ::SanitizeIdent(cRealTbl) + "') ORDER BY ic.index_name, ic.column_position"
+            if (TCSQLToArr(cIdxSQL, @aIdxRows) == 0 .and. Len(aIdxRows) > 0)
+                nOrd := 0
+                cCurIdx := ""
+                cCurKey := ""
+                for nIdx := 1 to Len(aIdxRows)
+                    cIdxName := AllTrim(cValToChar(aIdxRows[nIdx][1]))
+                    cIdxKey  := AllTrim(cValToChar(aIdxRows[nIdx][3]))
+                    if (cIdxName != cCurIdx)
+                        if (!Empty(cCurIdx))
+                            nOrd++
+                            jIdx := JSONObject():New()
+                            jIdx["order"] := AllTrim(Str(nOrd))
+                            jIdx["key"]   := cCurKey
+                            jIdx["desc"]  := cCurIdx + " (SGBD)"
+                            aAdd(aIndexes, jIdx)
+                        endif
+                        cCurIdx := cIdxName
+                        cCurKey := cIdxKey
+                    else
+                        cCurKey += "+" + cIdxKey
+                    endif
+                next nIdx
+                if (!Empty(cCurIdx))
+                    nOrd++
+                    jIdx := JSONObject():New()
+                    jIdx["order"] := AllTrim(Str(nOrd))
+                    jIdx["key"]   := cCurKey
+                    jIdx["desc"]  := cCurIdx + " (SGBD)"
+                    aAdd(aIndexes, jIdx)
+                endif
+                FWFreeArray(@aIdxRows)
+            endif
+        endif
+    endif
+
+    jRes["ok"]      := .T.
+    jRes["alias"]   := cAlias
+    jRes["table"]   := cRealTbl
+    jRes["fields"]  := aFields
+    jRes["indexes"] := aIndexes
+return(jRes)
+
+method QueryPage(jParams) class WebExDBEngine
+    local aCols     := Array(0) as array
+    local aRows     := Array(0) as array
+    local aStruct   := Array(0) as array
+    local cTable    := "" as character
+    local cRealTbl  := "" as character
+    local cWhere    := "" as character
+    local cOrderBy  := "" as character
+    local cDelMode  := "ALL" as character
+    local cDelSQL   := "" as character
+    local cFullWhere:= "" as character
+    local cSQL      := "" as character
+    local cCntSQL   := "" as character
+    local cTmpAlias := "" as character
+    local cDB       := "" as character
+    local jCol      as json
+    local jRow      as json
+    local jRes      := JSONObject():New() as json
+    local nPage     := 1 as numeric
+    local nPageSize := 50 as numeric
+    local nGoRec    := 0 as numeric
+    local nIndexOrd := 0 as numeric
+    local nOffset   := 0 as numeric
+    local nTotal    := 0 as numeric
+    local nI        := 0 as numeric
+    local nSkip     := 0 as numeric
+    local nPosFwxDel:= 0 as numeric
+    local cDelFlag  := "" as character
+    local cSQLNoDel := "" as character
+    local lExportAll:= .F. as logical
+    local lOldDel   := .F. as logical
+    local aCnt      := Array(0) as array
+    local oErr1     as object
+    local oErr      as object
+
+    paramtype 1 var jParams as json
+
+    cTable    := if(jParams:HasProperty("table"), AllTrim(cValToChar(jParams["table"])), "")
+    cWhere    := if(jParams:HasProperty("where"), AllTrim(cValToChar(jParams["where"])), "")
+    cOrderBy  := if(jParams:HasProperty("orderBy"), ::__NormalizeOrderBy(cValToChar(jParams["orderBy"])), "R_E_C_N_O_")
+    nIndexOrd := if(jParams:HasProperty("indexOrder") .and. ValType(jParams["indexOrder"]) == "N", Int(jParams["indexOrder"]), 0)
+    cDelMode  := if(jParams:HasProperty("delMode"), Upper(AllTrim(cValToChar(jParams["delMode"]))), "ALL")
+    lExportAll:= jParams:HasProperty("exportAll") .and. ValType(jParams["exportAll"]) == "L" .and. jParams["exportAll"]
+    if (lExportAll)
+        nPage     := 1
+        nPageSize := if(jParams:HasProperty("exportLimit") .and. ValType(jParams["exportLimit"]) == "N" .and. jParams["exportLimit"] > 0, Min(50000, Int(jParams["exportLimit"])), 10000)
+    else
+        nPage     := if(jParams:HasProperty("page") .and. ValType(jParams["page"]) == "N", Max(1, Int(jParams["page"])), 1)
+        nPageSize := if(jParams:HasProperty("pageSize") .and. ValType(jParams["pageSize"]) == "N", Min(::nMaxRows, Max(1, Int(jParams["pageSize"]))), 50)
+    endif
+    nGoRec    := if(jParams:HasProperty("recno") .and. ValType(jParams["recno"]) == "N", Int(jParams["recno"]), 0)
+
+    if (::__IsSqliteConnector())
+        return(::__QuerySqlitePage(cTable, cWhere, cOrderBy, cDelMode, nPage, nPageSize, nGoRec, nIndexOrd))
+    endif
+
+    cTable   := Upper(cTable)
+    cRealTbl := ::SanitizeIdent(::__ResolveRealTable(cTable))
+    if (Empty(cRealTbl))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Tabela obrigatoria."
+        return(jRes)
+    endif
+
+    if (!Empty(cWhere) .and. !::ValidParentheses(cWhere))
+        cWhere := ::FixParentheses(cWhere)
+    endif
+
+    cDelSQL := ::__BuildDeleteClause(cDelMode)
+    if (!Empty(cDelSQL) .and. !Empty(cWhere))
+        cFullWhere := "(" + cDelSQL + ") AND (" + cWhere + ")"
+    elseif (!Empty(cDelSQL))
+        cFullWhere := cDelSQL
+    else
+        cFullWhere := cWhere
+    endif
+    if (nGoRec > 0)
+        cFullWhere := if(Empty(cFullWhere), "", "(" + cFullWhere + ") AND ") + "R_E_C_N_O_ = " + AllTrim(Str(nGoRec))
+    endif
+
+    if (::cConnector $ "HBBRIDGE|HBBRIDGE_TCP|HBBRIDGE_HTTP")
+        cSQL := "SELECT * FROM " + ::__ResolveSqliteSqlTable(cRealTbl)
+        if (!Empty(cFullWhere))
+            cSQL += " WHERE " + cFullWhere
+        endif
+        if (!Empty(cOrderBy))
+            cSQL += " ORDER BY " + cOrderBy
+        endif
+        return(::__ExecBridgeQuery(cSQL,.F.,nPage,nPageSize,cOrderBy))
+    endif
+
+    nOffset := (nPage - 1) * nPageSize
+    if (FindFunction("TCSQLToArr"))
+        cCntSQL := "SELECT COUNT(*) FROM " + cRealTbl + if(Empty(cFullWhere), "", " WHERE " + cFullWhere)
+        if (TCSQLToArr(cCntSQL,@aCnt) == 0 .and. Len(aCnt) > 0)
+            nTotal := Val(cValToChar(aCnt[1][1]))
+        endif
+        FWFreeArray(@aCnt)
+    endif
+
+    cDB := if(FindFunction("TCGetDB"), Upper(AllTrim(TCGetDB())), "")
+    if ("MSSQL" $ cDB)
+        cSQL      := "SELECT " + cRealTbl + ".*, " + cRealTbl + ".D_E_L_E_T_ AS FWX_DEL_FLAG FROM " + cRealTbl + if(Empty(cFullWhere), "", " WHERE " + cFullWhere) +;
+                     " ORDER BY " + if(Empty(cOrderBy),"R_E_C_N_O_",cOrderBy) +;
+                     " OFFSET " + AllTrim(Str(nOffset)) + " ROWS FETCH NEXT " + AllTrim(Str(nPageSize)) + " ROWS ONLY"
+        cSQLNoDel := "SELECT * FROM " + cRealTbl + if(Empty(cFullWhere), "", " WHERE " + cFullWhere) +;
+                     " ORDER BY " + if(Empty(cOrderBy),"R_E_C_N_O_",cOrderBy) +;
+                     " OFFSET " + AllTrim(Str(nOffset)) + " ROWS FETCH NEXT " + AllTrim(Str(nPageSize)) + " ROWS ONLY"
+    elseif ("POSTGRES" $ cDB .or. "SQLITE" $ cDB)
+        cSQL      := "SELECT " + cRealTbl + ".*, " + cRealTbl + ".D_E_L_E_T_ AS FWX_DEL_FLAG FROM " + cRealTbl + if(Empty(cFullWhere), "", " WHERE " + cFullWhere) +;
+                     " ORDER BY " + if(Empty(cOrderBy),"R_E_C_N_O_",cOrderBy) +;
+                     " LIMIT " + AllTrim(Str(nPageSize)) + " OFFSET " + AllTrim(Str(nOffset))
+        cSQLNoDel := "SELECT * FROM " + cRealTbl + if(Empty(cFullWhere), "", " WHERE " + cFullWhere) +;
+                     " ORDER BY " + if(Empty(cOrderBy),"R_E_C_N_O_",cOrderBy) +;
+                     " LIMIT " + AllTrim(Str(nPageSize)) + " OFFSET " + AllTrim(Str(nOffset))
+    else
+        cSQL      := "SELECT " + cRealTbl + ".*, " + cRealTbl + ".D_E_L_E_T_ AS FWX_DEL_FLAG FROM " + cRealTbl + if(Empty(cFullWhere), "", " WHERE " + cFullWhere) +;
+                     " ORDER BY " + if(Empty(cOrderBy),"R_E_C_N_O_",cOrderBy)
+        cSQLNoDel := "SELECT * FROM " + cRealTbl + if(Empty(cFullWhere), "", " WHERE " + cFullWhere) +;
+                     " ORDER BY " + if(Empty(cOrderBy),"R_E_C_N_O_",cOrderBy)
+    endif
+
+    cTmpAlias := GetNextAlias()
+    lOldDel   := Set(_SET_DELETED, .F.)
+    try
+        try
+            DbUseArea(.T.,"TOPCONN",TCGenQry(,,cSQL),cTmpAlias,.F.,.T.)
+        catch oErr1
+            FreeObj(@oErr1)
+            cSQL := cSQLNoDel
+            DbUseArea(.T.,"TOPCONN",TCGenQry(,,cSQL),cTmpAlias,.F.,.T.)
+        endtry
+        aStruct := (cTmpAlias)->(DbStruct())
+        nPosFwxDel := (cTmpAlias)->(FieldPos("FWX_DEL_FLAG"))
+        for nI := 1 to Len(aStruct)
+            if (Upper(AllTrim(aStruct[nI][1])) == "FWX_DEL_FLAG")
+                loop
+            endif
+            jCol := JSONObject():New()
+            jCol["name"] := aStruct[nI][1]
+            jCol["type"] := aStruct[nI][2]
+            jCol["size"] := aStruct[nI][3]
+            jCol["dec"]  := aStruct[nI][4]
+            aAdd(aCols,jCol)
+        next nI
+
+        if (!("MSSQL" $ cDB .or. "POSTGRES" $ cDB .or. "SQLITE" $ cDB) .and. nOffset > 0)
+            while ((cTmpAlias)->(!Eof()) .and. nSkip < nOffset)
+                (cTmpAlias)->(DbSkip())
+                nSkip++
+            enddo
+        endif
+
+        while ((cTmpAlias)->(!Eof()) .and. Len(aRows) < nPageSize)
+            jRow := JSONObject():New()
+            for nI := 1 to Len(aStruct)
+                if (Upper(AllTrim(aStruct[nI][1])) == "FWX_DEL_FLAG")
+                    loop
+                endif
+                jRow[aStruct[nI][1]] := (cTmpAlias)->(FieldGet(nI))
+            next nI
+            if (nPosFwxDel > 0)
+                cDelFlag := AllTrim(cValToChar((cTmpAlias)->(FieldGet(nPosFwxDel))))
+                jRow["D_E_L_E_T_"] := if(cDelFlag == "*", "*", " ")
+            elseif (!jRow:HasProperty("D_E_L_E_T_"))
+                jRow["D_E_L_E_T_"] := if((cTmpAlias)->(Deleted()), "*", " ")
+            else
+                jRow["D_E_L_E_T_"] := if(AllTrim(cValToChar(jRow["D_E_L_E_T_"])) == "*", "*", " ")
+            endif
+            aAdd(aRows,jRow)
+            (cTmpAlias)->(DbSkip())
+        enddo
+        (cTmpAlias)->(DbCloseArea())
+        FWFreeArray(@aStruct)
+    catch oErr
+        if (Select(cTmpAlias) > 0)
+            (cTmpAlias)->(DbCloseArea())
+        endif
+        jRes["ok"]      := .F.
+        jRes["error"]   := oErr:Description
+        jRes["sql"]     := cSQL
+        jRes["details"] := ::__BuildErrorDetails("QUERY_PAGE", oErr:Description, cSQL, cRealTbl, "Conector: " + ::cConnector + if(!Empty(oErr:ErrorStack), Chr(10) + "Stack:" + Chr(10) + oErr:ErrorStack, ""))
+        FreeObj(@oErr)
+        return(jRes)
+    finally
+        Set(_SET_DELETED, lOldDel)
+    endtry
+
+    jRes["ok"]       := .T.
+    jRes["table"]    := cRealTbl
+    jRes["page"]     := nPage
+    jRes["pageSize"] := nPageSize
+    jRes["total"]    := if(nTotal > 0, nTotal, Len(aRows))
+    jRes["hasNext"]  := ((nOffset + Len(aRows)) < jRes["total"])
+    jRes["truncated"]:= (lExportAll .and. (jRes["total"] > Len(aRows)))
+    jRes["columns"]  := aCols
+    jRes["rows"]     := aRows
+    jRes["sql"]      := cSQL
+return(jRes)
+
+method ExecSQL(cSQL,nLimit,nPage,nPageSize) class WebExDBEngine
+    local aCols     := Array(0) as array
+    local aRows     := Array(0) as array
+    local aStruct   := Array(0) as array
+    local cClean    := "" as character
+    local cTmpAlias := "" as character
+    local jCol      as json
+    local jRow      as json
+    local jRes      := JSONObject():New() as json
+    local lHasNext  := .F. as logical
+    local lReadOnly := .T. as logical
+    local nI        := 0 as numeric
+    local nRet      := 0 as numeric
+    local nSkip     := 0 as numeric
+    local nTake     := 0 as numeric
+
+    paramtype 1 var cSQL      as character
+    paramtype 2 var nLimit    as numeric optional default ::nMaxRows
+    paramtype 3 var nPage     as numeric optional default 1
+    paramtype 4 var nPageSize as numeric optional default 50
+
+    if (nPage < 1)
+        nPage := 1
+    endif
+    if (nPageSize < 1)
+        nPageSize := 50
+    endif
+    if (nPageSize > 500 .and. nLimit <= 500)
+        nPageSize := 500
+    elseif (nPageSize > 50000)
+        nPageSize := 50000
+    endif
+    nTake := Min(nPageSize, if(nLimit > 0, nLimit, nPageSize))
+    nSkip := (nPage - 1) * nTake
+
+    cClean    := AllTrim(cSQL)
+    lReadOnly := ::IsReadOnlySQL(cClean)
+
+    if (Empty(cClean))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Instrucao SQL vazia."
+        return(jRes)
+    endif
+
+    if (!lReadOnly .and. !::lAllowWrite)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Modo Somente Leitura ativo. Destrave o Modo Manutencao para executar DDL/DML."
+        return(jRes)
+    endif
+
+    if (::cConnector $ "HBBRIDGE|HBBRIDGE_TCP|HBBRIDGE_HTTP")
+        jRes := ::__ExecBridgeQuery(cClean,!lReadOnly,if(lReadOnly,nPage,0),if(lReadOnly,nTake,nLimit),"")
+        if (!lReadOnly)
+            ::__LogAudit("EXEC_SQL_" + ::cConnector,"SQL",cClean,jRes["ok"])
+        endif
+        return(jRes)
+    endif
+
+    if (::__IsSqliteConnector())
+        jRes := ::__ExecSqliteSQL(cClean, lReadOnly, nPage, nTake)
+        if (!lReadOnly)
+            ::__LogAudit("EXEC_SQL_" + ::__SqliteDriver(), if(Empty(::cSqliteFile), "SYSTEM", ::cSqliteFile), cClean, jRes["ok"])
+        endif
+        return(jRes)
+    endif
+
+    if (!lReadOnly)
+        if (FindFunction("TCSQLExec"))
+            nRet := TCSQLExec(cClean)
+            jRes["ok"] := (nRet == 0)
+            if (!jRes["ok"] .and. FindFunction("TCSqlError"))
+                jRes["error"] := AllTrim(TCSqlError())
+            endif
+            ::__LogAudit("EXEC_SQL","TOPCONN",cClean,jRes["ok"])
+            return(jRes)
+        endif
+        jRes["ok"]    := .F.
+        jRes["error"] := "TCSQLExec indisponivel neste ambiente."
+        return(jRes)
+    endif
+
+    cTmpAlias := GetNextAlias()
+    try
+        DbUseArea(.T.,"TOPCONN",TCGenQry(,,cClean),cTmpAlias,.F.,.T.)
+        aStruct := (cTmpAlias)->(DbStruct())
+        for nI := 1 to Len(aStruct)
+            jCol := JSONObject():New()
+            jCol["name"] := aStruct[nI][1]
+            jCol["type"] := aStruct[nI][2]
+            jCol["size"] := aStruct[nI][3]
+            jCol["dec"]  := aStruct[nI][4]
+            aAdd(aCols,jCol)
+        next nI
+        nI := 0
+        while ((cTmpAlias)->(!Eof()) .and. nI < nSkip)
+            (cTmpAlias)->(DbSkip())
+            nI++
+        enddo
+        while ((cTmpAlias)->(!Eof()) .and. Len(aRows) < nTake)
+            jRow := JSONObject():New()
+            for nI := 1 to Len(aStruct)
+                jRow[aStruct[nI][1]] := (cTmpAlias)->(FieldGet(nI))
+            next nI
+            aAdd(aRows,jRow)
+            (cTmpAlias)->(DbSkip())
+        enddo
+        lHasNext := (cTmpAlias)->(!Eof())
+        (cTmpAlias)->(DbCloseArea())
+        FWFreeArray(@aStruct)
+        jRes["ok"]       := .T.
+        jRes["columns"]  := aCols
+        jRes["rows"]     := aRows
+        jRes["page"]     := nPage
+        jRes["pageSize"] := nTake
+        jRes["hasNext"]  := lHasNext
+        jRes["total"]    := nSkip + Len(aRows) + if(lHasNext, 1, 0)
+    catch oErr
+        if (Select(cTmpAlias) > 0)
+            (cTmpAlias)->(DbCloseArea())
+        endif
+        jRes["ok"]    := .F.
+        jRes["error"] := oErr:Description
+        FreeObj(@oErr)
+    endtry
+return(jRes)
+
+method SaveRow(jParams) class WebExDBEngine
+    local aNames    := Array(0) as array
+    local cAlias    := "" as character
+    local cFldType  := "" as character
+    local cTable    := "" as character
+    local cRealTbl  := "" as character
+    local cSet      := "" as character
+    local cCols     := "" as character
+    local cVals     := "" as character
+    local cSQL      := "" as character
+    local cCol      := "" as character
+    local jData     as json
+    local jNextRec  as json
+    local jRes      := JSONObject():New() as json
+    local lOldDel   := .F. as logical
+    local lOpened   := .F. as logical
+    local nFieldPos := 0 as numeric
+    local nNewRec   := 0 as numeric
+    local nRecno    := 0 as numeric
+    local nI        := 0 as numeric
+    local oErr      as object
+    local uVal      as variant
+
+    paramtype 1 var jParams as json
+
+    if (!::lAllowWrite)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Modo Somente Leitura ativo. Habilite o Modo Manutencao."
+        return(jRes)
+    endif
+
+    cTable   := if(jParams:HasProperty("table"), AllTrim(cValToChar(jParams["table"])), "")
+    if (!::__IsSqliteConnector())
+        cTable := Upper(cTable)
+    endif
+    if (::__IsSqliteConnector() .and. (Chr(92) $ cTable .or. "/" $ cTable .or. "." $ cTable .or. (!Empty(::cSqliteFile) .and. Upper(cTable) == Upper(AllTrim(::cSqliteFile)))))
+        cRealTbl := cTable
+    else
+        cRealTbl := ::SanitizeIdent(if(::__IsSqliteConnector(), cTable, ::__ResolveRealTable(cTable)))
+    endif
+    nRecno   := if(jParams:HasProperty("recno") .and. ValType(jParams["recno"]) == "N", Int(jParams["recno"]), 0)
+    if (jParams:HasProperty("data") .and. ValType(jParams["data"]) == "J")
+        jData := jParams["data"]
+    elseif (jParams:HasProperty("values") .and. ValType(jParams["values"]) == "J")
+        jData := jParams["values"]
+    endif
+
+    if (Empty(cRealTbl) .or. ValType(jData) != "J")
+        jRes["ok"]    := .F.
+        jRes["error"] := "Parametros table/data obrigatorios."
+        return(jRes)
+    endif
+
+    aNames := jData:GetNames()
+
+    if (::__IsSqliteConnector())
+        lOldDel := Set(_SET_DELETED, .F.)
+        try
+            cAlias := GetNextAlias()
+            if (Empty(::cSqliteFile))
+                cSQL := cRealTbl
+            elseif (Upper(cRealTbl) == Upper(AllTrim(::cSqliteFile)) .or. Chr(92) $ cRealTbl .or. "/" $ cRealTbl .or. "." $ cRealTbl)
+                cSQL := cRealTbl
+            else
+                cSQL := ::cSqliteFile + ":" + cRealTbl
+            endif
+            try
+                dbUseArea(.T., ::__SqliteDriver(), cSQL, cAlias, .T., .F.)
+            catch oErr
+                if (Select(cAlias) == 0 .and. (Left(cSQL, 1) == Chr(92) .or. Left(cSQL, 1) == "/"))
+                    FreeObj(@oErr)
+                    dbUseArea(.T., ::__SqliteDriver(), SubStr(cSQL, 2), cAlias, .T., .F.)
+                else
+                    Throw(oErr)
+                endif
+            endtry
+            lOpened := .T.
+            if (nRecno > 0)
+                (cAlias)->(DbGoTo(nRecno))
+            endif
+            if (nRecno > 0 .and. (cAlias)->(Eof()))
+                jRes["ok"]    := .F.
+                jRes["error"] := "Registro nao encontrado (RecNo " + AllTrim(Str(nRecno)) + ")."
+            elseif (RecLock(cAlias, nRecno <= 0))
+                for nI := 1 to Len(aNames)
+                    cCol := ::SanitizeIdent(aNames[nI])
+                    if (Empty(cCol) .or. Upper(cCol) == "R_E_C_N_O_" .or. Upper(cCol) == "D_E_L_E_T_")
+                        loop
+                    endif
+                    nFieldPos := (cAlias)->(FieldPos(cCol))
+                    if (nFieldPos > 0)
+                        uVal := jData[aNames[nI]]
+                        cFldType := ValType((cAlias)->(FieldGet(nFieldPos)))
+                        if (cFldType == "N")
+                            (cAlias)->(FieldPut(nFieldPos, if(ValType(uVal) == "N", uVal, Val(StrTran(cValToChar(uVal),",",".")))))
+                        elseif (cFldType == "D")
+                            (cAlias)->(FieldPut(nFieldPos, if(Len(AllTrim(cValToChar(uVal))) == 8, SToD(AllTrim(cValToChar(uVal))), CToD(cValToChar(uVal)))))
+                        elseif (cFldType == "L")
+                            (cAlias)->(FieldPut(nFieldPos, Upper(AllTrim(cValToChar(uVal))) $ "T|.T.|1|TRUE|S"))
+                        else
+                            (cAlias)->(FieldPut(nFieldPos, cValToChar(uVal)))
+                        endif
+                    endif
+                next nI
+                (cAlias)->(MsUnlock())
+                nNewRec := (cAlias)->(RecNo())
+                jRes["ok"]    := .T.
+                jRes["recno"] := nNewRec
+                jRes["mode"]  := "ISAM_" + ::__SqliteDriver()
+            else
+                jRes["ok"]    := .F.
+                jRes["error"] := "Nao foi possivel obter RecLock no registro."
+            endif
+            if (lOpened .and. Select(cAlias) > 0)
+                (cAlias)->(dbCloseArea())
+            endif
+        catch oErr
+            if (lOpened .and. !Empty(cAlias) .and. Select(cAlias) > 0)
+                (cAlias)->(dbCloseArea())
+            endif
+            jRes["ok"]    := .F.
+            jRes["error"] := oErr:Description
+            FreeObj(@oErr)
+        finally
+            Set(_SET_DELETED, lOldDel)
+        endtry
+        ::__LogAudit(if(nRecno > 0,"SAVE_ROW","INSERT_ROW"),cRealTbl,"RECNO=" + AllTrim(Str(if(nRecno > 0,nRecno,nNewRec))),jRes["ok"])
+        return(jRes)
+    endif
+
+    if (nRecno <= 0 .and. ::cConnector == "TOPCONN")
+        try
+            cAlias := GetNextAlias()
+            dbUseArea(.T., "TOPCONN", cRealTbl, cAlias, .T., .F.)
+            lOpened := .T.
+            if (RecLock(cAlias, .T.))
+                for nI := 1 to Len(aNames)
+                    cCol := ::SanitizeIdent(aNames[nI])
+                    if (Empty(cCol) .or. Upper(cCol) == "R_E_C_N_O_" .or. Upper(cCol) == "D_E_L_E_T_")
+                        loop
+                    endif
+                    nFieldPos := (cAlias)->(FieldPos(cCol))
+                    if (nFieldPos > 0)
+                        uVal := jData[aNames[nI]]
+                        cFldType := ValType((cAlias)->(FieldGet(nFieldPos)))
+                        if (cFldType == "N")
+                            (cAlias)->(FieldPut(nFieldPos, if(ValType(uVal) == "N", uVal, Val(StrTran(cValToChar(uVal),",",".")))))
+                        elseif (cFldType == "D")
+                            (cAlias)->(FieldPut(nFieldPos, if(Len(AllTrim(cValToChar(uVal))) == 8, SToD(AllTrim(cValToChar(uVal))), CToD(cValToChar(uVal)))))
+                        elseif (cFldType == "L")
+                            (cAlias)->(FieldPut(nFieldPos, Upper(AllTrim(cValToChar(uVal))) $ "T|.T.|1|TRUE|S"))
+                        else
+                            (cAlias)->(FieldPut(nFieldPos, cValToChar(uVal)))
+                        endif
+                    endif
+                next nI
+                (cAlias)->(MsUnlock())
+                nNewRec := (cAlias)->(RecNo())
+                jRes["ok"]    := .T.
+                jRes["recno"] := nNewRec
+                jRes["mode"]  := "TOPCONN_ALIAS"
+            else
+                jRes["ok"]    := .F.
+                jRes["error"] := "Nao foi possivel obter RecLock para inclusao."
+            endif
+            if (lOpened .and. Select(cAlias) > 0)
+                (cAlias)->(dbCloseArea())
+            endif
+        catch oErr
+            if (lOpened .and. !Empty(cAlias) .and. Select(cAlias) > 0)
+                (cAlias)->(dbCloseArea())
+            endif
+            jRes["ok"]    := .F.
+            jRes["error"] := oErr:Description
+            FreeObj(@oErr)
+        endtry
+        ::__LogAudit("INSERT_ROW",cRealTbl,"RECNO=" + AllTrim(Str(nNewRec)),jRes["ok"])
+        return(jRes)
+    endif
+
+    for nI := 1 to Len(aNames)
+        cCol := ::SanitizeIdent(aNames[nI])
+        if (Empty(cCol) .or. Upper(cCol) == "R_E_C_N_O_" .or. Upper(cCol) == "D_E_L_E_T_")
+            loop
+        endif
+        uVal := jData[aNames[nI]]
+        cSet  += if(Empty(cSet), "", ", ") + cCol + " = " + if(ValType(uVal) == "N", AllTrim(Str(uVal)), "'" + StrTran(cValToChar(uVal),"'","''") + "'")
+        cCols += if(Empty(cCols), "", ", ") + cCol
+        cVals += if(Empty(cVals), "", ", ") + if(ValType(uVal) == "N", AllTrim(Str(uVal)), "'" + StrTran(cValToChar(uVal),"'","''") + "'")
+    next nI
+
+    if (Empty(cSet))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Nenhum campo editavel informado."
+        return(jRes)
+    endif
+
+    if (nRecno > 0)
+        cSQL := "UPDATE " + cRealTbl + " SET " + cSet + " WHERE R_E_C_N_O_ = " + AllTrim(Str(nRecno))
+    else
+        jNextRec := ::ExecSQL("SELECT COALESCE(MAX(R_E_C_N_O_), 0) + 1 AS NEXT_REC FROM " + cRealTbl, 1)
+        if (jNextRec["ok"] .and. Len(jNextRec["rows"]) > 0 .and. jNextRec["rows"][1]:HasProperty("NEXT_REC"))
+            nNewRec := Val(cValToChar(jNextRec["rows"][1]["NEXT_REC"]))
+            cCols += ", R_E_C_N_O_, D_E_L_E_T_"
+            cVals += ", " + AllTrim(Str(nNewRec)) + ", ' '"
+        endif
+        cSQL := "INSERT INTO " + cRealTbl + " (" + cCols + ") VALUES (" + cVals + ")"
+    endif
+
+    jRes := ::ExecSQL(cSQL,1)
+    ::__LogAudit(if(nRecno > 0,"SAVE_ROW","INSERT_ROW"),cRealTbl,"RECNO=" + AllTrim(Str(if(nRecno > 0,nRecno,nNewRec))),jRes["ok"])
+return(jRes)
+
+method DeleteOrRecallRow(jParams) class WebExDBEngine
+    local cAlias   := "" as character
+    local cTable   := "" as character
+    local cRealTbl := "" as character
+    local cAction  := "DELETE" as character
+    local cSQL     := "" as character
+    local jRes     := JSONObject():New() as json
+    local lOldDel  := .F. as logical
+    local lOpened  := .F. as logical
+    local nRecno   := 0 as numeric
+    local oErr     as object
+
+    paramtype 1 var jParams as json
+
+    if (!::lAllowWrite)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Modo Somente Leitura ativo. Habilite o Modo Manutencao."
+        return(jRes)
+    endif
+
+    cTable   := if(jParams:HasProperty("table"), AllTrim(cValToChar(jParams["table"])), "")
+    if (!::__IsSqliteConnector())
+        cTable := Upper(cTable)
+    endif
+    if (::__IsSqliteConnector() .and. (Chr(92) $ cTable .or. "/" $ cTable .or. "." $ cTable .or. (!Empty(::cSqliteFile) .and. Upper(cTable) == Upper(AllTrim(::cSqliteFile)))))
+        cRealTbl := cTable
+    else
+        cRealTbl := ::SanitizeIdent(if(::__IsSqliteConnector(), cTable, ::__ResolveRealTable(cTable)))
+    endif
+    nRecno   := if(jParams:HasProperty("recno") .and. ValType(jParams["recno"]) == "N", Int(jParams["recno"]), 0)
+    cAction  := if(jParams:HasProperty("op"), Upper(AllTrim(cValToChar(jParams["op"]))), if(jParams:HasProperty("action"), Upper(AllTrim(cValToChar(jParams["action"]))), "DELETE"))
+
+    if (Empty(cRealTbl) .or. nRecno <= 0)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Tabela e R_E_C_N_O_ obrigatorios."
+        return(jRes)
+    endif
+
+    if (::__IsSqliteConnector())
+        try
+            cAlias := GetNextAlias()
+            if (Empty(::cSqliteFile))
+                cSQL := cRealTbl
+            elseif (Upper(cRealTbl) == Upper(AllTrim(::cSqliteFile)) .or. Chr(92) $ cRealTbl .or. "/" $ cRealTbl .or. "." $ cRealTbl)
+                cSQL := cRealTbl
+            else
+                cSQL := ::cSqliteFile + ":" + cRealTbl
+            endif
+            try
+                dbUseArea(.T., ::__SqliteDriver(), cSQL, cAlias, .T., .F.)
+            catch oErr
+                if (Select(cAlias) == 0 .and. (Left(cSQL, 1) == Chr(92) .or. Left(cSQL, 1) == "/"))
+                    FreeObj(@oErr)
+                    dbUseArea(.T., ::__SqliteDriver(), SubStr(cSQL, 2), cAlias, .T., .F.)
+                else
+                    Throw(oErr)
+                endif
+            endtry
+            lOpened := .T.
+            (cAlias)->(DbGoTo(nRecno))
+            if ((cAlias)->(Eof()))
+                jRes["ok"]    := .F.
+                jRes["error"] := "Registro nao encontrado (RecNo " + AllTrim(Str(nRecno)) + ")."
+            elseif (RecLock(cAlias, .F.))
+                if (cAction == "RECALL")
+                    (cAlias)->(DbRecall())
+                else
+                    (cAlias)->(DbDelete())
+                endif
+                (cAlias)->(MsUnlock())
+                jRes["ok"]   := .T.
+                jRes["mode"] := "ISAM_" + ::__SqliteDriver()
+            else
+                jRes["ok"]    := .F.
+                jRes["error"] := "Nao foi possivel obter RecLock para " + cAction + "."
+            endif
+            if (lOpened .and. Select(cAlias) > 0)
+                (cAlias)->(dbCloseArea())
+            endif
+        catch oErr
+            if (lOpened .and. !Empty(cAlias) .and. Select(cAlias) > 0)
+                (cAlias)->(dbCloseArea())
+            endif
+            jRes["ok"]    := .F.
+            jRes["error"] := oErr:Description
+            FreeObj(@oErr)
+        finally
+            Set(_SET_DELETED, lOldDel)
+        endtry
+        ::__LogAudit(cAction,cRealTbl,"RECNO=" + AllTrim(Str(nRecno)),jRes["ok"])
+        return(jRes)
+    endif
+
+    if (cAction == "RECALL")
+        cSQL := "UPDATE " + cRealTbl + " SET D_E_L_E_T_ = ' ', R_E_C_D_E_L_ = 0 WHERE R_E_C_N_O_ = " + AllTrim(Str(nRecno))
+    else
+        cSQL := "UPDATE " + cRealTbl + " SET D_E_L_E_T_ = '*', R_E_C_D_E_L_ = R_E_C_N_O_ WHERE R_E_C_N_O_ = " + AllTrim(Str(nRecno))
+    endif
+    jRes := ::ExecSQL(cSQL,1)
+    if (!jRes["ok"])
+        cSQL := "UPDATE " + cRealTbl + " SET D_E_L_E_T_ = '" + if(cAction == "RECALL"," ","*") + "' WHERE R_E_C_N_O_ = " + AllTrim(Str(nRecno))
+        jRes := ::ExecSQL(cSQL,1)
+    endif
+    ::__LogAudit(cAction,cRealTbl,"RECNO=" + AllTrim(Str(nRecno)),jRes["ok"])
+return(jRes)
+
+
+method PackTable(jParams) class WebExDBEngine
+    local cAlias   := "" as character
+    local cTable   := "" as character
+    local cRealTbl := "" as character
+    local cSQL     := "" as character
+    local jRes     := JSONObject():New() as json
+    local lOpened  := .F. as logical
+    local oErr     as object
+
+    paramtype 1 var jParams as json
+
+    if (!::lAllowWrite)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Modo Somente Leitura ativo. Habilite o Modo Manutencao."
+        return(jRes)
+    endif
+
+    cTable := if(jParams:HasProperty("table"), AllTrim(cValToChar(jParams["table"])), "")
+    if (!::__IsSqliteConnector())
+        cTable := Upper(cTable)
+    endif
+    if (::__IsSqliteConnector() .and. (Chr(92) $ cTable .or. "/" $ cTable .or. "." $ cTable .or. (!Empty(::cSqliteFile) .and. Upper(cTable) == Upper(AllTrim(::cSqliteFile)))))
+        cRealTbl := cTable
+    else
+        cRealTbl := ::SanitizeIdent(if(::__IsSqliteConnector(), cTable, ::__ResolveRealTable(cTable)))
+    endif
+
+    if (Empty(cRealTbl))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Tabela obrigatoria para Pack."
+        return(jRes)
+    endif
+
+    if (::__IsSqliteConnector())
+        try
+            cAlias := GetNextAlias()
+            if (Empty(::cSqliteFile))
+                cSQL := cRealTbl
+            elseif (Upper(cRealTbl) == Upper(AllTrim(::cSqliteFile)) .or. Chr(92) $ cRealTbl .or. "/" $ cRealTbl .or. "." $ cRealTbl)
+                cSQL := cRealTbl
+            else
+                cSQL := ::cSqliteFile + ":" + cRealTbl
+            endif
+            try
+                dbUseArea(.T., ::__SqliteDriver(), cSQL, cAlias, .F., .F.)
+            catch oErr
+                if (Select(cAlias) == 0 .and. (Left(cSQL, 1) == Chr(92) .or. Left(cSQL, 1) == "/"))
+                    FreeObj(@oErr)
+                    dbUseArea(.T., ::__SqliteDriver(), SubStr(cSQL, 2), cAlias, .F., .F.)
+                else
+                    Throw(oErr)
+                endif
+            endtry
+            lOpened := .T.
+            (cAlias)->(__DbPack())
+            jRes["ok"]      := .T.
+            jRes["message"] := "Pack concluido em " + cRealTbl + "."
+            if (lOpened .and. Select(cAlias) > 0)
+                (cAlias)->(dbCloseArea())
+            endif
+        catch oErr
+            if (lOpened .and. !Empty(cAlias) .and. Select(cAlias) > 0)
+                (cAlias)->(dbCloseArea())
+            endif
+            jRes["ok"]    := .F.
+            jRes["error"] := oErr:Description
+            FreeObj(@oErr)
+        endtry
+        ::__LogAudit("PACK_TABLE",cRealTbl,"SQLITE",jRes["ok"])
+        return(jRes)
+    endif
+
+    cSQL := "DELETE FROM " + cRealTbl + " WHERE D_E_L_E_T_ = '*'"
+    jRes := ::ExecSQL(cSQL,1)
+    ::__LogAudit("PACK_TABLE",cRealTbl,cSQL,jRes["ok"])
+return(jRes)
+
+method ZapTable(jParams) class WebExDBEngine
+    local cAlias   := "" as character
+    local cTable   := "" as character
+    local cRealTbl := "" as character
+    local cSQL     := "" as character
+    local jRes     := JSONObject():New() as json
+    local lOpened  := .F. as logical
+    local oErr     as object
+
+    paramtype 1 var jParams as json
+
+    if (!::lAllowWrite)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Modo Somente Leitura ativo. Habilite o Modo Manutencao."
+        return(jRes)
+    endif
+
+    cTable := if(jParams:HasProperty("table"), AllTrim(cValToChar(jParams["table"])), "")
+    if (!::__IsSqliteConnector())
+        cTable := Upper(cTable)
+    endif
+    if (::__IsSqliteConnector() .and. (Chr(92) $ cTable .or. "/" $ cTable .or. "." $ cTable .or. (!Empty(::cSqliteFile) .and. Upper(cTable) == Upper(AllTrim(::cSqliteFile)))))
+        cRealTbl := cTable
+    else
+        cRealTbl := ::SanitizeIdent(if(::__IsSqliteConnector(), cTable, ::__ResolveRealTable(cTable)))
+    endif
+
+    if (Empty(cRealTbl))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Tabela obrigatoria para Zap."
+        return(jRes)
+    endif
+
+    if (::__IsSqliteConnector())
+        try
+            cAlias := GetNextAlias()
+            if (Empty(::cSqliteFile))
+                cSQL := cRealTbl
+            elseif (Upper(cRealTbl) == Upper(AllTrim(::cSqliteFile)) .or. Chr(92) $ cRealTbl .or. "/" $ cRealTbl .or. "." $ cRealTbl)
+                cSQL := cRealTbl
+            else
+                cSQL := ::cSqliteFile + ":" + cRealTbl
+            endif
+            try
+                dbUseArea(.T., ::__SqliteDriver(), cSQL, cAlias, .F., .F.)
+            catch oErr
+                if (Select(cAlias) == 0 .and. (Left(cSQL, 1) == Chr(92) .or. Left(cSQL, 1) == "/"))
+                    FreeObj(@oErr)
+                    dbUseArea(.T., ::__SqliteDriver(), SubStr(cSQL, 2), cAlias, .F., .F.)
+                else
+                    Throw(oErr)
+                endif
+            endtry
+            lOpened := .T.
+            (cAlias)->(__DbZap())
+            jRes["ok"]      := .T.
+            jRes["message"] := "Zap concluido em " + cRealTbl + "."
+            if (lOpened .and. Select(cAlias) > 0)
+                (cAlias)->(dbCloseArea())
+            endif
+        catch oErr
+            if (lOpened .and. !Empty(cAlias) .and. Select(cAlias) > 0)
+                (cAlias)->(dbCloseArea())
+            endif
+            jRes["ok"]    := .F.
+            jRes["error"] := oErr:Description
+            FreeObj(@oErr)
+        endtry
+        ::__LogAudit("ZAP_TABLE",cRealTbl,"SQLITE",jRes["ok"])
+        return(jRes)
+    endif
+
+    cSQL := "DELETE FROM " + cRealTbl
+    jRes := ::ExecSQL(cSQL,1)
+    ::__LogAudit("ZAP_TABLE",cRealTbl,cSQL,jRes["ok"])
+return(jRes)
+
+method BatchReplace(jParams) class WebExDBEngine
+    local aAssign    := Array(0) as array
+    local aCnt       := Array(0) as array
+    local aRawAssign := Array(0) as array
+    local aRddJobs   := Array(0) as array
+    local aSeenFlds  := Array(0) as array
+    local aSetParts  := Array(0) as array
+    local aStruct    := Array(0) as array
+    local bExpr      as codeblock
+    local bFilter    as codeblock
+    local cAlias     := "" as character
+    local cDrv       := "" as character
+    local cField     := "" as character
+    local cFldList   := "" as character
+    local cFldType   := "C" as character
+    local cRealTbl   := "" as character
+    local cSQL       := "" as character
+    local cTable     := "" as character
+    local cTarget    := "" as character
+    local cUpdSQL    := "" as character
+    local cValue     := "" as character
+    local cWhere     := "" as character
+    local cWhereErr  := "" as character
+    local jItem      as json
+    local jRes       := JSONObject():New() as json
+    local lAllRows   := .F. as logical
+    local lIsExpr    := .F. as logical
+    local lIsFileTbl := .F. as logical
+    local lOpened    := .F. as logical
+    local lPreview   := .T. as logical
+    local nAff       := 0 as numeric
+    local nFldPos    := 0 as numeric
+    local nIdx       := 0 as numeric
+    local nJob       := 0 as numeric
+    local oErr       as object
+    local xVal       as variant
+
+    paramtype 1 var jParams as json
+
+    cTable := if(jParams:HasProperty("table"), AllTrim(cValToChar(jParams["table"])), "")
+    if (!::__IsSqliteConnector())
+        cTable := Upper(cTable)
+    endif
+    lIsFileTbl := (::__IsSqliteConnector() .and. (Chr(92) $ cTable .or. "/" $ cTable .or. "." $ cTable .or. (!Empty(::cSqliteFile) .and. Upper(cTable) == Upper(AllTrim(::cSqliteFile)))))
+    if (lIsFileTbl)
+        cRealTbl := cTable
+    else
+        cRealTbl := ::SanitizeIdent(if(::__IsSqliteConnector(), cTable, ::__ResolveRealTable(cTable)))
+    endif
+    cWhere   := if(jParams:HasProperty("where"), AllTrim(cValToChar(jParams["where"])), "")
+    lPreview := if(jParams:HasProperty("preview") .and. ValType(jParams["preview"]) == "L", jParams["preview"], .T.)
+
+    if (jParams:HasProperty("assignments") .and. ValType(jParams["assignments"]) == "A")
+        aRawAssign := jParams["assignments"]
+        for nIdx := 1 to Len(aRawAssign)
+            if (ValType(aRawAssign[nIdx]) == "J")
+                jItem   := aRawAssign[nIdx]
+                cField  := if(jItem:HasProperty("field"), ::SanitizeIdent(cValToChar(jItem["field"])), "")
+                cValue  := if(jItem:HasProperty("value"), cValToChar(jItem["value"]), "")
+                lIsExpr := (jItem:HasProperty("isExpr") .and. ValType(jItem["isExpr"]) == "L" .and. jItem["isExpr"])
+                if (!Empty(cField))
+                    aAdd(aAssign, {cField, cValue, lIsExpr})
+                endif
+            endif
+        next nIdx
+    endif
+
+    if (Empty(aAssign))
+        cField  := if(jParams:HasProperty("field"), ::SanitizeIdent(cValToChar(jParams["field"])), "")
+        cValue  := if(jParams:HasProperty("value"), cValToChar(jParams["value"]), "")
+        lIsExpr := (jParams:HasProperty("isExpr") .and. ValType(jParams["isExpr"]) == "L" .and. jParams["isExpr"])
+        if (!Empty(cField))
+            aAdd(aAssign, {cField, cValue, lIsExpr})
+        endif
+    endif
+
+    if (Empty(cRealTbl) .or. Empty(aAssign))
+        FWFreeArray(@aAssign)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Tabela e ao menos um campo sao obrigatorios para Replace."
+        return(jRes)
+    endif
+
+    if (Empty(cWhere))
+        FWFreeArray(@aAssign)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Clausula WHERE obrigatoria para Replace (use 1=1 para toda a tabela)."
+        return(jRes)
+    endif
+
+    for nIdx := 1 to Len(aAssign)
+        cField  := Upper(aAssign[nIdx][1])
+        cValue  := aAssign[nIdx][2]
+        lIsExpr := aAssign[nIdx][3]
+        if (cField == "R_E_C_N_O_" .or. cField == "R_E_C_D_E_L_" .or. cField == "D_E_L_E_T_")
+            FWFreeArray(@aAssign)
+            FWFreeArray(@aSeenFlds)
+            jRes["ok"]    := .F.
+            jRes["error"] := "Campo de sistema nao permitido no Replace: " + cField
+            return(jRes)
+        endif
+        if (aScan(aSeenFlds, {|cItem| cItem == cField}) > 0)
+            FWFreeArray(@aAssign)
+            FWFreeArray(@aSeenFlds)
+            jRes["ok"]    := .F.
+            jRes["error"] := "Campo duplicado na lista de Replace: " + cField
+            return(jRes)
+        endif
+        if (lIsExpr .and. (Empty(AllTrim(cValue)) .or. ";" $ cValue .or. "--" $ cValue .or. "/*" $ cValue))
+            FWFreeArray(@aAssign)
+            FWFreeArray(@aSeenFlds)
+            jRes["ok"]    := .F.
+            jRes["error"] := "Expressao invalida ou nao permitida para o campo: " + cField
+            return(jRes)
+        endif
+        aAdd(aSeenFlds, cField)
+        cFldList += if(Empty(cFldList), "", ", ") + aAssign[nIdx][1]
+    next nIdx
+    FWFreeArray(@aSeenFlds)
+
+    if (!lPreview .and. !::lAllowWrite)
+        FWFreeArray(@aAssign)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Modo Somente Leitura ativo. Destrave o Modo Manutencao."
+        return(jRes)
+    endif
+
+    if (lIsFileTbl)
+        if (!Empty(::cSqliteFile) .and. !::__BindSqliteFile())
+            FWFreeArray(@aAssign)
+            jRes["ok"]    := .F.
+            jRes["error"] := "Arquivo SQLite nao encontrado: " + ::cSqliteFile
+            return(jRes)
+        endif
+        cDrv     := ::__SqliteDriver()
+        cTarget  := cRealTbl
+        cAlias   := GetNextAlias()
+        lAllRows := (Upper(StrTran(cWhere, " ", "")) == "1=1" .or. Upper(StrTran(cWhere, " ", "")) == "(1=1)")
+        try
+            try
+                dbUseArea(.T., cDrv, cTarget, cAlias, .T., lPreview)
+            catch oErr
+                if (Select(cAlias) == 0 .and. (Left(cTarget, 1) == Chr(92) .or. Left(cTarget, 1) == "/"))
+                    FreeObj(@oErr)
+                    dbUseArea(.T., cDrv, SubStr(cTarget, 2), cAlias, .T., lPreview)
+                else
+                    Throw(oErr)
+                endif
+            endtry
+            lOpened := .T.
+            aStruct := (cAlias)->(DbStruct())
+            for nIdx := 1 to Len(aAssign)
+                cField  := aAssign[nIdx][1]
+                cValue  := aAssign[nIdx][2]
+                lIsExpr := aAssign[nIdx][3]
+                nFldPos := (cAlias)->(FieldPos(cField))
+                if (nFldPos <= 0)
+                    jRes["ok"]      := .F.
+                    jRes["error"]   := "Campo nao encontrado no arquivo: " + cField
+                    jRes["details"] := ::__BuildErrorDetails("BATCH_REPLACE", jRes["error"], cWhere, cRealTbl, "Campo: " + cField)
+                    return(jRes)
+                endif
+                cFldType := aStruct[nFldPos][2]
+                bExpr    := nil
+                xVal     := nil
+                if (lIsExpr)
+                    bExpr := &( "{|| (" + cAlias + ")->(" + AllTrim(cValue) + ") }" )
+                else
+                    do case
+                        case (cFldType == "N")
+                            xVal := Val(StrTran(cValue, ",", "."))
+                        case (cFldType == "L")
+                            xVal := (Upper(AllTrim(cValue)) $ "T|TRUE|S|SIM|1|.T.")
+                        case (cFldType == "D")
+                            xVal := if("-" $ cValue, SToD(StrTran(cValue, "-", "")), if("/" $ cValue, CToD(cValue), SToD(cValue)))
+                        otherwise
+                            xVal := cValue
+                    endcase
+                endif
+                aAdd(aRddJobs, {nFldPos, xVal, lIsExpr, bExpr})
+            next nIdx
+            FWFreeArray(@aStruct)
+            if (!lAllRows)
+                bFilter := ::__CompileAliasWhere(cAlias, cWhere, @cWhereErr)
+                if (ValType(bFilter) != "B")
+                    jRes["ok"]      := .F.
+                    jRes["error"]   := "Falha ao avaliar filtro WHERE no arquivo SQLite: " + cWhereErr
+                    jRes["details"] := ::__BuildErrorDetails("BATCH_REPLACE", cWhereErr, cWhere, cRealTbl, "Expressao AdvPL: " + ::__SqlWhereToAdvpl(cWhere))
+                    return(jRes)
+                endif
+            endif
+            DbSelectArea(cAlias)
+            (cAlias)->(DbGoTop())
+            while ((cAlias)->(!Eof()))
+                if (lAllRows .or. Eval(bFilter))
+                    if (lPreview)
+                        nAff++
+                    elseif (RecLock(cAlias, .F.))
+                        for nJob := 1 to Len(aRddJobs)
+                            if (aRddJobs[nJob][3])
+                                (cAlias)->(FieldPut(aRddJobs[nJob][1], Eval(aRddJobs[nJob][4])))
+                            else
+                                (cAlias)->(FieldPut(aRddJobs[nJob][1], aRddJobs[nJob][2]))
+                            endif
+                        next nJob
+                        (cAlias)->(MsUnlock())
+                        nAff++
+                    endif
+                endif
+                (cAlias)->(DbSkip())
+            enddo
+            jRes["ok"]          := .T.
+            jRes["preview"]     := lPreview
+            jRes["affected"]    := nAff
+            jRes["fieldsCount"] := Len(aAssign)
+            jRes["message"]     := AllTrim(Str(nAff)) + " registro(s) " + if(lPreview, "encontrado(s) para Replace", "atualizado(s) via Replace") + " (" + AllTrim(Str(Len(aAssign))) + " campo(s))."
+        catch oErr
+            jRes["ok"]      := .F.
+            jRes["error"]   := oErr:Description
+            jRes["details"] := ::__BuildErrorDetails("BATCH_REPLACE", oErr:Description, cWhere, cRealTbl, "")
+            FreeObj(@oErr)
+        finally
+            FWFreeArray(@aStruct)
+            FWFreeArray(@aRddJobs)
+            if (lOpened .and. !Empty(cAlias) .and. Select(cAlias) > 0)
+                (cAlias)->(DbCloseArea())
+            endif
+        endtry
+        if (!lPreview)
+            ::__LogAudit("BATCH_REPLACE", cRealTbl, "RDD [" + cFldList + "] WHERE " + cWhere, jRes["ok"])
+        endif
+        FWFreeArray(@aAssign)
+        return(jRes)
+    endif
+
+    for nIdx := 1 to Len(aAssign)
+        cField  := aAssign[nIdx][1]
+        cValue  := aAssign[nIdx][2]
+        lIsExpr := aAssign[nIdx][3]
+        if (lIsExpr)
+            aAdd(aSetParts, cField + " = " + AllTrim(cValue))
+        else
+            aAdd(aSetParts, cField + " = '" + StrTran(cValue, "'", "''") + "'")
+        endif
+    next nIdx
+    cUpdSQL := "UPDATE " + cRealTbl + " SET " + ArrTokStr(aSetParts, ", ") + if(Empty(cWhere), "", " WHERE " + cWhere)
+    FWFreeArray(@aSetParts)
+
+    if (lPreview)
+        cSQL := "SELECT COUNT(*) AS CNT FROM " + cRealTbl + if(Empty(cWhere), "", " WHERE " + cWhere)
+        if (::__IsSqliteConnector())
+            jRes := ::__ExecSqliteSQL(cSQL, .T., 1, 1)
+            if (jRes["ok"] .and. ValType(jRes["rows"]) == "A" .and. Len(jRes["rows"]) > 0)
+                nAff := Val(cValToChar(jRes["rows"][1]["CNT"]))
+            endif
+        elseif (FindFunction("TCSQLToArr") .and. TCSQLToArr(cSQL,@aCnt) == 0 .and. Len(aCnt) > 0)
+            nAff := Val(cValToChar(aCnt[1][1]))
+        endif
+        FWFreeArray(@aCnt)
+        jRes["ok"]          := .T.
+        jRes["preview"]     := .T.
+        jRes["affected"]    := nAff
+        jRes["fieldsCount"] := Len(aAssign)
+        jRes["sql"]         := cUpdSQL
+        FWFreeArray(@aAssign)
+        return(jRes)
+    endif
+
+    cSQL := cUpdSQL
+    jRes := ::ExecSQL(cSQL,1)
+    jRes["fieldsCount"] := Len(aAssign)
+    jRes["sql"]         := cUpdSQL
+    ::__LogAudit("BATCH_REPLACE",cRealTbl,cSQL,jRes["ok"])
+    FWFreeArray(@aAssign)
+return(jRes)
+
+method DeleteWhere(jParams) class WebExDBEngine
+    paramtype 1 var jParams as json
+return(::__BatchDeleteOrRecall(jParams, "DELETE"))
+
+method RecallWhere(jParams) class WebExDBEngine
+    paramtype 1 var jParams as json
+return(::__BatchDeleteOrRecall(jParams, "RECALL"))
+
+method __GetTimeCounterMs() class WebExDBEngine
+    // TimeCounter() returns seconds on Linux AppServer vs milliseconds on Windows AppServer
+return(if(IsSrvUnix(), (TimeCounter() * 1000), TimeCounter()))
+
+method __BatchDeleteOrRecall(jParams, cOperation) class WebExDBEngine
+    local aCnt       := Array(0) as array
+    local aFields    := Array(0) as array
+    local aRecs      := Array(0) as array
+    local aStruct    := Array(0) as array
+    local cAlias     := "" as character
+    local cDelFilter := "" as character
+    local cDrv       := "" as character
+    local cFullWhere := "" as character
+    local cOp        := Upper(AllTrim(cOperation)) as character
+    local cRealTbl   := "" as character
+    local cSQL       := "" as character
+    local cTable     := "" as character
+    local cTarget    := "" as character
+    local bFilter    as codeblock
+    local cWhere     := "" as character
+    local cWhereErr  := "" as character
+    local lIsFileTbl := .F. as logical
+    local jMeta      as json
+    local jRes       := JSONObject():New() as json
+    local lAllowAll  := .F. as logical
+    local lDryRun    := .T. as logical
+    local lHardDel   := .F. as logical
+    local lHasDel    := .F. as logical
+    local lHasRecDel := .F. as logical
+    local lHasRecno  := .F. as logical
+    local lOldDel    := .F. as logical
+    local lOpened    := .F. as logical
+    local nAff       := 0 as numeric
+    local nI         := 0 as numeric
+    local nStartMs   := ::__GetTimeCounterMs() as numeric
+    local oErr       as object
+
+    paramtype 1 var jParams as json
+    paramtype 2 var cOperation as character
+
+    if (!(cOp $ "DELETE|RECALL"))
+        cOp := "DELETE"
+    endif
+
+    cTable := if(jParams:HasProperty("table"), AllTrim(cValToChar(jParams["table"])), "")
+    if (!::__IsSqliteConnector())
+        cTable := Upper(cTable)
+    endif
+    if (::__IsSqliteConnector() .and. (Chr(92) $ cTable .or. "/" $ cTable .or. "." $ cTable .or. (!Empty(::cSqliteFile) .and. Upper(cTable) == Upper(AllTrim(::cSqliteFile)))))
+        cRealTbl := cTable
+    else
+        cRealTbl := ::SanitizeIdent(if(::__IsSqliteConnector(), cTable, ::__ResolveRealTable(cTable)))
+    endif
+
+    cWhere    := if(jParams:HasProperty("where"), AllTrim(cValToChar(jParams["where"])), "")
+    lAllowAll := if(jParams:HasProperty("allowEmptyWhere") .and. ValType(jParams["allowEmptyWhere"]) == "L", jParams["allowEmptyWhere"], .F.)
+    lHardDel  := if(jParams:HasProperty("hardDelete") .and. ValType(jParams["hardDelete"]) == "L", jParams["hardDelete"], .F.)
+    if (jParams:HasProperty("dryRun") .and. ValType(jParams["dryRun"]) == "L")
+        lDryRun := jParams["dryRun"]
+    elseif (jParams:HasProperty("preview") .and. ValType(jParams["preview"]) == "L")
+        lDryRun := jParams["preview"]
+    endif
+
+    jRes["operation"] := cOp
+    jRes["table"]     := cRealTbl
+    jRes["dryRun"]    := lDryRun
+    jRes["preview"]   := lDryRun
+    jRes["affected"]  := 0
+
+    if (Empty(cRealTbl))
+        jRes["ok"]      := .F.
+        jRes["success"] := .F.
+        jRes["error"]   := "Tabela obrigatoria para " + cOp + " em lote."
+        return(jRes)
+    endif
+
+    if (Empty(cWhere) .and. !lAllowAll)
+        jRes["ok"]      := .F.
+        jRes["success"] := .F.
+        jRes["error"]   := "Clausula WHERE obrigatoria para operacao em lote (informe allowEmptyWhere=.T. ou 1=1)."
+        return(jRes)
+    endif
+
+    if (!lDryRun .and. !::lAllowWrite)
+        jRes["ok"]      := .F.
+        jRes["success"] := .F.
+        jRes["error"]   := "Modo Somente Leitura ativo. Destrave o Modo Manutencao."
+        return(jRes)
+    endif
+
+    if (!Empty(cWhere) .and. !::ValidParentheses(cWhere))
+        cWhere := ::FixParentheses(cWhere)
+    endif
+
+    if (::__IsSqliteConnector())
+        if (::cConnector == "SQLITE" .and. Empty(::cSqliteFile))
+            jRes["ok"]      := .F.
+            jRes["success"] := .F.
+            jRes["error"]   := "Selecione um arquivo SQLite em rootpath\."
+            return(jRes)
+        endif
+        if (!Empty(::cSqliteFile) .and. !::__BindSqliteFile())
+            jRes["ok"]      := .F.
+            jRes["success"] := .F.
+            jRes["error"]   := "Arquivo SQLite nao encontrado: " + ::cSqliteFile
+            return(jRes)
+        endif
+
+        cDrv := ::__SqliteDriver()
+        if (Empty(::cSqliteFile))
+            cTarget := cRealTbl
+        elseif (Upper(cRealTbl) == Upper(AllTrim(::cSqliteFile)) .or. Chr(92) $ cRealTbl .or. "/" $ cRealTbl .or. "." $ cRealTbl)
+            cTarget := cRealTbl
+        else
+            cTarget := ::cSqliteFile + ":" + cRealTbl
+        endif
+        cAlias  := GetNextAlias()
+        lOldDel := Set(_SET_DELETED, (cOp == "DELETE"))
+        try
+            try
+                dbUseArea(.T., cDrv, cTarget, cAlias, .T., lDryRun)
+            catch oErr
+                if (Select(cAlias) == 0 .and. (Left(cTarget, 1) == Chr(92) .or. Left(cTarget, 1) == "/"))
+                    FreeObj(@oErr)
+                    dbUseArea(.T., cDrv, SubStr(cTarget, 2), cAlias, .T., lDryRun)
+                else
+                    Throw(oErr)
+                endif
+            endtry
+            lOpened := .T.
+            aStruct := (cAlias)->(DbStruct())
+            for nI := 1 to Len(aStruct)
+                if (Upper(aStruct[nI][1]) == "D_E_L_E_T_")
+                    lHasDel := .T.
+                elseif (Upper(aStruct[nI][1]) == "R_E_C_D_E_L_")
+                    lHasRecDel := .T.
+                elseif (Upper(aStruct[nI][1]) == "R_E_C_N_O_")
+                    lHasRecno := .T.
+                endif
+            next nI
+            FWFreeArray(@aStruct)
+
+            lIsFileTbl := (Chr(92) $ cRealTbl .or. "/" $ cRealTbl .or. "." $ cRealTbl)
+            if (Empty(cWhere) .or. Upper(StrTran(cWhere, " ", "")) == "1=1" .or. Upper(StrTran(cWhere, " ", "")) == "(1=1)")
+                (cAlias)->(DbGoTop())
+                while ((cAlias)->(!Eof()))
+                    if ((cOp == "DELETE" .and. !(cAlias)->(Deleted())) .or. (cOp == "RECALL" .and. (cAlias)->(Deleted())))
+                        aAdd(aRecs, (cAlias)->(RecNo()))
+                    endif
+                    (cAlias)->(DbSkip())
+                enddo
+            elseif (lIsFileTbl)
+                bFilter := ::__CompileAliasWhere(cAlias, cWhere, @cWhereErr)
+                if (ValType(bFilter) != "B")
+                    jRes["ok"]      := .F.
+                    jRes["success"] := .F.
+                    jRes["error"]   := "Falha ao avaliar filtro WHERE no arquivo SQLite: " + cWhereErr
+                    jRes["details"] := ::__BuildErrorDetails("BATCH_" + cOp, cWhereErr, cWhere, cRealTbl, "Expressao AdvPL: " + ::__SqlWhereToAdvpl(cWhere))
+                    return(jRes)
+                endif
+                DbSelectArea(cAlias)
+                (cAlias)->(DbGoTop())
+                while ((cAlias)->(!Eof()))
+                    if (((cOp == "DELETE" .and. !(cAlias)->(Deleted())) .or. (cOp == "RECALL" .and. (cAlias)->(Deleted()))) .and. Eval(bFilter))
+                        aAdd(aRecs, (cAlias)->(RecNo()))
+                    endif
+                    (cAlias)->(DbSkip())
+                enddo
+            else
+                if (lHasDel)
+                    cDelFilter := if(cOp == "DELETE", "D_E_L_E_T_ = ' '", "D_E_L_E_T_ = '*'")
+                    cFullWhere := "(" + cDelFilter + ") AND (" + cWhere + ")"
+                else
+                    cFullWhere := cWhere
+                endif
+                cSQL := "SELECT " + if(lHasRecno, "R_E_C_N_O_", "ROWID AS R_E_C_N_O_") + " FROM " + ::__ResolveSqliteSqlTable(cRealTbl) + " WHERE " + cFullWhere
+                jMeta := ::__ExecSqliteSQL(cSQL, .T., 1, ::nMaxRows)
+                if (!jMeta["ok"])
+                    bFilter := ::__CompileAliasWhere(cAlias, cWhere, @cWhereErr)
+                    if (ValType(bFilter) == "B")
+                        DbSelectArea(cAlias)
+                        (cAlias)->(DbGoTop())
+                        while ((cAlias)->(!Eof()))
+                            if (((cOp == "DELETE" .and. !(cAlias)->(Deleted())) .or. (cOp == "RECALL" .and. (cAlias)->(Deleted()))) .and. Eval(bFilter))
+                                aAdd(aRecs, (cAlias)->(RecNo()))
+                            endif
+                            (cAlias)->(DbSkip())
+                        enddo
+                    else
+                        jRes["ok"]      := .F.
+                        jRes["success"] := .F.
+                        jRes["error"]   := jMeta["error"]
+                        jRes["sql"]     := cSQL
+                        jRes["details"] := if(jMeta:HasProperty("details") .and. !Empty(jMeta["details"]), jMeta["details"], ::__BuildErrorDetails("BATCH_" + cOp, jMeta["error"], cSQL, cRealTbl, "WHERE: " + cWhere))
+                        return(jRes)
+                    endif
+                elseif (ValType(jMeta["rows"]) == "A")
+                    for nI := 1 to Len(jMeta["rows"])
+                        aAdd(aRecs, Val(cValToChar(jMeta["rows"][nI]["R_E_C_N_O_"])))
+                    next nI
+                endif
+            endif
+
+            if (lDryRun)
+                nAff := Len(aRecs)
+            else
+                for nI := 1 to Len(aRecs)
+                    (cAlias)->(DbGoTo(aRecs[nI]))
+                    if ((cAlias)->(!Eof()) .and. RecLock(cAlias, .F.))
+                        if (cOp == "RECALL")
+                            if ((cAlias)->(Deleted()))
+                                (cAlias)->(DbRecall())
+                                nAff++
+                            endif
+                        else
+                            if (!(cAlias)->(Deleted()))
+                                (cAlias)->(DbDelete())
+                                nAff++
+                            endif
+                        endif
+                        (cAlias)->(MsUnlock())
+                    endif
+                next nI
+            endif
+            jRes["ok"]      := .T.
+            jRes["success"] := .T.
+            jRes["mode"]    := "ISAM_" + cDrv
+        catch oErr
+            jRes["ok"]      := .F.
+            jRes["success"] := .F.
+            jRes["error"]   := oErr:Description
+            FreeObj(@oErr)
+        finally
+            if (lOpened .and. !Empty(cAlias) .and. Select(cAlias) > 0)
+                (cAlias)->(dbCloseArea())
+            endif
+            Set(_SET_DELETED, lOldDel)
+        endtry
+        FWFreeArray(@aRecs)
+        jRes["affected"]  := nAff
+        jRes["elapsedMs"] := Max(0, Int(::__GetTimeCounterMs() - nStartMs))
+        jRes["message"]   := if(jRes["ok"], AllTrim(Str(nAff)) + " registro(s) " + if(lDryRun, "encontrado(s) para " + cOp + ".", if(cOp == "RECALL", "restaurado(s).", "marcado(s) como deletado(s).")), jRes["error"])
+        if (!lDryRun)
+            ::__LogAudit("BATCH_" + cOp, cRealTbl, "WHERE=" + cWhere + "; AFFECTED=" + AllTrim(Str(nAff)), jRes["ok"])
+        endif
+        return(jRes)
+    endif
+
+    jMeta := ::GetTableMeta(cRealTbl)
+    if (jMeta:HasProperty("fields") .and. ValType(jMeta["fields"]) == "A")
+        aFields := jMeta["fields"]
+        for nI := 1 to Len(aFields)
+            if (Upper(AllTrim(cValToChar(aFields[nI]["name"]))) == "D_E_L_E_T_")
+                lHasDel := .T.
+            elseif (Upper(AllTrim(cValToChar(aFields[nI]["name"]))) == "R_E_C_D_E_L_")
+                lHasRecDel := .T.
+            endif
+        next nI
+    endif
+
+    if (!lHasDel)
+        if (cOp == "RECALL")
+            jRes["ok"]      := .F.
+            jRes["success"] := .F.
+            jRes["error"]   := "Estrutura nao possui coluna D_E_L_E_T_ (soft-delete nao suportado para Recall)."
+            return(jRes)
+        endif
+        if (!lHardDel)
+            jRes["ok"]      := .F.
+            jRes["success"] := .F.
+            jRes["error"]   := "Tabela sem coluna D_E_L_E_T_. Informe hardDelete=.T. para exclusao fisica irreversivel."
+            return(jRes)
+        endif
+    endif
+
+    if (lHasDel)
+        cDelFilter := if(cOp == "DELETE", "D_E_L_E_T_ = ' '", "D_E_L_E_T_ = '*'")
+        cFullWhere := if(Empty(cWhere), cDelFilter, "(" + cDelFilter + ") AND (" + cWhere + ")")
+    else
+        cFullWhere := cWhere
+    endif
+
+    lOldDel := Set(_SET_DELETED, (cOp == "DELETE"))
+    try
+        cSQL := "SELECT COUNT(*) AS CNT FROM " + cRealTbl + if(Empty(cFullWhere), "", " WHERE " + cFullWhere)
+        if (::cConnector $ "HBBRIDGE|HBBRIDGE_TCP|HBBRIDGE_HTTP")
+            jMeta := ::__ExecBridgeQuery(cSQL, .F., 1, 1, "")
+            if (jMeta["ok"] .and. ValType(jMeta["rows"]) == "A" .and. Len(jMeta["rows"]) > 0)
+                nAff := Val(cValToChar(jMeta["rows"][1]["CNT"]))
+            elseif (!jMeta["ok"])
+                jRes["ok"]      := .F.
+                jRes["success"] := .F.
+                jRes["error"]   := jMeta["error"]
+                return(jRes)
+            endif
+        elseif (FindFunction("TCSQLToArr") .and. TCSQLToArr(cSQL, @aCnt) == 0 .and. Len(aCnt) > 0)
+            nAff := Val(cValToChar(aCnt[1][1]))
+        endif
+        FWFreeArray(@aCnt)
+
+        if (lDryRun)
+            jRes["ok"]      := .T.
+            jRes["success"] := .T.
+            jRes["sql"]     := cSQL
+        else
+            if (lHasDel)
+                cSQL := "UPDATE " + cRealTbl + " SET D_E_L_E_T_ = '" + if(cOp == "RECALL", " ", "*") + "'"
+                if (lHasRecDel)
+                    cSQL += ", R_E_C_D_E_L_ = " + if(cOp == "DELETE", "R_E_C_N_O_", "0")
+                endif
+            else
+                cSQL := "DELETE FROM " + cRealTbl
+            endif
+            if (!Empty(cFullWhere))
+                cSQL += " WHERE " + cFullWhere
+            endif
+            jRes := ::ExecSQL(cSQL, 1)
+            jRes["operation"] := cOp
+            jRes["table"]     := cRealTbl
+            jRes["dryRun"]    := .F.
+            jRes["preview"]   := .F.
+            jRes["success"]   := jRes["ok"]
+            jRes["sql"]       := cSQL
+            if (lHardDel .and. !lHasDel)
+                jRes["hardDelete"] := .T.
+            endif
+        endif
+    catch oErr
+        jRes["ok"]      := .F.
+        jRes["success"] := .F.
+        jRes["error"]   := oErr:Description
+        FreeObj(@oErr)
+    finally
+        Set(_SET_DELETED, lOldDel)
+    endtry
+
+    jRes["affected"]  := if(jRes["ok"], nAff, 0)
+    jRes["elapsedMs"] := Max(0, Int(::__GetTimeCounterMs() - nStartMs))
+    jRes["message"]   := if(jRes["ok"], AllTrim(Str(jRes["affected"])) + " registro(s) " + if(lDryRun, "encontrado(s) para " + cOp + ".", if(!lHasDel .and. lHardDel, "excluido(s) fisicamente.", if(cOp == "RECALL", "restaurado(s).", "marcado(s) como deletado(s)."))), jRes["error"])
+    if (!lDryRun)
+        ::__LogAudit("BATCH_" + cOp, cRealTbl, cSQL, jRes["ok"])
+    endif
+return(jRes)
+
+
+method CountOrSum(jParams) class WebExDBEngine
+    local aRows      := Array(0) as array
+    local bFilter    as codeblock
+    local cAlias     := "" as character
+    local cDrv       := "" as character
+    local cField     := "" as character
+    local cRealTbl   := "" as character
+    local cSQL       := "" as character
+    local cTable     := "" as character
+    local cTarget    := "" as character
+    local cWhere     := "" as character
+    local cWhereErr  := "" as character
+    local jRes       := JSONObject():New() as json
+    local lAllRows   := .F. as logical
+    local lIsFileTbl := .F. as logical
+    local lOpened    := .F. as logical
+    local nCount     := 0 as numeric
+    local nFldPos    := 0 as numeric
+    local nSum       := 0 as numeric
+    local oErr       as object
+
+    paramtype 1 var jParams as json
+
+    cTable := if(jParams:HasProperty("table"), AllTrim(cValToChar(jParams["table"])), "")
+    if (!::__IsSqliteConnector())
+        cTable := Upper(cTable)
+    endif
+    lIsFileTbl := (::__IsSqliteConnector() .and. (Chr(92) $ cTable .or. "/" $ cTable .or. "." $ cTable .or. (!Empty(::cSqliteFile) .and. Upper(cTable) == Upper(AllTrim(::cSqliteFile)))))
+    if (lIsFileTbl)
+        cRealTbl := cTable
+    else
+        cRealTbl := ::SanitizeIdent(if(::__IsSqliteConnector(), cTable, ::__ResolveRealTable(cTable)))
+    endif
+    cField := if(jParams:HasProperty("field"), ::SanitizeIdent(cValToChar(jParams["field"])), "")
+    cWhere := if(jParams:HasProperty("where"), AllTrim(cValToChar(jParams["where"])), "")
+
+    if (Empty(cRealTbl))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Tabela obrigatoria."
+        return(jRes)
+    endif
+
+    if (lIsFileTbl)
+        if (!Empty(::cSqliteFile) .and. !::__BindSqliteFile())
+            jRes["ok"]    := .F.
+            jRes["error"] := "Arquivo SQLite nao encontrado: " + ::cSqliteFile
+            return(jRes)
+        endif
+        cDrv     := ::__SqliteDriver()
+        cTarget  := cRealTbl
+        cAlias   := GetNextAlias()
+        lAllRows := (Empty(cWhere) .or. Upper(StrTran(cWhere, " ", "")) == "1=1" .or. Upper(StrTran(cWhere, " ", "")) == "(1=1)")
+        try
+            try
+                dbUseArea(.T., cDrv, cTarget, cAlias, .T., .T.)
+            catch oErr
+                if (Select(cAlias) == 0 .and. (Left(cTarget, 1) == Chr(92) .or. Left(cTarget, 1) == "/"))
+                    FreeObj(@oErr)
+                    dbUseArea(.T., cDrv, SubStr(cTarget, 2), cAlias, .T., .T.)
+                else
+                    Throw(oErr)
+                endif
+            endtry
+            lOpened := .T.
+            if (!Empty(cField))
+                nFldPos := (cAlias)->(FieldPos(cField))
+                if (nFldPos <= 0)
+                    jRes["ok"]      := .F.
+                    jRes["error"]   := "Campo nao encontrado no arquivo: " + cField
+                    jRes["details"] := ::__BuildErrorDetails("COUNT_SUM", jRes["error"], cWhere, cRealTbl, "Campo: " + cField)
+                    return(jRes)
+                endif
+            endif
+            if (!lAllRows)
+                bFilter := ::__CompileAliasWhere(cAlias, cWhere, @cWhereErr)
+                if (ValType(bFilter) != "B")
+                    jRes["ok"]      := .F.
+                    jRes["error"]   := "Falha ao avaliar filtro WHERE no arquivo SQLite: " + cWhereErr
+                    jRes["details"] := ::__BuildErrorDetails("COUNT_SUM", cWhereErr, cWhere, cRealTbl, "Expressao AdvPL: " + ::__SqlWhereToAdvpl(cWhere))
+                    return(jRes)
+                endif
+            endif
+            DbSelectArea(cAlias)
+            (cAlias)->(DbGoTop())
+            while ((cAlias)->(!Eof()))
+                if (lAllRows .or. Eval(bFilter))
+                    nCount++
+                    if (nFldPos > 0)
+                        nSum += Val(cValToChar((cAlias)->(FieldGet(nFldPos))))
+                    endif
+                endif
+                (cAlias)->(DbSkip())
+            enddo
+            jRes["ok"]    := .T.
+            jRes["count"] := nCount
+            jRes["sum"]   := nSum
+        catch oErr
+            jRes["ok"]      := .F.
+            jRes["error"]   := oErr:Description
+            jRes["details"] := ::__BuildErrorDetails("COUNT_SUM", oErr:Description, cWhere, cRealTbl, "")
+            FreeObj(@oErr)
+        finally
+            if (lOpened .and. !Empty(cAlias) .and. Select(cAlias) > 0)
+                (cAlias)->(DbCloseArea())
+            endif
+        endtry
+        return(jRes)
+    endif
+
+    cSQL := "SELECT COUNT(*) AS CNT" + if(Empty(cField), "", ", SUM(" + cField + ") AS TOT") + " FROM " + cRealTbl + if(Empty(cWhere), "", " WHERE " + cWhere)
+    if (::__IsSqliteConnector())
+        jRes := ::__ExecSqliteSQL(cSQL, .T., 1, 1)
+        if (jRes["ok"] .and. ValType(jRes["rows"]) == "A" .and. Len(jRes["rows"]) > 0)
+            jRes["count"] := Val(cValToChar(jRes["rows"][1]["CNT"]))
+            jRes["sum"]   := if(Empty(cField), 0, Val(cValToChar(jRes["rows"][1]["TOT"])))
+        elseif (!jRes["ok"])
+            return(jRes)
+        else
+            jRes["ok"]    := .F.
+            jRes["error"] := "Falha ao calcular COUNT/SUM no SQLite."
+        endif
+        return(jRes)
+    endif
+    if (FindFunction("TCSQLToArr") .and. TCSQLToArr(cSQL,@aRows) == 0 .and. Len(aRows) > 0)
+        jRes["ok"]    := .T.
+        jRes["count"] := Val(cValToChar(aRows[1][1]))
+        jRes["sum"]   := if(Len(aRows[1]) >= 2, Val(cValToChar(aRows[1][2])), 0)
+    else
+        jRes["ok"]      := .F.
+        jRes["error"]   := "Falha ao calcular COUNT/SUM."
+        jRes["details"] := ::__BuildErrorDetails("COUNT_SUM", jRes["error"], cSQL, cRealTbl, "")
+    endif
+    FWFreeArray(@aRows)
+return(jRes)
+
+method SanitizeIdent(cIdent) class WebExDBEngine
+    local cIn  := AllTrim(cIdent) as character
+    local cOut := "" as character
+    local cCh  := "" as character
+    local nI   := 0 as numeric
+    local nAsc := 0 as numeric
+
+    for nI := 1 to Len(cIn)
+        cCh  := SubStr(cIn,nI,1)
+        nAsc := Asc(cCh)
+        if ((nAsc >= 48 .and. nAsc <= 57) .or.;
+            (nAsc >= 65 .and. nAsc <= 90) .or.;
+            (nAsc >= 97 .and. nAsc <= 122) .or.;
+            cCh == "_" .or. cCh == ".")
+            cOut += cCh
+        endif
+    next nI
+return(cOut)
+
+method ValidParentheses(cInput) class WebExDBEngine
+    local cCh    := "" as character
+    local nDepth := 0 as numeric
+    local nI     := 0 as numeric
+
+    paramtype 1 var cInput as character optional default ""
+    for nI := 1 to Len(cInput)
+        cCh := SubStr(cInput,nI,1)
+        if (cCh == "(")
+            nDepth++
+        elseif (cCh == ")")
+            nDepth--
+            if (nDepth < 0)
+                return(.F.)
+            endif
+        endif
+    next nI
+return(nDepth == 0)
+
+method FixParentheses(cInput) class WebExDBEngine
+    local cOut   := AllTrim(cInput) as character
+    local cCh    := "" as character
+    local nDepth := 0 as numeric
+    local nI     := 0 as numeric
+
+    paramtype 1 var cInput as character optional default ""
+    for nI := 1 to Len(cOut)
+        cCh := SubStr(cOut,nI,1)
+        if (cCh == "(")
+            nDepth++
+        elseif (cCh == ")")
+            nDepth--
+        endif
+    next nI
+    while (nDepth > 0)
+        cOut += ")"
+        nDepth--
+    enddo
+    while (nDepth < 0)
+        cOut := "(" + cOut
+        nDepth++
+    enddo
+return(cOut)
+
+method StripHTML(cText) class WebExDBEngine
+    local cOut   := "" as character
+    local cCh    := "" as character
+    local lInTag := .F. as logical
+    local nI     := 0 as numeric
+
+    paramtype 1 var cText as character optional default ""
+    for nI := 1 to Len(cText)
+        cCh := SubStr(cText,nI,1)
+        if (cCh == "<")
+            lInTag := .T.
+        elseif (cCh == ">")
+            lInTag := .F.
+        elseif (!lInTag)
+            cOut += cCh
+        endif
+    next nI
+    cOut := StrTran(cOut,"&nbsp;"," ")
+    cOut := StrTran(cOut,"&amp;","&")
+    cOut := StrTran(cOut,"&lt;","<")
+    cOut := StrTran(cOut,"&gt;",">")
+    cOut := StrTran(cOut,"&quot;",'"')
+return(AllTrim(cOut))
+
+method FormatSQL(cSQL) class WebExDBEngine
+    local aKw  := {"SELECT","FROM","WHERE","INNER JOIN","LEFT JOIN","RIGHT JOIN","GROUP BY","HAVING","ORDER BY","UNION","AND","OR"} as array
+    local cOut := AllTrim(cSQL) as character
+    local nI   := 0 as numeric
+
+    paramtype 1 var cSQL as character optional default ""
+    cOut := StrTran(StrTran(cOut,Chr(13)," "),Chr(10)," ")
+    while ("  " $ cOut)
+        cOut := StrTran(cOut,"  "," ")
+    enddo
+    for nI := 1 to Len(aKw)
+        cOut := StrTran(cOut," " + Lower(aKw[nI]) + " ",Chr(10) + aKw[nI] + " ")
+        cOut := StrTran(cOut," " + aKw[nI] + " ",Chr(10) + aKw[nI] + " ")
+    next nI
+return(AllTrim(cOut))
+
+method IsReadOnlySQL(cSQL) class WebExDBEngine
+    local cHead := "" as character
+    local cNorm := Upper(AllTrim(cSQL)) as character
+    local nPos  := 0 as numeric
+
+    while (Left(cNorm,2) == "--")
+        nPos := At(Chr(10),cNorm)
+        if (nPos > 0)
+            cNorm := AllTrim(SubStr(cNorm,nPos + 1))
+        else
+            cNorm := ""
+        endif
+    enddo
+    cHead := Left(cNorm,10)
+    if (Left(cHead,6) == "SELECT" .or. Left(cHead,4) == "WITH" .or.;
+        Left(cHead,4) == "SHOW"   .or. Left(cHead,6) == "PRAGMA" .or.;
+        Left(cHead,7) == "EXPLAIN")
+        return(.T.)
+    endif
+return(.F.)
+
+method FieldPosCached(cField,cAlias) class WebExDBEngine
+    local cKey as character
+    local cFld as character
+    local nPos := 0 as numeric
+
+    paramtype 1 var cField as character
+    paramtype 2 var cAlias as character optional default Alias()
+    if (Empty(cAlias) .or. Select(cAlias) == 0)
+        return(0)
+    endif
+    cKey := Upper(AllTrim(cAlias))
+    cFld := Left(Upper(AllTrim(cField)),10)
+    if (ValType(__jDBFieldCache) != "J")
+        __jDBFieldCache := JSONObject():New()
+    endif
+    if (!__jDBFieldCache:HasProperty(cKey))
+        __jDBFieldCache[cKey] := JSONObject():New()
+    endif
+    if (!__jDBFieldCache[cKey]:HasProperty(cFld))
+        __jDBFieldCache[cKey][cFld] := (cAlias)->(FieldPos(cFld))
+    endif
+    nPos := __jDBFieldCache[cKey][cFld]
+return(nPos)
+
+method FieldGetCached(xField,cAlias) class WebExDBEngine
+    local nPos := 0 as numeric
+    paramtype 1 var xField as character,numeric
+    paramtype 2 var cAlias as character optional default Alias()
+    nPos := if(ValType(xField) == "N", xField, ::FieldPosCached(xField,cAlias))
+    if (nPos > 0 .and. Select(cAlias) > 0)
+        return((cAlias)->(FieldGet(nPos)))
+    endif
+return(nil)
+
+method FieldPutCached(xField,xValue,cAlias) class WebExDBEngine
+    local nPos := 0 as numeric
+    paramtype 1 var xField as character,numeric
+    paramtype 2 var xValue as character,date,logical,numeric
+    paramtype 3 var cAlias as character optional default Alias()
+    nPos := if(ValType(xField) == "N", xField, ::FieldPosCached(xField,cAlias))
+    if (nPos > 0 .and. Select(cAlias) > 0)
+        (cAlias)->(FieldPut(nPos,xValue))
+        return(nPos)
+    endif
+return(0)
+
+method ClearFieldCache(cTable) class WebExDBEngine
+    paramtype 1 var cTable as character optional default ""
+    if (ValType(__jDBFieldCache) != "J")
+        __jDBFieldCache := JSONObject():New()
+        return(nil)
+    endif
+    if (!Empty(cTable) .and. __jDBFieldCache:HasProperty(Upper(AllTrim(cTable))))
+        __jDBFieldCache:DelName(Upper(AllTrim(cTable)))
+    elseif (Empty(cTable))
+        FreeObj(@__jDBFieldCache)
+        __jDBFieldCache := JSONObject():New()
+    endif
+return(nil)
+
+method __ResolveRealTable(cTable) class WebExDBEngine
+    local cClean := Upper(AllTrim(cTable)) as character
+    if (Empty(cClean))
+        return("")
+    endif
+    if (Len(cClean) == 3 .and. FindFunction("RetSqlName"))
+        try
+            return(AllTrim(RetSqlName(cClean)))
+        catch oErr
+            FreeObj(@oErr)
+        endtry
+    endif
+return(cClean)
+
+method __BuildDeleteClause(cDelMode) class WebExDBEngine
+    local cMode := Upper(AllTrim(cDelMode)) as character
+    if (cMode == "ACTIVE")
+        return("D_E_L_E_T_ = ' '")
+    elseif (cMode == "DELETED")
+        return("D_E_L_E_T_ = '*'")
+    endif
+return("")
+
+method __ExecBridgeQuery(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngine
+    local cIni    := "" as character
+    local cHost   := "" as character
+    local cUrl    := "" as character
+
+    paramtype 2 var lWrite as logical optional default .F.
+    paramtype 3 var nPage as numeric optional default 0
+    paramtype 4 var nPageSize as numeric optional default 0
+    paramtype 5 var cOrderBy as character optional default ""
+
+    if (::cConnector == "HBBRIDGE_HTTP")
+        return(::__ExecBridgeHTTP(cSQL,lWrite,nPage,nPageSize,cOrderBy))
+    endif
+    if (::cConnector == "HBBRIDGE_TCP")
+        return(::__ExecBridgeTCP(cSQL,lWrite,nPage,nPageSize,cOrderBy))
+    endif
+
+    if (FindFunction("GetSrvIniName") .and. FindFunction("GetPvProfString"))
+        cIni  := GetSrvIniName()
+        cHost := AllTrim(GetPvProfString("hbBridge","Host","",cIni))
+        cUrl  := AllTrim(GetPvProfString("hbBridge","HTTPURL","",cIni))
+    endif
+    if (!Empty(cHost) .or. FindClass("HBBridge.Client.HBBridgeClient") .or. Empty(cUrl))
+        return(::__ExecBridgeTCP(cSQL,lWrite,nPage,nPageSize,cOrderBy))
+    endif
+return(::__ExecBridgeHTTP(cSQL,lWrite,nPage,nPageSize,cOrderBy))
+
+method __ExecBridgeTCP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngine
+    local aCols     := Array(0) as array
+    local aRows     := Array(0) as array
+    local aTopInfo  := Array(0) as array
+    local cIni      := "" as character
+    local cHost     := "127.0.0.1" as character
+    local cProfile  := "" as character
+    local cField    := "" as character
+    local jCol      := nil
+    local jInfo     := nil
+    local jParams   := JSONObject():New() as json
+    local jRes      := JSONObject():New() as json
+    local jResp     := nil
+    local lHasNext  := .F. as logical
+    local lOk       := .F. as logical
+    local lPagedSrv := .F. as logical
+    local nPort     := 1512 as numeric
+    local nTimeout  := ::GetHbTimeoutMs() as numeric
+    local nI        := 0 as numeric
+    local nFlds     := 0 as numeric
+    local nSkip     := 0 as numeric
+    local nSkipped  := 0 as numeric
+    local oClient   := nil
+    local oDataSet  := nil
+
+    if (FindFunction("GetSrvIniName") .and. FindFunction("GetPvProfString"))
+        cIni     := GetSrvIniName()
+        cHost    := AllTrim(GetPvProfString("hbBridge","Host","127.0.0.1",cIni))
+        nPort    := Val(GetPvProfString("hbBridge","Port","1512",cIni))
+        cProfile := AllTrim(GetPvProfString("hbBridge","SQLProfile","",cIni))
+    endif
+    if (Empty(cHost))
+        cHost := "127.0.0.1"
+    endif
+    if (nPort <= 0)
+        nPort := 1512
+    endif
+    if (nTimeout <= 0)
+        nTimeout := 120000
+    endif
+    if (Empty(cProfile) .and. FindFunction("FWGetTopInfo"))
+        try
+            aTopInfo := FWGetTopInfo()
+            if (ValType(aTopInfo) == "A" .and. Len(aTopInfo) >= 5)
+                cProfile := AllTrim(cValToChar(aTopInfo[4])) + "/" + AllTrim(cValToChar(aTopInfo[5]))
+            endif
+            FWFreeArray(@aTopInfo)
+        catch oErrTop
+            FreeObj(@oErrTop)
+        endtry
+    endif
+    if (Empty(cProfile))
+        jRes["ok"]    := .F.
+        jRes["error"] := "hb.Bridge SQLProfile nao configurado em [hbBridge] nem via FWGetTopInfo()."
+        FreeObj(@jParams)
+        return(jRes)
+    endif
+
+    if (FindClass("HBBridge.Client.HBBridgeClient"))
+        try
+            oClient := HBBridge.Client.HBBridgeClient():New(cHost,nPort,nTimeout)
+            if (lWrite)
+                if (FindClass("HBBridge.SQL.HBBridgeSQLExecutor"))
+                    jResp := HBBridge.SQL.HBBridgeSQLExecutor():Execute(oClient,cProfile,cSQL)
+                else
+                    jParams["requestVersion"] := 1
+                    jParams["alias"]          := cProfile
+                    jParams["sql"]            := cSQL
+                    jResp := oClient:CallService("RPCRDD.Execute",jParams)
+                endif
+                lOk := (ValType(jResp) == "J" .and. jResp:HasProperty("success") .and. jResp["success"] == .T.)
+                jRes["ok"]        := lOk
+                jRes["transport"] := "HBBRIDGE_TCP_CLASS"
+                jRes["profile"]   := cProfile
+                jRes["host"]      := cHost
+                jRes["port"]      := nPort
+                if (!lOk)
+                    jRes["error"] := if(ValType(jResp) == "J" .and. jResp:HasProperty("error"), cValToChar(jResp["error"]), "Falha ao executar SQL via hb.Bridge TCP.")
+                endif
+            elseif (FindClass("HBBridge.RDD.HBBridgeRPCDataSet"))
+                oDataSet := HBBridge.RDD.HBBridgeRPCDataSet():New(oClient)
+                oDataSet:SetAliasProfile(cProfile)
+                if (nPage > 0 .and. nPageSize > 0 .and. !Empty(cOrderBy))
+                    lOk := oDataSet:OpenPage(cSQL,nPage,nPageSize,cOrderBy)
+                    lPagedSrv := lOk
+                    if (!lOk)
+                        lOk := oDataSet:OpenSQL(cSQL)
+                        lPagedSrv := .F.
+                    endif
+                else
+                    lOk := oDataSet:OpenSQL(cSQL)
+                    lPagedSrv := .F.
+                endif
+                if (lOk)
+                    nFlds := oDataSet:FieldCount()
+                    for nI := 1 to nFlds
+                        cField := oDataSet:FieldName(nI)
+                        jInfo  := oDataSet:FieldInfo(cField)
+                        jCol   := JSONObject():New()
+                        jCol["name"] := cField
+                        jCol["type"] := if(ValType(jInfo)=="J" .and. jInfo:HasProperty("type"), cValToChar(jInfo["type"]), "C")
+                        jCol["size"] := if(ValType(jInfo)=="J" .and. jInfo:HasProperty("size"), jInfo["size"], 20)
+                        jCol["dec"]  := if(ValType(jInfo)=="J" .and. jInfo:HasProperty("dec"), jInfo["dec"], 0)
+                        aAdd(aCols,jCol)
+                    next nI
+                    if (!lPagedSrv .and. nPage > 0 .and. nPageSize > 0)
+                        nSkip := (nPage - 1) * nPageSize
+                        nSkipped := 0
+                        while (!oDataSet:Eof() .and. nSkipped < nSkip)
+                            oDataSet:Skip()
+                            nSkipped++
+                        enddo
+                        while (!oDataSet:Eof() .and. Len(aRows) < nPageSize)
+                            aAdd(aRows,::__DecodeRowUTF8(oDataSet:GetRow()))
+                            oDataSet:Skip()
+                        enddo
+                        lHasNext := !oDataSet:Eof()
+                    else
+                        while (!oDataSet:Eof())
+                            aAdd(aRows,::__DecodeRowUTF8(oDataSet:GetRow()))
+                            oDataSet:Skip()
+                        enddo
+                        lHasNext := (oDataSet:HasTotals() .and. nPage > 0 .and. nPageSize > 0 .and. (((nPage - 1) * nPageSize) + Len(aRows)) < oDataSet:TotalRows())
+                    endif
+                    jRes["ok"]        := .T.
+                    jRes["columns"]   := aCols
+                    jRes["rows"]      := aRows
+                    jRes["total"]     := if(oDataSet:HasTotals(), oDataSet:TotalRows(), nSkip + Len(aRows) + if(lHasNext, 1, 0))
+                    jRes["hasNext"]   := lHasNext
+                    jRes["truncated"] := lHasNext
+                    jRes["page"]      := if(nPage > 0, nPage, 1)
+                    jRes["pageSize"]  := if(nPageSize > 0, nPageSize, Len(aRows))
+                    jRes["transport"] := "HBBRIDGE_TCP_CLASS"
+                    jRes["profile"]   := cProfile
+                    jRes["host"]      := cHost
+                    jRes["port"]      := nPort
+                else
+                    jRes["ok"]    := .F.
+                    jRes["error"] := "[" + oDataSet:ErrorCode() + "] " + oDataSet:ErrorMessage()
+                endif
+                oDataSet:Close()
+                FreeObj(@oDataSet)
+            else
+                jParams["alias"] := cProfile
+                jParams["sql"]   := cSQL
+                jResp := oClient:CallService("RPCRDD.Query",jParams)
+                jRes  := ::__NormalizeRPCRDDQuery(jResp,nPage,nPageSize,"HBBRIDGE_TCP_CLASS")
+            endif
+            oClient:Close()
+            FreeObj(@oClient)
+            FreeObj(@jParams)
+            if (ValType(jResp) == "J")
+                FreeObj(@jResp)
+            endif
+            return(jRes)
+        catch oErrCls
+            jRes["ok"]    := .F.
+            jRes["error"] := "Erro hb.Bridge TCP: " + oErrCls:Description
+            FreeObj(@oErrCls)
+            FreeObj(@jParams)
+            return(jRes)
+        endtry
+    endif
+
+    if (lWrite)
+        jParams["requestVersion"] := 1
+        jParams["alias"]          := cProfile
+        jParams["sql"]            := cSQL
+        jResp := ::__CallHBBridgeTCP(cHost,nPort,nTimeout,"RPCRDD.Execute",jParams)
+        FreeObj(@jParams)
+        lOk := (ValType(jResp) == "J" .and. jResp:HasProperty("success") .and. jResp["success"] == .T.)
+        jRes["ok"]        := lOk
+        jRes["transport"] := "HBBRIDGE_TCP_SOCKET"
+        jRes["profile"]   := cProfile
+        jRes["host"]      := cHost
+        jRes["port"]      := nPort
+        if (!lOk)
+            jRes["error"] := if(ValType(jResp) == "J" .and. jResp:HasProperty("error"), cValToChar(jResp["error"]), "Falha ao executar SQL via socket hb.Bridge.")
+        endif
+        if (ValType(jResp) == "J")
+            FreeObj(@jResp)
+        endif
+        return(jRes)
+    endif
+
+    jParams["alias"] := cProfile
+    jParams["sql"]   := cSQL
+    if (nPage > 0 .and. nPageSize > 0)
+        jParams["page"] := JSONObject():New()
+        jParams["page"]["number"]  := nPage
+        jParams["page"]["size"]    := nPageSize
+        jParams["page"]["orderBy"] := if(Empty(cOrderBy),"R_E_C_N_O_",cOrderBy)
+    endif
+    jResp := ::__CallHBBridgeTCP(cHost,nPort,nTimeout,"RPCRDD.Query",jParams)
+    FreeObj(@jParams)
+    jRes := ::__NormalizeRPCRDDQuery(jResp,nPage,nPageSize,"HBBRIDGE_TCP_SOCKET")
+    if (ValType(jResp) == "J")
+        FreeObj(@jResp)
+    endif
+return(jRes)
+
+method __CallHBBridgeTCP(cHost,nPort,nTimeout,cService,jParams) class WebExDBEngine
+    local cJSONReq    := "" as character
+    local cFrame      := "" as character
+    local cCompressed := "" as character
+    local cChunk      := "" as character
+    local cResp       := "" as character
+    local cPayload    := "" as character
+    local cSockErr    := "" as character
+    local jReq        := JSONObject():New() as json
+    local jResp       := JSONObject():New() as json
+    local nFrame      := 0 as numeric
+    local nRet        := 0 as numeric
+    local nSent       := 0 as numeric
+    local nRecv       := 0 as numeric
+    local nPosLF      := 0 as numeric
+    local nChunkSize  := 65536 as numeric
+    local oSock       := nil
+
+    jReq["service"] := cService
+    jReq["params"]  := jParams
+    cJSONReq := EncodeUTF8(jReq:ToJSON())
+    FreeObj(@jReq)
+
+    cFrame := "HBBRIDGE/1|JSON|" + AllTrim(Str(Len(cJSONReq))) + Chr(10) + cJSONReq
+    cJSONReq := ""
+    if (!GzStrComp(cFrame,@cCompressed,@nFrame))
+        jResp["success"] := .F.
+        jResp["error"]   := "Falha ao comprimir requisicao gzip para hb.Bridge TCP."
+        return(jResp)
+    endif
+    cFrame := ""
+
+    try
+        oSock := TSocketClient():New()
+        nRet  := oSock:Connect(nPort,cHost,nTimeout)
+        if (nRet != 0)
+            oSock:GetError(@cSockErr)
+            oSock:CloseConnection()
+            FreeObj(@oSock)
+            jResp["success"] := .F.
+            jResp["error"]   := "Nao foi possivel conectar ao hb.Bridge TCP (" + cHost + ":" + AllTrim(Str(nPort)) + "): " + cSockErr
+            return(jResp)
+        endif
+
+        while (nSent < nFrame)
+            nRet := oSock:Send(SubStr(cCompressed,nSent + 1,Min(nChunkSize,nFrame - nSent)))
+            if (nRet <= 0)
+                oSock:GetError(@cSockErr)
+                oSock:CloseConnection()
+                FreeObj(@oSock)
+                jResp["success"] := .F.
+                jResp["error"]   := "Falha ao enviar payload ao hb.Bridge TCP: " + cSockErr
+                return(jResp)
+            endif
+            nSent += nRet
+        enddo
+
+        cCompressed := ""
+        while (.T.)
+            cChunk := Space(nChunkSize)
+            nRecv  := oSock:Receive(@cChunk,nTimeout)
+            if (nRecv < 0)
+                oSock:GetError(@cSockErr)
+                oSock:CloseConnection()
+                FreeObj(@oSock)
+                jResp["success"] := .F.
+                jResp["error"]   := "Falha ao receber resposta do hb.Bridge TCP: " + cSockErr
+                return(jResp)
+            elseif (nRecv == 0)
+                exit
+            else
+                cCompressed += Left(cChunk,nRecv)
+            endif
+        enddo
+
+        oSock:CloseConnection()
+        FreeObj(@oSock)
+
+        if (!GzStrDecomp(cCompressed,Len(cCompressed),@cResp))
+            jResp["success"] := .F.
+            jResp["error"]   := "Falha ao descomprimir resposta gzip do hb.Bridge TCP."
+            return(jResp)
+        endif
+        nPosLF := At(Chr(10),cResp)
+        cPayload := if(nPosLF > 0, SubStr(cResp,nPosLF + 1), cResp)
+        if (!Empty(jResp:FromJSON(cPayload)))
+            jResp["success"] := .F.
+            jResp["error"]   := "JSON invalido retornado pelo hb.Bridge TCP."
+        endif
+    catch oErrSock
+        jResp["success"] := .F.
+        jResp["error"]   := "Excecao socket hb.Bridge TCP: " + oErrSock:Description
+        FreeObj(@oErrSock)
+    endtry
+return(jResp)
+
+method __DecodeRowUTF8(jRow) class WebExDBEngine
+    local aRowKeys := Array(0) as array
+    local cDec     := "" as character
+    local cFld     := "" as character
+    local nJ       := 0 as numeric
+
+    if (ValType(jRow) == "J")
+        aRowKeys := jRow:GetNames()
+        for nJ := 1 to Len(aRowKeys)
+            cFld := aRowKeys[nJ]
+            if (ValType(jRow[cFld]) == "C" .and. !Empty(jRow[cFld]))
+                cDec := DecodeUTF8(jRow[cFld],"cp1252")
+                if (!Empty(cDec))
+                    jRow[cFld] := cDec
+                endif
+            endif
+        next nJ
+        FWFreeArray(@aRowKeys)
+    endif
+return(jRow)
+
+method __NormalizeRPCRDDQuery(jResp,nPage,nPageSize,cTransport) class WebExDBEngine
+    local aCols    := Array(0) as array
+    local aRows    := Array(0) as array
+    local aKeys    := Array(0) as array
+    local cKey     := "" as character
+    local jCol     := nil
+    local jHdr     := nil
+    local jRes     := JSONObject():New() as json
+    local nI       := 0 as numeric
+    local nRows    := 0 as numeric
+
+    if (ValType(jResp) != "J" .or. !jResp:HasProperty("success") .or. !(jResp["success"] == .T.))
+        jRes["ok"]        := .F.
+        jRes["transport"] := cTransport
+        jRes["error"]     := if(ValType(jResp) == "J" .and. jResp:HasProperty("error"), cValToChar(jResp["error"]), "Falha na consulta RPCRDD.Query via hb.Bridge TCP.")
+        return(jRes)
+    endif
+
+    if (jResp:HasProperty("header") .and. ValType(jResp["header"]) == "J")
+        aKeys := jResp["header"]:GetNames()
+        for nI := 1 to Len(aKeys)
+            cKey := aKeys[nI]
+            jHdr := jResp["header"][cKey]
+            if (ValType(jHdr) == "J")
+                jCol := JSONObject():New()
+                jCol["name"] := if(jHdr:HasProperty("name"), cValToChar(jHdr["name"]), cKey)
+                jCol["type"] := if(jHdr:HasProperty("type"), cValToChar(jHdr["type"]), "C")
+                jCol["size"] := if(jHdr:HasProperty("size"), jHdr["size"], 20)
+                jCol["dec"]  := if(jHdr:HasProperty("dec"), jHdr["dec"], 0)
+                aAdd(aCols,jCol)
+            endif
+        next nI
+    endif
+
+    if (jResp:HasProperty("rows") .and. ValType(jResp["rows"]) == "J")
+        nRows := if(jResp:HasProperty("rowCount") .and. ValType(jResp["rowCount"]) == "N", jResp["rowCount"], 0)
+        for nI := 1 to nRows
+            cKey := AllTrim(Str(nI))
+            if (jResp["rows"]:HasProperty(cKey))
+                aAdd(aRows,::__DecodeRowUTF8(jResp["rows"][cKey]))
+            endif
+        next nI
+    endif
+
+    jRes["ok"]        := .T.
+    jRes["columns"]   := aCols
+    jRes["rows"]      := aRows
+    jRes["total"]     := if(jResp:HasProperty("totalRows") .and. ValType(jResp["totalRows"]) == "N", jResp["totalRows"], Len(aRows))
+    jRes["page"]      := if(nPage > 0, nPage, 1)
+    jRes["pageSize"]  := if(nPageSize > 0, nPageSize, Len(aRows))
+    jRes["transport"] := cTransport
+return(jRes)
+
+method __ExecBridgeHTTP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngine
+    local aCols    := Array(0) as array
+    local aHdr     := Array(0) as array
+    local aRows    := Array(0) as array
+    local aTopInfo := Array(0) as array
+    local cIni     := "" as character
+    local cUrl     := "" as character
+    local cToken   := "" as character
+    local cProfile := "" as character
+    local cBody    := "" as character
+    local cResp    := "" as character
+    local cExp     := "" as character
+    local cField   := "" as character
+    local jBody    := JSONObject():New() as json
+    local jParams  := JSONObject():New() as json
+    local jResp    := JSONObject():New() as json
+    local jRes     := JSONObject():New() as json
+    local jCol     := nil
+    local jInfo    := nil
+    local lHasNext := .F. as logical
+    local lOk      := .F. as logical
+    local lPagedSrv:= .F. as logical
+    local nI       := 0 as numeric
+    local nFlds    := 0 as numeric
+    local nSkip    := 0 as numeric
+    local nSkipped := 0 as numeric
+    local oHttp    := nil
+    local oDataSet := nil
+
+    paramtype 2 var lWrite    as logical optional default .F.
+    paramtype 3 var nPage     as numeric optional default 0
+    paramtype 4 var nPageSize as numeric optional default 0
+    paramtype 5 var cOrderBy  as character optional default ""
+
+    if (FindFunction("GetSrvIniName") .and. FindFunction("GetPvProfString"))
+        cIni     := GetSrvIniName()
+        cUrl     := AllTrim(GetPvProfString("hbBridge","HTTPURL","",cIni))
+        cToken   := AllTrim(GetPvProfString("hbBridge","HTTPToken","",cIni))
+        cProfile := AllTrim(GetPvProfString("hbBridge","SQLProfile","",cIni))
+    endif
+    if (Empty(cProfile) .and. FindFunction("FWGetTopInfo"))
+        try
+            aTopInfo := FWGetTopInfo()
+            if (ValType(aTopInfo) == "A" .and. Len(aTopInfo) >= 5)
+                cProfile := AllTrim(cValToChar(aTopInfo[4])) + "/" + AllTrim(cValToChar(aTopInfo[5]))
+            endif
+            FWFreeArray(@aTopInfo)
+        catch oErrTop
+            FreeObj(@oErrTop)
+        endtry
+    endif
+    if (Empty(cUrl))
+        jRes["ok"]    := .F.
+        jRes["error"] := "hb.Bridge HTTPURL nao configurado em [hbBridge] no appserver.ini."
+        FreeObj(@jBody)
+        FreeObj(@jParams)
+        return(jRes)
+    endif
+    if (Empty(cProfile))
+        jRes["ok"]    := .F.
+        jRes["error"] := "hb.Bridge SQLProfile nao configurado em [hbBridge] nem via FWGetTopInfo()."
+        FreeObj(@jBody)
+        FreeObj(@jParams)
+        return(jRes)
+    endif
+
+    if (FindClass("HBBridge.Client.HBBridgeHTTPClient"))
+        try
+            oHttp := HBBridge.Client.HBBridgeHTTPClient():New()
+            if (lWrite)
+                if (FindClass("HBBridge.SQL.HBBridgeSQLExecutor"))
+                    jResp := HBBridge.SQL.HBBridgeSQLExecutor():Execute(oHttp,cProfile,cSQL)
+                else
+                    jParams["requestVersion"] := 1
+                    jParams["alias"]          := cProfile
+                    jParams["sql"]            := cSQL
+                    jResp := oHttp:CallService("RPCRDD.Execute",jParams)
+                endif
+                lOk := (ValType(jResp) == "J" .and. jResp:HasProperty("success") .and. jResp["success"] == .T.)
+                jRes["ok"]        := lOk
+                jRes["transport"] := "HBBRIDGE_HTTP_CLASS"
+                if (!lOk)
+                    jRes["error"] := if(ValType(jResp) == "J" .and. jResp:HasProperty("error"), cValToChar(jResp["error"]), "Falha ao executar SQL via hb.Bridge HTTP.")
+                endif
+            elseif (FindClass("HBBridge.RDD.HBBridgeRPCDataSet"))
+                oDataSet := HBBridge.RDD.HBBridgeRPCDataSet():New(oHttp)
+                oDataSet:SetAliasProfile(cProfile)
+                if (nPage > 0 .and. nPageSize > 0 .and. !Empty(cOrderBy))
+                    lOk := oDataSet:OpenPage(cSQL,nPage,nPageSize,cOrderBy)
+                    lPagedSrv := lOk
+                    if (!lOk)
+                        lOk := oDataSet:OpenSQL(cSQL)
+                        lPagedSrv := .F.
+                    endif
+                else
+                    lOk := oDataSet:OpenSQL(cSQL)
+                    lPagedSrv := .F.
+                endif
+                if (lOk)
+                    nFlds := oDataSet:FieldCount()
+                    for nI := 1 to nFlds
+                        cField := oDataSet:FieldName(nI)
+                        jInfo  := oDataSet:FieldInfo(cField)
+                        jCol   := JSONObject():New()
+                        jCol["name"] := cField
+                        jCol["type"] := if(ValType(jInfo)=="J" .and. jInfo:HasProperty("type"), cValToChar(jInfo["type"]), "C")
+                        jCol["size"] := if(ValType(jInfo)=="J" .and. jInfo:HasProperty("size"), jInfo["size"], 20)
+                        jCol["dec"]  := if(ValType(jInfo)=="J" .and. jInfo:HasProperty("dec"), jInfo["dec"], 0)
+                        aAdd(aCols,jCol)
+                    next nI
+                    if (!lPagedSrv .and. nPage > 0 .and. nPageSize > 0)
+                        nSkip := (nPage - 1) * nPageSize
+                        nSkipped := 0
+                        while (!oDataSet:Eof() .and. nSkipped < nSkip)
+                            oDataSet:Skip()
+                            nSkipped++
+                        enddo
+                        while (!oDataSet:Eof() .and. Len(aRows) < nPageSize)
+                            aAdd(aRows,::__DecodeRowUTF8(oDataSet:GetRow()))
+                            oDataSet:Skip()
+                        enddo
+                        lHasNext := !oDataSet:Eof()
+                    else
+                        while (!oDataSet:Eof())
+                            aAdd(aRows,::__DecodeRowUTF8(oDataSet:GetRow()))
+                            oDataSet:Skip()
+                        enddo
+                        lHasNext := (oDataSet:HasTotals() .and. nPage > 0 .and. nPageSize > 0 .and. (((nPage - 1) * nPageSize) + Len(aRows)) < oDataSet:TotalRows())
+                    endif
+                    jRes["ok"]        := .T.
+                    jRes["columns"]   := aCols
+                    jRes["rows"]      := aRows
+                    jRes["total"]     := if(oDataSet:HasTotals(), oDataSet:TotalRows(), nSkip + Len(aRows) + if(lHasNext, 1, 0))
+                    jRes["hasNext"]   := lHasNext
+                    jRes["truncated"] := lHasNext
+                    jRes["page"]      := if(nPage > 0, nPage, 1)
+                    jRes["pageSize"]  := if(nPageSize > 0, nPageSize, Len(aRows))
+                    jRes["transport"] := "HBBRIDGE_HTTP_CLASS"
+                else
+                    jRes["ok"]    := .F.
+                    jRes["error"] := "[" + oDataSet:ErrorCode() + "] " + oDataSet:ErrorMessage()
+                endif
+                oDataSet:Close()
+                FreeObj(@oDataSet)
+            else
+                jParams["alias"] := cProfile
+                jParams["sql"]   := cSQL
+                jResp := oHttp:CallService("RPCRDD.Query",jParams)
+                jRes  := ::__NormalizeRPCRDDQuery(jResp,nPage,nPageSize,"HBBRIDGE_HTTP_CLASS")
+            endif
+            FreeObj(@oHttp)
+            FreeObj(@jBody)
+            FreeObj(@jParams)
+            return(jRes)
+        catch oErrHttp
+            jRes["ok"]    := .F.
+            jRes["error"] := "Erro hb.Bridge HTTP: " + oErrHttp:Description
+            FreeObj(@oErrHttp)
+            FreeObj(@jBody)
+            FreeObj(@jParams)
+            return(jRes)
+        endtry
+    endif
+
+    do while (Right(cUrl,1) == "/")
+        cUrl := Left(cUrl,Len(cUrl) - 1)
+    enddo
+
+    jParams["alias"] := cProfile
+    jParams["sql"]   := cSQL
+    if (lWrite)
+        jParams["requestVersion"] := 1
+    elseif (nPage > 0 .and. nPageSize > 0)
+        jParams["page"] := JSONObject():New()
+        jParams["page"]["number"]  := nPage
+        jParams["page"]["size"]    := nPageSize
+        jParams["page"]["orderBy"] := if(Empty(cOrderBy),"R_E_C_N_O_",cOrderBy)
+    endif
+
+    jBody["version"] := 1
+    jBody["service"] := if(lWrite,"RPCRDD.Execute","RPCRDD.Query")
+    jBody["params"]  := jParams
+    cBody := EncodeUTF8(jBody:ToJSON())
+    FreeObj(@jBody)
+    FreeObj(@jParams)
+
+    aAdd(aHdr,"Content-Type: application/json")
+    aAdd(aHdr,"Accept: application/json")
+    if (!Empty(cToken))
+        aAdd(aHdr,"Authorization: Bearer " + cToken)
+    endif
+
+    try
+        cResp := HttpPost(cUrl + "/api/v1/rpc","",cBody,Max(5, Int(::GetHbTimeoutMs() / 1000)),aHdr)
+        if (!Empty(cResp) .and. Left(cResp,2) == Chr(31) + Chr(139))
+            if (GzStrDecomp(cResp,Len(cResp),@cExp))
+                cResp := cExp
+            endif
+        endif
+        if (!Empty(cResp) .and. Empty(jResp:FromJSON(cResp)))
+            if (lWrite)
+                lOk := (jResp:HasProperty("success") .and. jResp["success"] == .T.)
+                jRes["ok"]        := lOk
+                jRes["transport"] := "HBBRIDGE_HTTP_RPC"
+                if (!lOk)
+                    jRes["error"] := if(jResp:HasProperty("error"), cValToChar(jResp["error"]), "Falha ao executar SQL via hb.Bridge HTTP.")
+                endif
+                return(jRes)
+            endif
+            return(::__NormalizeRPCRDDQuery(jResp,nPage,nPageSize,"HBBRIDGE_HTTP_RPC"))
+        endif
+        jRes["ok"]    := .F.
+        jRes["error"] := "Resposta invalida do endpoint hb.Bridge HTTP (/api/v1/rpc)."
+    catch oErr
+        jRes["ok"]    := .F.
+        jRes["error"] := oErr:Description
+        FreeObj(@oErr)
+    endtry
+    FWFreeArray(@aHdr)
+return(jRes)
+
+method __LogAudit(cAction,cTarget,cDetail,lOk) class WebExDBEngine
+    local cLine   := "" as character
+    local cPath   := "" as character
+    local cPrev   := "" as character
+    local jEntry  := JSONObject():New() as json
+
+    jEntry["ts"]     := DToS(Date()) + " " + Time()
+    jEntry["user"]   := if(FindFunction("RetCodUsr"), AllTrim(RetCodUsr()), "000000")
+    jEntry["action"] := cAction
+    jEntry["target"] := cTarget
+    jEntry["detail"] := Left(cDetail,500)
+    jEntry["ok"]     := lOk
+    cLine := jEntry:ToJSON() + Chr(10)
+    FreeObj(@jEntry)
+
+    try
+        if (!ExistDir(::cAuditDir))
+            FWMakeDir(::cAuditDir)
+        endif
+        cPath := ::cAuditDir + "webexdbengine_" + DToS(Date()) + ".jsonl"
+        cPrev := if(File(cPath), MemoRead(cPath), "")
+        MemoWrite(cPath,cPrev + cLine)
+    catch oErr
+        FreeObj(@oErr)
+        return(.F.)
+    endtry
+return(.T.)
+method ListServerFiles(cDir,cFilter) class WebExDBEngine
+    local aDirs     := Array(0) as array
+    local aEntries  := Array(0) as array
+    local aFiles    := Array(0) as array
+    local aMasks    := Array(0) as array
+    local aParts    := Array(0) as array
+    local cAttr     := "" as character
+    local cClean    := "" as character
+    local cExt      := "" as character
+    local cMask     := "" as character
+    local cName     := "" as character
+    local cParent   := "" as character
+    local cPre      := "" as character
+    local cSep      := Chr(92) as character
+    local cSuf      := "" as character
+    local cTok      := "" as character
+    local cUpName   := "" as character
+    local jEntry    as json
+    local jRes      := JSONObject():New() as json
+    local lMatch    := .F. as logical
+    local nDot      := 0 as numeric
+    local nI        := 0 as numeric
+    local nM        := 0 as numeric
+    local nStar     := 0 as numeric
+    local oErr      as object
+
+    paramtype 1 var cDir as character optional default ""
+    paramtype 2 var cFilter as character optional default "DATABASE"
+
+    cClean  := StrTran(AllTrim(cDir), "/", cSep)
+    cMask   := Upper(AllTrim(cFilter))
+    if (Empty(cMask))
+        cMask := "DATABASE"
+    endif
+    cParent := cSep
+    if (Empty(cClean))
+        cClean := cSep
+    endif
+    if (Left(cClean, 1) != cSep)
+        cClean := cSep + cClean
+    endif
+    do while ((cSep + cSep) $ cClean)
+        cClean := StrTran(cClean, cSep + cSep, cSep)
+    enddo
+    if (Right(cClean, 1) != cSep)
+        cClean += cSep
+    endif
+    if (".." $ cClean)
+        cClean := cSep
+    endif
+
+    if (Len(cClean) > 1)
+        aParts := StrTokArr(SubStr(cClean, 2, Len(cClean) - 2), cSep)
+        if (Len(aParts) > 1)
+            cParent := cSep
+            for nI := 1 to Len(aParts) - 1
+                cParent += aParts[nI] + cSep
+            next nI
+        else
+            cParent := cSep
+        endif
+        FWFreeArray(@aParts)
+    endif
+
+    aMasks := StrTokArr(StrTran(cMask, ",", ";"), ";")
+
+    try
+        aEntries := Directory(cClean + "*", "D")
+        if (Len(aEntries) == 0)
+            aEntries := Directory(cClean + "*.*", "D")
+        endif
+        for nI := 1 to Len(aEntries)
+            cName := AllTrim(aEntries[nI][1])
+            cAttr := Upper(AllTrim(cValToChar(aEntries[nI][5])))
+            if (cName == "." .or. cName == "..")
+                loop
+            endif
+            if ("D" $ cAttr)
+                jEntry := JSONObject():New()
+                jEntry["name"] := cName
+                jEntry["path"] := cClean + cName + cSep
+                aAdd(aDirs, jEntry)
+            else
+                nDot := RAt(".", cName)
+                cExt := if(nDot > 0, Lower(SubStr(cName, nDot)), "")
+                cUpName := Upper(cName)
+                lMatch := .F.
+                if (cMask == "DATABASE")
+                    lMatch := (cExt $ ".sqlite|.sqlite3|.db|.sdb")
+                elseif (cMask == "*" .or. cMask == "*.*")
+                    lMatch := .T.
+                else
+                    for nM := 1 to Len(aMasks)
+                        cTok := Upper(AllTrim(aMasks[nM]))
+                        if (Empty(cTok))
+                            loop
+                        elseif (cTok == "*" .or. cTok == "*.*")
+                            lMatch := .T.
+                        elseif (Left(cTok, 2) == "*." .and. !("*" $ SubStr(cTok, 3)))
+                            lMatch := (Upper(cExt) == SubStr(cTok, 2))
+                        elseif ("*" $ cTok)
+                            nStar := At("*", cTok)
+                            cPre := Left(cTok, nStar - 1)
+                            cSuf := StrTran(SubStr(cTok, nStar + 1), "*", "")
+                            lMatch := ((Empty(cPre) .or. Left(cUpName, Len(cPre)) == cPre) .and. (Empty(cSuf) .or. Right(cUpName, Len(cSuf)) == cSuf))
+                        else
+                            lMatch := (cUpName == cTok)
+                        endif
+                        if (lMatch)
+                            exit
+                        endif
+                    next nM
+                endif
+                if (lMatch)
+                    jEntry := JSONObject():New()
+                    jEntry["name"] := cName
+                    jEntry["path"] := cClean + cName
+                    jEntry["size"] := aEntries[nI][2]
+                    jEntry["date"] := DToC(aEntries[nI][3])
+                    aAdd(aFiles, jEntry)
+                endif
+            endif
+        next nI
+        FWFreeArray(@aEntries)
+        FWFreeArray(@aMasks)
+        jRes["ok"]         := .T.
+        jRes["rootLabel"]  := "[SERVIDOR]" + cSep
+        jRes["currentDir"] := cClean
+        jRes["parentDir"]  := cParent
+        jRes["filter"]     := cMask
+        jRes["dirs"]       := aDirs
+        jRes["files"]      := aFiles
+    catch oErr
+        FWFreeArray(@aMasks)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Erro ao listar diretorios do servidor: " + oErr:Description
+        FreeObj(@oErr)
+    endtry
+return(jRes)
+
+method __IsSqliteConnector() class WebExDBEngine
+return(::cConnector $ "SQLITE_SYS|SQLITE")
+
+method __SqliteDriver() class WebExDBEngine
+return(if(::cConnector == "SQLITE", "SQLITE", "SQLITE_SYS"))
+
+method __BindSqliteFile() class WebExDBEngine
+    local cAltPath := "" as character
+
+    if (Empty(::cSqliteFile))
+        return(.T.)
+    endif
+    if (File(::cSqliteFile))
+        return(.T.)
+    endif
+    if (Left(::cSqliteFile, 1) == Chr(92) .or. Left(::cSqliteFile, 1) == "/")
+        cAltPath := SubStr(::cSqliteFile, 2)
+        if (File(cAltPath))
+            return(.T.)
+        endif
+    endif
+return(.F.)
+
+method __ExecSqliteSQL(cSQL,lReadOnly,nPage,nPageSize) class WebExDBEngine
+    local aCols      := Array(0) as array
+    local aRows      := Array(0) as array
+    local aStruct    := Array(0) as array
+    local cDrv       := "" as character
+    local cTmpAlias  := "" as character
+    local jCol       as json
+    local jRes       := JSONObject():New() as json
+    local jRow       as json
+    local lHasNext   := .F. as logical
+    local nI         := 0 as numeric
+    local nSkip      := 0 as numeric
+    local oErr       as object
+
+    if (!FindFunction("DBSqlExec"))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Funcao DBSqlExec indisponivel neste Application Server."
+        return(jRes)
+    endif
+
+    if (::cConnector == "SQLITE" .and. Empty(::cSqliteFile))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Selecione um arquivo SQLite em rootpath\\ antes de executar."
+        return(jRes)
+    endif
+
+    if (!Empty(::cSqliteFile) .and. !::__BindSqliteFile())
+        jRes["ok"]    := .F.
+        jRes["error"] := "Arquivo SQLite nao encontrado ou inacessivel: " + ::cSqliteFile
+        return(jRes)
+    endif
+
+    cDrv      := ::__SqliteDriver()
+    cTmpAlias := GetNextAlias()
+    nSkip     := Max(0, (nPage - 1) * nPageSize)
+
+    try
+        if (!DBSqlExec(cTmpAlias, cSQL, cDrv))
+            jRes["ok"]      := .F.
+            jRes["error"]   := "Falha ao executar SQLite (" + cDrv + "). Verifique a sintaxe SQL."
+            jRes["sql"]     := cSQL
+            jRes["details"] := ::__BuildErrorDetails("SQLITE_EXEC", jRes["error"], cSQL, ::cSqliteFile, "Driver: " + cDrv + " | ReadOnly: " + if(lReadOnly, "Sim", "Nao"))
+            return(jRes)
+        endif
+        if (lReadOnly .and. Select(cTmpAlias) > 0)
+            aStruct := (cTmpAlias)->(DbStruct())
+            for nI := 1 to Len(aStruct)
+                jCol := JSONObject():New()
+                jCol["name"] := aStruct[nI][1]
+                jCol["type"] := aStruct[nI][2]
+                jCol["size"] := aStruct[nI][3]
+                jCol["dec"]  := aStruct[nI][4]
+                aAdd(aCols, jCol)
+            next nI
+            (cTmpAlias)->(DbGoTop())
+            nI := 0
+            while ((cTmpAlias)->(!Eof()) .and. nI < nSkip)
+                (cTmpAlias)->(DbSkip())
+                nI++
+            enddo
+            while ((cTmpAlias)->(!Eof()) .and. Len(aRows) < nPageSize)
+                jRow := JSONObject():New()
+                for nI := 1 to Len(aStruct)
+                    jRow[aStruct[nI][1]] := (cTmpAlias)->(FieldGet(nI))
+                next nI
+                aAdd(aRows, jRow)
+                (cTmpAlias)->(DbSkip())
+            enddo
+            lHasNext := (cTmpAlias)->(!Eof())
+            (cTmpAlias)->(DbCloseArea())
+            FWFreeArray(@aStruct)
+            jRes["ok"]       := .T.
+            jRes["columns"]  := aCols
+            jRes["rows"]     := aRows
+            jRes["page"]     := nPage
+            jRes["pageSize"] := nPageSize
+            jRes["hasNext"]  := lHasNext
+            jRes["total"]    := nSkip + Len(aRows) + if(lHasNext, 1, 0)
+        else
+            if (Select(cTmpAlias) > 0)
+                (cTmpAlias)->(DbCloseArea())
+            endif
+            jRes["ok"]      := .T.
+            jRes["message"] := "Comando SQLite (" + cDrv + ") executado."
+        endif
+    catch oErr
+        if (Select(cTmpAlias) > 0)
+            (cTmpAlias)->(DbCloseArea())
+        endif
+        jRes["ok"]    := .F.
+        jRes["error"] := oErr:Description
+        FreeObj(@oErr)
+    endtry
+return(jRes)
+
+method __NormalizeOrderBy(cOrderBy) class WebExDBEngine
+    local aParts  := Array(0) as array
+    local aCols   := Array(0) as array
+    local cClean  := "" as character
+    local cPart   := "" as character
+    local cTok    := "" as character
+    local cCol    := "" as character
+    local cCh     := "" as character
+    local cRes    := "" as character
+    local lDesc   := .F. as logical
+    local nDepth  := 0 as numeric
+    local nI      := 0 as numeric
+    local nP1     := 0 as numeric
+    local nP2     := 0 as numeric
+    local nComma  := 0 as numeric
+
+    cClean := AllTrim(cValToChar(cOrderBy))
+    if (Empty(cClean))
+        return("R_E_C_N_O_")
+    endif
+
+    // Separa por '+' ou ',' apenas fora de parenteses
+    for nI := 1 to Len(cClean)
+        cCh := SubStr(cClean, nI, 1)
+        if (cCh == "(")
+            nDepth++
+            cTok += cCh
+        elseif (cCh == ")")
+            if (nDepth > 0)
+                nDepth--
+            endif
+            cTok += cCh
+        elseif (nDepth == 0 .and. (cCh == "+" .or. cCh == ","))
+            if (!Empty(AllTrim(cTok)))
+                aAdd(aParts, AllTrim(cTok))
+            endif
+            cTok := ""
+        else
+            cTok += cCh
+        endif
+    next nI
+    if (!Empty(AllTrim(cTok)))
+        aAdd(aParts, AllTrim(cTok))
+    endif
+
+    for nI := 1 to Len(aParts)
+        cPart := AllTrim(aParts[nI])
+        lDesc := .F.
+        if (Upper(Right(cPart, 5)) == " DESC")
+            lDesc := .T.
+            cPart := AllTrim(Left(cPart, Len(cPart) - 5))
+        elseif (Upper(Right(cPart, 4)) == " ASC")
+            cPart := AllTrim(Left(cPart, Len(cPart) - 4))
+        endif
+        // Desembrulha funcoes AdvPL de chave SIX: DTOS(x), STR(x,n), DESCEND(x), UPPER(x), etc.
+        while ("(" $ cPart .and. ")" $ cPart)
+            if (Left(Upper(cPart), 8) == "DESCEND(")
+                lDesc := .T.
+            endif
+            nP1 := At("(", cPart)
+            nP2 := RAt(")", cPart)
+            if (nP1 > 0 .and. nP2 > nP1)
+                cPart := AllTrim(SubStr(cPart, nP1 + 1, nP2 - nP1 - 1))
+                nComma := At(",", cPart)
+                if (nComma > 0)
+                    cPart := AllTrim(Left(cPart, nComma - 1))
+                endif
+            else
+                exit
+            endif
+        enddo
+        cCol := ::SanitizeIdent(cPart)
+        if (!Empty(cCol) .and. aScan(aCols, {|x| Upper(x) == Upper(cCol)}) == 0)
+            aAdd(aCols, cCol)
+            cRes += if(Empty(cRes), "", ", ") + cCol + if(lDesc, " DESC", "")
+        endif
+    next nI
+    FWFreeArray(@aParts)
+    FWFreeArray(@aCols)
+return(if(Empty(cRes), "R_E_C_N_O_", cRes))
+
+method __QuerySqlitePage(cTable,cWhere,cOrderBy,cDelMode,nPage,nPageSize,nGoRec,nIndexOrd) class WebExDBEngine
+    local aCols     := Array(0) as array
+    local aRows     := Array(0) as array
+    local aStruct   := Array(0) as array
+    local bWhereFilt as codeblock
+    local cDrv      := "" as character
+    local cFullWhere:= "" as character
+    local cRealTbl  := "" as character
+    local cSQL      := "" as character
+    local cTarget   := "" as character
+    local cTmpAlias := "" as character
+    local cWhereErr := "" as character
+    local jCol      as json
+    local jRes      := JSONObject():New() as json
+    local jRow      as json
+    local lHasDel   := .F. as logical
+    local lOldDel   := .F. as logical
+    local lHasMore  := .F. as logical
+    local lHasRecno := .F. as logical
+    local lUseWhere := .F. as logical
+    local nI        := 0 as numeric
+    local nOffset   := 0 as numeric
+    local nSkip     := 0 as numeric
+    local oErr      as object
+
+    if (Chr(92) $ cTable .or. "/" $ cTable .or. "." $ cTable .or. (!Empty(::cSqliteFile) .and. Upper(AllTrim(cTable)) == Upper(AllTrim(::cSqliteFile))))
+        cRealTbl := AllTrim(cTable)
+    else
+        cRealTbl := ::SanitizeIdent(cTable)
+    endif
+    if (Empty(cRealTbl))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Tabela SQLite obrigatoria."
+        return(jRes)
+    endif
+
+    if (::cConnector == "SQLITE" .and. Empty(::cSqliteFile))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Selecione um arquivo SQLite em rootpath\\."
+        return(jRes)
+    endif
+
+    if (!Empty(::cSqliteFile) .and. !::__BindSqliteFile())
+        jRes["ok"]    := .F.
+        jRes["error"] := "Arquivo SQLite nao encontrado: " + ::cSqliteFile
+        return(jRes)
+    endif
+
+    cDrv := ::__SqliteDriver()
+    if (Empty(::cSqliteFile))
+        cTarget := cRealTbl
+    elseif (Upper(cRealTbl) == Upper(AllTrim(::cSqliteFile)) .or. Chr(92) $ cRealTbl .or. "/" $ cRealTbl .or. "." $ cRealTbl)
+        cTarget := cRealTbl
+    else
+        cTarget := ::cSqliteFile + ":" + cRealTbl
+    endif
+    cTmpAlias := GetNextAlias()
+    nOffset   := (nPage - 1) * nPageSize
+    lOldDel   := Set(_SET_DELETED, (cDelMode == "ACTIVE"))
+
+    try
+        try
+            DBUseArea(.T., cDrv, cTarget, cTmpAlias, .T., .T.)
+        catch oErr
+            if (Select(cTmpAlias) == 0 .and. (Left(cTarget, 1) == Chr(92) .or. Left(cTarget, 1) == "/"))
+                FreeObj(@oErr)
+                DBUseArea(.T., cDrv, SubStr(cTarget, 2), cTmpAlias, .T., .T.)
+            else
+                Throw(oErr)
+            endif
+        endtry
+        aStruct := (cTmpAlias)->(DbStruct())
+        for nI := 1 to Len(aStruct)
+            if (Upper(aStruct[nI][1]) == "D_E_L_E_T_")
+                lHasDel := .T.
+            elseif (Upper(aStruct[nI][1]) == "R_E_C_N_O_")
+                lHasRecno := .T.
+            endif
+        next nI
+
+        // Se nao ha WHERE e estamos navegando como ISAM puro (ou GoTo RecNo sem SQL), navega direto via ISAM!
+        if ((Empty(cWhere) .or. Chr(92) $ cRealTbl .or. "/" $ cRealTbl .or. "." $ cRealTbl) .and. (nGoRec <= 0 .or. !lHasRecno))
+            for nI := 1 to Len(aStruct)
+                jCol := JSONObject():New()
+                jCol["name"] := aStruct[nI][1]
+                jCol["type"] := aStruct[nI][2]
+                jCol["size"] := aStruct[nI][3]
+                jCol["dec"]  := aStruct[nI][4]
+                aAdd(aCols, jCol)
+            next nI
+            if (nGoRec > 0)
+                (cTmpAlias)->(DbGoTo(nGoRec))
+                if ((cTmpAlias)->(!Eof()))
+                    jRow := JSONObject():New()
+                    for nI := 1 to Len(aStruct)
+                        jRow[aStruct[nI][1]] := (cTmpAlias)->(FieldGet(nI))
+                    next nI
+                    if (!lHasRecno)
+                        jRow["R_E_C_N_O_"] := (cTmpAlias)->(RecNo())
+                    endif
+                    if (!lHasDel)
+                        jRow["D_E_L_E_T_"] := if((cTmpAlias)->(Deleted()), "*", " ")
+                    endif
+                    aAdd(aRows, jRow)
+                endif
+            else
+                if (!Empty(cWhere) .and. Upper(StrTran(cWhere, " ", "")) != "1=1" .and. Upper(StrTran(cWhere, " ", "")) != "(1=1)")
+                    bWhereFilt := ::__CompileAliasWhere(cTmpAlias, cWhere, @cWhereErr)
+                    if (ValType(bWhereFilt) != "B")
+                        (cTmpAlias)->(DbCloseArea())
+                        FWFreeArray(@aStruct)
+                        jRes["ok"]      := .F.
+                        jRes["error"]   := "Falha ao avaliar filtro WHERE no arquivo SQLite: " + cWhereErr
+                        jRes["details"] := ::__BuildErrorDetails("QUERY_PAGE", cWhereErr, cWhere, cRealTbl, "Expressao AdvPL: " + ::__SqlWhereToAdvpl(cWhere))
+                        return(jRes)
+                    endif
+                    lUseWhere := .T.
+                endif
+                DbSelectArea(cTmpAlias)
+                if (ValType(nIndexOrd) == "N" .and. nIndexOrd > 0)
+                    try
+                        (cTmpAlias)->(DbSetOrder(nIndexOrd))
+                    catch oErrOrd
+                        FreeObj(@oErrOrd)
+                    endtry
+                endif
+                (cTmpAlias)->(DbGoTop())
+                while ((cTmpAlias)->(!Eof()) .and. nSkip < nOffset)
+                    if (cDelMode == "ACTIVE" .and. (cTmpAlias)->(Deleted()))
+                        (cTmpAlias)->(DbSkip())
+                        loop
+                    elseif (cDelMode == "DELETED" .and. !(cTmpAlias)->(Deleted()))
+                        (cTmpAlias)->(DbSkip())
+                        loop
+                    elseif (lUseWhere .and. !Eval(bWhereFilt))
+                        (cTmpAlias)->(DbSkip())
+                        loop
+                    endif
+                    (cTmpAlias)->(DbSkip())
+                    nSkip++
+                enddo
+                while ((cTmpAlias)->(!Eof()) .and. Len(aRows) < nPageSize)
+                    if (cDelMode == "ACTIVE" .and. (cTmpAlias)->(Deleted()))
+                        (cTmpAlias)->(DbSkip())
+                        loop
+                    elseif (cDelMode == "DELETED" .and. !(cTmpAlias)->(Deleted()))
+                        (cTmpAlias)->(DbSkip())
+                        loop
+                    elseif (lUseWhere .and. !Eval(bWhereFilt))
+                        (cTmpAlias)->(DbSkip())
+                        loop
+                    endif
+                    jRow := JSONObject():New()
+                    for nI := 1 to Len(aStruct)
+                        jRow[aStruct[nI][1]] := (cTmpAlias)->(FieldGet(nI))
+                    next nI
+                    if (!lHasRecno)
+                        jRow["R_E_C_N_O_"] := (cTmpAlias)->(RecNo())
+                    endif
+                    if (!lHasDel)
+                        jRow["D_E_L_E_T_"] := if((cTmpAlias)->(Deleted()), "*", " ")
+                    endif
+                    aAdd(aRows, jRow)
+                    (cTmpAlias)->(DbSkip())
+                enddo
+                while ((cTmpAlias)->(!Eof()))
+                    if (cDelMode == "ACTIVE" .and. (cTmpAlias)->(Deleted()))
+                        (cTmpAlias)->(DbSkip())
+                        loop
+                    elseif (cDelMode == "DELETED" .and. !(cTmpAlias)->(Deleted()))
+                        (cTmpAlias)->(DbSkip())
+                        loop
+                    elseif (lUseWhere .and. !Eval(bWhereFilt))
+                        (cTmpAlias)->(DbSkip())
+                        loop
+                    endif
+                    lHasMore := .T.
+                    exit
+                enddo
+            endif
+            jRes["ok"]       := .T.
+            jRes["table"]    := cRealTbl
+            jRes["page"]     := nPage
+            jRes["pageSize"] := nPageSize
+            jRes["hasNext"]  := lHasMore
+            jRes["truncated"]:= lHasMore
+            jRes["total"]    := if((lUseWhere .or. cDelMode != "ALL") .and. !lHasMore, nSkip + Len(aRows), (cTmpAlias)->(RecCount()))
+            jRes["columns"]  := aCols
+            jRes["rows"]     := aRows
+            jRes["mode"]     := "ISAM_" + cDrv
+            (cTmpAlias)->(DbCloseArea())
+            FWFreeArray(@aStruct)
+            return(jRes)
+        endif
+        (cTmpAlias)->(DbCloseArea())
+        FWFreeArray(@aStruct)
+    catch oErr
+        if (Select(cTmpAlias) > 0)
+            (cTmpAlias)->(DbCloseArea())
+        endif
+        jRes["ok"]    := .F.
+        jRes["error"] := oErr:Description
+        FreeObj(@oErr)
+        return(jRes)
+    finally
+        Set(_SET_DELETED, lOldDel)
+    endtry
+
+    // Consulta filtrada via DBSqlExec
+    if (lHasDel .and. cDelMode == "ACTIVE")
+        cFullWhere := "D_E_L_E_T_ = ' '"
+    elseif (lHasDel .and. cDelMode == "DELETED")
+        cFullWhere := "D_E_L_E_T_ = '*'"
+    endif
+    if (!Empty(cWhere))
+        if (!::ValidParentheses(cWhere))
+            cWhere := ::FixParentheses(cWhere)
+        endif
+        cFullWhere := if(Empty(cFullWhere), cWhere, "(" + cFullWhere + ") AND (" + cWhere + ")")
+    endif
+    if (nGoRec > 0 .and. lHasRecno)
+        cFullWhere := if(Empty(cFullWhere), "", "(" + cFullWhere + ") AND ") + "R_E_C_N_O_ = " + AllTrim(Str(nGoRec))
+    endif
+    cSQL := "SELECT * FROM " + cRealTbl
+    if (!Empty(cFullWhere))
+        cSQL += " WHERE " + cFullWhere
+    endif
+    if (!Empty(cOrderBy) .and. (Upper(cOrderBy) != "R_E_C_N_O_" .or. lHasRecno))
+        cSQL += " ORDER BY " + cOrderBy
+    endif
+    jRes := ::__ExecSqliteSQL(cSQL, .T., nPage, nPageSize)
+    jRes["table"] := cRealTbl
+    jRes["sql"]   := cSQL
+return(jRes)
+
+method __BuildErrorDetails(cOp,cError,cSQL,cTable,cExtra) class WebExDBEngine
+    local cDetail := "" as character
+    local cTcErr  := "" as character
+
+    paramtype 1 var cOp    as character optional default "DBENGINE"
+    paramtype 2 var cError as character optional default ""
+    paramtype 3 var cSQL   as character optional default ""
+    paramtype 4 var cTable as character optional default ""
+    paramtype 5 var cExtra as character optional default ""
+
+    if (!::__IsSqliteConnector() .and. FindFunction("TCSQLError"))
+        cTcErr := AllTrim(TCSQLError())
+    endif
+
+    cDetail := "Operacao   : " + AllTrim(cOp) + Chr(10)
+    cDetail += "Conector   : " + AllTrim(::cConnector) + Chr(10)
+    if (!Empty(::cSqliteFile))
+        cDetail += "Arquivo    : " + AllTrim(::cSqliteFile) + Chr(10)
+    endif
+    if (!Empty(cTable))
+        cDetail += "Tabela     : " + AllTrim(cTable) + Chr(10)
+    endif
+    cDetail += "Data/Hora  : " + DToC(Date()) + " " + Time() + Chr(10)
+    if (!Empty(cError))
+        cDetail += "Erro       : " + AllTrim(cError) + Chr(10)
+    endif
+    if (!Empty(cTcErr))
+        cDetail += "TCSQLError : " + cTcErr + Chr(10)
+    endif
+    if (!Empty(cSQL))
+        cDetail += Chr(10) + "SQL Executado:" + Chr(10) + AllTrim(cSQL) + Chr(10)
+    endif
+    if (!Empty(cExtra))
+        cDetail += Chr(10) + AllTrim(cExtra) + Chr(10)
+    endif
+return(cDetail)
+
+method __ResolveSqliteSqlTable(cRealTbl) class WebExDBEngine
+    local cOut   := AllTrim(cRealTbl) as character
+    local cDrv   := ::__SqliteDriver() as character
+    local cTmp   := "" as character
+    local cFound := "" as character
+    local oErr   as object
+
+    if (!(Chr(92) $ cOut .or. "/" $ cOut .or. "." $ cOut))
+        return(cOut)
+    endif
+    if (FindFunction("DBSqlExec"))
+        cTmp := GetNextAlias()
+        try
+            if (DBSqlExec(cTmp, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 1", cDrv))
+                if (Select(cTmp) > 0)
+                    (cTmp)->(DbGoTop())
+                    if ((cTmp)->(!Eof()))
+                        cFound := AllTrim(cValToChar((cTmp)->(FieldGet(1))))
+                    endif
+                    (cTmp)->(DbCloseArea())
+                endif
+            endif
+        catch oErr
+            if (Select(cTmp) > 0)
+                (cTmp)->(DbCloseArea())
+            endif
+            FreeObj(@oErr)
+        endtry
+    endif
+    if (!Empty(cFound))
+        return('"' + StrTran(cFound, '"', '""') + '"')
+    endif
+return('"' + StrTran(cOut, '"', '""') + '"')
+
+method __SqlWhereToAdvpl(cWhere) class WebExDBEngine
+    local cIn      := AllTrim(cWhere) as character
+    local cOut     := "" as character
+    local cCh      := "" as character
+    local cUpRest  := "" as character
+    local cPrev    := " " as character
+    local cNext    := "" as character
+    local lInStr   := .F. as logical
+    local nI       := 1 as numeric
+    local nLen     := Len(cIn) as numeric
+
+    while (nI <= nLen)
+        cCh := SubStr(cIn, nI, 1)
+        if (lInStr)
+            cOut += cCh
+            if (cCh == "'")
+                if (nI < nLen .and. SubStr(cIn, nI + 1, 1) == "'")
+                    cOut += "'"
+                    nI++
+                else
+                    lInStr := .F.
+                endif
+            endif
+            nI++
+            loop
+        endif
+        if (cCh == "'")
+            lInStr := .T.
+            cOut += cCh
+            nI++
+            loop
+        endif
+        if (cCh == "<" .and. nI < nLen .and. SubStr(cIn, nI + 1, 1) == ">")
+            cOut += "!="
+            nI += 2
+            loop
+        endif
+        cPrev := if(nI > 1, SubStr(cIn, nI - 1, 1), " ")
+        cUpRest := Upper(SubStr(cIn, nI))
+        if (!(IsAlpha(cPrev) .or. IsDigit(cPrev) .or. cPrev == "_"))
+            if (Left(cUpRest, 3) == "AND")
+                cNext := if(nI + 3 <= nLen, SubStr(cIn, nI + 3, 1), " ")
+                if (!(IsAlpha(cNext) .or. IsDigit(cNext) .or. cNext == "_"))
+                    cOut += ".AND."
+                    nI += 3
+                    loop
+                endif
+            elseif (Left(cUpRest, 2) == "OR")
+                cNext := if(nI + 2 <= nLen, SubStr(cIn, nI + 2, 1), " ")
+                if (!(IsAlpha(cNext) .or. IsDigit(cNext) .or. cNext == "_"))
+                    cOut += ".OR."
+                    nI += 2
+                    loop
+                endif
+            elseif (Left(cUpRest, 3) == "NOT")
+                cNext := if(nI + 3 <= nLen, SubStr(cIn, nI + 3, 1), " ")
+                if (!(IsAlpha(cNext) .or. IsDigit(cNext) .or. cNext == "_"))
+                    cOut += "!"
+                    nI += 3
+                    loop
+                endif
+            endif
+        endif
+        cOut += cCh
+        nI++
+    enddo
+return(AllTrim(cOut))
+
+method __CompileAliasWhere(cAlias,cWhere,cErrMsg) class WebExDBEngine
+    local bFilter as codeblock
+    local cExpr   := "" as character
+    local lTest   := .F. as logical
+    local oErr    as object
+
+    cErrMsg := ""
+    cExpr   := ::__SqlWhereToAdvpl(cWhere)
+    if (Empty(cExpr))
+        cErrMsg := "Clausula WHERE vazia."
+        return(nil)
+    endif
+    try
+        DbSelectArea(cAlias)
+        bFilter := &("{|| " + cExpr + " }")
+        (cAlias)->(DbGoTop())
+        if ((cAlias)->(!Eof()))
+            lTest := Eval(bFilter)
+            if (ValType(lTest) != "L")
+                cErrMsg := "A expressao WHERE nao retornou valor logico."
+                bFilter := nil
+            endif
+        endif
+    catch oErr
+        cErrMsg := oErr:Description
+        bFilter := nil
+        FreeObj(@oErr)
+    endtry
+return(bFilter)

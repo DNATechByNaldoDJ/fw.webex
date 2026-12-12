@@ -55,6 +55,7 @@ class WebExAsciiLoader from WebExPre
     public method SetFrameTimeFactor(nFrameTimeFactor as numeric) as object
     public method RenderHTML() as character
 
+    public method GetRequiredResources() as array
 endclass
 
 method New(xScriptFrames,nInterval,cText,lAutoStart) class WebExAsciiLoader
@@ -141,47 +142,10 @@ method RenderHTML() class WebExAsciiLoader
     local jAsciiLoaderFrames:=JSONObject():New() as json
     local jAsciiLoaderScript:=JSONObject():New() as json
 
-    beginContent var cScript
-
-        // ===============================
-        // REGISTRO DO LOADER
-        // ===============================
-        FWWebExWaitForElementID("__ASCII_LOADER_ID__", function(el){
-
-            FWWebEx.Ready.withDependencies(
-                [
-                    'FWWebEx:jquery:ready',
-                    'FWWebEx:ascii:ready'
-                ],
-                function () {
-
-                    const id = "__ASCII_LOADER_ID__";
-
-                    FWWebExAsciiEngine.register(id,{
-                        el: el
-                        ,frames: __ASCII_LOADER_FRAMES__   //Compatibilidade
-                        ,script: (__ASCII_LOADER_SCRIPT__ ? __ASCII_LOADER_SCRIPT__ : null) //NOVO (preferencial)
-                        ,text: "__ASCII_LOADER_TEXT__"
-                        ,interval: __ASCII_LOADER_INTERVAL__
-                        ,autoStart: __ASCII_LOADER_AUTO_START__
-                        ,maxLines: __ASCII_LOADER_MAXLINES__
-                        ,frameTimeFactor: __ASCII_FRAME_TIME_FACTOR__ || .5
-                        ,maxFrameTime: __ASCII_FRAME_MAX_FRAME_TIME__
-                    });
-
-                    // ======================================
-                    // API LOCAL (SEM POLUIR GLOBAL)
-                    // ======================================
-                    el.__ascii = {
-                        start: () => FWWebExAsciiEngine.run(id),
-                        stop:  () => FWWebExAsciiEngine.stop(id),
-                        load:  (script) => FWWebExAsciiEngine.loadScript(id, script)
-                    };
-                }
-            );
-
-        });
-    endContent
+    cScript := ::GetResourceContent("fw.webex.asciiloader.js")
+    if (Empty(cScript))
+        ConOut("[FWWebEx][WARN] WebExAsciiLoader: resource 'fw.webex.asciiloader.js' nao encontrado no RPO.")
+    endif
 
     if ((ValType(::xScriptFrames)=="A").and.(!Empty(::xScriptFrames)))
         jAsciiLoaderFrames:Set(::xScriptFrames)
@@ -218,3 +182,6 @@ method RenderHTML() class WebExAsciiLoader
     cHTML:=_Super:RenderHTML()
 
 return(cHTML)
+
+method GetRequiredResources() class WebExAsciiLoader
+return({"fw.webex.asciiloader.js"})

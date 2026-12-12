@@ -1,0 +1,114 @@
+:root {
+    --fwwebex-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
+    --fwwebex-text: var(--totvs-text, var(--bs-body-color, inherit));
+}
+.fwwebex-kanban,
+.fwwebex-kanban .card-header,
+.fwwebex-kanban h1, .fwwebex-kanban h2, .fwwebex-kanban h3,
+.fwwebex-kanban h4, .fwwebex-kanban h5, .fwwebex-kanban h6 {
+    color: var(--fwwebex-text) !important;
+}
+.fwwebex-kb-board {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 0.75rem;
+    align-items: start;
+}
+.fwwebex-kb-col {
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.5rem;
+    background-color: var(--bs-tertiary-bg, rgba(128,128,128,0.06));
+    min-height: 280px;
+    display: flex;
+    flex-direction: column;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.fwwebex-kb-col.is-dragover {
+    border-color: var(--fwwebex-accent);
+    background-color: color-mix(in srgb, var(--fwwebex-accent) 10%, var(--bs-body-bg));
+}
+.fwwebex-kb-col-header {
+    padding: 0.5rem 0.7rem;
+    border-bottom: 1px solid var(--bs-border-color);
+    border-top: 3px solid var(--kb-col-color, var(--fwwebex-accent));
+    border-top-left-radius: 0.45rem;
+    border-top-right-radius: 0.45rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+.fwwebex-kb-wip {
+    font-size: 0.72rem;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid var(--bs-border-color);
+    background-color: var(--bs-body-bg);
+    color: var(--fwwebex-text);
+}
+.fwwebex-kb-wip.is-full {
+    border-color: #dc3545;
+    color: #dc3545;
+    font-weight: 700;
+}
+.fwwebex-kb-list {
+    padding: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    flex: 1;
+}
+.fwwebex-kb-card {
+    background-color: var(--bs-body-bg);
+    border: 1px solid var(--bs-border-color);
+    border-left: 4px solid var(--kb-prio-color, var(--fwwebex-accent));
+    border-radius: 0.4rem;
+    padding: 0.55rem 0.65rem;
+    cursor: grab;
+    transition: transform 0.12s ease, border-color 0.12s ease;
+}
+.fwwebex-kb-card:hover {
+    border-color: var(--fwwebex-accent);
+    transform: translateY(-1px);
+}
+.fwwebex-kb-card.is-dragging {
+    opacity: 0.5;
+    cursor: grabbing;
+}
+.fwwebex-kb-card-title {
+    font-weight: 600;
+    font-size: 0.84rem;
+    color: var(--fwwebex-text);
+    margin-bottom: 0.18rem;
+}
+.fwwebex-kb-card-sub {
+    font-size: 0.76rem;
+    color: var(--bs-secondary-color);
+    margin-bottom: 0.35rem;
+}
+.fwwebex-kb-card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+}
+.fwwebex-kb-badge {
+    font-size: 0.7rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 0.25rem;
+    background-color: color-mix(in srgb, var(--fwwebex-accent) 16%, transparent);
+    color: var(--fwwebex-accent);
+    font-weight: 600;
+}
+.fwwebex-kb-move-btn {
+    padding: 0.08rem 0.35rem !important;
+    font-size: 0.7rem !important;
+    background-color: var(--bs-body-bg) !important;
+    color: var(--fwwebex-text) !important;
+    border: 1px solid var(--bs-border-color) !important;
+}
+.fwwebex-kb-move-btn:hover {
+    border-color: var(--fwwebex-accent) !important;
+    color: var(--fwwebex-accent) !important;
+}

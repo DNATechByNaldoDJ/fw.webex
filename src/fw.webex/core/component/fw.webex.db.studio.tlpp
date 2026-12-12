@@ -1,0 +1,330 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExDBStudio (Fase 20 - WebExDBEngine):
+  MPSDU / APSDU Web para FWWebEx com conectores duais (TOPCONN nativo e hb.Bridge):
+  - Catalogo de tabelas (SX2 + SGBD), estrutura (SX3 + DBStruct) e indices (SIX)
+  - Grid SGBD paginado por R_E_C_N_O_, filtro D_E_L_E_T_, WHERE, GoTo RecNo
+  - Console SQL com historico no WebExStateStore, FormatSQL e StripHTML
+  - Manutencao protegida (Somente Leitura por padrao): SaveRow, Delete/Recall, BatchReplace, Count/Sum
+  - Exportacao direta (CSV, JSON, XML, SDF, XLSX e QuickReport)
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExDBStudio from WebExControl
+
+    protected data cTitle      as character
+    protected data cSubtitle   as character
+    protected data cDefTable   as character
+    protected data oEngine     as object
+    protected data oStore      as object
+
+    public method New(cTitle as character) as object
+    public method SetTitle(cTitle as character) as object
+    public method SetSubtitle(cSubtitle as character) as object
+    public method SetConnector(cConnector as character) as object
+    public method SetAllowWrite(lAllow as logical) as object
+    public method SetDefaultTable(cTable as character) as object
+    public method SetMaxRows(nMax as numeric) as object
+
+    public method GetRequiredResources() as array
+    public method RegisterDispatcher() as object
+    public method Activate() as object
+    public method HandleDBStudioRequest(jRequest as json) as json
+    public method RenderHTML() as character
+    public method Clean() as variant
+
+end class
+
+method New(cTitle) class WebExDBStudio
+    paramtype 1 var cTitle as character optional default "FWWebEx DBStudio (WebExDBEngine / SGBD)"
+    _Super:New("div")
+    ::cTitle    := cTitle
+    ::cSubtitle := "Consulta, Dicionario SX2/SX3/SIX, Console SQL e Manutencao SGBD (TOPCONN / hb.Bridge)"
+    ::cDefTable := ""
+    ::oEngine   := WebExDBEngine():New("TOPCONN")
+    ::oStore    := WebExStateStore():New("PROFILE")
+return(self)
+
+method SetTitle(cTitle) class WebExDBStudio
+    paramtype 1 var cTitle as character
+    ::cTitle := cTitle
+return(self)
+
+method SetSubtitle(cSubtitle) class WebExDBStudio
+    paramtype 1 var cSubtitle as character
+    ::cSubtitle := cSubtitle
+return(self)
+
+method SetConnector(cConnector) class WebExDBStudio
+    paramtype 1 var cConnector as character
+    ::oEngine:SetConnector(cConnector)
+return(self)
+
+method SetAllowWrite(lAllow) class WebExDBStudio
+    paramtype 1 var lAllow as logical
+    ::oEngine:SetAllowWrite(lAllow)
+return(self)
+
+method SetDefaultTable(cTable) class WebExDBStudio
+    paramtype 1 var cTable as character
+    ::cDefTable := Upper(AllTrim(cTable))
+return(self)
+
+method SetMaxRows(nMax) class WebExDBStudio
+    paramtype 1 var nMax as numeric
+    ::oEngine:SetMaxRows(nMax)
+return(self)
+
+method GetRequiredResources() class WebExDBStudio
+    local aRes := {} as array
+    aAdd(aRes,"fw.webex.form.view.js")
+    aAdd(aRes,"fw.webex.modal.js")
+    aAdd(aRes,"fw.webex.modal.css")
+    aAdd(aRes,"fw.webex.file.browser.js")
+    aAdd(aRes,"fw.webex.file.browser.css")
+    aAdd(aRes,"fw.webex.report.js")
+    aAdd(aRes,"fw.webex.report.css")
+    aAdd(aRes,"fw.webex.dashboard.js")
+    aAdd(aRes,"fw.webex.dashboard.css")
+    aAdd(aRes,"fw.webex.data.studio.js")
+    aAdd(aRes,"fw.webex.data.studio.css")
+    aAdd(aRes,"fw.webex.group.grid.js")
+    aAdd(aRes,"fw.webex.group.grid.css")
+    aAdd(aRes,"fw.webex.pivot.js")
+    aAdd(aRes,"fw.webex.db.studio.js")
+    aAdd(aRes,"fw.webex.db.studio.css")
+    aAdd(aRes,"fwwebex_loading_lockup.svg")
+return(aRes)
+
+method RegisterDispatcher() class WebExDBStudio
+    if (FindClass("FWWebEx.WebExBrowseDispatcher"))
+        WebExBrowseDispatcher():Register(self)
+    endif
+return(self)
+
+method Activate() class WebExDBStudio
+    ::RegisterDispatcher()
+return(self)
+
+method HandleDBStudioRequest(jRequest) class WebExDBStudio
+    local cAction   := "" as character
+    local cHistKey  := "fwwebex.dbstudio.sql.history" as character
+    local cPrevConn := "" as character
+    local cPrevFile := "" as character
+    local jRes      := JSONObject():New() as json
+    local lScoped   := .F. as logical
+
+    paramtype 1 var jRequest as json
+
+    if (ValType(::oEngine) != "O")
+        ::oEngine := WebExDBEngine():New("TOPCONN")
+    endif
+    if (ValType(::oStore) != "O")
+        ::oStore := WebExStateStore():New("PROFILE")
+    endif
+
+    if (jRequest:HasProperty("action") .and. ValType(jRequest["action"]) == "C")
+        cAction := Upper(AllTrim(jRequest["action"]))
+    endif
+
+    if (cAction $ "TABLE_META|QUERY_PAGE|EXEC_SQL|SAVE_ROW|TOGGLE_DELETE|BATCH_REPLACE|BATCH_DELETE|BATCH_RECALL|COUNT_SUM")
+        if (jRequest:HasProperty("connector") .and. ValType(jRequest["connector"]) == "C" .and. !Empty(jRequest["connector"]))
+            cPrevConn := ::oEngine:cConnector
+            cPrevFile := ::oEngine:cSqliteFile
+            lScoped   := .T.
+            ::oEngine:SetConnector(jRequest["connector"])
+            if (jRequest:HasProperty("sqliteFile") .and. ValType(jRequest["sqliteFile"]) == "C")
+                ::oEngine:SetSqliteFile(jRequest["sqliteFile"])
+            endif
+        endif
+        if (jRequest:HasProperty("hbBridgeTimeoutMs") .and. ValType(jRequest["hbBridgeTimeoutMs"]) == "N" .and. jRequest["hbBridgeTimeoutMs"] > 0)
+            ::oEngine:SetHbTimeoutMs(jRequest["hbBridgeTimeoutMs"])
+        endif
+    endif
+
+    do case
+        case (cAction == "STATUS")
+            return(::oEngine:GetStatus())
+
+        case (cAction == "SET_CONNECTOR")
+            if (jRequest:HasProperty("connector") .and. ValType(jRequest["connector"]) == "C")
+                ::oEngine:SetConnector(jRequest["connector"])
+            endif
+            if (jRequest:HasProperty("sqliteFile") .and. ValType(jRequest["sqliteFile"]) == "C")
+                ::oEngine:SetSqliteFile(jRequest["sqliteFile"])
+            endif
+            return(::oEngine:GetStatus())
+
+        case (cAction == "SET_SQLITE_FILE")
+            ::oEngine:SetSqliteFile(if(jRequest:HasProperty("sqliteFile"), cValToChar(jRequest["sqliteFile"]), ""))
+            return(::oEngine:GetStatus())
+
+        case (cAction == "SET_HB_TIMEOUT")
+            if (jRequest:HasProperty("hbBridgeTimeoutMs") .and. ValType(jRequest["hbBridgeTimeoutMs"]) == "N")
+                ::oEngine:SetHbTimeoutMs(jRequest["hbBridgeTimeoutMs"])
+            elseif (jRequest:HasProperty("timeoutMs") .and. ValType(jRequest["timeoutMs"]) == "N")
+                ::oEngine:SetHbTimeoutMs(jRequest["timeoutMs"])
+            endif
+            return(::oEngine:GetStatus())
+
+        case (cAction == "LIST_SERVER_FILES")
+            return(::oEngine:ListServerFiles(;
+                if(jRequest:HasProperty("dir"), cValToChar(jRequest["dir"]), Chr(92)),;
+                if(jRequest:HasProperty("filter"), cValToChar(jRequest["filter"]), "DATABASE");
+            ))
+
+        case (cAction == "SET_ALLOW_WRITE")
+            if (jRequest:HasProperty("allowWrite") .and. ValType(jRequest["allowWrite"]) == "L")
+                ::oEngine:SetAllowWrite(jRequest["allowWrite"])
+            endif
+            return(::oEngine:GetStatus())
+
+        case (cAction == "LIST_TABLES")
+            return(::oEngine:ListTables(;
+                if(jRequest:HasProperty("search"), cValToChar(jRequest["search"]), ""),;
+                if(jRequest:HasProperty("limit") .and. ValType(jRequest["limit"]) == "N", jRequest["limit"], 150),;
+                if(jRequest:HasProperty("offset") .and. ValType(jRequest["offset"]) == "N", jRequest["offset"], 0),;
+                if(jRequest:HasProperty("loadAll") .and. ValType(jRequest["loadAll"]) == "L", jRequest["loadAll"], .F.);
+            ))
+
+        case (cAction == "TABLE_META")
+            jRes := ::oEngine:GetTableMeta(if(jRequest:HasProperty("table"), cValToChar(jRequest["table"]), ""))
+
+        case (cAction == "QUERY_PAGE")
+            jRes := ::oEngine:QueryPage(jRequest)
+
+        case (cAction == "EXEC_SQL")
+            if (jRequest:HasProperty("exportAll") .and. ValType(jRequest["exportAll"]) == "L" .and. jRequest["exportAll"])
+                jRes := ::oEngine:ExecSQL(;
+                    if(jRequest:HasProperty("sql"), cValToChar(jRequest["sql"]), ""),;
+                    if(jRequest:HasProperty("exportLimit") .and. ValType(jRequest["exportLimit"]) == "N" .and. jRequest["exportLimit"] > 0, Min(50000, Int(jRequest["exportLimit"])), 10000),;
+                    1,;
+                    if(jRequest:HasProperty("exportLimit") .and. ValType(jRequest["exportLimit"]) == "N" .and. jRequest["exportLimit"] > 0, Min(50000, Int(jRequest["exportLimit"])), 10000);
+                )
+            else
+                jRes := ::oEngine:ExecSQL(;
+                    if(jRequest:HasProperty("sql"), cValToChar(jRequest["sql"]), ""),;
+                    if(jRequest:HasProperty("limit") .and. ValType(jRequest["limit"]) == "N", jRequest["limit"], ::oEngine:nMaxRows),;
+                    if(jRequest:HasProperty("page") .and. ValType(jRequest["page"]) == "N", jRequest["page"], 1),;
+                    if(jRequest:HasProperty("pageSize") .and. ValType(jRequest["pageSize"]) == "N", jRequest["pageSize"], 50);
+                )
+            endif
+
+        case (cAction == "SAVE_ROW")
+            jRes := ::oEngine:SaveRow(jRequest)
+
+        case (cAction == "TOGGLE_DELETE")
+            jRes := ::oEngine:DeleteOrRecallRow(jRequest)
+
+        case (cAction == "BATCH_REPLACE")
+            jRes := ::oEngine:BatchReplace(jRequest)
+
+        case (cAction == "BATCH_DELETE")
+            jRes := ::oEngine:DeleteWhere(jRequest)
+
+        case (cAction == "BATCH_RECALL")
+            jRes := ::oEngine:RecallWhere(jRequest)
+
+        case (cAction == "PACK_TABLE")
+            jRes := ::oEngine:PackTable(jRequest)
+
+        case (cAction == "ZAP_TABLE")
+            jRes := ::oEngine:ZapTable(jRequest)
+
+        case (cAction == "COUNT_SUM")
+            jRes := ::oEngine:CountOrSum(jRequest)
+
+        case (cAction == "FORMAT_SQL")
+            jRes["ok"]  := .T.
+            jRes["sql"] := WebExDBEngine():FormatSQL(if(jRequest:HasProperty("sql"), cValToChar(jRequest["sql"]), ""))
+            return(jRes)
+
+        case (cAction == "STRIP_HTML")
+            jRes["ok"]   := .T.
+            jRes["text"] := WebExDBEngine():StripHTML(if(jRequest:HasProperty("text"), cValToChar(jRequest["text"]), ""))
+            return(jRes)
+
+        case (cAction == "SAVE_HISTORY")
+            if (jRequest:HasProperty("state") .and. ValType(jRequest["state"]) == "J")
+                return(::oStore:Save(cHistKey,jRequest["state"],"USER",""))
+            endif
+            jRes["ok"]    := .F.
+            jRes["error"] := "Payload de historico invalido."
+            return(jRes)
+
+        case (cAction == "LOAD_HISTORY")
+            return(::oStore:Resolve(cHistKey,""))
+
+        otherwise
+            jRes["ok"]    := .F.
+            jRes["error"] := "Acao WebExDBStudio desconhecida: " + cAction
+    endcase
+    if (lScoped)
+        ::oEngine:SetConnector(cPrevConn)
+        ::oEngine:SetSqliteFile(cPrevFile)
+    endif
+return(jRes)
+
+method RenderHTML() class WebExDBStudio
+    local aScripts := {"fw.webex.modal.js","fw.webex.form.view.js","fw.webex.file.browser.js","fw.webex.report.js","fw.webex.dashboard.js","fw.webex.data.studio.js","fw.webex.group.grid.js","fw.webex.pivot.js","fw.webex.db.studio.js"} as array
+    local aStyles  := {"fw.webex.modal.css","fw.webex.file.browser.css","fw.webex.report.css","fw.webex.dashboard.css","fw.webex.data.studio.css","fw.webex.group.grid.css","fw.webex.db.studio.css"} as array
+    local cContent    := "" as character
+    local cHTML       := "" as character
+    local cLoadingSvg := "" as character
+    local cID      := ::GetFixedID() as character
+    local jCfg     := JSONObject():New() as json
+    local nI       := 0 as numeric
+
+    jCfg["id"]           := cID
+    jCfg["title"]        := ::cTitle
+    jCfg["subtitle"]     := ::cSubtitle
+    jCfg["connector"]    := ::oEngine:cConnector
+    jCfg["allowWrite"]   := ::oEngine:lAllowWrite
+    jCfg["defaultTable"] := ::cDefTable
+    jCfg["maxRows"]      := ::oEngine:nMaxRows
+    cLoadingSvg := ::GetResourceContent("fwwebex_loading_lockup.svg")
+    if (!Empty(cLoadingSvg))
+        jCfg["loadingLogoDataUri"] := "data:image/svg+xml;base64," + Encode64(cLoadingSvg)
+    endif
+
+    for nI := 1 to Len(aStyles)
+        cContent := ::GetResourceContent(aStyles[nI])
+        if (!Empty(cContent))
+            cHTML += '<style id="' + cID + '_css_' + AllTrim(Str(nI)) + '">' + cContent + '</style>'
+        endif
+    next nI
+
+    cHTML += '<div id="' + cID + '" class="fwwebex-dbsdu-host"></div>'
+    cHTML += '<script type="application/json" data-fwwebex-dbstudio-for="' + cID + '">' + jCfg:ToJSON() + '</script>'
+
+    for nI := 1 to Len(aScripts)
+        cContent := ::GetResourceContent(aScripts[nI])
+        if (!Empty(cContent))
+            cHTML += '<script>' + cContent + '</script>'
+        endif
+    next nI
+
+    FreeObj(@jCfg)
+return(cHTML)
+
+method Clean() class WebExDBStudio
+    if (FindClass("FWWebEx.WebExBrowseDispatcher") .and. !Empty(::GetFixedID()))
+        WebExBrowseDispatcher():Unregister(::GetFixedID())
+    endif
+    if (ValType(::oEngine) == "O")
+        FreeObj(@::oEngine)
+    endif
+    if (ValType(::oStore) == "O")
+        FreeObj(@::oStore)
+    endif
+return(_Super:Clean())

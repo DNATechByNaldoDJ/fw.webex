@@ -59,6 +59,7 @@ static procedure FWWebExExample051Run()
 
     // Grade de Titulos a Receber (SE1) controlada pelos parametros
     oBrowse := WebExBrowse():New("Carteira de Titulos a Receber (SE1)")
+    oBrowse:SetStateId("example_051_receivables_se1")
     oBrowse:SetFixedID("brw_051_se1")
     oBrowse:SetDataArray()
     oBrowse:SetArray(aTitulosView)

@@ -37,6 +37,9 @@ class WebExDataTableFilterPanel from WebExDiv
 
     public method New(cTitle as character,cTargetTableID as character,jTargetTableFields as json) as object
 
+
+    public method GetRequiredResources() as array
+
 endclass
 
 method New(cTitle,cTargetTableID,jTargetTableFields) class WebExDataTableFilterPanel
@@ -74,6 +77,7 @@ method New(cTitle,cTargetTableID,jTargetTableFields) class WebExDataTableFilterP
                     WITH WEBEXOBJECT ::oPanelHeaderButtonClose CLASS WebExButton ARGS "","button"
                         .:SetAttr("data-bs-dismiss","modal")
                         .:AddClass("btn-close")
+                .:SetAttr("aria-label","Close")
                     END WEBEXOBJECT
                 END WEBEXOBJECT
                 WITH WEBEXOBJECT ::oPanelBody CLASS WebExDiv
@@ -87,27 +91,10 @@ method New(cTitle,cTargetTableID,jTargetTableFields) class WebExDataTableFilterP
                             //Alguma atualizacao em BootStrap quebrou btn-outline-primary
                             .:DelClass("btn-outline-primary")
                         END WEBEXOBJECT
-                        beginContent var cScript
-                            function FWWebExAddFilterRow___ID_CONTAINER__(){
-                                const container = document.getElementById("__ID_CONTAINER___rows");
-                                const row = document.createElement("div");
-                                row.className = "input-group input-group-sm mb-2";
-                                row.innerHTML = `
-                                <select class="form-select FWWebExField___ID_CONTAINER__"></select>
-                                <input type="search" class="form-control FWWebExValue___ID_CONTAINER__" placeholder="...">
-                                <button class="btn btn-outline-danger" type="button" onclick="this.parentElement.remove()">x</button>
-                                `;
-                                container.appendChild(row);
-                                const select = row.querySelector(".FWWebExField___ID_CONTAINER__");
-                                const fields = __FIELDS__;
-                                fields.fields.forEach(function(field){
-                                    const opt = document.createElement("option");
-                                    opt.value = field.data.trim();
-                                    opt.textContent = field.title.trim();
-                                    select.appendChild(opt);
-                                });
-                            }
-                        endContent
+                        cScript:=::GetResourceContent("fw.webex.datatable.filter.panel.body.js")
+                        if (Empty(cScript))
+                            ConOut("[FWWebEx][WARN] WebExDataTableFilterPanel: resource 'fw.webex.datatable.filter.panel.body.js' nao encontrado no RPO.")
+                        endif
                         cScript:=WebExHelper():StrReplaceEx(;
                              cScript;
                             ,{"__ID_CONTAINER__",cIDContainer};
@@ -128,30 +115,10 @@ method New(cTitle,cTargetTableID,jTargetTableFields) class WebExDataTableFilterP
                         .:AddClass("btn btn-primary")
                         .:SetAttr("onclick","FWWebExApplyFilters_"+cIDContainer+"()")
                     END WEBEXOBJECT
-                    beginContent var cScript
-                        function FWWebExApplyFilters___ID_CONTAINER__(){
-                            let filters = {};
-                            document.querySelectorAll("#__ID_CONTAINER___rows .input-group").forEach(row => {
-                                const field = row.querySelector(".FWWebExField___ID_CONTAINER__").value;
-                                const value = row.querySelector(".FWWebExValue___ID_CONTAINER__").value;
-                                if(field && value) filters[field] = value;
-                            });
-                            // garante que jQuery + DataTable estao carregados
-                            if (FWWebExHasDataTables()) {
-                                // aplica direto na tabela
-                                if ($.fn.DataTable.isDataTable("#__ID_TARGET_TABLE__")) {
-                                    let table = $("#__ID_TARGET_TABLE__").DataTable();
-                                    table.settings()[0].oInit.FWWebExPanelFilter = filters;
-                                    table.ajax.reload();
-                                } else {
-                                    console.warn("Target table #__ID_TARGET_TABLE__ not found to apply filters.");
-                                }
-                            } else {
-                                console.error("DataTables plugin is not available. Please check if the JS file has been imported.");
-                            }
-                            bootstrap.Modal.getInstance(document.getElementById("__ID_PANEL__")).hide();
-                        }
-                    endContent
+                    cScript:=::GetResourceContent("fw.webex.datatable.filter.panel.footer.js")
+                    if (Empty(cScript))
+                        ConOut("[FWWebEx][WARN] WebExDataTableFilterPanel: resource 'fw.webex.datatable.filter.panel.footer.js' nao encontrado no RPO.")
+                    endif
                     cScript:=WebExHelper():StrReplaceEx(;
                         cScript;
                         ,{"__ID_PANEL__",cIDPanel};
@@ -167,3 +134,6 @@ method New(cTitle,cTargetTableID,jTargetTableFields) class WebExDataTableFilterP
     END WEBEXOBJECT NOADDCHILD
 
 return(self)
+
+method GetRequiredResources() class WebExDataTableFilterPanel
+return({"fw.webex.datatable.filter.panel.body.js","fw.webex.datatable.filter.panel.footer.js"})

@@ -52,6 +52,7 @@ static procedure FWWebExExample062Run()
     oEditor:AddReloadTarget("brw_062_textos")
 
     oBrowse := WebExBrowse():New("Historico de Textos Gravados (TWebChannel)")
+    oBrowse:SetStateId("example_062_rich_editor_history")
     oBrowse:SetFixedID("brw_062_textos")
     oBrowse:SetDataArray()
     oBrowse:SetServerSide(.T.)
