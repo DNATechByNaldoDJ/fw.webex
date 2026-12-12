@@ -8,3 +8,8 @@ Exemplo interativo da **Fase 16** demonstrando o componente `WebExDashboard` con
 - **Tabela analítica ordenável**: com totalizador automático no rodapé e drill-down via `FWWebEx.TWebChannel`.
 - **Modo Builder**: drag-and-drop de widgets, redimensionamento de largura (`-` / `+`), seletor de widgets visíveis, presets de layout e persistência em `localStorage`.
 - **Exportação `WebExReport`**: Preview QuickReport, PDF vetorial, `.xlsx`, `.csv` e `.md` respeitando o recorte filtrado.
+
+---
+
+<img width="1349" height="672" alt="image" src="https://github.com/user-attachments/assets/16239ddb-28ec-4392-a12c-08fdc0d1e0ba" />
+<img width="1359" height="677" alt="image" src="https://github.com/user-attachments/assets/cb89a6ec-c203-4b0a-abfe-af7aee1a9a00" />

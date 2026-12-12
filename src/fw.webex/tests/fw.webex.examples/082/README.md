@@ -15,3 +15,14 @@ Utilitário Web completo de consulta, dicionário e manutenção de banco de dad
 ## Execução
 
 Chame `U_FWWebExExample_082()` no SmartClient/WebApp ou selecione **Example 082** no catálogo (`U_FWWebExExample_000()` em **SDU & SGBD**).
+
+---
+
+<img width="1359" height="767" alt="image" src="https://github.com/user-attachments/assets/3410f7cb-d128-4280-bb6a-1d8a4180cf36" />
+<img width="1359" height="767" alt="image" src="https://github.com/user-attachments/assets/8a12f3e7-053b-471a-a643-215208a8303e" />
+<img width="1359" height="767" alt="image" src="https://github.com/user-attachments/assets/226b6f43-76e1-4c81-b05c-8aa88d61270a" />
+<img width="1359" height="763" alt="image" src="https://github.com/user-attachments/assets/a3b399ee-ce01-45fc-bd79-3fcdf053600c" />
+<img width="1359" height="767" alt="image" src="https://github.com/user-attachments/assets/05cbeee6-2a4b-4f78-be9b-fff6b576e097" />
+<img width="1359" height="767" alt="image" src="https://github.com/user-attachments/assets/2fbb5b18-a005-4807-bb77-8edc6a7f06f1" />
+<img width="1359" height="767" alt="image" src="https://github.com/user-attachments/assets/d830ee5a-80c7-4712-b2e6-7c83c2dc27e8" />
+

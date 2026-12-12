@@ -161,3 +161,8 @@ console.log(resp.echo, resp.serverDate, resp.serverTime, resp.empFil);
 ## Execução
 
 Chame `U_FWWebExExample_083()` no SmartClient/WebApp ou selecione **Example 083** no catálogo (`U_FWWebExExample_000()`).
+
+---
+
+<img width="1359" height="754" alt="image" src="https://github.com/user-attachments/assets/3829fc08-418a-4c3d-be0d-6abfe2c55a8a" />
+<img width="1359" height="763" alt="image" src="https://github.com/user-attachments/assets/228538a6-a895-46df-9e69-5a5dfc96e87b" />

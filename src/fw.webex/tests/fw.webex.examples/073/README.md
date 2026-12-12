@@ -11,3 +11,8 @@ Demonstra o componente **`WebExGroupGrid`** (Fase 14) utilizando as mesmas tabel
 ```advpl
 U_FWWebExExample_073()
 ```
+
+---
+
+<img width="1359" height="678" alt="image" src="https://github.com/user-attachments/assets/31ba3d0a-32e1-4a32-b52d-aa0ff009ecf7" />
+<img width="1359" height="675" alt="image" src="https://github.com/user-attachments/assets/b4e7050a-38e0-4cc0-a9f4-b70926fe22a3" />
