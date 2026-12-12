@@ -1,5 +1,5 @@
 /*
- * FWWebEx.ImportParsers — Fase 19 (100% offline, zero CDN)
+ * FWWebEx.ImportParsers - Fase 19 (100% offline, zero CDN)
  * Suporta: .xlsx (OOXML nativo), .csv/.tsv (auto-delimitador + UTF-8/CP1252),
  *          .xml (DOMParser + seletor de no repetidor), .json/.jsonl,
  *          .dbf (dBase III/IV/Clipper/VFP binario) e deteccao de .sqlite/.db.

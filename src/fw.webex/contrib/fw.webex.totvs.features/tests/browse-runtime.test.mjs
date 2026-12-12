@@ -4479,8 +4479,10 @@ test('112) WebExGroupGrid v8 Enterprise: sort by subtotal, group/bulk actions, c
     const h2 = { innerHTML: '', addEventListener() { bindCount++; }, querySelectorAll: () => [] };
     els.gg112_dup_host = h2;
     gg.mount({ id: 'gg112_dup', title: 'Dup', columns: [{ field: 'A', label: 'A', type: 'C' }], data: [] });
+    const firstMountBinds = bindCount;
+    assert.ok(firstMountBinds >= 1, 'First mount() must bind host listeners');
     gg.mount({ id: 'gg112_dup', title: 'Dup', columns: [{ field: 'A', label: 'A', type: 'C' }], data: [] });
-    assert.equal(bindCount, 1, 'Second mount() on same host must not re-bind listeners');
+    assert.equal(bindCount, firstMountBinds, 'Second mount() on same host must not re-bind listeners');
 });
 
 test('113) Numeric cell edit preserves decimals for 1,50 / 1,5 / 1.5 / 1.234,56 without stripping JSON decimal point', async () => {

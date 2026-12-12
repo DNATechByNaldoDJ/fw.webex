@@ -2,8 +2,70 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex.2026.12.11-20.8.1.7.3)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.12-21.1.1.7.4)"
  */
+
+2026-12-12 15:42 UTC naldodj (Release fw.webex-v2026.12.12-21.1.1.7.4: Global WebExPermissions, Workspace Connectors & Per-Table Write Isolation)
+  Release fw.webex-v2026.12.12-21.1.1.7.4 (FWWEBEX_VERSION 2026.12.12-fase21.1 / TestSuite 1.7.4)
+
+  - Global Permissions & RBAC Policy Engine (Core):
+    * Added WebExPermissions (src/fw.webex/core/tools/fw.webex.permissions.tlpp)
+      providing session-wide global JSON policies (SetGlobal/GetGlobal/ResetGlobal),
+      built-in presets (READONLY, ANALYST, OPERATOR, DBA/ADMIN), deep-merge
+      inheritance, dot-notation capability checks (Can), wildcard resource
+      filtering (MatchPattern/IsResourceAllowed), Protheus group integration
+      (FromProtheusUser via PswRet), and standardized DenyResponse payloads.
+    * Extended WebExControl (src/fw.webex/core/control/fw.webex.control.tlpp)
+      with SetPermissions, GetPermissions, HasPermissions, Can, and declarative
+      SetRequiredPermission (hide/disable) enforced in RenderHTML.
+    * Exposed global FWWebEx.Permissions runtime in src/resource/js/fw.webex.page.js
+      (setPolicy, getPolicy, mergePolicy, can, canAny, canAll, matchPattern,
+      isResourceAllowed, and applyToDOM for data-webex-perm attributes).
+
+  - WebExDBStudio UX, Workspace Connectors & Security Enforcement:
+    * Moved RDD/connector selectors and hb.Bridge timeout from the global header
+      into each workspace sub-tab bar: TOP_FILES and Console SQL use TOPCONN /
+      hb.Bridge (TCP/HTTP) without SQLite; Files is dedicated to SQLite / file
+      drivers with the "Abrir Arquivo..." button scoped directly to Files.
+    * Isolated "Somente Leitura / Manutencao" per open table tab (inheriting
+      the global allowWrite default for new tabs, with amber EDIT badge and
+      automatic backend sync on tab switch), removing the redundant toggle from
+      the global header and from Console SQL.
+    * Integrated WebExDBStudio (fw.webex.db.studio.tlpp, fw.webex.dbstudio.app.tlpp,
+      fw.webex.db.studio.js) with WebExPermissions inheritance + local overrides,
+      optional 4th parameter xPermissions in U_FWWebExDBStudio / WebExDBStudioApp:Run,
+      and dual-layer (UI + server-side) enforcement across workspaces, connectors,
+      table allow/block lists, DML/DDL, maintenance actions, export, and BI.
+
+  - Quality Assurance & TestSuite (v1.7.4):
+    * Fixed defensive modalEl guards in fw.webex.report.js and sanitized
+      remaining non-ASCII bytes in src/resource/ (100% 7-bit ASCII).
+    * Expanded enterprise-runtime.test.mjs to 56/56 tests (Tests 50-56 covering
+      FWWebEx.Loading, hb.Bridge timeout, __elapsedMs, production app, workspace
+      connectors, per-table write isolation, and global WebExPermissions).
+    * Total Node.js verification: 196/196 PASSED (22 bridge + 118 browse +
+      56 enterprise), 0 W0003/W0004, 0 non-ASCII, <= 4096 bytes/line in .tlpp.
+
+    + src/fw.webex/core/tools/fw.webex.permissions.tlpp
+    * include/fw.webex.th
+    * src/fw.webex/core/control/fw.webex.control.tlpp
+    * src/fw.webex/core/component/fw.webex.db.studio.tlpp
+    * src/fw.webex/apps/fw.webex.dbstudio.app.tlpp
+    * src/resource/js/fw.webex.page.js
+    * src/resource/js/fw.webex.db.studio.js
+    * src/resource/css/fw.webex.db.studio.css
+    * src/resource/js/fw.webex.report.js
+    * src/resource/js/fw.webex.dashboard.js
+    * src/resource/js/fw.webex.import.parsers.js
+    * src/resource/js/fw.webex.import.wizard.js
+    * src/resource/css/fw.webex.import.wizard.css
+    * src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1
+    * src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py
+    * src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs
+    * src/fw.webex/contrib/fw.webex.totvs.features/tests/browse-runtime.test.mjs
+    * README.md
+    * ROADMAP.md
+    * ChangeLog.txt
 
 2026-12-12 13:16 UTC naldodj (Release fw.webex.2026.12.11-20.8.1.7.3: Phases 14 to 21.1+)
   Release fw.webex.2026.12.11-20.8.1.7.3 (FWWEBEX_VERSION 2026.12.11-fase20.8 / TestSuite 1.7.3)

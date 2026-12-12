@@ -889,7 +889,7 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
             });
         }
         mount(cfg);
-        modalEl.style.zIndex = '2120';
+        if (modalEl.style) modalEl.style.zIndex = '2120';
         const elevateBackdrop = function(){
             if (!document || !document.querySelectorAll) return;
             const backs = document.querySelectorAll('.modal-backdrop');
@@ -909,8 +909,8 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
             setTimeout(elevateBackdrop, 20);
         } else {
             if (modalEl.classList) { modalEl.classList.add('show'); }
-            modalEl.style.display = 'block';
-            modalEl.removeAttribute('aria-hidden');
+            if (modalEl.style) modalEl.style.display = 'block';
+            if (typeof modalEl.removeAttribute === 'function') modalEl.removeAttribute('aria-hidden');
         }
         return true;
     }

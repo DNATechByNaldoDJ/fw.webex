@@ -1220,13 +1220,101 @@
         if (cfg && cfg.loadingLogoDataUri && root.Loading && typeof root.Loading.setAsset === 'function') {
             root.Loading.setAsset(cfg.loadingLogoDataUri);
         }
+        if (cfg && cfg.globalPermissions && root.Permissions && typeof root.Permissions.setPolicy === 'function') {
+            root.Permissions.setPolicy(cfg.globalPermissions);
+        }
+
+        function defaultDbStudioPerms() {
+            return {
+                topFiles: {
+                    enabled: true, viewData: true, viewStruct: true, viewIndexes: true,
+                    allowWrite: true, insert: true, edit: true, delete: true, recall: true,
+                    replace: true, pack: true, zap: true
+                },
+                files: { enabled: true, browseServer: true, allowWrite: true },
+                sqlConsole: { enabled: true, select: true, allowDml: true },
+                connectors: { topconn: true, hbBridgeTcp: true, hbBridgeHttp: true, sqlite: true, sqliteSys: true },
+                tools: { export: true, bi: true, countSum: true, setDeleted: true },
+                allowedTables: [],
+                blockedTables: []
+            };
+        }
+
+        function mergePermObj(base, over) {
+            if (root.Permissions && typeof root.Permissions.mergePolicy === 'function') {
+                return root.Permissions.mergePolicy(base, over);
+            }
+            var out = {};
+            Object.keys(base || {}).forEach(function (k) { out[k] = base[k]; });
+            Object.keys(over || {}).forEach(function (k) {
+                if (over[k] && typeof over[k] === 'object' && !Array.isArray(over[k]) && out[k] && typeof out[k] === 'object' && !Array.isArray(out[k])) {
+                    out[k] = mergePermObj(out[k], over[k]);
+                } else {
+                    out[k] = over[k];
+                }
+            });
+            return out;
+        }
+
+        var perms = mergePermObj(defaultDbStudioPerms(), (cfg && cfg.permissions) ? cfg.permissions : {});
+
+        function canPerm(path, defVal) {
+            if (root.Permissions && typeof root.Permissions.can === 'function') {
+                return root.Permissions.can(path, defVal !== false, perms);
+            }
+            var parts = String(path || '').split('.');
+            var cur = perms;
+            for (var i = 0; i < parts.length; i++) {
+                if (!cur || typeof cur !== 'object' || !Object.prototype.hasOwnProperty.call(cur, parts[i])) {
+                    return defVal !== false;
+                }
+                cur = cur[parts[i]];
+            }
+            return typeof cur === 'boolean' ? cur : (defVal !== false);
+        }
+
+        function isTablePermitted(tbl) {
+            if (root.Permissions && typeof root.Permissions.isResourceAllowed === 'function') {
+                return root.Permissions.isResourceAllowed(tbl, perms.allowedTables, perms.blockedTables);
+            }
+            return true;
+        }
+
+        function isConnectorPermitted(conn) {
+            var c = String(conn || '').trim().toUpperCase();
+            if (c === 'TOPCONN') return canPerm('connectors.topconn', true);
+            if (c === 'HBBRIDGE_TCP' || c === 'HBBRIDGE') return canPerm('connectors.hbBridgeTcp', true);
+            if (c === 'HBBRIDGE_HTTP') return canPerm('connectors.hbBridgeHttp', true);
+            if (c === 'SQLITE') return canPerm('connectors.sqlite', true);
+            if (c === 'SQLITE_SYS') return canPerm('connectors.sqliteSys', true);
+            return true;
+        }
+
+        function canWriteWorkspace(ws) {
+            if (ws === 'sql') return canPerm('sqlConsole.allowDml', true);
+            if (ws === 'files') return canPerm('files.allowWrite', true);
+            return canPerm('topFiles.allowWrite', true);
+        }
+
+        function firstPermittedWorkspace() {
+            if (canPerm('topFiles.enabled', true)) return 'topfiles';
+            if (canPerm('files.enabled', true)) return 'files';
+            if (canPerm('sqlConsole.enabled', true)) return 'sql';
+            return 'topfiles';
+        }
+
+        var initWs = firstPermittedWorkspace();
+        var initDefaultWrite = !!(cfg.allowWrite && canWriteWorkspace('topfiles'));
+        var initSqlWrite = !!(cfg.allowWrite && canWriteWorkspace('sql'));
 
         var state = {
             connector: cfg.connector || 'TOPCONN',
             sx2Connector: (cfg.connector && cfg.connector.indexOf('SQLITE') !== 0) ? cfg.connector : 'TOPCONN',
             sqliteFile: cfg.sqliteFile || '',
             rootLabel: '[SERVIDOR]\\',
-            allowWrite: !!cfg.allowWrite,
+            defaultAllowWrite: initDefaultWrite,
+            allowWrite: initDefaultWrite,
+            sqlAllowWrite: initSqlWrite,
             dbType: 'TOPCONN',
             topconnReady: false,
             hbBridgeReady: false,
@@ -1244,7 +1332,10 @@
             tableSearch: '',
             searchingTables: false,
             openTabs: [],
-            activeWorkspace: 'topfiles',
+            activeWorkspace: initWs,
+            topConnector: 'TOPCONN',
+            sqlConnector: 'TOPCONN',
+            fileConnector: 'SQLITE',
             activeTopTab: '',
             activeFileTab: '',
             activeSqlSubTab: 'editor',
@@ -1256,7 +1347,7 @@
             sqlHistory: [],
             verticalGrid: true,
             setDeleted: false,
-            sidebarHidden: false,
+            sidebarHidden: !canPerm('topFiles.enabled', true),
             editingRow: null,
             replaceModal: null,
             batchDelModal: null,
@@ -1272,6 +1363,19 @@
                 var savedHbTo = Number(global.localStorage.getItem('fwwebex_dbsdu_hb_timeout') || 0);
                 if (savedHbTo >= 5000 && savedHbTo <= 1800000) {
                     state.hbBridgeTimeoutMs = savedHbTo;
+                }
+                var savedTopConn = String(global.localStorage.getItem('fwwebex_dbsdu_top_connector') || '');
+                if (savedTopConn === 'TOPCONN' || savedTopConn === 'HBBRIDGE_TCP' || savedTopConn === 'HBBRIDGE_HTTP') {
+                    state.topConnector = savedTopConn;
+                    state.sx2Connector = savedTopConn;
+                }
+                var savedSqlConn = String(global.localStorage.getItem('fwwebex_dbsdu_sql_connector') || '');
+                if (savedSqlConn === 'TOPCONN' || savedSqlConn === 'HBBRIDGE_TCP' || savedSqlConn === 'HBBRIDGE_HTTP') {
+                    state.sqlConnector = savedSqlConn;
+                }
+                var savedFileConn = String(global.localStorage.getItem('fwwebex_dbsdu_file_connector') || '');
+                if (savedFileConn === 'SQLITE' || savedFileConn === 'SQLITE_SYS') {
+                    state.fileConnector = savedFileConn;
                 }
             }
         } catch (_hbToErr) {}
@@ -1409,6 +1513,7 @@
                 table: tbl,
                 connector: useConn,
                 sqliteFile: useFile,
+                allowWrite: !!(state.defaultAllowWrite && canWriteWorkspace((conn && String(conn).indexOf('SQLITE') === 0) ? 'files' : 'topfiles')),
                 subTab: 'data',
                 delMode: state.setDeleted ? 'ACTIVE' : 'ALL',
                 where: '',
@@ -1466,34 +1571,73 @@
             return true;
         }
 
+        function isSgbdConnector(c) {
+            var u = String(c || '').toUpperCase();
+            return u === 'TOPCONN' || u === 'HBBRIDGE' || u === 'HBBRIDGE_TCP' || u === 'HBBRIDGE_HTTP';
+        }
+
+        function isHbConnector(c) {
+            var u = String(c || '').toUpperCase();
+            return u === 'HBBRIDGE' || u === 'HBBRIDGE_TCP' || u === 'HBBRIDGE_HTTP';
+        }
+
+        function getWorkspaceConnector(ws) {
+            var w = ws || state.activeWorkspace;
+            if (w === 'files') {
+                return (state.fileConnector === 'SQLITE_SYS' || state.fileConnector === 'SQLITE') ? state.fileConnector : 'SQLITE';
+            }
+            if (w === 'sql') {
+                return isSgbdConnector(state.sqlConnector) ? state.sqlConnector : 'TOPCONN';
+            }
+            return isSgbdConnector(state.topConnector) ? state.topConnector : (isSgbdConnector(state.sx2Connector) ? state.sx2Connector : 'TOPCONN');
+        }
+
         function syncConnectorFromActiveContext() {
             var targetConn = '';
             var targetFile = state.sqliteFile || '';
             if (state.activeWorkspace === 'files') {
                 var fTab = findTab(state.activeFileTab);
                 if (fTab) {
-                    targetConn = fTab.connector || 'SQLITE';
+                    targetConn = fTab.connector || getWorkspaceConnector('files');
                     targetFile = fTab.sqliteFile !== undefined ? fTab.sqliteFile : (fTab.table || state.sqliteFile || '');
-                } else if (String(state.connector || '').indexOf('SQLITE') !== 0) {
-                    targetConn = 'SQLITE';
+                } else {
+                    targetConn = getWorkspaceConnector('files');
                 }
             } else if (state.activeWorkspace === 'topfiles') {
                 var tTab = findTab(state.activeTopTab);
-                if (tTab) {
-                    targetConn = tTab.connector || state.sx2Connector || 'TOPCONN';
-                    targetFile = tTab.sqliteFile || '';
-                } else if (String(state.connector || '').indexOf('SQLITE') === 0) {
-                    targetConn = state.sx2Connector || 'TOPCONN';
+                if (tTab && isSgbdConnector(tTab.connector)) {
+                    targetConn = tTab.connector;
+                    targetFile = '';
+                } else {
+                    targetConn = getWorkspaceConnector('topfiles');
                     targetFile = '';
                 }
             } else if (state.activeWorkspace === 'sql') {
                 var sIdx = activeSqlResIdx();
-                if (sIdx >= 0 && state.sqlResults[sIdx] && state.sqlResults[sIdx].connector) {
+                if (sIdx >= 0 && state.sqlResults[sIdx] && isSgbdConnector(state.sqlResults[sIdx].connector)) {
                     targetConn = state.sqlResults[sIdx].connector;
-                    targetFile = state.sqlResults[sIdx].sqliteFile || '';
+                    targetFile = '';
+                } else {
+                    targetConn = getWorkspaceConnector('sql');
+                    targetFile = '';
                 }
             }
             applyContextConnector(targetConn, targetFile, { syncDom: true });
+        }
+
+        function isActiveWriteAllowed(tabObj) {
+            if (tabObj) return !!tabObj.allowWrite;
+            if (state.activeWorkspace === 'sql') return !!state.sqlAllowWrite;
+            var cur = activeTabObj();
+            return cur ? !!cur.allowWrite : !!state.defaultAllowWrite;
+        }
+
+        function syncAllowWriteFromActiveContext() {
+            var targetWrite = isActiveWriteAllowed();
+            if (targetWrite === !!state.allowWrite) return false;
+            state.allowWrite = targetWrite;
+            sendAction('SET_ALLOW_WRITE', { allowWrite: targetWrite });
+            return true;
         }
 
         function syncActiveMainTab() {
@@ -1505,6 +1649,7 @@
                 state.activeMainTab = state.activeTopTab || '';
             }
             syncConnectorFromActiveContext();
+            syncAllowWriteFromActiveContext();
         }
 
         function setWorkspace(ws) {
@@ -1910,7 +2055,9 @@
                     state.connector = st.connector || state.connector;
                     state.sqliteFile = st.sqliteFile || state.sqliteFile || '';
                     state.rootLabel = st.rootLabel || state.rootLabel || '[SERVIDOR]\\';
+                    state.defaultAllowWrite = !!st.allowWrite;
                     state.allowWrite = !!st.allowWrite;
+                    state.sqlAllowWrite = !!st.allowWrite;
                     state.dbType = st.dbType || 'TOPCONN';
                     state.topconnReady = !!st.topconnReady;
                     state.hbBridgeReady = !!st.hbBridgeReady;
@@ -1949,6 +2096,22 @@
 
         function openTable(tbl, forceReload, conn, sqlFile) {
             if (!tbl) return;
+            var isFileReq = !!(conn && String(conn).toUpperCase().indexOf('SQLITE') === 0);
+            if (!isFileReq && !canPerm('topFiles.enabled', true)) {
+                setNotice('warning', 'Acesso a TOP_FILES bloqueado pela politica de permissoes.');
+                render();
+                return;
+            }
+            if (isFileReq && !canPerm('files.enabled', true)) {
+                setNotice('warning', 'Acesso a Files bloqueado pela politica de permissoes.');
+                render();
+                return;
+            }
+            if (!isFileReq && !isTablePermitted(tbl)) {
+                setNotice('warning', 'Tabela ' + tbl + ' nao permitida pela politica de permissoes.');
+                render();
+                return;
+            }
             var tab = findTab(tbl);
             if (tab && !forceReload && (tab.columns.length > 0 || tab.metaFields.length > 0)) {
                 if (isFileTab(tab)) {
@@ -2108,7 +2271,7 @@
             var stmts = splitSqlStatements(rawSql);
             if (!stmts.length) return;
             for (var i = 0; i < stmts.length; i++) {
-                if (!isReadOnlySql(stmts[i]) && !state.allowWrite) {
+                if (!isReadOnlySql(stmts[i]) && !state.sqlAllowWrite) {
                     setNotice('error', 'Modo Somente Leitura ativo. Destrave o Modo Manutencao para executar DDL/DML.');
                     render();
                     return;
@@ -2120,7 +2283,7 @@
                     id: idx,
                     title: inferSqlTabTitle(stmt, idx),
                     sql: stmt,
-                    connector: state.connector || 'TOPCONN',
+                    connector: getWorkspaceConnector('sql'),
                     sqliteFile: state.sqliteFile || '',
                     columns: [],
                     rows: [],
@@ -2195,7 +2358,8 @@
             execNext(0);
         }
 
-        function renderGridTable(columns, rows, allowActions) {
+        function renderGridTable(columns, rows, allowActions, allowWriteFlag) {
+            var canWrite = allowWriteFlag !== undefined ? !!allowWriteFlag : isActiveWriteAllowed();
             if (!rows || !rows.length) {
                 return '<div class="p-3 fwwebex-dbsdu-sub">Nenhum registro carregado.</div>';
             }
@@ -2215,13 +2379,13 @@
                     var recRaw = r ? (r.R_E_C_N_O_ != null ? r.R_E_C_N_O_ : (r.r_e_c_n_o_ != null ? r.r_e_c_n_o_ : 0)) : 0;
                     var rec = Number(recRaw) || 0;
                     html += '<td><div class="btn-group btn-group-sm">';
-                    if (state.allowWrite) {
+                    if (canWrite) {
                         html += '<button type="button" class="btn btn-outline-primary" data-sdu-row-edit="' + idx + '">Edit</button>';
                     } else {
                         html += '<button type="button" class="btn btn-outline-info" data-sdu-row-edit="' + idx + '" data-sdu-row-view="1" title="Visualizar registro em formulario (Somente Leitura)">View</button>';
                     }
                     if (rec > 0) {
-                        html += '<button type="button" class="btn btn-outline-' + (isDel ? 'success' : 'danger') + '" data-sdu-row-del="' + rec + '" data-sdu-del-act="' + (isDel ? 'RECALL' : 'DELETE') + '" ' + (state.allowWrite ? '' : 'disabled') + '>' + (isDel ? 'Recall' : 'Del') + '</button>';
+                        html += '<button type="button" class="btn btn-outline-' + (isDel ? 'success' : 'danger') + '" data-sdu-row-del="' + rec + '" data-sdu-del-act="' + (isDel ? 'RECALL' : 'DELETE') + '" ' + (canWrite ? '' : 'disabled') + '>' + (isDel ? 'Recall' : 'Del') + '</button>';
                     }
                     html += '</div></td>';
                 } else if (isViewOnly) {
@@ -2229,7 +2393,7 @@
                 }
                 cols.forEach(function (c) {
                     var val = r && r[c] != null ? String(r[c]) : '';
-                    var canInline = isFullActions && state.allowWrite && c !== 'R_E_C_N_O_' && c !== 'D_E_L_E_T_';
+                    var canInline = isFullActions && canWrite && c !== 'R_E_C_N_O_' && c !== 'D_E_L_E_T_';
                     if (canInline) {
                         html += '<td class="fwwebex-dbsdu-cell-editable" data-sdu-cell-row="' + idx + '" data-sdu-cell-col="' + esc(c) + '" title="' + esc(val) + ' (Duplo clique para editar)">' + esc(val) + '</td>';
                     } else {
@@ -2258,7 +2422,7 @@
 
         function runPackTable(tab) {
             if (!tab) return;
-            if (!state.allowWrite) {
+            if (!isActiveWriteAllowed(tab)) {
                 setNotice('warning', 'Habilite o Modo Manutencao para executar Pack.');
                 render();
                 return;
@@ -2284,7 +2448,7 @@
 
         function runZapTable(tab) {
             if (!tab) return;
-            if (!state.allowWrite) {
+            if (!isActiveWriteAllowed(tab)) {
                 setNotice('warning', 'Habilite o Modo Manutencao para executar Zap.');
                 render();
                 return;
@@ -2319,39 +2483,56 @@
             html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="open"><span>Abrir</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+B</span></button>';
             html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="close"' + (hasTab ? '' : ' disabled') + '><span>Fechar</span></button>';
             html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="struct"' + (hasTab ? '' : ' disabled') + '><span>Estrutura</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="indexes"' + (hasTab ? '' : ' disabled') + '><span>Indices</span></button>';
-            html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="export-csv"><span>Exportar CSV</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="export-report"><span>Relatorio (Report)</span></button>';
+            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="struct"' + (hasTab && canPerm('topFiles.viewStruct', true) ? '' : ' disabled') + '><span>Estrutura</span></button>';
+            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="indexes"' + (hasTab && canPerm('topFiles.viewIndexes', true) ? '' : ' disabled') + '><span>Indices</span></button>';
+            if (canPerm('tools.export', true)) {
+                html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="export-csv"><span>Exportar CSV</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="export-report"><span>Relatorio (Report)</span></button>';
+            }
             html += '</div></div>';
             // Util
             html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="util">';
             html += '<button type="button" class="fwwebex-dbsdu-menu-btn" data-sdu-menu-toggle="util">Util</button>';
             html += '<div class="fwwebex-dbsdu-menu-drop">';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="set-deleted"><span>Set Deleted</span><span class="fwwebex-dbsdu-menu-kbd">' + (state.setDeleted ? 'ON' : 'OFF') + '</span></button>';
+            if (canPerm('tools.setDeleted', true)) {
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="set-deleted"><span>Set Deleted</span><span class="fwwebex-dbsdu-menu-kbd">' + (state.setDeleted ? 'ON' : 'OFF') + '</span></button>';
+            }
             html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="filter"' + (hasTab ? '' : ' disabled') + '><span>Filtrar (WHERE)</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+F</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="replace"' + (hasTab && state.allowWrite ? '' : ' disabled') + '><span>Substituir (Replace)</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+R</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="batch-delete"' + (hasTab && state.allowWrite ? '' : ' disabled') + '><span>Deletar em Lote (WHERE)</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="batch-recall"' + (hasTab && state.allowWrite ? '' : ' disabled') + '><span>Recuperar em Lote (Recall)</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="count"' + (hasTab ? '' : ' disabled') + '><span>Contar (Count/Sum)</span></button>';
-            html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="pack"' + (hasTab && state.allowWrite ? '' : ' disabled') + '><span>Pack</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+P</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="zap"' + (hasTab && state.allowWrite ? '' : ' disabled') + '><span>Zap</span></button>';
-            html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="sql"><span>Query Analyzer</span></button>';
-            html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-dashboard"><span>Analisar (BI): Auto-Dashboard</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-groupgrid"><span>Analisar (BI): Agrupar (GroupGrid)</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-pivot"><span>Analisar (BI): Pivot (Dinamica)</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-context"><span>Analisar (BI): Kanban / Timeline</span></button>';
+            var curWrite = isActiveWriteAllowed(cur) && canWriteWorkspace(cur && isFileTab(cur) ? 'files' : 'topfiles');
+            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="replace"' + (hasTab && curWrite && canPerm('topFiles.replace', true) ? '' : ' disabled') + '><span>Substituir (Replace)</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+R</span></button>';
+            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="batch-delete"' + (hasTab && curWrite && canPerm('topFiles.delete', true) ? '' : ' disabled') + '><span>Deletar em Lote (WHERE)</span></button>';
+            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="batch-recall"' + (hasTab && curWrite && canPerm('topFiles.recall', true) ? '' : ' disabled') + '><span>Recuperar em Lote (Recall)</span></button>';
+            if (canPerm('tools.countSum', true)) {
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="count"' + (hasTab ? '' : ' disabled') + '><span>Contar (Count/Sum)</span></button>';
+            }
+            if (canPerm('topFiles.pack', true) || canPerm('topFiles.zap', true)) {
+                html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
+                if (canPerm('topFiles.pack', true)) {
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="pack"' + (hasTab && curWrite ? '' : ' disabled') + '><span>Pack</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+P</span></button>';
+                }
+                if (canPerm('topFiles.zap', true)) {
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="zap"' + (hasTab && curWrite ? '' : ' disabled') + '><span>Zap</span></button>';
+                }
+            }
+            if (canPerm('sqlConsole.enabled', true)) {
+                html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="sql"><span>Query Analyzer</span></button>';
+            }
+            if (canPerm('tools.bi', true)) {
+                html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-dashboard"><span>Analisar (BI): Auto-Dashboard</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-groupgrid"><span>Analisar (BI): Agrupar (GroupGrid)</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-pivot"><span>Analisar (BI): Pivot (Dinamica)</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-context"><span>Analisar (BI): Kanban / Timeline</span></button>';
+            }
             html += '</div></div>';
             // Editar
             html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="editar">';
             html += '<button type="button" class="fwwebex-dbsdu-menu-btn" data-sdu-menu-toggle="editar">Editar</button>';
             html += '<div class="fwwebex-dbsdu-menu-drop">';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="insert"' + (hasTab && state.allowWrite ? '' : ' disabled') + '><span>Inserir (+ Novo)</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="edit-first"' + (hasTab && cur.rows && cur.rows.length ? '' : ' disabled') + '><span>' + (state.allowWrite ? 'Editar' : 'Visualizar') + ' (1o Registro)</span></button>';
+            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="insert"' + (hasTab && curWrite && canPerm('topFiles.insert', true) ? '' : ' disabled') + '><span>Inserir (+ Novo)</span></button>';
+            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="edit-first"' + (hasTab && cur.rows && cur.rows.length ? '' : ' disabled') + '><span>' + (curWrite && canPerm('topFiles.edit', true) ? 'Editar' : 'Visualizar') + ' (1o Registro)</span></button>';
             html += '</div></div>';
             // Pesquisar
             html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="pesquisar">';
@@ -2360,7 +2541,9 @@
             html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="goto"' + (hasTab ? '' : ' disabled') + '><span>Va para (RecNo)</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+G</span></button>';
             html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="search-tbl"><span>Busca (Tabela)</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+L</span></button>';
             html += '</div></div>';
-            html += '<button type="button" class="btn btn-sm ms-auto ' + (state.setDeleted ? 'btn-outline-warning' : 'btn-outline-info') + '" data-sdu-set-deleted title="Alternar Set Deleted (ON oculta deletados / OFF exibe deletados destacados)">Set Deleted: ' + (state.setDeleted ? 'ON' : 'OFF') + '</button>';
+            if (canPerm('tools.setDeleted', true)) {
+                html += '<button type="button" class="btn btn-sm ms-auto ' + (state.setDeleted ? 'btn-outline-warning' : 'btn-outline-info') + '" data-sdu-set-deleted title="Alternar Set Deleted (ON oculta deletados / OFF exibe deletados destacados)">Set Deleted: ' + (state.setDeleted ? 'ON' : 'OFF') + '</button>';
+            }
             html += '</div>';
             return html;
         }
@@ -2781,49 +2964,23 @@
                 '</svg>';
             html += '<div class="fwwebex-dbsdu-brand">' + brandMarkSvg + '<div><h4 class="mb-0">' + esc(cfg.title) + '</h4><div class="fwwebex-dbsdu-sub">' + esc(cfg.subtitle) + '</div></div></div>';
             html += '<div class="d-flex flex-wrap align-items-center gap-2">';
-            html += '<select class="form-select form-select-sm w-auto" data-sdu-connector>';
-            html += '<option value="TOPCONN"' + (state.connector === 'TOPCONN' ? ' selected' : '') + '>TOPCONN (' + esc(state.dbType) + ')</option>';
-            html += '<option value="HBBRIDGE_TCP"' + (state.connector === 'HBBRIDGE_TCP' || state.connector === 'HBBRIDGE' ? ' selected' : '') + '>hb.Bridge (TCP)</option>';
-            html += '<option value="HBBRIDGE_HTTP"' + (state.connector === 'HBBRIDGE_HTTP' ? ' selected' : '') + '>hb.Bridge (HTTP)</option>';
-            html += '<option value="SQLITE_SYS"' + (state.connector === 'SQLITE_SYS' ? ' selected' : '') + '>SQLite (SQLITE_SYS)</option>';
-            html += '<option value="SQLITE"' + (state.connector === 'SQLITE' ? ' selected' : '') + '>SQLite (SQLITE)</option>';
-            html += '</select>';
-            if (state.connector === 'HBBRIDGE' || state.connector === 'HBBRIDGE_TCP' || state.connector === 'HBBRIDGE_HTTP') {
-                var toPresets = [
-                    [30000, 'Timeout: 30s'],
-                    [60000, 'Timeout: 60s'],
-                    [120000, 'Timeout: 120s (2m)'],
-                    [300000, 'Timeout: 300s (5m)'],
-                    [600000, 'Timeout: 600s (10m)'],
-                    [900000, 'Timeout: 900s (15m)'],
-                    [1800000, 'Timeout: 1800s (30m)']
-                ];
-                var curTo = Number(state.hbBridgeTimeoutMs || 120000);
-                var hasCurTo = toPresets.some(function (p) { return p[0] === curTo; });
-                if (!hasCurTo) toPresets.push([curTo, 'Timeout: ' + Math.round(curTo / 1000) + 's']);
-                toPresets.sort(function (a, b) { return a[0] - b[0]; });
-                html += '<select class="form-select form-select-sm w-auto" data-sdu-hb-timeout title="Timeout das requisicoes hb.Bridge (TCP/HTTP)">';
-                toPresets.forEach(function (tp) {
-                    html += '<option value="' + tp[0] + '"' + (curTo === tp[0] ? ' selected' : '') + '>' + tp[1] + '</option>';
-                });
-                html += '</select>';
+            if (canPerm('topFiles.enabled', true)) {
+                html += '<button type="button" class="btn btn-sm ' + (state.sidebarHidden ? 'btn-primary' : 'btn-outline-secondary') + '" data-sdu-toggle-sidebar>';
+                html += state.sidebarHidden ? 'Mostrar Tabelas' : 'Ocultar Tabelas</button>';
             }
-            if (state.connector === 'SQLITE_SYS' || state.connector === 'SQLITE') {
-                html += '<button type="button" class="btn btn-sm btn-outline-info" data-sdu-sqlite-browse title="Selecionar arquivo SQLite no servidor">Abrir Arquivo...</button>';
-            }
-            html += '<button type="button" class="btn btn-sm ' + (state.sidebarHidden ? 'btn-primary' : 'btn-outline-secondary') + '" data-sdu-toggle-sidebar>';
-            html += state.sidebarHidden ? 'Mostrar Tabelas' : 'Ocultar Tabelas</button>';
             html += '<button type="button" class="btn btn-sm ' + (state.verticalGrid ? 'btn-primary' : 'btn-outline-secondary') + '" data-sdu-toggle-vgrid>';
             html += 'Grade Vertical</button>';
-            html += '<button type="button" class="btn btn-sm ' + (state.allowWrite ? 'btn-warning' : 'btn-outline-secondary') + '" data-sdu-toggle-write>';
-            html += state.allowWrite ? 'Modo Manutencao: ATIVO' : 'Somente Leitura (Seguro)';
-            html += '</button>';
-            html += '<div class="btn-group btn-group-sm">';
-            ['csv', 'json', 'xml', 'sdf', 'report'].forEach(function (f) {
-                html += '<button type="button" class="btn btn-outline-primary" data-sdu-export="' + f + '">' + f.toUpperCase() + '</button>';
-            });
-            html += '</div>';
-            html += '<button type="button" class="btn btn-sm btn-success" data-sdu-bi-open="dashboard" title="BI Instantaneo: Auto-Dashboard, GroupGrid, Pivot e Kanban/Timeline sobre os dados ativos">Analisar (BI)</button>';
+
+            if (canPerm('tools.export', true)) {
+                html += '<div class="btn-group btn-group-sm">';
+                ['csv', 'json', 'xml', 'sdf', 'report'].forEach(function (f) {
+                    html += '<button type="button" class="btn btn-outline-primary" data-sdu-export="' + f + '">' + f.toUpperCase() + '</button>';
+                });
+                html += '</div>';
+            }
+            if (canPerm('tools.bi', true)) {
+                html += '<button type="button" class="btn btn-sm btn-success" data-sdu-bi-open="dashboard" title="BI Instantaneo: Auto-Dashboard, GroupGrid, Pivot e Kanban/Timeline sobre os dados ativos">Analisar (BI)</button>';
+            }
             var msgMeta = getMsgMeta();
             html += '<button type="button" class="btn btn-sm btn-outline-secondary fwwebex-dbsdu-bell-btn" data-sdu-msgcenter="1" aria-label="Central de Mensagens" title="Central de Mensagens (Mensageria)">';
             html += '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 16a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2zm.995-14.901a1 1 0 1 0-1.99 0A5.002 5.002 0 0 0 3 6c0 1.098-.5 6-2 7h14c-1.5-1-2-5.902-2-7 0-2.42-1.72-4.44-4.005-4.901z"/></svg>';
@@ -2866,30 +3023,90 @@
             var fileTabsList = getWorkspaceTabs('files');
             html += '<div class="fwwebex-dbsdu-card mb-0" data-sdu-dropzone="topfiles">';
             html += '<ul class="nav nav-tabs fwwebex-dbsdu-ws-tabs" role="tablist">';
-            html += '<li class="nav-item"><button type="button" class="nav-link' + (state.activeWorkspace === 'topfiles' ? ' active' : '') + '" data-sdu-workspace="topfiles"><span>TOP_FILES</span>' + (topTabsList.length ? '<span class="fwwebex-dbsdu-ws-count">' + topTabsList.length + '</span>' : '') + '</button></li>';
-            html += '<li class="nav-item"><button type="button" class="nav-link' + (state.activeWorkspace === 'files' ? ' active' : '') + '" data-sdu-workspace="files"><span>Files</span>' + (fileTabsList.length ? '<span class="fwwebex-dbsdu-ws-count">' + fileTabsList.length + '</span>' : '') + '</button></li>';
-            html += '<li class="nav-item"><button type="button" class="nav-link' + (state.activeWorkspace === 'sql' ? ' active' : '') + '" data-sdu-workspace="sql"><span>Console SQL</span>' + (state.sqlResults.length ? '<span class="fwwebex-dbsdu-ws-count">' + state.sqlResults.length + '</span>' : '') + '</button></li>';
+            if (canPerm('topFiles.enabled', true)) {
+                html += '<li class="nav-item"><button type="button" class="nav-link' + (state.activeWorkspace === 'topfiles' ? ' active' : '') + '" data-sdu-workspace="topfiles"><span>TOP_FILES</span>' + (topTabsList.length ? '<span class="fwwebex-dbsdu-ws-count">' + topTabsList.length + '</span>' : '') + '</button></li>';
+            }
+            if (canPerm('files.enabled', true)) {
+                html += '<li class="nav-item"><button type="button" class="nav-link' + (state.activeWorkspace === 'files' ? ' active' : '') + '" data-sdu-workspace="files"><span>Files</span>' + (fileTabsList.length ? '<span class="fwwebex-dbsdu-ws-count">' + fileTabsList.length + '</span>' : '') + '</button></li>';
+            }
+            if (canPerm('sqlConsole.enabled', true)) {
+                html += '<li class="nav-item"><button type="button" class="nav-link' + (state.activeWorkspace === 'sql' ? ' active' : '') + '" data-sdu-workspace="sql"><span>Console SQL</span>' + (state.sqlResults.length ? '<span class="fwwebex-dbsdu-ws-count">' + state.sqlResults.length + '</span>' : '') + '</button></li>';
+            }
             html += '</ul>';
 
-            // Scrollable sub-tabs bar for the active workspace
+            function renderHbTimeoutSelectHtml() {
+                var toPresets = [
+                    [30000, 'Timeout: 30s'],
+                    [60000, 'Timeout: 60s'],
+                    [120000, 'Timeout: 120s (2m)'],
+                    [300000, 'Timeout: 300s (5m)'],
+                    [600000, 'Timeout: 600s (10m)'],
+                    [900000, 'Timeout: 900s (15m)'],
+                    [1800000, 'Timeout: 1800s (30m)']
+                ];
+                var curTo = Number(state.hbBridgeTimeoutMs || 120000);
+                var hasCurTo = toPresets.some(function (p) { return p[0] === curTo; });
+                if (!hasCurTo) toPresets.push([curTo, 'Timeout: ' + Math.round(curTo / 1000) + 's']);
+                toPresets.sort(function (a, b) { return a[0] - b[0]; });
+                var out = '<select class="form-select form-select-sm w-auto fwwebex-dbsdu-ws-select" data-sdu-hb-timeout title="Timeout das requisicoes hb.Bridge (TCP/HTTP)">';
+                toPresets.forEach(function (tp) {
+                    out += '<option value="' + tp[0] + '"' + (curTo === tp[0] ? ' selected' : '') + '>' + tp[1] + '</option>';
+                });
+                out += '</select>';
+                return out;
+            }
+
+            function renderWorkspaceConnectorHtml(ws) {
+                var cur = getWorkspaceConnector(ws);
+                var out = '<div class="fwwebex-dbsdu-ws-conn-group">';
+                if (ws === 'files') {
+                    out += '<select class="form-select form-select-sm w-auto fwwebex-dbsdu-ws-select" data-sdu-connector data-sdu-ws-connector="files" title="Driver de arquivo (Files)">';
+                    if (isConnectorPermitted('SQLITE')) out += '<option value="SQLITE"' + (cur === 'SQLITE' ? ' selected' : '') + '>SQLite (SQLITE)</option>';
+                    if (isConnectorPermitted('SQLITE_SYS')) out += '<option value="SQLITE_SYS"' + (cur === 'SQLITE_SYS' ? ' selected' : '') + '>SQLite (SQLITE_SYS)</option>';
+                    out += '</select>';
+                    if (canPerm('files.browseServer', true)) {
+                        out += '<button type="button" class="btn btn-sm btn-outline-info flex-shrink-0" data-sdu-sqlite-browse title="Selecionar arquivo no servidor">Abrir Arquivo...</button>';
+                    }
+                } else {
+                    var ttl = ws === 'sql' ? 'Conector SGBD do Console SQL' : 'Conector SGBD de TOP_FILES';
+                    out += '<select class="form-select form-select-sm w-auto fwwebex-dbsdu-ws-select" data-sdu-connector data-sdu-ws-connector="' + esc(ws) + '" title="' + ttl + '">';
+                    if (isConnectorPermitted('TOPCONN')) out += '<option value="TOPCONN"' + (cur === 'TOPCONN' ? ' selected' : '') + '>TOPCONN (' + esc(state.dbType) + ')</option>';
+                    if (isConnectorPermitted('HBBRIDGE_TCP')) out += '<option value="HBBRIDGE_TCP"' + (cur === 'HBBRIDGE_TCP' || cur === 'HBBRIDGE' ? ' selected' : '') + '>hb.Bridge (TCP)</option>';
+                    if (isConnectorPermitted('HBBRIDGE_HTTP')) out += '<option value="HBBRIDGE_HTTP"' + (cur === 'HBBRIDGE_HTTP' ? ' selected' : '') + '>hb.Bridge (HTTP)</option>';
+                    out += '</select>';
+                    if (isHbConnector(cur)) {
+                        out += renderHbTimeoutSelectHtml();
+                    }
+                }
+                out += '</div>';
+                return out;
+            }
+
+            // Scrollable sub-tabs bar + scoped connector selector for the active workspace
             if (state.activeWorkspace === 'topfiles' || state.activeWorkspace === 'files') {
                 var wsTabs = state.activeWorkspace === 'files' ? fileTabsList : topTabsList;
                 var activeTblKey = state.activeWorkspace === 'files' ? state.activeFileTab : state.activeTopTab;
+                html += '<div class="fwwebex-dbsdu-subtabs-bar" data-sdu-subtabs-bar="' + esc(state.activeWorkspace) + '">';
+                html += renderWorkspaceConnectorHtml(state.activeWorkspace);
                 if (wsTabs.length) {
-                    html += '<div class="fwwebex-dbsdu-subtabs-bar" data-sdu-subtabs-bar="' + esc(state.activeWorkspace) + '">';
+                    html += '<span class="fwwebex-dbsdu-subtabs-sep" aria-hidden="true"></span>';
                     wsTabs.forEach(function (t) {
                         var isAct = activeTblKey === t.table;
                         var tabConnHint = t.connector ? (' [' + t.connector + ']') : '';
                         html += '<button type="button" class="fwwebex-dbsdu-subtab-btn' + (isAct ? ' active' : '') + '" data-sdu-main-tab="' + esc(t.table) + '" title="Conector: ' + esc(t.connector || state.connector) + '">';
-                        html += '<span>' + esc(t.table) + esc(tabConnHint) + '</span>';
+                        html += '<span>' + esc(t.table) + esc(tabConnHint) + '</span>' + (t.allowWrite ? '<span class="badge text-bg-warning ms-1" style="font-size:0.62rem;" title="Modo Manutencao ativo nesta tabela">EDIT</span>' : '');
                         html += '<span class="fwwebex-dbsdu-tab-close" data-sdu-close-tbl="' + esc(t.table) + '" title="Fechar aba">x</span>';
                         html += '</button>';
                     });
-                    html += '</div>';
                 }
+                html += '</div>';
             } else if (state.activeWorkspace === 'sql') {
                 html += '<div class="fwwebex-dbsdu-subtabs-bar" data-sdu-subtabs-bar="sql">';
                 html += '<button type="button" class="fwwebex-dbsdu-subtab-btn' + (state.activeSqlSubTab === 'editor' ? ' active' : '') + '" data-sdu-sql-subtab="editor"><span>Editor SQL</span></button>';
+                html += renderWorkspaceConnectorHtml('sql');
+                if (state.sqlResults.length) {
+                    html += '<span class="fwwebex-dbsdu-subtabs-sep" aria-hidden="true"></span>';
+                }
                 state.sqlResults.forEach(function (sr, sIdx) {
                     var tabKey = 'sqlres:' + sIdx;
                     var isActRes = state.activeSqlSubTab === tabKey;
@@ -2906,10 +3123,10 @@
             if (curTab) {
                 html += '<div class="btn-group btn-group-sm mb-3">';
                 [
-                    { id: 'data', label: 'Dados (' + curTab.table + ')' },
-                    { id: 'struct', label: 'Estrutura (' + curTab.metaFields.length + ')' },
-                    { id: 'indexes', label: 'Indices (' + curTab.metaIndexes.length + ')' }
-                ].forEach(function (st) {
+                    { id: 'data', label: 'Dados (' + curTab.table + ')', ok: canPerm('topFiles.viewData', true) },
+                    { id: 'struct', label: 'Estrutura (' + curTab.metaFields.length + ')', ok: canPerm('topFiles.viewStruct', true) },
+                    { id: 'indexes', label: 'Indices (' + curTab.metaIndexes.length + ')', ok: canPerm('topFiles.viewIndexes', true) }
+                ].filter(function (st) { return st.ok; }).forEach(function (st) {
                     html += '<button type="button" class="btn ' + (curTab.subTab === st.id ? 'btn-primary' : 'btn-outline-secondary') + '" data-sdu-subtab="' + st.id + '">' + esc(st.label) + '</button>';
                 });
                 html += '</div>';
@@ -2924,14 +3141,27 @@
                     html += '</select></div>';
                     html += '<div class="col-md-2"><input type="number" class="form-control form-control-sm" placeholder="GoTo RecNo" value="' + esc(curTab.recnoSearch) + '" data-sdu-recno></div>';
                     html += '<div class="col-md-5 d-flex flex-wrap gap-1 justify-content-end">';
+                    var tabWritePerm = canWriteWorkspace(isFileTab(curTab) ? 'files' : 'topfiles');
+                    var tabWrite = !!(curTab.allowWrite && tabWritePerm);
+                    html += '<button type="button" class="btn btn-sm ' + (tabWrite ? 'btn-warning' : 'btn-outline-secondary') + '" data-sdu-toggle-write data-sdu-write-scope="table"' + (tabWritePerm ? '' : ' disabled') + ' title="' + (tabWritePerm ? ('Alternar alteracao somente para ' + esc(curTab.table) + ' (padrao global: ' + (state.defaultAllowWrite ? 'Manutencao' : 'Somente Leitura') + ')') : 'Escrita bloqueada pela politica de permissoes') + '">' + (tabWrite ? 'Manutencao: ATIVO' : (tabWritePerm ? 'Somente Leitura' : 'Somente Leitura (Bloqueado)')) + '</button>';
                     html += '<button type="button" class="btn btn-sm btn-primary" data-sdu-run-page>Consultar</button>';
-                    html += '<button type="button" class="btn btn-sm btn-success" data-sdu-new-row ' + (state.allowWrite ? '' : 'disabled') + '>+ Novo</button>';
-                    html += '<button type="button" class="btn btn-sm btn-outline-secondary" data-sdu-count-sum>Count/Sum</button>';
-                    html += '<button type="button" class="btn btn-sm btn-outline-warning" data-sdu-replace ' + (state.allowWrite ? '' : 'disabled') + '>Replace</button>';
-                    html += '<button type="button" class="btn btn-sm btn-outline-danger" data-sdu-batch-del ' + (state.allowWrite ? '' : 'disabled') + '>Delete</button>';
-                    html += '<button type="button" class="btn btn-sm btn-outline-info" data-sdu-batch-rec ' + (state.allowWrite ? '' : 'disabled') + '>Recall</button>';
+                    if (canPerm('topFiles.insert', true)) {
+                        html += '<button type="button" class="btn btn-sm btn-success" data-sdu-new-row ' + (tabWrite ? '' : 'disabled') + '>+ Novo</button>';
+                    }
+                    if (canPerm('tools.countSum', true)) {
+                        html += '<button type="button" class="btn btn-sm btn-outline-secondary" data-sdu-count-sum>Count/Sum</button>';
+                    }
+                    if (canPerm('topFiles.replace', true)) {
+                        html += '<button type="button" class="btn btn-sm btn-outline-warning" data-sdu-replace ' + (tabWrite ? '' : 'disabled') + '>Replace</button>';
+                    }
+                    if (canPerm('topFiles.delete', true)) {
+                        html += '<button type="button" class="btn btn-sm btn-outline-danger" data-sdu-batch-del ' + (tabWrite ? '' : 'disabled') + '>Delete</button>';
+                    }
+                    if (canPerm('topFiles.recall', true)) {
+                        html += '<button type="button" class="btn btn-sm btn-outline-info" data-sdu-batch-rec ' + (tabWrite ? '' : 'disabled') + '>Recall</button>';
+                    }
                     html += '</div></div>';
-                    html += '<div class="fwwebex-dbsdu-grid-wrap">' + renderGridTable(curTab.columns, curTab.rows, true) + '</div>';
+                    html += '<div class="fwwebex-dbsdu-grid-wrap">' + renderGridTable(curTab.columns, curTab.rows, true, tabWrite) + '</div>';
                     html += '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 small">';
                     var idxBadge = curTab.activeIndexKey
                         ? (' | <span class="badge text-bg-info">Indice [' + esc(curTab.activeIndexOrder || '-') + ']: ' + esc(curTab.activeIndexKey) + '</span> <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline text-decoration-none" data-sdu-reset-idx title="Voltar para ordem padrao (R_E_C_N_O_)">(limpar ordem)</button>')
@@ -2989,7 +3219,9 @@
                 html += '<div class="fwwebex-dbsdu-empty">';
                 html += emptyLogoF;
                 html += '<div class="fwwebex-dbsdu-empty-title">Nenhum arquivo aberto diretamente.</div>';
-                html += '<button type="button" class="btn btn-sm btn-outline-info mt-2" data-sdu-sqlite-browse>Abrir Arquivo...</button>';
+                if (canPerm('files.browseServer', true)) {
+                    html += '<button type="button" class="btn btn-sm btn-outline-info mt-2" data-sdu-sqlite-browse>Abrir Arquivo...</button>';
+                }
                 html += '</div>';
             } else if (state.activeWorkspace === 'sql' && state.activeSqlSubTab === 'editor') {
                 html += '<div class="d-flex flex-wrap gap-2 mb-2">';
@@ -3727,17 +3959,29 @@
 
             var selConn = host.querySelector('[data-sdu-connector]');
             if (selConn) selConn.addEventListener('change', function () {
-                sendAction('SET_CONNECTOR', { connector: selConn.value }).then(function (st) {
-                    if (st.ok) state.connector = st.connector;
-                    if (state.connector.indexOf('SQLITE') !== 0) {
-                        state.sx2Connector = state.connector;
-                    }
-                    setNotice('info', 'Conector ativo: ' + state.connector);
-                    if (state.connector === 'SQLITE' && !state.sqliteFile) {
+                var wsTarget = selConn.getAttribute('data-sdu-ws-connector') || state.activeWorkspace;
+                var chosenConn = String(selConn.value || '');
+                if (wsTarget === 'files') {
+                    state.fileConnector = chosenConn;
+                    try { if (typeof global.localStorage !== 'undefined') global.localStorage.setItem('fwwebex_dbsdu_file_connector', chosenConn); } catch (_e) {}
+                } else if (wsTarget === 'sql') {
+                    state.sqlConnector = chosenConn;
+                    try { if (typeof global.localStorage !== 'undefined') global.localStorage.setItem('fwwebex_dbsdu_sql_connector', chosenConn); } catch (_e) {}
+                } else {
+                    state.topConnector = chosenConn;
+                    state.sx2Connector = chosenConn;
+                    try { if (typeof global.localStorage !== 'undefined') global.localStorage.setItem('fwwebex_dbsdu_top_connector', chosenConn); } catch (_e) {}
+                }
+                sendAction('SET_CONNECTOR', { connector: chosenConn }).then(function (st) {
+                    if (st && st.ok && st.connector) state.connector = st.connector;
+                    else state.connector = chosenConn;
+                    var wsName = wsTarget === 'sql' ? 'Console SQL' : (wsTarget === 'files' ? 'Files' : 'TOP_FILES');
+                    setNotice('info', 'Conector de ' + wsName + ': ' + state.connector);
+                    if (wsTarget === 'files' && state.connector === 'SQLITE' && !state.sqliteFile) {
                         openServerFileBrowser('\\');
                         return;
                     }
-                    if (state.connector === 'TOPCONN') {
+                    if (wsTarget === 'topfiles' && state.connector === 'TOPCONN') {
                         sendAction('LIST_TABLES', { search: state.tableSearch, limit: state.tablePageSize, offset: 0, loadAll: false }).then(function (tb) {
                             if (tb.ok && Array.isArray(tb.tables)) {
                                 applyTableListResponse(tb, { append: false });
@@ -3758,10 +4002,26 @@
 
             var btnWrite = host.querySelector('[data-sdu-toggle-write]');
             if (btnWrite) btnWrite.addEventListener('click', function () {
-                var next = !state.allowWrite;
+                var scope = btnWrite.getAttribute('data-sdu-write-scope') || (state.activeWorkspace === 'sql' ? 'sql' : 'table');
+                var curTabW = activeTabObj();
+                var wsScope = scope === 'sql' ? 'sql' : (curTabW && isFileTab(curTabW) ? 'files' : 'topfiles');
+                var curVal = scope === 'sql' ? !!state.sqlAllowWrite : (curTabW ? !!curTabW.allowWrite : !!state.defaultAllowWrite);
+                var next = !curVal;
+                if (next && !canWriteWorkspace(wsScope)) {
+                    setNotice('warning', 'Modo de manutencao bloqueado pela politica de permissoes.');
+                    render();
+                    return;
+                }
                 sendAction('SET_ALLOW_WRITE', { allowWrite: next }).then(function (st) {
-                    state.allowWrite = !!(st && st.ok ? st.allowWrite : next);
-                    setNotice(state.allowWrite ? 'warning' : 'info', state.allowWrite ? 'Modo Manutencao destravado (auditoria ativa).' : 'Modo Somente Leitura ativado.');
+                    var eff = !!(st && st.ok ? st.allowWrite : next);
+                    state.allowWrite = eff;
+                    if (scope === 'sql') {
+                        state.sqlAllowWrite = eff;
+                        setNotice(eff ? 'warning' : 'info', eff ? 'Console SQL destravado para DML/DDL (auditoria ativa).' : 'Console SQL em modo Somente Leitura.');
+                    } else if (curTabW) {
+                        curTabW.allowWrite = eff;
+                        setNotice(eff ? 'warning' : 'info', eff ? ('Modo Manutencao destravado somente para ' + curTabW.table + ' (auditoria ativa).') : ('Tabela ' + curTabW.table + ' em modo Somente Leitura.'));
+                    }
                     render();
                 });
             });
@@ -4948,7 +5208,7 @@
             var btnNewRow = host.querySelector('[data-sdu-new-row]');
             if (btnNewRow) btnNewRow.addEventListener('click', function () {
                 var tab = activeTabObj();
-                if (!tab || !state.allowWrite) return;
+                if (!tab || !isActiveWriteAllowed(tab)) return;
                 var vals = {};
                 var colNames = (tab.columns && tab.columns.length)
                     ? tab.columns.map(function (c) { return typeof c === 'string' ? c : c.name; })
@@ -4965,7 +5225,7 @@
             host.querySelectorAll('[data-sdu-cell-col]').forEach(function (td) {
                 td.addEventListener('dblclick', function () {
                     var tab = activeTabObj();
-                    if (!tab || !state.allowWrite) return;
+                    if (!tab || !isActiveWriteAllowed(tab)) return;
                     if (td.querySelector('input')) return;
                     var rIdx = Number(td.getAttribute('data-sdu-cell-row'));
                     var col = td.getAttribute('data-sdu-cell-col');
@@ -5126,7 +5386,7 @@
                     var vals = {};
                     Object.keys(row).forEach(function (k) { vals[k] = row[k] == null ? '' : String(row[k]); });
                     var recVal = Number(row.R_E_C_N_O_ != null ? row.R_E_C_N_O_ : (row.r_e_c_n_o_ != null ? row.r_e_c_n_o_ : 0)) || 0;
-                    state.editingRow = { table: tab.table, recno: recVal, rowLabel: 'Linha ' + (idx + 1), readOnly: (!state.allowWrite || btn.getAttribute('data-sdu-row-view') === '1'), values: vals, maximized: false, filter: '', dx: 0, dy: 0 };
+                    state.editingRow = { table: tab.table, recno: recVal, rowLabel: 'Linha ' + (idx + 1), readOnly: (!isActiveWriteAllowed(tab) || btn.getAttribute('data-sdu-row-view') === '1'), values: vals, maximized: false, filter: '', dx: 0, dy: 0 };
                     render();
                 });
             });

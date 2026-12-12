@@ -989,7 +989,7 @@
                 return '<button type="button" class="fwwebex-dash-carousel-dot' + (i === cur ? ' active' : '') + '" data-c-dot="' + i + '" aria-label="Ir para slide ' + (i + 1) + '"></button>';
             }).join('');
             overlay.innerHTML = '<div class="fwwebex-dash-carousel-top">'
-                + '<div><strong>' + esc(decodeEntities(inst.cfg.title || 'Apresentação Executiva')) + '</strong> <span class="small opacity-75 ms-2">' + (cur + 1) + ' / ' + slides.length + '</span></div>'
+                + '<div><strong>' + esc(decodeEntities(inst.cfg.title || 'Apresenta\u00e7\u00e3o Executiva')) + '</strong> <span class="small opacity-75 ms-2">' + (cur + 1) + ' / ' + slides.length + '</span></div>'
                 + '<div class="d-flex align-items-center gap-2">'
                 + '<button type="button" class="btn btn-sm ' + (autoTimer ? 'btn-primary' : 'btn-outline-light') + '" data-c-auto="1">' + (autoTimer ? 'Pausar' : 'Auto-play (6s)') + '</button>'
                 + '<button type="button" class="btn btn-sm btn-outline-light" data-c-export="1">Exportar .html</button>'

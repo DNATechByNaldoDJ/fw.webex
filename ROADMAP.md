@@ -4,9 +4,9 @@
 >
 > **Linha evolutiva ativa:** `main` única permanente, branches temporárias e releases por tags (`CONTRIBUTING.md`).
 >
-> **Última conciliação:** `2026-12-11` (`FWWEBEX_VERSION = 2026.12.11-fase20.8` | `FWWEBEX_TESTSUITE_VERSION = 1.7.3`).
+> **Última conciliação:** `2026-12-12` (`FWWEBEX_VERSION = 2026.12.12-fase21.1` | `FWWEBEX_TESTSUITE_VERSION = 1.7.4` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.12-21.1.1.7.4`).
 >
-> **Qualidade atual:** `184/184` testes Node.js aprovados (`22` bridge + `118` browse/features + `44` enterprise) + **TestSuite Headless Protheus v1.7.3 ALL GREEN** (`73` casos CLI, `53` HTMLs validados, `0` avisos A11y), `187 .tlpp`, `4 .th`, `60 .js`, `28 .css`, `0 W0003`, `0 W0004`, `0 non-ASCII`, `0 RemoveClass`, `0` erros JS/CSS, limite `<= 4096 bytes/linha` validado, todos os bridges operando sobre `FWWebEx.TWebChannel`.
+> **Qualidade atual:** `196/196` testes Node.js aprovados (`22` bridge + `118` browse/features + `56` enterprise) + **TestSuite Headless Protheus v1.7.4 ALL GREEN** (`73` casos CLI, `53` HTMLs validados, `0` avisos A11y), `275 .tlpp`, `5 .th`, `60 .js`, `28 .css`, `0 W0003`, `0 W0004`, `0 non-ASCII`, `0 RemoveClass`, `0` erros JS/CSS, limite `<= 4096 bytes/linha` validado, todos os bridges operando sobre `FWWebEx.TWebChannel`.
 
 ## 1) Visão da Geração
 
@@ -24,7 +24,7 @@ Esta geração consolida o **FWWebEx** como plataforma completa de interface web
 - exemplos reais de aplicações ERP ponta a ponta além dos exemplos isolados por componente (`000` a `081`);
 - qualidade operacional contínua (CI, catálogo automático de exemplos e geração reproduzível de patches).
 
-## 2) Entregas Consolidadas (Fases 1 a 19.5)
+## 2) Entregas Consolidadas (Fases 1 a 21.1+)
 
 ### 2.1) Fases 1 a 13 — Base ERP, Dicionário SX3, MVC, ExecAuto e Mensageria
 
@@ -80,7 +80,13 @@ Esta geração consolida o **FWWebEx** como plataforma completa de interface web
 - **Auto-Schema & Modo Real vs Homologação:** leitura universal (`.xlsx`, `.csv`, `.txt`, `.json`, `.xml`, `.dbf`, `.sqlite`) com classificação automática de Métricas, Dimensões, Datas e Chaves; opera com **Dados Reais** por padrão e oferece toggle 1-clique para **Homologação (Anonimizar Massa)** preservando estrutura e distribuição.
 - **Auto-Dashboard + BI + Relatórios:** monta `WebExDashboard` instantâneo (KPIs, Gráficos SVG, Árvore 2 níveis, Tabela e Cross-Filtering) integrado ao `WebExReport` (QuickReport, PDF, XLSX, Carrossel Executivo), exportação multi-formato/SQLite/Lote `.ZIP` e **Gerador de Fonte TL++** pronto para o RPO.
 
-## 3) Próxima Entrega de Produto — Fase 20 (`NX-014` — Cockpit ERP Ponta a Ponta)
+### 2.10) Fase 20 & 21.1+ — `WebExDBEngine`, `WebExDBStudio`, BI Instantâneo & App de Produção (`NX-030`, `NX-031`, Exemplos `082` e `083`)
+
+- **Workbench SGBD / Protheus (`WebExDBEngine` + `WebExDBStudio`):** suporte unificado a `TOPCONN`, `hb.Bridge` (TCP/HTTP com timeout configurável de `30s` a `30m` via toolbar e `appserver.ini`), e `SQLITE_SYS`/`SQLITE`, workspaces fixos (`TOP_FILES`, `Files`, `Console SQL`), `FileBrowser`, navegação por célula, `DeleteWhere`/`RecallWhere`, `BatchReplace` multi-campo atômico e exportação completa (`CSV`/`JSON`/`XML`/`SDF`/`REPORT`).
+- **BI Instantâneo + Wizard 3 passos + Observabilidade:** integração direta com `WebExDashboard`, `WebExGroupGrid`, `WebExPivot`, `WebExKanban` e `WebExTimeline` com heurística Protheus, presets salvos por tabela, exportação via `FWWebEx.Report.openQuickReport`, overlay global `FWWebEx.Loading` com marca FWWebEx e medição de tempo de execução no rodapé e na Central de Mensagens.
+- **Aplicação de Produção & Despachante Customizado:** `src/fw.webex/apps/fw.webex.dbstudio.app.tlpp` (`FWWebEx.U_FWWebExDBStudio` via `WebExAppRunner`, com `Example 082` como wrapper fino) e `WebExCustomDispatcher` (`Example 083`).
+
+## 3) Próximas Entregas de Produto — Fases 21.2+ (`NX-032` a `NX-034`) & Cockpit ERP (`NX-014`)
 
 - **Objetivo:** construir a primeira aplicação ERP real ponta a ponta demonstrando a orquestração completa do framework em um único fluxo operacional — **Cockpit de Pedidos & Faturamento** integrando `SetBranchTree`, `WebExBrowse`, `MATA410` (`WebExExecAutoAdapter`), `WebExGroupGrid`, `WebExDashboard`, `WebExImportWizard`, `WebExReport` e `FWWebEx.MessageCenter`.
 - **Ritmo adotado:** cadência equilibrada **2 por 1** — alternar entregas de produto de alto valor com etapas focadas do Plano de Hardening abaixo, mantendo o projeto produtivo e sustentável.

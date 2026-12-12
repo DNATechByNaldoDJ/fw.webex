@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -1545,8 +1545,8 @@ test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1
     const pyVer = (pySrc.match(/FWWEBEX_VERSION\s*=\s*"([^"]+)"/) || [])[1];
     const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
 
-    assert.equal(thVer, "2026.12.11-fase20.8", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.11-fase20.8");
-    assert.equal(thTs, "1.7.3", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.7.2");
+    assert.equal(thVer, "2026.12.12-fase21.1", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.12-fase21.1");
+    assert.equal(thTs, "1.7.4", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.7.4");
     assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
     assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
     assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");
@@ -2262,4 +2262,161 @@ test('Fase 21.1+ BI Wizard 3 passos, heuristica Protheus (SRA990), biConfig comp
 
     assert.equal(dbApi.clearBiPreset('SRA990'), true, 'clearBiPreset deve remover preset salvo');
     assert.equal(dbApi.loadBiPreset('SRA990', sch), null, 'Preset removido nao deve mais ser carregado');
+});
+test('Fase 21.1+ FWWebEx.Loading global, SVG lockup e integracao no carregamento de tabelas do DBStudio', async () => {
+    const dbJs = await readFile(resolve(repoRoot, 'src/resource/js/fw.webex.db.studio.js'), 'utf8');
+    const dbTlpp = await readFile(resolve(repoRoot, 'src/fw.webex/core/component/fw.webex.db.studio.tlpp'), 'utf8');
+    const svgPath = resolve(repoRoot, 'src/resource/img/fwwebex_loading_lockup.svg');
+    const svg = await readFile(svgPath, 'utf8');
+
+    assert.ok(svg.includes('<svg') && svg.includes('WebEx'), 'fwwebex_loading_lockup.svg deve existir e conter marca WebEx');
+    assert.ok(dbTlpp.includes('fwwebex_loading_lockup.svg'), 'WebExDBStudio TL++ deve declarar e carregar fwwebex_loading_lockup.svg');
+    assert.ok(dbJs.includes('FWWebEx.Loading') || dbJs.includes('Loading.show'), 'DBStudio JS deve integrar FWWebEx.Loading');
+    assert.ok(dbJs.includes('update:') || dbJs.includes('Loading.update'), 'FWWebEx.Loading deve expor update() para mensagens dinamicas');
+    assert.ok(dbJs.includes('getAsset:') || dbJs.includes('getAsset('), 'FWWebEx.Loading deve expor getAsset() para identidade visual');
+});
+
+test('Fase 21.1+ Timeout personalizavel do hb.Bridge (GetHbTimeoutMs/SetHbTimeoutMs, SET_HB_TIMEOUT e seletor UI)', async () => {
+    const engTlpp = await readFile(resolve(repoRoot, 'src/fw.webex/core/tools/fw.webex.db.engine.tlpp'), 'utf8');
+    const dbTlpp = await readFile(resolve(repoRoot, 'src/fw.webex/core/component/fw.webex.db.studio.tlpp'), 'utf8');
+    const dbJs = await readFile(resolve(repoRoot, 'src/resource/js/fw.webex.db.studio.js'), 'utf8');
+
+    assert.ok(engTlpp.includes('GetHbTimeoutMs') && engTlpp.includes('SetHbTimeoutMs'), 'WebExDBEngine deve expor GetHbTimeoutMs e SetHbTimeoutMs');
+    assert.ok(engTlpp.includes('TimeoutMs'), 'WebExDBEngine deve ler TimeoutMs do appserver.ini ([hbBridge])');
+    assert.ok(dbTlpp.includes('SET_HB_TIMEOUT'), 'WebExDBStudio TL++ deve tratar acao SET_HB_TIMEOUT');
+    assert.ok(dbJs.includes('SET_HB_TIMEOUT'), 'WebExDBStudio JS deve despachar acao SET_HB_TIMEOUT');
+    assert.ok(dbJs.includes('fwwebex_dbsdu_hb_timeout'), 'WebExDBStudio JS deve persistir timeout hb.Bridge em localStorage');
+});
+
+test('Fase 21.1+ Tempo de execucao de consultas (__elapsedMs) no rodape e na Central de Mensagens', async () => {
+    const dbJs = await readFile(resolve(repoRoot, 'src/resource/js/fw.webex.db.studio.js'), 'utf8');
+
+    assert.ok(dbJs.includes('__elapsedMs'), 'sendAction do DBStudio deve medir __elapsedMs');
+    assert.ok(dbJs.includes('Tempo:') || dbJs.includes('Tempo :'), 'DBStudio deve exibir tempo de execucao no rodape e no log da Central de Mensagens');
+});
+
+test('Fase 21.1+ App de producao WebExDBStudio (fw.webex.dbstudio.app.tlpp), wrapper Example 082 e 100% 7-bit ASCII em src/resource', async () => {
+    const appPath = resolve(repoRoot, 'src/fw.webex/apps/fw.webex.dbstudio.app.tlpp');
+    const ex082Path = resolve(repoRoot, 'src/fw.webex/tests/fw.webex.examples/082/fw.webex.example.082.tlpp');
+    const appSrc = await readFile(appPath, 'utf8');
+    const ex082Src = await readFile(ex082Path, 'utf8');
+
+    assert.ok(appSrc.includes('namespace FWWebEx'), 'fw.webex.dbstudio.app.tlpp deve declarar namespace FWWebEx');
+    assert.ok(appSrc.includes('U_FWWebExDBStudio'), 'fw.webex.dbstudio.app.tlpp deve expor entry point U_FWWebExDBStudio');
+    assert.ok(appSrc.includes('WebExDBStudioApp') && appSrc.includes('WebExAppRunner'), 'App de producao deve usar WebExDBStudioApp e WebExAppRunner');
+    assert.ok(ex082Src.includes('U_FWWebExDBStudio'), 'Example 082 deve atuar como wrapper fino delegando para U_FWWebExDBStudio');
+
+    // Garante 100% 7-bit ASCII em todos os arquivos proprios de src/resource/js e src/resource/css
+    for (const sub of ['js', 'css']) {
+        const dir = resolve(repoRoot, 'src/resource', sub);
+        const entries = await readdir(dir);
+        for (const name of entries) {
+            if (!name.startsWith('fw.webex.') || name.includes('.min.')) continue;
+            const buf = await readFile(resolve(dir, name));
+            for (let i = 0; i < buf.length; i++) {
+                assert.ok(buf[i] <= 127, `src/resource/${sub}/${name} contem byte nao-ASCII (${buf[i]}) na posicao ${i}`);
+            }
+        }
+    }
+});
+test('Fase 21.1+ Conectores (RDD) por workspace: TOP_FILES e Console SQL sem SQLite, Files exclusivo para SQLite/arquivos', async () => {
+    const dbJs = await readFile(resolve(repoRoot, 'src/resource/js/fw.webex.db.studio.js'), 'utf8');
+    const dbCss = await readFile(resolve(repoRoot, 'src/resource/css/fw.webex.db.studio.css'), 'utf8');
+
+    assert.ok(dbJs.includes('data-sdu-ws-connector="files"'), 'Aba Files deve renderizar seletor proprio data-sdu-ws-connector="files"');
+    assert.ok(dbJs.includes('data-sdu-ws-connector="\' + esc(ws)'), 'Abas TOP_FILES e Console SQL devem renderizar seletor proprio por workspace');
+    assert.ok(dbJs.includes("getWorkspaceConnector('sql')"), 'EXEC_SQL deve usar o conector dedicado do Console SQL (sem SQLite)');
+    assert.ok(dbJs.includes('fwwebex_dbsdu_top_connector') && dbJs.includes('fwwebex_dbsdu_sql_connector') && dbJs.includes('fwwebex_dbsdu_file_connector'), 'Conectores por workspace devem persistir separadamente em localStorage');
+    assert.ok(dbCss.includes('.fwwebex-dbsdu-ws-conn-group') && dbCss.includes('.fwwebex-dbsdu-subtabs-sep'), 'CSS deve estilizar o grupo de conector na barra de sub-abas');
+
+    // Header global nao deve mais conter o combo de conector
+    const hdrStart = dbJs.indexOf('fwwebex-dbsdu-brand');
+    const hdrEnd = dbJs.indexOf('data-sdu-toggle-sidebar', hdrStart);
+    assert.ok(hdrStart > 0 && hdrEnd > hdrStart, 'Cabecalho global deve existir');
+    const hdrChunk = dbJs.slice(hdrStart, hdrEnd);
+    assert.ok(!hdrChunk.includes('data-sdu-connector'), 'Cabecalho global nao deve mais renderizar data-sdu-connector');
+    assert.ok(!hdrChunk.includes('data-sdu-sqlite-browse'), 'Cabecalho global nao deve mais renderizar Abrir Arquivo...');
+});
+test('Fase 21.1+ Modo Somente Leitura / Manutencao isolado por tabela (e Console SQL), herdando padrao global', async () => {
+    const dbJs = await readFile(resolve(repoRoot, 'src/resource/js/fw.webex.db.studio.js'), 'utf8');
+
+    assert.ok(dbJs.includes('defaultAllowWrite: initDefaultWrite') && dbJs.includes('cfg.allowWrite'), 'Deve preservar defaultAllowWrite como padrao global respeitando politica de permissoes');
+    assert.ok(dbJs.includes('state.defaultAllowWrite && canWriteWorkspace('), 'Nova aba de tabela deve herdar state.defaultAllowWrite filtrado pela politica');
+    assert.ok(dbJs.includes('function isActiveWriteAllowed(') && dbJs.includes('function syncAllowWriteFromActiveContext('), 'Deve sincronizar allowWrite por aba/workspace');
+    assert.ok(dbJs.includes('data-sdu-write-scope="table"') && !dbJs.includes('data-sdu-write-scope="sql"'), 'Botao Somente Leitura deve existir somente por tabela (nao no Console SQL)');
+
+    // Header global nao deve mais conter o botao Somente Leitura global
+    const hdrStart = dbJs.indexOf('fwwebex-dbsdu-brand');
+    const hdrEnd = dbJs.indexOf('renderMenuBar()', hdrStart);
+    assert.ok(hdrStart > 0 && hdrEnd > hdrStart, 'Cabecalho global deve existir');
+    const hdrChunk = dbJs.slice(hdrStart, hdrEnd);
+    assert.ok(!hdrChunk.includes('data-sdu-toggle-write'), 'Cabecalho global nao deve mais renderizar data-sdu-toggle-write');
+});
+
+test('Fase 21.1+ Motor global WebExPermissions (TL++ core + WebExControl + FWWebEx.Permissions JS + WebExDBStudio dual-layer)', async () => {
+    const permTlpp = await readFile(resolve(repoRoot, 'src/fw.webex/core/tools/fw.webex.permissions.tlpp'), 'utf8');
+    const ctrlTlpp = await readFile(resolve(repoRoot, 'src/fw.webex/core/control/fw.webex.control.tlpp'), 'utf8');
+    const studioTlpp = await readFile(resolve(repoRoot, 'src/fw.webex/core/component/fw.webex.db.studio.tlpp'), 'utf8');
+    const appTlpp = await readFile(resolve(repoRoot, 'src/fw.webex/apps/fw.webex.dbstudio.app.tlpp'), 'utf8');
+    const pageJs = await readFile(resolve(repoRoot, 'src/resource/js/fw.webex.page.js'), 'utf8');
+    const dbJs = await readFile(resolve(repoRoot, 'src/resource/js/fw.webex.db.studio.js'), 'utf8');
+
+    // 1. Core global WebExPermissions TL++
+    assert.ok(permTlpp.includes('class WebExPermissions'), 'Deve existir classe global WebExPermissions no core');
+    assert.ok(permTlpp.includes('static method SetGlobal(') && permTlpp.includes('static method GetGlobal(') && permTlpp.includes('static method ResetGlobal('), 'WebExPermissions deve gerenciar politica global de sessao');
+    assert.ok(permTlpp.includes('static method Preset(') && permTlpp.includes('"READONLY"') && permTlpp.includes('"ANALYST"') && permTlpp.includes('"OPERATOR"') && permTlpp.includes('"DBA"'), 'WebExPermissions deve oferecer presets READONLY, ANALYST, OPERATOR e DBA');
+    assert.ok(permTlpp.includes('static method FromProtheusUser(') && permTlpp.includes('PswRet()[1][10]'), 'WebExPermissions deve integrar com grupos Protheus via PswRet');
+    assert.ok(permTlpp.includes('static method IsResourceAllowed(') && permTlpp.includes('static method DenyResponse('), 'WebExPermissions deve suportar filtro por recurso e resposta padronizada de negacao');
+
+    // 2. Heranca global em WebExControl
+    assert.ok(ctrlTlpp.includes('method SetPermissions(xPolicy) class WebExControl'), 'WebExControl deve expor SetPermissions');
+    assert.ok(ctrlTlpp.includes('method GetPermissions() class WebExControl') && ctrlTlpp.includes('method Can(cPermission,lDefault) class WebExControl'), 'WebExControl deve expor GetPermissions e Can');
+    assert.ok(ctrlTlpp.includes('method SetRequiredPermission(cPermission,cMode) class WebExControl') && ctrlTlpp.includes('data-webex-perm'), 'WebExControl deve suportar permissao declarativa com hide/disable no RenderHTML');
+
+    // 3. WebExDBStudio herda WebExControl e permite overrides proprios + enforcement server-side
+    assert.ok(studioTlpp.includes('method SetPermissions(xPolicy) class WebExDBStudio') && studioTlpp.includes('method GetDBStudioPermissions() class WebExDBStudio'), 'WebExDBStudio deve herdar e especializar SetPermissions/GetDBStudioPermissions');
+    assert.ok(studioTlpp.includes('method IsTableAllowed(cTable) class WebExDBStudio') && studioTlpp.includes('method IsConnectorAllowed(cConnector) class WebExDBStudio') && studioTlpp.includes('method IsDmlSql(cSql) class WebExDBStudio'), 'WebExDBStudio deve validar tabelas, conectores e DML server-side');
+    assert.ok(studioTlpp.includes('jCfg["permissions"]') && studioTlpp.includes('jCfg["globalPermissions"]'), 'WebExDBStudio:RenderHTML deve enviar permissions e globalPermissions ao frontend');
+    assert.ok(appTlpp.includes('xPermissions as variant') && appTlpp.includes('oStudio:SetPermissions(xPermissions)'), 'U_FWWebExDBStudio e WebExDBStudioApp:Run devem aceitar 4o parametro xPermissions');
+
+    // 4. Runtime JS global FWWebEx.Permissions em fw.webex.page.js
+    const listeners = {};
+    const ctx = {
+        window: {},
+        document: {
+            readyState: 'loading',
+            addEventListener: (ev, fn) => { listeners[ev] = fn; },
+            dispatchEvent: () => {},
+            querySelectorAll: () => []
+        },
+        CustomEvent: class CustomEvent { constructor(t, d) { this.type = t; this.detail = d?.detail; } },
+        setTimeout, clearTimeout, Promise, Array, Object, String, Number, Math, JSON, Map, Set, RegExp
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInNewContext(pageJs, ctx);
+
+    assert.ok(ctx.FWWebEx && ctx.FWWebEx.Permissions, 'fw.webex.page.js deve expor FWWebEx.Permissions globalmente');
+    const P = ctx.FWWebEx.Permissions;
+    P.setPolicy({
+        browse: { view: true, delete: false },
+        dbStudio: {
+            topFiles: { enabled: true, allowWrite: false, pack: false },
+            sqlConsole: { enabled: true, select: true, allowDml: false }
+        }
+    });
+    assert.equal(P.can('browse.view'), true);
+    assert.equal(P.can('browse.delete'), false);
+    assert.equal(P.can('dbStudio.topFiles.pack'), false);
+    assert.equal(P.can('dbStudio.sqlConsole.select'), true);
+    assert.equal(P.can('dbStudio.sqlConsole.allowDml'), false);
+    assert.equal(P.canAny(['dbStudio.topFiles.pack', 'dbStudio.sqlConsole.select']), true);
+    assert.equal(P.canAll(['dbStudio.topFiles.enabled', 'dbStudio.sqlConsole.allowDml']), false);
+    assert.equal(P.isResourceAllowed('SA1990', ['SA1*', 'SB1*'], ['SX*']), true);
+    assert.equal(P.isResourceAllowed('SX2990', ['*'], ['SX*']), false, 'blockedTables deve ter precedencia sobre allowedTables');
+    assert.equal(P.isResourceAllowed('SC5990', ['SA1*', 'SB1*'], []), false);
+
+    // 5. UI gating em fw.webex.db.studio.js
+    assert.ok(dbJs.includes('function canPerm(') && dbJs.includes('function isTablePermitted(') && dbJs.includes('function isConnectorPermitted(') && dbJs.includes('function canWriteWorkspace('), 'fw.webex.db.studio.js deve aplicar helpers de permissao na UI');
+    assert.ok(dbJs.includes('Somente Leitura (Bloqueado)'), 'Botao Somente Leitura deve indicar estado bloqueado quando politica negar escrita');
 });

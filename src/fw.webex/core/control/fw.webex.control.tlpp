@@ -62,6 +62,9 @@ class WebExControl from FWWebEx.ClassBase
     public data jChildren as json
     public data jContents as json
     public data jObjectsContainer as json
+    public data jPermissions as json
+    public data cRequiredPermission as character
+    public data cPermissionMode as character
 
     public data lVisible as logical
     public data lExternalAssets as logical
@@ -185,6 +188,12 @@ class WebExControl from FWWebEx.ClassBase
     public method GetMissingResources() as array
     public method HasCompiledResources() as logical
 
+    public method SetPermissions(xPolicy as variant) as object
+    public method GetPermissions() as json
+    public method HasPermissions() as logical
+    public method Can(cPermission as character,lDefault as logical) as logical
+    public method SetRequiredPermission(cPermission as character,cMode as character) as object
+
 endclass
 
 method New(cType) class WebExControl
@@ -193,6 +202,8 @@ method New(cType) class WebExControl
     ::jChildren:=JSONObject():New()
     ::jContents:=JSONObject():New()
     ::jObjectsContainer:=JSONObject():New()
+    ::cRequiredPermission:=""
+    ::cPermissionMode:="hide"
     ::lVisible:=.T.
     ::lRenderChildren:=.T.
     ::lExternalAssets:=.F.
@@ -771,6 +782,15 @@ method RenderHTML() class WebExControl
 
     local xVal as variant
 
+    if (!Empty(::cRequiredPermission) .and. !::Can(::cRequiredPermission,.T.))
+        if (Lower(AllTrim(::cPermissionMode))=="disable")
+            ::jAttrs["disabled"]:="disabled"
+            ::jAttrs["aria-disabled"]:="true"
+        else
+            return("")
+        endif
+    endif
+
     if ((::lRenderChildren).or.(Empty(::cHTML)))
 
         if ((.T.).or.(!::HasFeaturesEnabled()))
@@ -1024,6 +1044,9 @@ static function GetWebExBackURLButtonScript()
 return(cBackURLButtonScript)
 
 method Clean() class WebExControl
+    if (ValType(::jPermissions)=="J")
+        FreeObj(@::jPermissions)
+    endif
     ::ResetID()
     ::DelAssets()
     ::RemoveScripts()
@@ -1482,3 +1505,42 @@ method GetStateKey(cCompType,cSemanticTag) class WebExControl
         cSlug := Left(cSlug,48)
     endif
 return(cClass + "." + cComp + "." + cSlug)
+
+method SetPermissions(xPolicy) class WebExControl
+    paramtype 1 var xPolicy as character,json optional
+    if (ValType(xPolicy)=="U")
+        if (ValType(::jPermissions)=="J")
+            FreeObj(@::jPermissions)
+        endif
+        ::jPermissions:=nil
+    else
+        ::jPermissions:=WebExPermissions():Resolve(xPolicy)
+    endif
+return(self)
+
+method GetPermissions() class WebExControl
+    local jGlobal as json
+    jGlobal:=WebExPermissions():GetGlobal()
+    if (ValType(::jPermissions)=="J")
+        return(WebExPermissions():DeepMerge(jGlobal,::jPermissions))
+    endif
+return(jGlobal)
+
+method HasPermissions() class WebExControl
+return((ValType(::jPermissions)=="J").or.(WebExPermissions():HasGlobal()))
+
+method Can(cPermission,lDefault) class WebExControl
+    paramtype 1 var cPermission as character
+    paramtype 2 var lDefault as logical optional default .T.
+return(WebExPermissions():Can(::GetPermissions(),cPermission,lDefault))
+
+method SetRequiredPermission(cPermission,cMode) class WebExControl
+    paramtype 1 var cPermission as character
+    paramtype 2 var cMode as character optional default "hide"
+    ::cRequiredPermission:=AllTrim(cPermission)
+    ::cPermissionMode:=Lower(AllTrim(cMode))
+    if (!Empty(::cRequiredPermission))
+        ::jAttrs["data-webex-perm"]:=::cRequiredPermission
+        ::jAttrs["data-webex-perm-mode"]:=::cPermissionMode
+    endif
+return(self)

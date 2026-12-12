@@ -17,9 +17,9 @@ Aplicacao standalone SGBD / MPSDU / APSDU Web + BI Instantaneo do FWWebEx:
 
 Chamada via Menu Protheus / SmartClient / WebApp:
     FWWebEx.U_FWWebExDBStudio()
-    FWWebEx.U_FWWebExDBStudio("HBBRIDGE_TCP", .F., "FWWebEx DBStudio")
+    FWWebEx.U_FWWebExDBStudio("HBBRIDGE_TCP", .F., "FWWebEx DBStudio", "ANALYST")
 Ou via TL++:
-    FWWebEx.WebExDBStudioApp():Run("TOPCONN", .F.)
+    FWWebEx.WebExDBStudioApp():Run("TOPCONN", .F., nil, "ANALYST")
 */
 
 namespace FWWebEx
@@ -30,7 +30,7 @@ using namespace FWWebEx.Tools
 #include "fw.webex.totvs.features.th"
 #include "fw.webex.object.context.th"
 
-procedure U_FWWebExDBStudio(cConnector as character,lAllowWrite as logical,cTitle as character)
+procedure U_FWWebExDBStudio(cConnector as character,lAllowWrite as logical,cTitle as character,xPermissions as variant)
 
     local bExecute as codeblock
     local cConn    := "TOPCONN" as character
@@ -47,7 +47,7 @@ procedure U_FWWebExDBStudio(cConnector as character,lAllowWrite as logical,cTitl
         cWinTit := AllTrim(cTitle)
     endif
 
-    bExecute := {|| FWMsgRun(nil,{|| WebExDBStudioApp():Run(cConn,lWrite,cWinTit) },"FWWebEx DBStudio","Preparando WebExDBStudio (" + cConn + ")...") }
+    bExecute := {|| FWMsgRun(nil,{|| WebExDBStudioApp():Run(cConn,lWrite,cWinTit,xPermissions) },"FWWebEx DBStudio","Preparando WebExDBStudio (" + cConn + ")...") }
     if (Select("SX2") == 0 .and. !FWIsInCallStack("Execute"))
         WebExAppRunner():Execute(bExecute,cWinTit,.T.)
     else
@@ -56,10 +56,10 @@ procedure U_FWWebExDBStudio(cConnector as character,lAllowWrite as logical,cTitl
 return
 
 class WebExDBStudioApp from ClassBase
-    static method Run(cConnector as character,lAllowWrite as logical,cTitle as character) as logical
+    static method Run(cConnector as character,lAllowWrite as logical,cTitle as character,xPermissions as variant) as logical
 endclass
 
-method Run(cConnector,lAllowWrite,cTitle) class WebExDBStudioApp
+method Run(cConnector,lAllowWrite,cTitle,xPermissions) class WebExDBStudioApp
     local bPrevious as codeblock
     local cConn     := "TOPCONN" as character
     local cFile     := "" as character
@@ -74,7 +74,8 @@ method Run(cConnector,lAllowWrite,cTitle) class WebExDBStudioApp
 
     paramtype 1 var cConnector  as character optional default "TOPCONN"
     paramtype 2 var lAllowWrite as logical   optional default .F.
-    paramtype 3 var cTitle      as character optional default "FWWebEx DBStudio (WebExDBEngine / SGBD)"
+    paramtype 3 var cTitle       as character optional default "FWWebEx DBStudio (WebExDBEngine / SGBD)"
+    paramtype 4 var xPermissions as character,json optional
 
     cConn   := if(Empty(cConnector), "TOPCONN", Upper(AllTrim(cConnector)))
     lWrite  := lAllowWrite
@@ -93,6 +94,9 @@ method Run(cConnector,lAllowWrite,cTitle) class WebExDBStudioApp
         oStudio:SetFixedID("fwwebex_dbstudio_app")
         oStudio:SetConnector(cConn)
         oStudio:SetAllowWrite(lWrite)
+        if (ValType(xPermissions) $ "C|J")
+            oStudio:SetPermissions(xPermissions)
+        endif
         oStudio:Activate()
 
         BEGIN FWWEBEX oPage CLASS WebExPage ARGS cWinTit

@@ -1,5 +1,5 @@
 /*
- * FWWebEx.ImportWizard & Reconciler — Fase 19
+ * FWWebEx.ImportWizard & Reconciler - Fase 19
  * 4 Passos: (1) Origem (XLSX/CSV/XML/JSON/DBF/SQLite) -> (2) Mapeamento SX3 + StateStore
  *           -> (3) Conciliacao Visual (Diff Antes x Depois + Edicao Inline) -> (4) Dry-Run / Commit
  */

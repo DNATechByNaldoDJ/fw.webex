@@ -81,7 +81,7 @@ No TOTVS Protheus com **FWWebEx**, essa diversidade de UI deixa de ser um proble
 
   * Encadeamento estilo `WITH OBJECT ... END` (`fw.webex.object.context.th`) e DSL `WITH WEBEXOBJECT ... END WEBEXOBJECT`.
 
-* **Camada TOTVS Features & Enterprise (`src/fw.webex/contrib/fw.webex.totvs.features/` + componentes core, Fases 1 a 19.5):**
+* **Camada TOTVS Features & Enterprise (`src/fw.webex/contrib/fw.webex.totvs.features/` + componentes core, Fases 1 a 21.1+):**
 
   * **Grids, Browses & Árvore de Filiais:** `WebExBrowse`, `WebExFormBrowse` (com `SetBranchTree` via `SM0`/`PswRet` + `WebExBranchHelper` e toggle *Ocultar Filiais*), `WebExMBrowse`, `WebExMarkBrowse`, `WebExBrowseRelation`, `WebExLayer`, `WebExBrowseFilter`, `WebExBrowseSeek`, `WebExBrowseLegend` (Quick Filter por legenda), menu de preferências da grade (engrenagem), precisão PT-BR em edição inline, menu dropdown `Acoes` fixado à direita e proteção automática contra overflow numérico (`***`).
 
@@ -96,14 +96,19 @@ No TOTVS Protheus com **FWWebEx**, essa diversidade de UI deixa de ser um proble
 
   * **Estado, Mensageria, Workflow & Produtividade:** `WebExStateStore` (persistência no Protheus via `TWebChannel` com Optimistic UI e fallback `localStorage`), `FWWebEx.Toast` e `FWWebEx.MessageCenter` (central de logs/mensagens com pill arrastável, drawer de `GetAutoGRLog()` e notificações OS opt-in), `WebExTree` (`DBTree`), `WebExKanban`, `WebExTimeline`, `WebExUpload` (Base64 chunked), `WebExApproval` (`SCR`), `WebExSignature` (canvas PNG), `WebExCommandPalette` (`Ctrl+K`), `WebExRichEditor` e `WebExNotificationCenter`.
 
+  * **WebExDBEngine, WebExDBStudio & App de Produção (Fases 20 e 21.1+, Exemplos `082` e `083`):**
+    * **`WebExDBStudio` (`src/fw.webex/apps/fw.webex.dbstudio.app.tlpp` — `FWWebEx.U_FWWebExDBStudio` / `WebExDBStudioApp`):** workbench de banco de dados 100% web para `TOPCONN` (SGBD), `hb.Bridge` (TCP/HTTP com timeout customizável de `30s` a `30m`) e `SQLITE_SYS`/`SQLITE`, com workspaces fixos (`TOP_FILES`, `Files`, `Console SQL`), dicionário `SX2`/`SX3`/`SIX`, navegação por célula, `Set Deleted: OFF`, `DeleteWhere`/`RecallWhere`, `BatchReplace` multi-campo atômico, tempo de execução das consultas no rodapé e na Central de Mensagens, **BI Instantâneo com Wizard 3 passos** (heurística Protheus + presets por tabela) e overlay global **`FWWebEx.Loading`**.
+    * **`WebExPermissions` Global (`src/fw.webex/core/tools/fw.webex.permissions.tlpp` + `FWWebEx.Permissions` em `fw.webex.page.js`):** motor global de permissões JSON/RBAC herdado por `WebExControl` (`SetPermissions`, `GetPermissions`, `Can`, `SetRequiredPermission` em modo `hide`/`disable`), com presets (`READONLY`, `ANALYST`, `OPERATOR`, `DBA`/`ADMIN`), integração com grupos Protheus (`FromProtheusUser`), filtro por wildcard (`allowedTables`/`blockedTables`), conectores por workspace (`TOP_FILES`, `Files`, `Console SQL`) e modo `Somente Leitura / Manutenção` isolado por tabela no `WebExDBStudio`.
+    * **`WebExAppRunner` & `WebExCustomDispatcher` (Exemplo `083`):** orquestração padronizada de aplicações `FWWebEx` em produção e roteamento customizado sobre `TWebChannel`.
+
   * **Base 100% Externalizada em Resources RPO (Fase 17):** todo o JS/CSS cliente (`60 .js` e `28 .css`) vive em `src/resource/` e é carregado via `GetRequiredResources()` / `GetResourceContent()`, com zero dependência de Node.js para compilação no Protheus.
 
   * **Labels & PDF:** `WebExLabelDesigner`, `WebExLabelGeneratorPanel` e `WebExLabelPDFGenerator`.
 
   * **Integração externa de alta performance:** exemplo real com [hb.bridge](https://github.com/naldodj/hb.bridge) (Exemplo `064` — Turnover Real com KPIs, gráficos e drill-down em 3 níveis).
 
-* **Qualidade automatizada (`FWWebEx 2026.12.11-fase20.8` / TestSuite `v1.7.3`):**
-  * `node scripts/check-fwwebex.mjs`: valida `100%` ASCII 7-bit nos fontes `.tlpp`/`.th`, `0` warnings `W0003`/`W0004`, limite `<= 4096 bytes/linha`, uso correto do bridge `FWWebEx.TWebChannel` e **184/184 testes automatizados em Node.js**.
+* **Qualidade automatizada (`FWWebEx 2026.12.12-fase21.1` / TestSuite `v1.7.4` / Tag `fw.webex-v2026.12.12-21.1.1.7.4`):**
+  * `node scripts/check-fwwebex.mjs`: valida `100%` ASCII 7-bit nos fontes `.tlpp`/`.th`, `0` warnings `W0003`/`W0004`, limite `<= 4096 bytes/linha`, uso correto do bridge `FWWebEx.TWebChannel` e **196/196 testes automatizados em Node.js**.
   * **TestSuite Headless Protheus + Python (`src/fw.webex/tests/fw.webex.testsuite/`):** `73` casos CLI headless (`U_FWWebExHtmlTestCli`), `53` HTMLs validados (HTML5/DOM/JSON/Snapshots) e `0` avisos de acessibilidade (A11y).
 
 ## 💡 Exemplo de uso (1)

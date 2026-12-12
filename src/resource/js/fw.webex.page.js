@@ -1695,6 +1695,155 @@ FWWebEx.init = FWWebEx.Lifecycle.init;
 FWWebEx.getConfig = FWWebEx.Lifecycle.getConfig;
 FWWebEx.isInitialized = FWWebEx.Lifecycle.isInitialized;
 
+
+/***********************************************************************
+* FWWebEx.Permissions
+* - Motor global de permissoes/RBAC no frontend (espelha WebExPermissions TL++)
+* - Suporta politica global de sessao + overrides locais por componente
+* - Dot-notation (can / canAny / canAll), wildcards (*) e atributos DOM
+**********************************************************************/
+FWWebEx.Permissions = (() => {
+    let globalPolicy = {};
+
+    function isPlainObject(v) {
+        return !!v && typeof v === 'object' && !Array.isArray(v);
+    }
+
+    function deepClone(obj) {
+        if (Array.isArray(obj)) return obj.map(deepClone);
+        if (!isPlainObject(obj)) return obj;
+        const out = {};
+        Object.keys(obj).forEach((k) => { out[k] = deepClone(obj[k]); });
+        return out;
+    }
+
+    function mergePolicy(base, override) {
+        const out = isPlainObject(base) ? deepClone(base) : {};
+        if (!isPlainObject(override)) return out;
+        Object.keys(override).forEach((k) => {
+            const src = override[k];
+            if (isPlainObject(src) && isPlainObject(out[k])) {
+                out[k] = mergePolicy(out[k], src);
+            } else {
+                out[k] = deepClone(src);
+            }
+        });
+        return out;
+    }
+
+    function setPolicy(policy) {
+        globalPolicy = isPlainObject(policy) ? deepClone(policy) : {};
+        return globalPolicy;
+    }
+
+    function getPolicy() {
+        return deepClone(globalPolicy);
+    }
+
+    function getValue(path, defaultValue, policyOverride) {
+        const policy = isPlainObject(policyOverride) ? policyOverride : globalPolicy;
+        if (!path || typeof path !== 'string' || !isPlainObject(policy)) {
+            return defaultValue;
+        }
+        const parts = path.trim().split('.').filter(Boolean);
+        let cur = policy;
+        for (let i = 0; i < parts.length; i += 1) {
+            if (!isPlainObject(cur) || !Object.prototype.hasOwnProperty.call(cur, parts[i])) {
+                return defaultValue;
+            }
+            cur = cur[parts[i]];
+        }
+        return cur === undefined ? defaultValue : cur;
+    }
+
+    function can(path, defaultValue = true, policyOverride = null) {
+        const val = getValue(path, defaultValue, policyOverride);
+        if (typeof val === 'boolean') return val;
+        if (typeof val === 'number') return val !== 0;
+        return defaultValue !== false;
+    }
+
+    function canAny(paths, defaultValue = true, policyOverride = null) {
+        if (!Array.isArray(paths) || !paths.length) return defaultValue !== false;
+        return paths.some((p) => can(p, defaultValue, policyOverride));
+    }
+
+    function canAll(paths, defaultValue = true, policyOverride = null) {
+        if (!Array.isArray(paths) || !paths.length) return defaultValue !== false;
+        return paths.every((p) => can(p, defaultValue, policyOverride));
+    }
+
+    function matchPattern(value, pattern) {
+        const v = String(value || '').trim().toUpperCase();
+        const p = String(pattern || '').trim().toUpperCase();
+        if (!p) return false;
+        if (p === '*') return true;
+        const lead = p.startsWith('*');
+        const trail = p.endsWith('*');
+        const needle = p.replace(/\*/g, '');
+        if (lead && trail) return v.indexOf(needle) >= 0;
+        if (trail) return v.startsWith(needle);
+        if (lead) return v.endsWith(needle);
+        return v === p;
+    }
+
+    function isResourceAllowed(resource, allowedList, blockedList) {
+        const res = String(resource || '').trim().toUpperCase();
+        if (!res) return true;
+        if (Array.isArray(blockedList) && blockedList.length) {
+            for (let i = 0; i < blockedList.length; i += 1) {
+                if (typeof blockedList[i] === 'string' && matchPattern(res, blockedList[i])) {
+                    return false;
+                }
+            }
+        }
+        if (Array.isArray(allowedList) && allowedList.length) {
+            for (let i = 0; i < allowedList.length; i += 1) {
+                if (typeof allowedList[i] === 'string' && matchPattern(res, allowedList[i])) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return true;
+    }
+
+    function applyToDOM(root, policyOverride = null) {
+        const container = root || document;
+        if (!container || typeof container.querySelectorAll !== 'function') return;
+        const nodes = container.querySelectorAll('[data-webex-perm]');
+        nodes.forEach((el) => {
+            const perm = el.getAttribute('data-webex-perm') || '';
+            const mode = (el.getAttribute('data-webex-perm-mode') || 'hide').toLowerCase();
+            const allowed = can(perm, true, policyOverride);
+            if (mode === 'disable') {
+                el.disabled = !allowed;
+                el.setAttribute('aria-disabled', allowed ? 'false' : 'true');
+            } else {
+                el.hidden = !allowed;
+                if (!allowed) {
+                    el.style.display = 'none';
+                } else if (el.style.display === 'none') {
+                    el.style.display = '';
+                }
+            }
+        });
+    }
+
+    return {
+        setPolicy,
+        getPolicy,
+        mergePolicy,
+        getValue,
+        can,
+        canAny,
+        canAll,
+        matchPattern,
+        isResourceAllowed,
+        applyToDOM
+    };
+})();
+
 /***********************************************************************
 * Bootstrap do runtime
 **********************************************************************/

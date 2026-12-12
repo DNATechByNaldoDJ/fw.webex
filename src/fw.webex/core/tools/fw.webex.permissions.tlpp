@@ -1,0 +1,559 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExPermissions (Core Global RBAC / Policy Engine):
+  Politica JSON global e por instancia para todos os componentes FWWebEx:
+  - Politica global de sessao: SetGlobal / GetGlobal / HasGlobal / ResetGlobal
+  - Presets prontos: READONLY, ANALYST, OPERATOR, DBA / ADMIN
+  - Resolucao com heranca (global -> override local) via DeepMerge
+  - Verificacao por dot-notation: Can(jPolicy, "dbStudio.topFiles.delete")
+  - Filtragem por wildcard (*): MatchPattern / IsResourceAllowed (tabelas, rotinas, etc.)
+  - Integracao nativa com grupos Protheus via PswRet()[1][10] (FromProtheusUser)
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+static __jGlobalPermissions as json
+
+class WebExPermissions
+
+    static method SetGlobal(xPolicy as variant) as json
+    static method GetGlobal() as json
+    static method HasGlobal() as logical
+    static method ResetGlobal() as variant
+
+    static method Preset(cPreset as character) as json
+    static method Resolve(xPolicy as variant, jBase as json) as json
+    static method DeepClone(jSource as json) as json
+    static method DeepMerge(jTarget as json, jSource as json) as json
+
+    static method Can(jPolicy as json, cPath as character, lDefault as logical) as logical
+    static method GetValue(jPolicy as json, cPath as character, xDefault as variant) as variant
+    static method MatchPattern(cValue as character, cPattern as character) as logical
+    static method IsResourceAllowed(cResource as character, aAllowed as array, aBlocked as array) as logical
+
+    static method FromProtheusUser(jGroupPolicyMap as json, aUserGroups as array, cDefaultPreset as character) as json
+    static method DenyResponse(cPermission as character, cDetail as character) as json
+
+end class
+
+static method SetGlobal(xPolicy) class WebExPermissions
+    local jResolved as json
+    paramtype 1 var xPolicy as character,json optional
+    if (ValType(xPolicy) == "U")
+        __jGlobalPermissions := nil
+        return(JSONObject():New())
+    endif
+    jResolved := WebExPermissions():Resolve(xPolicy)
+    __jGlobalPermissions := WebExPermissions():DeepClone(jResolved)
+return(jResolved)
+
+static method GetGlobal() class WebExPermissions
+    if (ValType(__jGlobalPermissions) == "J")
+        return(WebExPermissions():DeepClone(__jGlobalPermissions))
+    endif
+return(JSONObject():New())
+
+static method HasGlobal() class WebExPermissions
+return(ValType(__jGlobalPermissions) == "J")
+
+static method ResetGlobal() class WebExPermissions
+    if (ValType(__jGlobalPermissions) == "J")
+        FreeObj(@__jGlobalPermissions)
+    endif
+    __jGlobalPermissions := nil
+return(nil)
+
+static method DeepClone(jSource) class WebExPermissions
+    local cJson  := "" as character
+    local jClone := JSONObject():New() as json
+    paramtype 1 var jSource as json optional
+    if (ValType(jSource) == "J")
+        cJson := jSource:ToJSON()
+        if (!Empty(cJson))
+            jClone:FromJSON(cJson)
+        endif
+    endif
+return(jClone)
+
+static method DeepMerge(jTarget, jSource) class WebExPermissions
+    local aNames  := {} as array
+    local cKey    := "" as character
+    local jOut    as json
+    local nI      := 0 as numeric
+    local nLen    := 0 as numeric
+    local xSrcVal as variant
+    local xTgtVal as variant
+
+    paramtype 1 var jTarget as json optional
+    paramtype 2 var jSource as json optional
+
+    jOut := WebExPermissions():DeepClone(jTarget)
+    if (ValType(jSource) != "J")
+        return(jOut)
+    endif
+
+    aNames := jSource:GetNames()
+    nLen   := Len(aNames)
+    for nI := 1 to nLen
+        cKey    := aNames[nI]
+        xSrcVal := jSource[cKey]
+        if (ValType(xSrcVal) == "J")
+            if (jOut:HasProperty(cKey) .and. ValType(jOut[cKey]) == "J")
+                xTgtVal    := jOut[cKey]
+                jOut[cKey] := WebExPermissions():DeepMerge(xTgtVal, xSrcVal)
+            else
+                jOut[cKey] := WebExPermissions():DeepClone(xSrcVal)
+            endif
+        else
+            jOut[cKey] := xSrcVal
+        endif
+    next nI
+    FWFreeArray(@aNames)
+return(jOut)
+
+static method Preset(cPreset) class WebExPermissions
+    local cKey        := "" as character
+    local jPolicy     := JSONObject():New() as json
+    local jCore       := JSONObject():New() as json
+    local jBrowse     := JSONObject():New() as json
+    local jForm       := JSONObject():New() as json
+    local jReport     := JSONObject():New() as json
+    local jDbStudio   := JSONObject():New() as json
+    local jTopFiles   := JSONObject():New() as json
+    local jFiles      := JSONObject():New() as json
+    local jSql        := JSONObject():New() as json
+    local jConnectors := JSONObject():New() as json
+    local jTools      := JSONObject():New() as json
+
+    paramtype 1 var cPreset as character optional default "DBA"
+    cKey := Upper(AllTrim(cPreset))
+
+    // Conectores liberados por padrao em todos os presets
+    jConnectors["topconn"]      := .T.
+    jConnectors["hbBridgeTcp"]  := .T.
+    jConnectors["hbBridgeHttp"] := .T.
+    jConnectors["sqlite"]       := .T.
+    jConnectors["sqliteSys"]    := .T.
+
+    do case
+        case (cKey == "READONLY" .or. cKey == "VIEWER")
+            jCore["allowWrite"] := .F.
+            jCore["export"]     := .F.
+            jCore["delete"]     := .F.
+
+            jBrowse["view"]   := .T.
+            jBrowse["insert"] := .F.
+            jBrowse["edit"]   := .F.
+            jBrowse["delete"] := .F.
+            jBrowse["export"] := .F.
+            jBrowse["bi"]     := .F.
+
+            jForm["view"]   := .T.
+            jForm["insert"] := .F.
+            jForm["edit"]   := .F.
+            jForm["delete"] := .F.
+
+            jReport["view"]   := .T.
+            jReport["print"]  := .T.
+            jReport["export"] := .F.
+
+            jTopFiles["enabled"]     := .T.
+            jTopFiles["viewData"]    := .T.
+            jTopFiles["viewStruct"]  := .T.
+            jTopFiles["viewIndexes"] := .T.
+            jTopFiles["allowWrite"]  := .F.
+            jTopFiles["insert"]      := .F.
+            jTopFiles["edit"]        := .F.
+            jTopFiles["delete"]      := .F.
+            jTopFiles["recall"]      := .F.
+            jTopFiles["replace"]     := .F.
+            jTopFiles["pack"]        := .F.
+            jTopFiles["zap"]         := .F.
+
+            jFiles["enabled"]      := .T.
+            jFiles["browseServer"] := .T.
+            jFiles["allowWrite"]   := .F.
+
+            jSql["enabled"]  := .F.
+            jSql["select"]   := .F.
+            jSql["allowDml"] := .F.
+
+            jTools["export"]     := .F.
+            jTools["bi"]         := .F.
+            jTools["countSum"]   := .T.
+            jTools["setDeleted"] := .T.
+
+        case (cKey == "ANALYST")
+            jCore["allowWrite"] := .F.
+            jCore["export"]     := .T.
+            jCore["delete"]     := .F.
+
+            jBrowse["view"]   := .T.
+            jBrowse["insert"] := .F.
+            jBrowse["edit"]   := .F.
+            jBrowse["delete"] := .F.
+            jBrowse["export"] := .T.
+            jBrowse["bi"]     := .T.
+
+            jForm["view"]   := .T.
+            jForm["insert"] := .F.
+            jForm["edit"]   := .F.
+            jForm["delete"] := .F.
+
+            jReport["view"]   := .T.
+            jReport["print"]  := .T.
+            jReport["export"] := .T.
+
+            jTopFiles["enabled"]     := .T.
+            jTopFiles["viewData"]    := .T.
+            jTopFiles["viewStruct"]  := .T.
+            jTopFiles["viewIndexes"] := .T.
+            jTopFiles["allowWrite"]  := .F.
+            jTopFiles["insert"]      := .F.
+            jTopFiles["edit"]        := .F.
+            jTopFiles["delete"]      := .F.
+            jTopFiles["recall"]      := .F.
+            jTopFiles["replace"]     := .F.
+            jTopFiles["pack"]        := .F.
+            jTopFiles["zap"]         := .F.
+
+            jFiles["enabled"]      := .T.
+            jFiles["browseServer"] := .T.
+            jFiles["allowWrite"]   := .F.
+
+            jSql["enabled"]  := .T.
+            jSql["select"]   := .T.
+            jSql["allowDml"] := .F.
+
+            jTools["export"]     := .T.
+            jTools["bi"]         := .T.
+            jTools["countSum"]   := .T.
+            jTools["setDeleted"] := .T.
+
+        case (cKey == "OPERATOR")
+            jCore["allowWrite"] := .T.
+            jCore["export"]     := .T.
+            jCore["delete"]     := .T.
+
+            jBrowse["view"]   := .T.
+            jBrowse["insert"] := .T.
+            jBrowse["edit"]   := .T.
+            jBrowse["delete"] := .T.
+            jBrowse["export"] := .T.
+            jBrowse["bi"]     := .T.
+
+            jForm["view"]   := .T.
+            jForm["insert"] := .T.
+            jForm["edit"]   := .T.
+            jForm["delete"] := .T.
+
+            jReport["view"]   := .T.
+            jReport["print"]  := .T.
+            jReport["export"] := .T.
+
+            jTopFiles["enabled"]     := .T.
+            jTopFiles["viewData"]    := .T.
+            jTopFiles["viewStruct"]  := .T.
+            jTopFiles["viewIndexes"] := .T.
+            jTopFiles["allowWrite"]  := .T.
+            jTopFiles["insert"]      := .T.
+            jTopFiles["edit"]        := .T.
+            jTopFiles["delete"]      := .T.
+            jTopFiles["recall"]      := .T.
+            jTopFiles["replace"]     := .T.
+            jTopFiles["pack"]        := .F.
+            jTopFiles["zap"]         := .F.
+
+            jFiles["enabled"]      := .T.
+            jFiles["browseServer"] := .T.
+            jFiles["allowWrite"]   := .T.
+
+            jSql["enabled"]  := .T.
+            jSql["select"]   := .T.
+            jSql["allowDml"] := .F.
+
+            jTools["export"]     := .T.
+            jTools["bi"]         := .T.
+            jTools["countSum"]   := .T.
+            jTools["setDeleted"] := .T.
+
+        otherwise // DBA / ADMIN / FULL
+            cKey := if(cKey == "ADMIN", "ADMIN", "DBA")
+            jCore["allowWrite"] := .T.
+            jCore["export"]     := .T.
+            jCore["delete"]     := .T.
+
+            jBrowse["view"]   := .T.
+            jBrowse["insert"] := .T.
+            jBrowse["edit"]   := .T.
+            jBrowse["delete"] := .T.
+            jBrowse["export"] := .T.
+            jBrowse["bi"]     := .T.
+
+            jForm["view"]   := .T.
+            jForm["insert"] := .T.
+            jForm["edit"]   := .T.
+            jForm["delete"] := .T.
+
+            jReport["view"]   := .T.
+            jReport["print"]  := .T.
+            jReport["export"] := .T.
+
+            jTopFiles["enabled"]     := .T.
+            jTopFiles["viewData"]    := .T.
+            jTopFiles["viewStruct"]  := .T.
+            jTopFiles["viewIndexes"] := .T.
+            jTopFiles["allowWrite"]  := .T.
+            jTopFiles["insert"]      := .T.
+            jTopFiles["edit"]        := .T.
+            jTopFiles["delete"]      := .T.
+            jTopFiles["recall"]      := .T.
+            jTopFiles["replace"]     := .T.
+            jTopFiles["pack"]        := .T.
+            jTopFiles["zap"]         := .T.
+
+            jFiles["enabled"]      := .T.
+            jFiles["browseServer"] := .T.
+            jFiles["allowWrite"]   := .T.
+
+            jSql["enabled"]  := .T.
+            jSql["select"]   := .T.
+            jSql["allowDml"] := .T.
+
+            jTools["export"]     := .T.
+            jTools["bi"]         := .T.
+            jTools["countSum"]   := .T.
+            jTools["setDeleted"] := .T.
+    endcase
+
+    jDbStudio["topFiles"]      := jTopFiles
+    jDbStudio["files"]         := jFiles
+    jDbStudio["sqlConsole"]    := jSql
+    jDbStudio["connectors"]    := jConnectors
+    jDbStudio["tools"]         := jTools
+    jDbStudio["allowedTables"] := {}
+    jDbStudio["blockedTables"] := {}
+
+    jPolicy["preset"]   := cKey
+    jPolicy["core"]     := jCore
+    jPolicy["browse"]   := jBrowse
+    jPolicy["form"]     := jForm
+    jPolicy["report"]   := jReport
+    jPolicy["dbStudio"] := jDbStudio
+return(jPolicy)
+
+static method Resolve(xPolicy, jBase) class WebExPermissions
+    local cRaw      := "" as character
+    local jOverride as json
+    local jParsed   as json
+    local jStart    as json
+
+    paramtype 1 var xPolicy as character,json optional
+    paramtype 2 var jBase   as json optional
+
+    if (ValType(jBase) == "J")
+        jStart := WebExPermissions():DeepClone(jBase)
+    else
+        jStart := JSONObject():New()
+    endif
+
+    if (ValType(xPolicy) == "C")
+        cRaw := AllTrim(xPolicy)
+        if (!Empty(cRaw))
+            if (Left(cRaw, 1) == "{")
+                jParsed := JSONObject():New()
+                if (ValType(jParsed:FromJSON(cRaw)) == "U")
+                    jOverride := jParsed
+                endif
+            else
+                jOverride := WebExPermissions():Preset(cRaw)
+            endif
+        endif
+    elseif (ValType(xPolicy) == "J")
+        if (xPolicy:HasProperty("preset") .and. ValType(xPolicy["preset"]) == "C" .and. !Empty(xPolicy["preset"]))
+            jOverride := WebExPermissions():DeepMerge(WebExPermissions():Preset(xPolicy["preset"]), xPolicy)
+        else
+            jOverride := xPolicy
+        endif
+    endif
+
+    if (ValType(jOverride) == "J")
+        return(WebExPermissions():DeepMerge(jStart, jOverride))
+    endif
+return(jStart)
+
+static method GetValue(jPolicy, cPath, xDefault) class WebExPermissions
+    local aParts  := {} as array
+    local cKey    := "" as character
+    local jNode   as json
+    local nI      := 0 as numeric
+    local nLen    := 0 as numeric
+    local xCurr   as variant
+
+    paramtype 1 var jPolicy  as json optional
+    paramtype 2 var cPath    as character
+    paramtype 3 var xDefault as array,character,date,json,logical,numeric,object optional
+
+    if (ValType(jPolicy) == "J")
+        jNode := jPolicy
+    elseif (ValType(__jGlobalPermissions) == "J")
+        jNode := __jGlobalPermissions
+    else
+        return(xDefault)
+    endif
+
+    if (Empty(cPath))
+        return(xDefault)
+    endif
+
+    aParts := StrTokArr2(AllTrim(cPath), ".", .F.)
+    nLen   := Len(aParts)
+    xCurr  := jNode
+
+    for nI := 1 to nLen
+        cKey := AllTrim(aParts[nI])
+        if (ValType(xCurr) != "J" .or. !xCurr:HasProperty(cKey))
+            FWFreeArray(@aParts)
+            return(xDefault)
+        endif
+        xCurr := xCurr[cKey]
+    next nI
+
+    FWFreeArray(@aParts)
+return(xCurr)
+
+static method Can(jPolicy, cPath, lDefault) class WebExPermissions
+    local xVal as variant
+    paramtype 1 var jPolicy  as json optional
+    paramtype 2 var cPath    as character
+    paramtype 3 var lDefault as logical optional default .T.
+
+    xVal := WebExPermissions():GetValue(jPolicy, cPath, lDefault)
+    if (ValType(xVal) == "L")
+        return(xVal)
+    endif
+    if (ValType(xVal) == "N")
+        return(xVal != 0)
+    endif
+return(lDefault)
+
+static method MatchPattern(cValue, cPattern) class WebExPermissions
+    local cNormPat := "" as character
+    local cNormVal := "" as character
+    local cNeedle  := "" as character
+    local lLead    := .F. as logical
+    local lTrail   := .F. as logical
+
+    paramtype 1 var cValue   as character
+    paramtype 2 var cPattern as character
+
+    cNormVal := Upper(AllTrim(cValue))
+    cNormPat := Upper(AllTrim(cPattern))
+    if (Empty(cNormPat))
+        return(.F.)
+    endif
+    if (cNormPat == "*")
+        return(.T.)
+    endif
+
+    lLead  := (Left(cNormPat, 1) == "*")
+    lTrail := (Right(cNormPat, 1) == "*")
+    cNeedle := StrTran(cNormPat, "*", "")
+
+    if (lLead .and. lTrail)
+        return(cNeedle $ cNormVal)
+    elseif (lTrail)
+        return(Left(cNormVal, Len(cNeedle)) == cNeedle)
+    elseif (lLead)
+        return(Right(cNormVal, Len(cNeedle)) == cNeedle)
+    endif
+return(cNormVal == cNormPat)
+
+static method IsResourceAllowed(cResource, aAllowed, aBlocked) class WebExPermissions
+    local cRes := "" as character
+    local nI   := 0 as numeric
+
+    paramtype 1 var cResource as character
+    paramtype 2 var aAllowed  as array optional
+    paramtype 3 var aBlocked  as array optional
+
+    cRes := Upper(AllTrim(cResource))
+    if (Empty(cRes))
+        return(.T.)
+    endif
+
+    if (ValType(aBlocked) == "A" .and. Len(aBlocked) > 0)
+        for nI := 1 to Len(aBlocked)
+            if (ValType(aBlocked[nI]) == "C" .and. WebExPermissions():MatchPattern(cRes, aBlocked[nI]))
+                return(.F.)
+            endif
+        next nI
+    endif
+
+    if (ValType(aAllowed) == "A" .and. Len(aAllowed) > 0)
+        for nI := 1 to Len(aAllowed)
+            if (ValType(aAllowed[nI]) == "C" .and. WebExPermissions():MatchPattern(cRes, aAllowed[nI]))
+                return(.T.)
+            endif
+        next nI
+        return(.F.)
+    endif
+return(.T.)
+
+static method FromProtheusUser(jGroupPolicyMap, aUserGroups, cDefaultPreset) class WebExPermissions
+    local aGroups := {} as array
+    local cGroup  := "" as character
+    local jPolicy as json
+    local nI      := 0 as numeric
+
+    paramtype 1 var jGroupPolicyMap as json optional
+    paramtype 2 var aUserGroups     as array optional
+    paramtype 3 var cDefaultPreset  as character optional default "READONLY"
+
+    jPolicy := WebExPermissions():Preset(cDefaultPreset)
+
+    if (ValType(aUserGroups) == "A" .and. Len(aUserGroups) > 0)
+        aGroups := aUserGroups
+    else
+        PswOrder(1)
+        if (PswSeek(__cUserID))
+            aGroups := PswRet()[1][10]
+        endif
+    endif
+
+    if (ValType(jGroupPolicyMap) == "J" .and. ValType(aGroups) == "A")
+        for nI := 1 to Len(aGroups)
+            cGroup := AllTrim(cValToChar(aGroups[nI]))
+            if (jGroupPolicyMap:HasProperty(cGroup))
+                jPolicy := WebExPermissions():Resolve(jGroupPolicyMap[cGroup], jPolicy)
+            endif
+        next nI
+    endif
+return(jPolicy)
+
+static method DenyResponse(cPermission, cDetail) class WebExPermissions
+    local cMsg := "Permissao negada" as character
+    local jRes := JSONObject():New() as json
+    paramtype 1 var cPermission as character optional default ""
+    paramtype 2 var cDetail     as character optional default ""
+
+    if (!Empty(cDetail))
+        cMsg := cDetail
+    elseif (!Empty(cPermission))
+        cMsg := "Permissao negada: " + cPermission
+    endif
+
+    jRes["ok"]         := .F.
+    jRes["denied"]     := .T.
+    jRes["permission"] := cPermission
+    jRes["error"]      := cMsg
+return(jRes)
