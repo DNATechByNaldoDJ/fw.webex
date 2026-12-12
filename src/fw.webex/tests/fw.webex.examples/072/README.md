@@ -11,3 +11,9 @@ Demonstra o componente **`WebExGroupGrid`** (Fase 14) conectado a dados reais do
 ```advpl
 U_FWWebExExample_072()
 ```
+
+---
+
+<img width="1359" height="676" alt="image" src="https://github.com/user-attachments/assets/42a30d46-06c0-47cd-a8fc-8572d721bb54" />
+<img width="1354" height="680" alt="image" src="https://github.com/user-attachments/assets/c4b2e8a0-cb14-42ac-82c2-02aab0d8b153" />
+<img width="1348" height="673" alt="image" src="https://github.com/user-attachments/assets/75186000-2798-4fdb-a015-7bce109f1bce" />
