@@ -1,0 +1,433 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExPacManModel - Model MVC puro em TL++ do Pac-Man (FWWebEx Games Arcade)
+Baseado em https://github.com/naldodj/naldodj-html5-pacman (original: https://github.com/daleharvey/pacman - Dale Harvey, WTFPL v2)
+Persistencia Top 10 DBFCDX (\pacman\pacman.dat + \pacman\pacman.cdx),
+com dbCommit(), try/catch/finally, FreeObj(@oErr) e restauracao de area.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+
+#define PAC_TABLE_PATH   "\pacman\"
+#define PAC_TABLE_FILE   "\pacman\pacman.dat"
+#define PAC_INDEX_FILE   "\pacman\pacman.cdx"
+#define PAC_TABLE_RDD    "DBFCDX"
+#define PAC_NAME_LEN     30
+
+class WebExPacManModel from ClassBase
+
+    private data cPacAlias  as character
+    private data cPlayer    as character
+    private data lActive    as logical
+    private data lTableOpen as logical
+    private data nHighScore as numeric
+    private data nLevel     as numeric
+    private data nLives     as numeric
+    private data nScore     as numeric
+
+    public method New() as object
+    public method Activate() as logical
+    public method DeActivate() as logical
+    public method IsActive() as logical
+
+    public method NewGame() as json
+    public method GetState(cMessage as character) as json
+    public method GetTop10() as array
+    public method SaveTop10(cPlayer as character,nScore as numeric,nLevel as numeric,nElapsedSec as numeric,cTime as character) as json
+    public method ClearTop10(cPlayer as character) as json
+
+    private method OpenTop10Table() as logical
+    private method CloseTop10Table() as logical
+    private method FormatElapsed(nSec as numeric) as character
+    private method BuildDefaultPlayer() as character
+    private method BuildTop10FromTable() as array
+    private method GetTableStruct() as array
+
+endclass
+
+method New() class WebExPacManModel
+    ::cPacAlias  := ""
+    ::cPlayer    := ::BuildDefaultPlayer()
+    ::lActive    := .F.
+    ::lTableOpen := .F.
+    ::nHighScore := 0
+    ::nLevel     := 1
+    ::nLives     := 3
+    ::nScore     := 0
+return(self)
+
+method Activate() class WebExPacManModel
+    if (!::lActive)
+        ::OpenTop10Table()
+        ::BuildTop10FromTable()
+        ::lActive := .T.
+    endif
+return(::lActive)
+
+method DeActivate() class WebExPacManModel
+    ::CloseTop10Table()
+    ::lActive := .F.
+return(.T.)
+
+method IsActive() class WebExPacManModel
+return(::lActive)
+
+method BuildDefaultPlayer() class WebExPacManModel
+    local cUsr := "Jogador" as character
+    local oErr as object
+    try
+        if (Type("cUserName") == "C" .and. !Empty(cUserName))
+            cUsr := AllTrim(cUserName)
+        endif
+    catch oErr
+        cUsr := "Jogador"
+        FreeObj(@oErr)
+    endtry
+return(cUsr)
+
+method FormatElapsed(nSec) class WebExPacManModel
+    local nH := 0 as numeric
+    local nM := 0 as numeric
+    local nS := 0 as numeric
+
+    paramtype 1 var nSec as numeric optional default 0
+    if (nSec < 0)
+        nSec := 0
+    endif
+    nH := Int(nSec / 3600)
+    nM := Int((nSec % 3600) / 60)
+    nS := Int(nSec % 60)
+return(StrZero(nH,2) + ":" + StrZero(nM,2) + ":" + StrZero(nS,2))
+
+method GetTableStruct() class WebExPacManModel
+    local aStruct := {} as array
+    aAdd(aStruct,{"PAC_NAME"  ,"C",PAC_NAME_LEN,0})
+    aAdd(aStruct,{"PAC_SCORE" ,"N",10,0})
+    aAdd(aStruct,{"PAC_LEVEL" ,"N",4 ,0})
+    aAdd(aStruct,{"PAC_NPLAYS","N",6 ,0})
+    aAdd(aStruct,{"PAC_TIME"  ,"N",10,0})
+    aAdd(aStruct,{"PAC_DPTIME","C",8 ,0})
+return(aStruct)
+
+method OpenTop10Table() class WebExPacManModel
+    local aStruct   as array
+    local cAlias    := "" as character
+    local cFile     := PAC_TABLE_FILE as character
+    local cIdx      := PAC_INDEX_FILE as character
+    local cRDD      := PAC_TABLE_RDD as character
+    local lMissing  := .F. as logical
+    local nField    := 0 as numeric
+    local nFields   := 0 as numeric
+    local nOldArea  := Select() as numeric
+    local oErr      as object
+
+    if (!Empty(::cPacAlias) .and. Select(::cPacAlias) > 0)
+        ::lTableOpen := .T.
+        return(.T.)
+    endif
+
+    ::lTableOpen := .F.
+
+    try
+        if (!ExistDir(PAC_TABLE_PATH))
+            MakeDir(PAC_TABLE_PATH)
+        endif
+
+        aStruct := ::GetTableStruct()
+        if (!File(cFile))
+            dbCreate(cFile,aStruct,cRDD)
+        endif
+
+        cAlias := GetNextAlias()
+        dbUseArea(.T.,cRDD,cFile,cAlias,.T.,.F.)
+        if (!NetErr() .and. Select(cAlias) > 0)
+            dbSelectArea(cAlias)
+            nFields := Len(aStruct)
+            for nField := 1 to nFields
+                if (FieldPos(aStruct[nField][1]) == 0)
+                    lMissing := .T.
+                    exit
+                endif
+            next nField
+
+            if (lMissing)
+                (cAlias)->(dbCloseArea())
+                if (File(cIdx))
+                    FErase(cIdx)
+                endif
+                FErase(cFile)
+                dbCreate(cFile,aStruct,cRDD)
+                dbUseArea(.T.,cRDD,cFile,cAlias,.T.,.F.)
+            endif
+
+            if (!NetErr() .and. Select(cAlias) > 0)
+                dbSelectArea(cAlias)
+                if (!File(cIdx))
+                    (cAlias)->(dbCloseArea())
+                    dbUseArea(.T.,cRDD,cFile,cAlias,.F.,.F.)
+                    if (!NetErr() .and. Select(cAlias) > 0)
+                        dbSelectArea(cAlias)
+                        INDEX ON PAC_NAME TAG PACMAN_01 TO (cIdx)
+                        INDEX ON StrZero(9999999999 - PAC_SCORE,10) + StrZero(9999 - PAC_LEVEL,4) + StrZero(PAC_TIME,10) TAG PACMAN_02 TO (cIdx)
+                        (cAlias)->(dbCloseArea())
+                    endif
+                    dbUseArea(.T.,cRDD,cFile,cAlias,.T.,.F.)
+                endif
+
+                if (!NetErr() .and. Select(cAlias) > 0)
+                    dbSelectArea(cAlias)
+                    dbSetIndex(cIdx)
+                    dbSetOrder(2)
+                    ::cPacAlias  := cAlias
+                    ::lTableOpen := .T.
+                endif
+            endif
+        endif
+    catch oErr
+        ::lTableOpen := .F.
+        FreeObj(@oErr)
+    finally
+        if (nOldArea > 0)
+            dbSelectArea(nOldArea)
+        endif
+    endtry
+return(::lTableOpen)
+
+method CloseTop10Table() class WebExPacManModel
+    local oErr as object
+    try
+        if (!Empty(::cPacAlias) .and. Select(::cPacAlias) > 0)
+            (::cPacAlias)->(dbCloseArea())
+        endif
+    catch oErr
+        FreeObj(@oErr)
+    endtry
+    ::cPacAlias  := ""
+    ::lTableOpen := .F.
+return(.T.)
+
+method BuildTop10FromTable() class WebExPacManModel
+    local aTop     := {} as array
+    local jRow     as json
+    local lDel     := Set(_SET_DELETED,.T.) as logical
+    local nCount   := 0 as numeric
+    local nOldArea := Select() as numeric
+    local nScore   := 0 as numeric
+    local oErr     as object
+
+    if (!::OpenTop10Table())
+        Set(_SET_DELETED,lDel)
+        return(aTop)
+    endif
+
+    try
+        dbSelectArea(::cPacAlias)
+        (::cPacAlias)->(dbSetOrder(2))
+        (::cPacAlias)->(dbGoTop())
+        while ((::cPacAlias)->(!Eof()) .and. nCount < 10)
+            nCount++
+            nScore := (::cPacAlias)->PAC_SCORE
+            if (nCount == 1 .and. nScore > ::nHighScore)
+                ::nHighScore := nScore
+            endif
+            jRow := JSONObject():New()
+            jRow["rank"]       := nCount
+            jRow["player"]     := AllTrim((::cPacAlias)->PAC_NAME)
+            jRow["score"]      := nScore
+            jRow["level"]      := (::cPacAlias)->PAC_LEVEL
+            jRow["plays"]      := (::cPacAlias)->PAC_NPLAYS
+            jRow["elapsedSec"] := (::cPacAlias)->PAC_TIME
+            jRow["time"]       := AllTrim((::cPacAlias)->PAC_DPTIME)
+            aAdd(aTop,jRow)
+            (::cPacAlias)->(dbSkip())
+        enddo
+    catch oErr
+        aTop := {}
+        FreeObj(@oErr)
+    finally
+        Set(_SET_DELETED,lDel)
+        if (nOldArea > 0)
+            dbSelectArea(nOldArea)
+        endif
+    endtry
+return(aTop)
+
+method GetTop10() class WebExPacManModel
+return(::BuildTop10FromTable())
+
+method NewGame() class WebExPacManModel
+    ::nScore := 0
+    ::nLevel := 1
+    ::nLives := 3
+return(::GetState("Nova partida de Pac-Man iniciada! Use as setas ou WASD."))
+
+method SaveTop10(cPlayer,nScore,nLevel,nElapsedSec,cTime) class WebExPacManModel
+    local cDispTime := "" as character
+    local cKeyName  := "" as character
+    local cMsg      := "Pontuacao registrada no Top 10!" as character
+    local lDel      := Set(_SET_DELETED,.T.) as logical
+    local lFound    := .F. as logical
+    local lLocked   := .F. as logical
+    local nOldArea  := Select() as numeric
+    local nPlays    := 1 as numeric
+    local oErr      as object
+
+    paramtype 1 var cPlayer     as character optional default ""
+    paramtype 2 var nScore      as numeric   optional default 0
+    paramtype 3 var nLevel      as numeric   optional default 1
+    paramtype 4 var nElapsedSec as numeric   optional default 0
+    paramtype 5 var cTime       as character optional default ""
+
+    if (Empty(cPlayer))
+        cPlayer := ::cPlayer
+    endif
+    cPlayer := Left(Upper(AllTrim(cPlayer)),PAC_NAME_LEN)
+    if (Empty(cPlayer))
+        cPlayer := "JOGADOR"
+    endif
+    ::cPlayer := cPlayer
+
+    if (nScore < 0)
+        nScore := 0
+    endif
+    if (nLevel < 1)
+        nLevel := 1
+    endif
+    if (nElapsedSec < 0)
+        nElapsedSec := 0
+    endif
+    cDispTime := if(Empty(cTime), ::FormatElapsed(nElapsedSec), Left(AllTrim(cTime),8))
+
+    ::nScore := nScore
+    ::nLevel := nLevel
+    if (nScore > ::nHighScore)
+        ::nHighScore := nScore
+    endif
+
+    if (::OpenTop10Table())
+        try
+            dbSelectArea(::cPacAlias)
+            (::cPacAlias)->(dbSetOrder(1))
+            cKeyName := PadR(cPlayer,PAC_NAME_LEN)
+            lFound   := (::cPacAlias)->(dbSeek(cKeyName,.F.))
+
+            if (lFound)
+                lLocked := (::cPacAlias)->(RecLock(::cPacAlias,.F.))
+                if (lLocked)
+                    nPlays := (::cPacAlias)->PAC_NPLAYS + 1
+                    (::cPacAlias)->PAC_NPLAYS := nPlays
+                    if (nScore > (::cPacAlias)->PAC_SCORE .or. ;
+                       (nScore == (::cPacAlias)->PAC_SCORE .and. nLevel > (::cPacAlias)->PAC_LEVEL))
+                        (::cPacAlias)->PAC_SCORE  := nScore
+                        (::cPacAlias)->PAC_LEVEL  := nLevel
+                        (::cPacAlias)->PAC_TIME   := nElapsedSec
+                        (::cPacAlias)->PAC_DPTIME := cDispTime
+                        cMsg := "Novo recorde pessoal registrado no Top 10!"
+                    else
+                        cMsg := "Partida contabilizada! Seu recorde anterior permanece maior."
+                    endif
+                    (::cPacAlias)->(MsUnlock())
+                    (::cPacAlias)->(dbCommit())
+                endif
+            else
+                lLocked := (::cPacAlias)->(RecLock(::cPacAlias,.T.))
+                if (lLocked)
+                    (::cPacAlias)->PAC_NAME   := cKeyName
+                    (::cPacAlias)->PAC_SCORE  := nScore
+                    (::cPacAlias)->PAC_LEVEL  := nLevel
+                    (::cPacAlias)->PAC_NPLAYS := 1
+                    (::cPacAlias)->PAC_TIME   := nElapsedSec
+                    (::cPacAlias)->PAC_DPTIME := cDispTime
+                    (::cPacAlias)->(MsUnlock())
+                    (::cPacAlias)->(dbCommit())
+                endif
+            endif
+        catch oErr
+            cMsg := "Nao foi possivel gravar Top 10 em DBFCDX."
+            FreeObj(@oErr)
+        finally
+            Set(_SET_DELETED,lDel)
+            if (nOldArea > 0)
+                dbSelectArea(nOldArea)
+            endif
+        endtry
+    else
+        Set(_SET_DELETED,lDel)
+        cMsg := "Tabela DBFCDX do Pac-Man indisponivel no momento."
+    endif
+return(::GetState(cMsg))
+
+method ClearTop10(cPlayer) class WebExPacManModel
+    local cKeyName := "" as character
+    local cMsg     := "Ranking Top 10 do Pac-Man limpo." as character
+    local lDel     := Set(_SET_DELETED,.T.) as logical
+    local nOldArea := Select() as numeric
+    local oErr     as object
+
+    paramtype 1 var cPlayer as character optional default ""
+
+    if (::OpenTop10Table())
+        try
+            dbSelectArea(::cPacAlias)
+            if (!Empty(cPlayer))
+                (::cPacAlias)->(dbSetOrder(1))
+                cKeyName := PadR(Left(Upper(AllTrim(cPlayer)),PAC_NAME_LEN),PAC_NAME_LEN)
+                if ((::cPacAlias)->(dbSeek(cKeyName,.F.)))
+                    if ((::cPacAlias)->(RecLock(::cPacAlias,.F.)))
+                        (::cPacAlias)->(dbDelete())
+                        (::cPacAlias)->(MsUnlock())
+                        (::cPacAlias)->(dbCommit())
+                    endif
+                endif
+                cMsg := "Registro de " + AllTrim(cKeyName) + " removido do Top 10."
+            else
+                (::cPacAlias)->(dbGoTop())
+                while ((::cPacAlias)->(!Eof()))
+                    if ((::cPacAlias)->(RecLock(::cPacAlias,.F.)))
+                        (::cPacAlias)->(dbDelete())
+                        (::cPacAlias)->(MsUnlock())
+                    endif
+                    (::cPacAlias)->(dbSkip())
+                enddo
+                (::cPacAlias)->(dbCommit())
+                ::nHighScore := 0
+            endif
+        catch oErr
+            cMsg := "Nao foi possivel limpar o Top 10."
+            FreeObj(@oErr)
+        finally
+            Set(_SET_DELETED,lDel)
+            if (nOldArea > 0)
+                dbSelectArea(nOldArea)
+            endif
+        endtry
+    else
+        Set(_SET_DELETED,lDel)
+    endif
+return(::GetState(cMsg))
+
+method GetState(cMessage) class WebExPacManModel
+    local jState := JSONObject():New() as json
+
+    paramtype 1 var cMessage as character optional default ""
+
+    jState["ok"]        := .T.
+    jState["player"]    := ::cPlayer
+    jState["score"]     := ::nScore
+    jState["highScore"] := ::nHighScore
+    jState["level"]     := ::nLevel
+    jState["lives"]     := ::nLives
+    jState["top10"]     := ::BuildTop10FromTable()
+    jState["message"]   := cMessage
+return(jState)

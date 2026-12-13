@@ -18,6 +18,7 @@ Port **100% Web em FWWebEx** dos três clássicos originalmente criados em **Adv
 | `FWWebEx.U_FWWebExGame15()` | [game15/README.md](game15/README.md) | **Game 15** — tabuleiro 4x4, 3 skins (**Clássico Madeira** com ambientação completa, **Dark** e **Moderno**), som `Tone(3000,1)` via Web Audio API, Modo Foco, Save/Restore e Ranking Top 10 em DBFCDX. |
 | `FWWebEx.U_FWWebExSapuReca()` | [sapureca/README.md](sapureca/README.md) | **SapuReCa** — 3 sapos verdes e 3 pererecas vermelhas com saltos animados (GIFs do RPO), áudio `sapos.wav` / `aplausos.wav` com fallback Web Audio, Desfazer, Reiniciar e pausa automática ao trocar de aba. |
 | `FWWebEx.U_FWWebExSudoku(nLevel)` | [sudoku/README.md](sudoku/README.md) | **Sudoku 9x9** — 8 níveis de complexidade, digitação instantânea *keyboard-first*, modo Rascunho, Pincel, Auto-Avançar, Desfazer, Modo Foco, Save/Restore em disco e Ranking Top 10 em DBFCDX. |
+| `FWWebEx.U_FWWebExPacMan()` | [pacman/README.md](pacman/README.md) | **Pac-Man** — baseado em `naldodj-html5-pacman`, labirinto 19x22, 4 fantasmas, áudio retrô Web Audio API, Tema Arcade Neon, Modo Foco e Ranking Top 10 em DBFCDX. |
 
 Também disponíveis diretamente no menu de exemplos `U_FWWebExExample_000` em **`Games -> FWWebEx`**.
 
@@ -42,6 +43,7 @@ Compilar no RPO:
 - `src/resource/js/fw.webex.game15.js`
 - `src/resource/js/fw.webex.sapureca.js`
 - `src/resource/js/fw.webex.sudoku.js`
+- `src/resource/js/fw.webex.pacman.js`
 - `src/resource/games/game15/*` (sprites madeira `game15_b01.png`..`b16.png` e dark `game15_b01_dark.png`..`b16_dark.png`)
 - `src/resource/games/sapureca/*` (cenário, GIFs animados e áudios `sapos.wav` / `aplausos.wav`)
 

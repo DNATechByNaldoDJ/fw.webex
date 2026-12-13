@@ -108,10 +108,10 @@ No TOTVS Protheus com **FWWebEx**, essa diversidade de UI deixa de ser um proble
 
   * **Integração externa de alta performance:** exemplo real com [hb.bridge](https://github.com/naldodj/hb.bridge) (Exemplo `064` — Turnover Real com KPIs, gráficos e drill-down em 3 níveis).
 
-* **FWWebEx Games Arcade MVC (`src/fw.webex/extras/games/`):** recriação 100% Web em MVC dos clássicos [Game 15](src/fw.webex/extras/games/game15/README.md) (tema completo em madeira + `Tone(3000,1)` + DBFCDX Top 10), [SapuReCa](src/fw.webex/extras/games/sapureca/README.md) (saltos animados com GIFs e áudio do RPO) e [Sudoku](src/fw.webex/extras/games/sudoku/README.md) (8 níveis, digitação *keyboard-first* e DBFCDX Top 10), reunidos no Hub `U_FWWebExGames()` com Modo Foco e isolamento de abas — veja [extras/games/README.md](src/fw.webex/extras/games/README.md).
+* **FWWebEx Games Arcade MVC (`src/fw.webex/extras/games/`):** recriação 100% Web em MVC dos clássicos [Game 15](src/fw.webex/extras/games/game15/README.md) (tema completo em madeira + `Tone(3000,1)` + DBFCDX Top 10), [SapuReCa](src/fw.webex/extras/games/sapureca/README.md) (saltos animados com GIFs e áudio do RPO) [Sudoku](src/fw.webex/extras/games/sudoku/README.md) (8 níveis, digitação *keyboard-first* e DBFCDX Top 10) e [Pac-Man](src/fw.webex/extras/games/pacman/README.md) (baseado em `daleharvey/pacman` / `naldodj-html5-pacman`, Web Audio API, Tema Arcade Neon e DBFCDX Top 10), reunidos no Hub `U_FWWebExGames()` com Modo Foco e isolamento de abas — veja [extras/games/README.md](src/fw.webex/extras/games/README.md).
 
-* **Qualidade automatizada (`FWWebEx 2026.12.13-fase21.2` / TestSuite `v1.7.6` / Tag `fw.webex-v2026.12.13-21.2.1.7.6`):**
-  * `node scripts/check-fwwebex.mjs`: valida `100%` ASCII 7-bit nos fontes `.tlpp`/`.th`, `0` warnings `W0003`/`W0004`, limite `<= 4096 bytes/linha`, uso correto do bridge `FWWebEx.TWebChannel` e **199/199 testes automatizados em Node.js**.
+* **Qualidade automatizada (`FWWebEx 2026.12.13-fase21.2` / TestSuite `v1.7.7` / Tag `fw.webex-v2026.12.13-21.2.1.7.7`):**
+  * `node scripts/check-fwwebex.mjs`: valida `100%` ASCII 7-bit nos fontes `.tlpp`/`.th`, `0` warnings `W0003`/`W0004`, limite `<= 4096 bytes/linha`, uso correto do bridge `FWWebEx.TWebChannel` e **200/200 testes automatizados em Node.js**.
   * **TestSuite Headless Protheus + Python (`src/fw.webex/tests/fw.webex.testsuite/`):** `73` casos CLI headless (`U_FWWebExHtmlTestCli`), `53` HTMLs validados (HTML5/DOM/JSON/Snapshots) e `0` avisos de acessibilidade (A11y).
 
 ## 💡 Exemplo de uso (1)

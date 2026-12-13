@@ -1546,7 +1546,7 @@ test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1
     const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
 
     assert.equal(thVer, "2026.12.13-fase21.2", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.13-fase21.2");
-    assert.equal(thTs, "1.7.6", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.7.6");
+    assert.equal(thTs, "1.7.7", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.7.7");
     assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
     assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
     assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");
@@ -2691,4 +2691,65 @@ test("59. FWWebEx Games Arcade MVC (Game 15, SapuReCa, Sudoku & Hub): runtimes J
     await new Promise((r) => setTimeout(r, 10));
     assert.ok(sentEvents.some((e) => e.evt === "FWWEBEX_SUDOKU_ACTION" && e.payload.op === "SOLVE"));
     sud.destroy();
+});
+
+test("60. FWWebEx Pac-Man MVC (naldodj-html5-pacman): TL++ MVC, DBFCDX Top 10, Web Audio, Hub, Example 000 e contraste claro", async () => {
+    const pacModel = await readFile(resolve(repoRoot, "src/fw.webex/extras/games/pacman/mvc/fw.webex.pacman.model.tlpp"), "utf8");
+    const pacCtrl  = await readFile(resolve(repoRoot, "src/fw.webex/extras/games/pacman/mvc/fw.webex.pacman.controller.tlpp"), "utf8");
+    const pacView  = await readFile(resolve(repoRoot, "src/fw.webex/extras/games/pacman/mvc/fw.webex.pacman.view.tlpp"), "utf8");
+    const pacApp   = await readFile(resolve(repoRoot, "src/fw.webex/extras/games/pacman/fw.webex.pacman.app.tlpp"), "utf8");
+    const pacJS    = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.pacman.js"), "utf8");
+    const gamesCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.games.css"), "utf8");
+    const hubSrc   = await readFile(resolve(repoRoot, "src/fw.webex/extras/games/fw.webex.games.hub.tlpp"), "utf8");
+    const ex0Src   = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp"), "utf8");
+
+    assert.match(pacModel, /class WebExPacManModel from ClassBase/);
+    assert.match(pacModel, /DBFCDX/);
+    assert.match(pacModel, /FreeObj\(@oErr\)/);
+    assert.match(pacCtrl, /FWWEBEX_PACMAN_ACTION/);
+    assert.match(pacCtrl, /FWWEBEX_PACMAN_RESULT/);
+    assert.match(pacView, /fw\.webex\.pacman\.js/);
+    assert.match(pacApp, /procedure U_FWWebExPacMan/);
+    assert.match(hubSrc, /WebExPacManController/);
+    assert.match(hubSrc, /tab_pacman/);
+    assert.match(ex0Src, /FWWebEx\.U_FWWebExPacMan/);
+    assert.match(gamesCSS, /is-pacman-arcade/);
+    assert.match(gamesCSS, /html:not\(\[data-bs-theme="dark"\]\)[\s\S]*fwwebex-game-pill/);
+
+    const host = {
+        id: "pac_test_host",
+        innerHTML: "",
+        isConnected: true,
+        listeners: {},
+        addEventListener(ev, fn) { this.listeners[ev] = fn; },
+        querySelector() { return null; }
+    };
+    const sent = [];
+    const ctx = {
+        window: {},
+        globalThis: {},
+        document: {
+            hidden: false,
+            getElementById(id) { return id === "pac_test_host" ? host : null; },
+            addEventListener() {},
+            removeEventListener() {}
+        },
+        FWWebEx: {
+            TWebChannel: {
+                sendToAdvPL(action, payload) { sent.push({ action, payload }); },
+                onAdvPLToJS() {}
+            }
+        },
+        setInterval() { return 1; },
+        clearInterval() {}
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInNewContext(pacJS, ctx);
+    assert.equal(typeof ctx.FWWebEx.PacMan.mount, "function");
+    const inst = ctx.FWWebEx.PacMan.mount("pac_test_host", { player: "NALDO", highScore: 1200, top10: [] });
+    assert.ok(inst && typeof inst.startNewGame === "function");
+    assert.ok(host.innerHTML.includes("fwwebex-pacman-canvas"));
+    assert.ok(sent.some(s => s.action === "FWWEBEX_PACMAN_ACTION"));
+    inst.destroy();
 });

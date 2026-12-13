@@ -45,7 +45,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $FWWebExVersion   = "2026.12.13-fase21.2"
-$TestSuiteVersion = "1.7.6"
+$TestSuiteVersion = "1.7.7"
 Write-Host "FWWebEx TestSuite Runner v$TestSuiteVersion (FWWebEx $FWWebExVersion)" -ForegroundColor Cyan
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path

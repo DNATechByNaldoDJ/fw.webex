@@ -13,6 +13,7 @@ Chamada via Menu Protheus / SmartClient / WebApp:
     FWWebEx.U_FWWebExGames()
     FWWebEx.U_FWWebExGames("SAPURECA")
     FWWebEx.U_FWWebExGames("SUDOKU")
+    FWWebEx.U_FWWebExGames("PACMAN")
 Released to Public Domain.
 --------------------------------------------------------------------------------------
 */
@@ -37,7 +38,7 @@ procedure U_FWWebExGames(cInitialGame as character,cTitle as character)
         cWinTit := AllTrim(cTitle)
     endif
 
-    bExecute := {|| FWMsgRun(nil,{|| WebExGamesHubApp():Run(cGame,cWinTit) },"FWWebEx Games","Preparando Arcade Hub (Game 15, SapuReCa e Sudoku)...") }
+    bExecute := {|| FWMsgRun(nil,{|| WebExGamesHubApp():Run(cGame,cWinTit) },"FWWebEx Games","Preparando Arcade Hub (Game 15, SapuReCa, Sudoku e Pac-Man)...") }
     if (Select("SX2") == 0 .and. !FWIsInCallStack("Execute"))
         WebExAppRunner():Execute(bExecute,cWinTit,.T.)
     else
@@ -59,6 +60,7 @@ method Run(cInitialGame,cTitle) class WebExGamesHubApp
     local oChannel   as object
     local oError     as object
     local oGame15    as object
+    local oPacMan    as object
     local oPage      as object
     local oSapuReca  as object
     local oSudoku    as object
@@ -82,15 +84,18 @@ method Run(cInitialGame,cTitle) class WebExGamesHubApp
         oGame15   := WebExGame15Controller():New("fwwebex_hub_game15","FWWebEx Game 15")
         oSapuReca := WebExSapuRecaController():New("fwwebex_hub_sapureca","FWWebEx SapuReCa")
         oSudoku   := WebExSudokuController():New("fwwebex_hub_sudoku","FWWebEx Sudoku")
+        oPacMan   := WebExPacManController():New("fwwebex_hub_pacman","FWWebEx Pac-Man")
 
         oGame15:Activate()
         oSapuReca:Activate()
         oSudoku:Activate()
+        oPacMan:Activate()
 
         oTabs := WebExTabs():New("fwwebex_games_hub_tabs")
         oTabs:AddTab("tab_game15","Game 15",oGame15:GetView(),(cGame == "GAME15"))
         oTabs:AddTab("tab_sapureca","SapuReCa",oSapuReca:GetView(),(cGame == "SAPURECA"))
         oTabs:AddTab("tab_sudoku","Sudoku",oSudoku:GetView(),(cGame == "SUDOKU"))
+        oTabs:AddTab("tab_pacman","Pac-Man",oPacMan:GetView(),(cGame == "PACMAN"))
 
         BEGIN FWWEBEX oPage CLASS WebExPage ARGS cWinTit
             WITH WEBEXOBJECT CLASS WebExBody
@@ -132,6 +137,10 @@ method Run(cInitialGame,cTitle) class WebExGamesHubApp
         if (ValType(oSudoku) == "O")
             oSudoku:DeActivate()
             FreeObj(@oSudoku)
+        endif
+        if (ValType(oPacMan) == "O")
+            oPacMan:DeActivate()
+            FreeObj(@oPacMan)
         endif
         if (ValType(oPage) == "O")
             oPage:Clean()

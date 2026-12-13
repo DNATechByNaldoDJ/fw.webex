@@ -2,8 +2,56 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.13-21.2.1.7.6)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.13-21.2.1.7.7)"
  */
+
+2026-12-13 18:55 UTC naldodj (FWWebEx Pac-Man MVC, Light/Sunset Pill Contrast Fix & Release fw.webex-v2026.12.13-21.2.1.7.7)
+  Release fw.webex-v2026.12.13-21.2.1.7.7 (FWWEBEX_VERSION 2026.12.13-fase21.2 / TestSuite 1.7.7)
+
+  - FWWebEx Pac-Man MVC 100% Web (src/fw.webex/extras/games/pacman/):
+    + Added Pac-Man MVC (FWWebEx.U_FWWebExPacMan) based on naldodj-html5-pacman
+      (original HTML5 Pac-Man by Dale Harvey - https://github.com/daleharvey/pacman, WTFPL v2).
+    + Implemented WebExPacManModel with DBFCDX Top 10 persistence (\pacman\pacman.dat
+      + \pacman\pacman.cdx, dbCommit(), try/catch/finally, FreeObj(@oErr), area restore),
+      WebExPacManController (FWWEBEX_PACMAN_ACTION / FWWEBEX_PACMAN_RESULT), and
+      WebExPacManView (WebExControl).
+    + Added src/resource/js/fw.webex.pacman.js: faithful 19x22 maze and curved walls,
+      4 classic ghosts, tunnel wrap, power pills, 200/400/800/1600 ghost combo, extra life
+      at 10,000 pts, retro Web Audio API synthesizer (M), scoped Arcade Neon theme
+      (.is-pacman-arcade), Focus Mode (P), D-Pad controls, and isHostVisible tab isolation.
+    + Integrated Pac-Man as 4th tab in Arcade Hub (U_FWWebExGames("PACMAN")) and added
+      PACMAN entry under Games -> FWWebEx in U_FWWebExExample_000.
+
+  - Theme Contrast Fix & Quality Assurance (TestSuite v1.7.7):
+    ! Fixed .fwwebex-game-pill and .fwwebex-game-pill strong contrast in Light/Sunset
+      (non-dark) themes in src/resource/css/fw.webex.games.css so Moves/Time/Score
+      counters remain clearly visible across all FWWebEx themes.
+    + Added Test 60 in enterprise-runtime.test.mjs covering Pac-Man MVC, DBFCDX Top 10,
+      Hub/Example 000 integration, and non-dark pill contrast.
+    * Bumped FWWEBEX_TESTSUITE_VERSION (1.7.7) and FWWEBEX_GIT_VERSION
+      (fw.webex-v2026.12.13-21.2.1.7.7); synchronized makepatch (447 files).
+    * Verification: Node.js 200/200 PASSED (22 bridge + 118 browse + 60 enterprise),
+      0 W0003, 0 W0004, 0 non-ASCII, 0 RemoveClass.
+
+    * ChangeLog.txt
+    * README.md
+    * ROADMAP.md
+    * include/fw.webex.th
+    * bin/patches/makepatch.lst
+    * bin/patches/makepatch.txt
+    + src/fw.webex/extras/games/pacman/README.md
+    + src/fw.webex/extras/games/pacman/fw.webex.pacman.app.tlpp
+    + src/fw.webex/extras/games/pacman/mvc/fw.webex.pacman.model.tlpp
+    + src/fw.webex/extras/games/pacman/mvc/fw.webex.pacman.controller.tlpp
+    + src/fw.webex/extras/games/pacman/mvc/fw.webex.pacman.view.tlpp
+    * src/fw.webex/extras/games/fw.webex.games.hub.tlpp
+    * src/fw.webex/extras/games/README.md
+    + src/resource/js/fw.webex.pacman.js
+    * src/resource/css/fw.webex.games.css
+    * src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp
+    * src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1
+    * src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py
+    * src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs
 
 2026-12-13 15:22 UTC naldodj (FWWebEx Games Arcade MVC 100% Web & Release fw.webex-v2026.12.13-21.2.1.7.6)
   Release fw.webex-v2026.12.13-21.2.1.7.6 (FWWEBEX_VERSION 2026.12.13-fase21.2 / TestSuite 1.7.6)

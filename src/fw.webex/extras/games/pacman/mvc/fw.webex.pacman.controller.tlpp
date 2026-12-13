@@ -1,0 +1,130 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExPacManController - Controller MVC TL++ do Pac-Man (via WebExCustomDispatcher)
+Conecta WebExPacManModel <-> WebExPacManView via eventos TWebChannel.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+
+class WebExPacManController from ClassBase
+
+    private data cTargetId as character
+    private data lActive   as logical
+    private data oModel    as object
+    private data oView     as object
+
+    public method New(cTargetId as character,cTitle as character) as object
+    public method Activate() as logical
+    public method DeActivate() as logical
+    public method IsActive() as logical
+    public method GetModel() as object
+    public method GetView() as object
+    public method GetTargetId() as character
+    public method HandleRequest(jRequest as json) as json
+
+endclass
+
+method New(cTargetId,cTitle) class WebExPacManController
+    paramtype 1 var cTargetId as character optional default "fwwebex_pacman"
+    paramtype 2 var cTitle    as character optional default "FWWebEx Pac-Man"
+
+    ::cTargetId := if(Empty(cTargetId),"fwwebex_pacman",AllTrim(cTargetId))
+    ::lActive   := .F.
+    ::oModel    := WebExPacManModel():New()
+    ::oView     := WebExPacManView():New(self,::cTargetId,cTitle)
+return(self)
+
+method Activate() class WebExPacManController
+    if (!::lActive)
+        ::lActive := ::oModel:Activate()
+        if (::lActive)
+            WebExCustomDispatcher():RegisterRoute("FWWEBEX_PACMAN_ACTION",self,"FWWEBEX_PACMAN_RESULT",::cTargetId)
+        endif
+    endif
+return(::lActive)
+
+method DeActivate() class WebExPacManController
+    if (::lActive)
+        WebExCustomDispatcher():UnregisterRoute("FWWEBEX_PACMAN_ACTION",::cTargetId)
+        if (ValType(::oView) == "O")
+            ::oView:Clean()
+            FreeObj(@::oView)
+        endif
+        if (ValType(::oModel) == "O")
+            ::oModel:DeActivate()
+            FreeObj(@::oModel)
+        endif
+        ::lActive := .F.
+    endif
+return(.T.)
+
+method IsActive() class WebExPacManController
+return(::lActive)
+
+method GetModel() class WebExPacManController
+return(::oModel)
+
+method GetView() class WebExPacManController
+return(::oView)
+
+method GetTargetId() class WebExPacManController
+return(::cTargetId)
+
+method HandleRequest(jRequest) class WebExPacManController
+    local cOp      := "" as character
+    local cPlayer  := "" as character
+    local cTime    := "00:00:00" as character
+    local jRes     as json
+    local nElapsed := 0 as numeric
+    local nLevel   := 1 as numeric
+    local nScore   := 0 as numeric
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("op") .and. ValType(jRequest["op"]) == "C")
+        cOp := Upper(AllTrim(jRequest["op"]))
+    endif
+
+    if (cOp == "INIT")
+        return(::oModel:GetState("Pressione Novo Jogo (N) ou use as setas / WASD para jogar."))
+    elseif (cOp == "NEW_GAME")
+        return(::oModel:NewGame())
+    elseif (cOp == "SAVE_TOP10")
+        if (jRequest:HasProperty("player") .and. ValType(jRequest["player"]) == "C")
+            cPlayer := jRequest["player"]
+        endif
+        if (jRequest:HasProperty("score") .and. ValType(jRequest["score"]) == "N")
+            nScore := jRequest["score"]
+        endif
+        if (jRequest:HasProperty("level") .and. ValType(jRequest["level"]) == "N")
+            nLevel := jRequest["level"]
+        endif
+        if (jRequest:HasProperty("elapsedSec") .and. ValType(jRequest["elapsedSec"]) == "N")
+            nElapsed := jRequest["elapsedSec"]
+        endif
+        if (jRequest:HasProperty("time") .and. ValType(jRequest["time"]) == "C")
+            cTime := jRequest["time"]
+        endif
+        return(::oModel:SaveTop10(cPlayer,nScore,nLevel,nElapsed,cTime))
+    elseif (cOp == "CLEAR_TOP10")
+        if (jRequest:HasProperty("player") .and. ValType(jRequest["player"]) == "C")
+            cPlayer := jRequest["player"]
+        endif
+        return(::oModel:ClearTop10(cPlayer))
+    endif
+
+    jRes := JSONObject():New()
+    jRes["ok"]    := .F.
+    jRes["error"] := "Operacao nao suportada no Pac-Man: " + cOp
+return(jRes)

@@ -42,7 +42,8 @@
   color: var(--bs-secondary-color, #94a3b8);
 }
 
-.fwwebex-game-stats {
+.fwwebex-game-stats,
+.fwwebex-game-metrics {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -57,9 +58,20 @@
   border-radius: 999px;
   font-size: 0.8rem;
   font-weight: 600;
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: var(--bs-body-color, #e2e8f0) !important;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.32);
   font-variant-numeric: tabular-nums;
+}
+
+.fwwebex-game-pill strong {
+  color: inherit !important;
+}
+
+html:not([data-bs-theme="dark"]) .fwwebex-game-shell:not(.is-g15-classic):not(.is-pacman-arcade) .fwwebex-game-pill {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: #0f172a !important;
 }
 
 .fwwebex-game-toolbar {
@@ -634,18 +646,18 @@
 }
 
 .fwwebex-game-shell.is-g15-classic .fwwebex-game-title {
-  color: #fde68a;
+  color: #fde68a !important;
   text-shadow: 0 1px 2px rgba(24, 10, 2, 0.75);
 }
 
 .fwwebex-game-shell.is-g15-classic .fwwebex-game-subtitle {
-  color: #e7c7a0;
+  color: #e7c7a0 !important;
 }
 
 .fwwebex-game-shell.is-g15-classic .fwwebex-game-pill {
-  background: linear-gradient(180deg, #4a2610, #361a0a);
-  border-color: rgba(217, 155, 82, 0.55);
-  color: #fde68a;
+  background: linear-gradient(180deg, #4a2610, #361a0a) !important;
+  border-color: rgba(217, 155, 82, 0.65) !important;
+  color: #fde68a !important;
   box-shadow: inset 0 1px 0 rgba(255, 224, 178, 0.18);
 }
 
@@ -723,4 +735,140 @@
   background: rgba(21, 128, 61, 0.35);
   border-color: #4ade80;
   color: #bbf7d0;
+}
+
+/* ==================== PAC-MAN (MVC 100% WEB) ==================== */
+.fwwebex-game-body {
+  display: grid;
+  grid-template-columns: minmax(280px, 468px) minmax(240px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 820px) {
+  .fwwebex-game-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.fwwebex-game-shell.is-focus-mode .fwwebex-game-body {
+  grid-template-columns: 1fr;
+  justify-items: center;
+}
+
+.fwwebex-game-shell.is-focus-mode .fwwebex-game-sidecard {
+  display: none;
+}
+
+.fwwebex-pacman-stage {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 10px;
+  border-radius: 12px;
+  background: #05070e;
+  border: 2px solid #1d4ed8;
+  box-shadow: 0 0 24px rgba(29, 78, 216, 0.32);
+}
+
+.fwwebex-pacman-canvas {
+  display: block;
+  width: 100%;
+  max-width: 456px;
+  height: auto;
+  border-radius: 6px;
+}
+
+.fwwebex-game-shell.is-focus-mode .fwwebex-pacman-canvas {
+  max-width: 540px;
+}
+
+.fwwebex-game-sidecard {
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.06);
+  border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.22));
+}
+
+[data-bs-theme="dark"] .fwwebex-game-sidecard {
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.fwwebex-pacman-dpad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.fwwebex-dpad-mid {
+  display: flex;
+  gap: 6px;
+}
+
+.fwwebex-pacman-dpad .btn {
+  min-width: 64px;
+  font-weight: 700;
+}
+
+.fwwebex-pacman-hints {
+  opacity: 0.85;
+}
+
+/* Pac-Man Scoped Arcade Cabinet Theme */
+.fwwebex-game-shell.is-pacman-arcade {
+  background: linear-gradient(180deg, #070b16 0%, #05070e 100%);
+  color: #f8fafc !important;
+  border: 2px solid #1d4ed8;
+  box-shadow: 0 16px 36px rgba(2, 6, 23, 0.65), inset 0 0 24px rgba(29, 78, 216, 0.16);
+}
+
+.fwwebex-game-shell.is-pacman-arcade .fwwebex-game-header {
+  border-bottom-color: rgba(56, 189, 248, 0.25);
+}
+
+.fwwebex-game-shell.is-pacman-arcade .fwwebex-game-title {
+  color: #facc15 !important;
+  text-shadow: 0 0 10px rgba(250, 204, 21, 0.35);
+}
+
+.fwwebex-game-shell.is-pacman-arcade .fwwebex-game-subtitle {
+  color: #93c5fd !important;
+}
+
+.fwwebex-game-shell.is-pacman-arcade .fwwebex-game-pill {
+  background: rgba(29, 78, 216, 0.24) !important;
+  border-color: rgba(56, 189, 248, 0.48) !important;
+  color: #fef08a !important;
+}
+
+.fwwebex-game-shell.is-pacman-arcade .fwwebex-game-sidecard {
+  background: rgba(15, 23, 42, 0.78);
+  border-color: rgba(56, 189, 248, 0.3);
+  color: #e2e8f0;
+}
+
+.fwwebex-game-shell.is-pacman-arcade .fwwebex-game-sidecard .form-control {
+  background: #0f172a;
+  border-color: #334155;
+  color: #f8fafc;
+}
+
+.fwwebex-game-shell.is-pacman-arcade .fwwebex-game-top10 th {
+  color: #facc15 !important;
+  border-bottom-color: rgba(56, 189, 248, 0.35);
+  background: transparent;
+}
+
+.fwwebex-game-shell.is-pacman-arcade .fwwebex-game-top10 td {
+  color: #e2e8f0 !important;
+  border-bottom-color: rgba(148, 163, 184, 0.16);
+  background: transparent;
+}
+
+.fwwebex-game-shell.is-pacman-arcade .fwwebex-game-status {
+  background: rgba(15, 23, 42, 0.78);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #bae6fd !important;
 }
