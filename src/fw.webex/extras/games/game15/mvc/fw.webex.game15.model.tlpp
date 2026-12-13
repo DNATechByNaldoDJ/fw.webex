@@ -1,0 +1,780 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExGame15Model - Model MVC 100% TL++ do classico Game 15 (Jogo dos 15)
+Responsavel pelo estado do tabuleiro 4x4, embaralhamento solucionavel,
+validacao de movimentos, deteccao de vitoria, Save/Load em disco (\g15\)
+e Ranking Top 10 persistido na mesma tabela DBFCDX (\g15\game15.dat) da
+versao original TLPPGames.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+#include "dbstruct.ch"
+
+#define G15_DEFAULT_PATH   "\g15\"
+#define G15_TABLE_FILE     "\g15\game15.dat"
+#define G15_INDEX_FILE     "\g15\game15.cdx"
+#define G15_SAVE_FILE      "\g15\g15_fwwebex.sav"
+#define G15_TABLE_RDD      "DBFCDX"
+
+class WebExGame15Model from ClassBase
+
+    private data aBoard      as array
+    private data aTop10      as array
+    private data cG15Alias   as character
+    private data cPlayer     as character
+    private data jSavedState as json
+    private data lActive     as logical
+    private data lSolved     as logical
+    private data lTableOpen  as logical
+    private data nElapsedSec as numeric
+    private data nMoves      as numeric
+
+    public method New() as object
+    public method Activate() as logical
+    public method DeActivate() as logical
+    public method IsActive() as logical
+
+    public method NewGame() as json
+    public method CanMove(nPos as numeric) as logical
+    public method Move(nPos as numeric,nElapsedSec as numeric,cPlayer as character) as json
+    public method IsSolved() as logical
+    public method IsSolvable(aCandidate as array) as logical
+
+    public method SaveGame(aBoard as array,nMoves as numeric,nElapsedSec as numeric,cPlayer as character) as json
+    public method LoadGame() as json
+    public method SaveTop10(cPlayer as character,nMoves as numeric,nElapsedSec as numeric,cTime as character) as json
+    public method ClearTop10(cPlayer as character) as json
+    public method GetState(cMessage as character) as json
+
+    private method OpenTopTable() as logical
+    private method CloseTopTable() as logical
+    private method LoadTopTable() as logical
+    private method EnsureG15Dir() as logical
+
+endclass
+
+method New() class WebExGame15Model
+    ::aBoard      := {}
+    ::aTop10      := {}
+    ::cG15Alias   := ""
+    ::cPlayer     := "Jogador"
+    ::jSavedState := nil
+    ::lActive     := .F.
+    ::lSolved     := .F.
+    ::lTableOpen  := .F.
+    ::nElapsedSec := 0
+    ::nMoves      := 0
+return(self)
+
+method Activate() class WebExGame15Model
+    ::lActive := .T.
+    ::OpenTopTable()
+    ::LoadTopTable()
+    ::NewGame()
+return(::lActive)
+
+method DeActivate() class WebExGame15Model
+    ::CloseTopTable()
+    FWFreeArray(@::aBoard)
+    FWFreeArray(@::aTop10)
+    if (ValType(::jSavedState) == "J")
+        FreeObj(@::jSavedState)
+    endif
+    ::lActive := .F.
+return(.T.)
+
+method IsActive() class WebExGame15Model
+return(::lActive)
+
+method EnsureG15Dir() class WebExGame15Model
+    local cG15Path  := G15_DEFAULT_PATH as character
+    local nAttempts := 0 as numeric
+
+    while (!lIsDir(cG15Path))
+        FWMakeDir(cG15Path,.F.)
+        if (!lIsDir(cG15Path))
+            Sleep(300)
+            if (++nAttempts > 10)
+                exit
+            endif
+        endif
+    end while
+return(lIsDir(cG15Path))
+
+method CloseTopTable() class WebExGame15Model
+    if (!Empty(::cG15Alias) .and. Select(::cG15Alias) > 0)
+        (::cG15Alias)->(dbCloseArea())
+    endif
+    ::lTableOpen := .F.
+return(.T.)
+
+/*
+    Usa a mesma tabela (\g15\game15.dat), indice (\g15\game15.cdx),
+    RDD (DBFCDX), estrutura de campos e regra de criacao da versao
+    original TLPPGames (game15.model.tlpp :: OpenTopTable).
+*/
+method OpenTopTable() class WebExGame15Model
+    local aG15Fields as array
+    local aNewFields as array
+    local cG15Alias  := "GAME15" as character
+    local cG15File   := G15_TABLE_FILE as character
+    local cG15Index  := G15_INDEX_FILE as character
+    local cRDD       := G15_TABLE_RDD as character
+    local lMissing   := .F. as logical
+    local lShared    := .T. as logical
+    local nAttempts  := 0 as numeric
+    local nField     := 0 as numeric
+    local nFields    := 0 as numeric
+    local nOldArea   := Select() as numeric
+    local oErr       as object
+
+    if (!Empty(::cG15Alias) .and. Select(::cG15Alias) > 0)
+        ::lTableOpen := .T.
+        return(.T.)
+    endif
+
+    ::lTableOpen := .F.
+
+    aG15Fields := Array(6,DBS_ALEN)
+
+    aG15Fields[1][DBS_NAME] := "G15_NAME"
+    aG15Fields[1][DBS_TYPE] := "C"
+    aG15Fields[1][DBS_LEN]  := 80
+    aG15Fields[1][DBS_DEC]  := 0
+
+    aG15Fields[2][DBS_NAME] := "G15_NPLAYS"
+    aG15Fields[2][DBS_TYPE] := "N"
+    aG15Fields[2][DBS_LEN]  := 9
+    aG15Fields[2][DBS_DEC]  := 0
+
+    aG15Fields[3][DBS_NAME] := "G15_CLICKS"
+    aG15Fields[3][DBS_TYPE] := "N"
+    aG15Fields[3][DBS_LEN]  := 3
+    aG15Fields[3][DBS_DEC]  := 0
+
+    aG15Fields[4][DBS_NAME] := "G15_TCLICK"
+    aG15Fields[4][DBS_TYPE] := "N"
+    aG15Fields[4][DBS_LEN]  := 9
+    aG15Fields[4][DBS_DEC]  := 0
+
+    aG15Fields[5][DBS_NAME] := "G15_TIME"
+    aG15Fields[5][DBS_TYPE] := "C"
+    aG15Fields[5][DBS_LEN]  := 8
+    aG15Fields[5][DBS_DEC]  := 0
+
+    aG15Fields[6][DBS_NAME] := "G15_DPTIME"
+    aG15Fields[6][DBS_TYPE] := "C"
+    aG15Fields[6][DBS_LEN]  := 8
+    aG15Fields[6][DBS_DEC]  := 0
+
+    try
+        if (!::EnsureG15Dir())
+            return(.F.)
+        endif
+
+        nAttempts := 0
+        while (Select(cG15Alias) > 0)
+            cG15Alias := "GAME15" + StrZero(++nAttempts,4)
+        end while
+
+        if (!File(cG15File))
+            lShared := .F.
+            dbCreate(cG15File,aG15Fields,cRDD)
+            nAttempts := 0
+            while (NetErr())
+                Sleep(300)
+                if (++nAttempts > 10)
+                    exit
+                endif
+                dbCreate(cG15File,aG15Fields,cRDD)
+            end while
+        endif
+
+        if (!File(cG15Index))
+            lShared := .F.
+        endif
+
+        dbUseArea(.T.,cRDD,cG15File,cG15Alias,lShared,.F.)
+        nAttempts := 0
+        while (NetErr())
+            Sleep(300)
+            if (++nAttempts > 10)
+                exit
+            endif
+            dbUseArea(.T.,cRDD,cG15File,cG15Alias,lShared,.F.)
+        end while
+
+        if (Select(cG15Alias) > 0)
+            aNewFields := {"G15_NPLAYS","G15_DPTIME","G15_CLICKS","G15_TCLICK"}
+            nFields := Len(aNewFields)
+            for nField := 1 to nFields
+                if ((cG15Alias)->(FieldPos(aNewFields[nField])) == 0)
+                    lMissing := .T.
+                    exit
+                endif
+            next nField
+            FWFreeArray(@aNewFields)
+
+            if (lMissing)
+                (cG15Alias)->(dbCloseArea())
+                fErase(cG15File)
+                if (File(cG15Index))
+                    fErase(cG15Index)
+                endif
+                lShared := .F.
+                dbCreate(cG15File,aG15Fields,cRDD)
+                dbUseArea(.T.,cRDD,cG15File,cG15Alias,lShared,.F.)
+            endif
+        endif
+
+        if (Select(cG15Alias) > 0)
+            if (!lShared)
+                lShared := .T.
+                (cG15Alias)->(OrdCreate(cG15Index,"GAME15_01","G15_NAME",{||Field->G15_NAME},.F.))
+                (cG15Alias)->(OrdCreate(cG15Index,"GAME15_02","G15_TIME",{||Field->G15_TIME},.F.))
+                (cG15Alias)->(dbClearIndex())
+                (cG15Alias)->(dbCloseArea())
+            endif
+
+            if (Select(cG15Alias) == 0)
+                dbUseArea(.T.,cRDD,cG15File,cG15Alias,lShared,.F.)
+                nAttempts := 0
+                while (NetErr())
+                    Sleep(300)
+                    if (++nAttempts > 10)
+                        exit
+                    endif
+                    dbUseArea(.T.,cRDD,cG15File,cG15Alias,lShared,.F.)
+                end while
+            endif
+
+            if (Select(cG15Alias) > 0)
+                (cG15Alias)->(OrdListAdd(cG15Index,"GAME15_01"))
+                (cG15Alias)->(dbSetNickName("GAME15_01","G15_NAME"))
+
+                (cG15Alias)->(OrdListAdd(cG15Index,"GAME15_02"))
+                (cG15Alias)->(dbSetNickName("GAME15_02","G15_TIME"))
+
+                (cG15Alias)->(dbOrderNickName("G15_NAME"))
+
+                ::cG15Alias  := cG15Alias
+                ::lTableOpen := .T.
+            endif
+        endif
+    catch oErr
+        FreeObj(@oErr)
+        ::lTableOpen := .F.
+    finally
+        FWFreeArray(@aG15Fields)
+        if (nOldArea > 0)
+            dbSelectArea(nOldArea)
+        endif
+    endtry
+
+return(::lTableOpen)
+
+method LoadTopTable() class WebExGame15Model
+    local cTime    := "" as character
+    local jItem    as json
+    local lOldDel  := Set(_SET_DELETED,.T.) as logical
+    local nOldArea := Select() as numeric
+    local oErr     as object
+
+    if (!::OpenTopTable())
+        Set(_SET_DELETED,lOldDel)
+        return(.F.)
+    endif
+
+    ::aTop10 := {}
+
+    try
+        (::cG15Alias)->(dbOrderNickName("G15_TIME"))
+        (::cG15Alias)->(dbGoTop())
+
+        while (!(::cG15Alias)->(Eof()))
+            cTime := AllTrim((::cG15Alias)->G15_TIME)
+            if (Empty(cTime))
+                cTime := "00:00:00"
+            endif
+            jItem := JSONObject():New()
+            jItem["player"]      := AllTrim((::cG15Alias)->G15_NAME)
+            jItem["moves"]       := (::cG15Alias)->G15_CLICKS
+            jItem["totalClicks"] := (::cG15Alias)->G15_TCLICK
+            jItem["plays"]       := (::cG15Alias)->G15_NPLAYS
+            jItem["time"]        := cTime
+            jItem["dpTime"]      := AllTrim((::cG15Alias)->G15_DPTIME)
+            jItem["elapsedSec"]  := G15TimeToSecs(cTime)
+            aAdd(::aTop10,jItem)
+            if (Len(::aTop10) >= 10)
+                exit
+            endif
+            (::cG15Alias)->(dbSkip())
+        end while
+
+        (::cG15Alias)->(dbOrderNickName("G15_NAME"))
+    catch oErr
+        FreeObj(@oErr)
+        // Mantem lista atual em caso de falha na leitura
+    finally
+        Set(_SET_DELETED,lOldDel)
+        if (nOldArea > 0)
+            dbSelectArea(nOldArea)
+        endif
+    endtry
+
+return(.T.)
+
+method IsSolved() class WebExGame15Model
+    local nIdx := 0 as numeric
+    if (Len(::aBoard) != 16)
+        return(.F.)
+    endif
+    for nIdx := 1 to 15
+        if (::aBoard[nIdx] != nIdx)
+            return(.F.)
+        endif
+    next nIdx
+return(::aBoard[16] == 0)
+
+method IsSolvable(aCandidate) class WebExGame15Model
+    local nEmptyRow := 1 as numeric
+    local nI        := 0 as numeric
+    local nInv      := 0 as numeric
+    local nJ        := 0 as numeric
+
+    paramtype 1 var aCandidate as array
+
+    if (Len(aCandidate) != 16)
+        return(.F.)
+    endif
+
+    for nI := 1 to 16
+        if (aCandidate[nI] == 0)
+            nEmptyRow := 4 - Int((nI - 1) / 4)
+            loop
+        endif
+        for nJ := nI + 1 to 16
+            if (aCandidate[nJ] != 0 .and. aCandidate[nI] > aCandidate[nJ])
+                nInv++
+            endif
+        next nJ
+    next nI
+return(((nInv + nEmptyRow) % 2) == 1)
+
+method NewGame() class WebExGame15Model
+    local aCand := {} as array
+    local nI    := 0 as numeric
+    local nJ    := 0 as numeric
+    local nTmp  := 0 as numeric
+    local nTry  := 0 as numeric
+
+    aCand := {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,0}
+    for nTry := 1 to 40
+        for nI := 16 to 2 step -1
+            nJ := Randomize(1,nI + 1)
+            if (nJ > nI)
+                nJ := nI
+            endif
+            nTmp      := aCand[nI]
+            aCand[nI] := aCand[nJ]
+            aCand[nJ] := nTmp
+        next nI
+        ::aBoard := aClone(aCand)
+        if (::IsSolvable(::aBoard) .and. !::IsSolved())
+            exit
+        endif
+    next nTry
+
+    if (!::IsSolvable(::aBoard) .or. ::IsSolved())
+        ::aBoard := {1,2,3,4,5,6,7,8,9,10,11,12,13,14,0,15}
+    endif
+
+    ::nMoves      := 0
+    ::nElapsedSec := 0
+    ::lSolved     := .F.
+return(::GetState("Novo jogo iniciado pelo Model TL++."))
+
+method CanMove(nPos) class WebExGame15Model
+    local nCol1  := 0 as numeric
+    local nCol2  := 0 as numeric
+    local nEmpty := 0 as numeric
+    local nRow1  := 0 as numeric
+    local nRow2  := 0 as numeric
+
+    paramtype 1 var nPos as numeric
+
+    if (::lSolved .or. nPos < 1 .or. nPos > 16 .or. Len(::aBoard) != 16)
+        return(.F.)
+    endif
+    if (::aBoard[nPos] == 0)
+        return(.F.)
+    endif
+
+    nEmpty := aScan(::aBoard,{|nVal as numeric| nVal == 0 })
+    if (nEmpty <= 0)
+        return(.F.)
+    endif
+
+    nRow1 := Int((nPos - 1) / 4)
+    nCol1 := (nPos - 1) % 4
+    nRow2 := Int((nEmpty - 1) / 4)
+    nCol2 := (nEmpty - 1) % 4
+return((Abs(nRow1 - nRow2) + Abs(nCol1 - nCol2)) == 1)
+
+method Move(nPos,nElapsedSec,cPlayer) class WebExGame15Model
+    local cMsg   := "" as character
+    local nEmpty := 0 as numeric
+    local nTile  := 0 as numeric
+
+    paramtype 1 var nPos        as numeric
+    paramtype 2 var nElapsedSec as numeric optional default 0
+    paramtype 3 var cPlayer     as character optional default ""
+
+    if (!Empty(cPlayer))
+        ::cPlayer := AllTrim(cPlayer)
+    endif
+    if (nElapsedSec > 0)
+        ::nElapsedSec := nElapsedSec
+    endif
+
+    if (!::CanMove(nPos))
+        return(::GetState("Movimento invalido para a posicao " + cValToChar(nPos) + "."))
+    endif
+
+    nEmpty := aScan(::aBoard,{|nVal as numeric| nVal == 0 })
+    nTile  := ::aBoard[nPos]
+    ::aBoard[nEmpty] := nTile
+    ::aBoard[nPos]   := 0
+    ::nMoves++
+    ::lSolved := ::IsSolved()
+
+    if (::lSolved)
+        cMsg := "Parabens! Game 15 resolvido em " + cValToChar(::nMoves) + " movimentos."
+    else
+        cMsg := "Peca " + cValToChar(nTile) + " movida."
+    endif
+return(::GetState(cMsg))
+
+method SaveGame(aBoard,nMoves,nElapsedSec,cPlayer) class WebExGame15Model
+    local cSaveFile := G15_SAVE_FILE as character
+    local jSave     as json
+    local lSaved    := .F. as logical
+    local oErr      as object
+
+    paramtype 1 var aBoard      as array optional
+    paramtype 2 var nMoves      as numeric optional default 0
+    paramtype 3 var nElapsedSec as numeric optional default 0
+    paramtype 4 var cPlayer     as character optional default ""
+
+    if (ValType(aBoard) == "A" .and. Len(aBoard) == 16)
+        ::aBoard := aClone(aBoard)
+    endif
+    if (nMoves >= 0)
+        ::nMoves := nMoves
+    endif
+    if (nElapsedSec >= 0)
+        ::nElapsedSec := nElapsedSec
+    endif
+    if (!Empty(cPlayer))
+        ::cPlayer := AllTrim(cPlayer)
+    endif
+    ::lSolved := ::IsSolved()
+
+    if (ValType(::jSavedState) == "J")
+        FreeObj(@::jSavedState)
+    endif
+
+    jSave := JSONObject():New()
+    jSave["board"]      := aClone(::aBoard)
+    jSave["moves"]      := ::nMoves
+    jSave["elapsedSec"] := ::nElapsedSec
+    jSave["player"]     := ::cPlayer
+    jSave["solved"]     := ::lSolved
+    ::jSavedState       := jSave
+
+    try
+        if (::EnsureG15Dir())
+            lSaved := MemoWrite(cSaveFile,jSave:ToJSON())
+        endif
+    catch oErr
+        FreeObj(@oErr)
+        lSaved := .F.
+    endtry
+
+    if (lSaved)
+        return(::GetState("Partida salva em " + cSaveFile + "."))
+    endif
+return(::GetState("Partida salva na sessao Protheus."))
+
+method LoadGame() class WebExGame15Model
+    local cRaw      := "" as character
+    local cSaveFile := G15_SAVE_FILE as character
+    local jLoaded   as json
+    local jRes      as json
+    local lOk       := .F. as logical
+    local oErr      as object
+
+    try
+        if (File(cSaveFile))
+            cRaw := MemoRead(cSaveFile)
+            if (!Empty(cRaw))
+                jLoaded := JSONObject():New()
+                if (Empty(jLoaded:FromJSON(cRaw)))
+                    if (jLoaded:HasProperty("board") .and. ValType(jLoaded["board"]) == "A" .and. Len(jLoaded["board"]) == 16)
+                        ::aBoard      := aClone(jLoaded["board"])
+                        ::nMoves      := if(jLoaded:HasProperty("moves") .and. ValType(jLoaded["moves"]) == "N",jLoaded["moves"],0)
+                        ::nElapsedSec := if(jLoaded:HasProperty("elapsedSec") .and. ValType(jLoaded["elapsedSec"]) == "N",jLoaded["elapsedSec"],0)
+                        if (jLoaded:HasProperty("player") .and. ValType(jLoaded["player"]) == "C" .and. !Empty(jLoaded["player"]))
+                            ::cPlayer := AllTrim(jLoaded["player"])
+                        endif
+                        ::lSolved := ::IsSolved()
+                        lOk       := .T.
+                    endif
+                endif
+                FreeObj(@jLoaded)
+            endif
+        endif
+    catch oErr
+        FreeObj(@oErr)
+        lOk := .F.
+    endtry
+
+    if (lOk)
+        return(::GetState("Partida restaurada de " + cSaveFile + "."))
+    endif
+
+    if (ValType(::jSavedState) == "J")
+        ::aBoard      := aClone(::jSavedState["board"])
+        ::nMoves      := ::jSavedState["moves"]
+        ::nElapsedSec := ::jSavedState["elapsedSec"]
+        if (::jSavedState:HasProperty("player") .and. !Empty(::jSavedState["player"]))
+            ::cPlayer := AllTrim(::jSavedState["player"])
+        endif
+        ::lSolved     := ::IsSolved()
+        return(::GetState("Partida restaurada da sessao Protheus."))
+    endif
+
+    jRes := ::GetState("Nenhuma partida salva encontrada.")
+    jRes["ok"] := .F.
+return(jRes)
+
+method SaveTop10(cPlayer,nMoves,nElapsedSec,cTime) class WebExGame15Model
+    local cDpTime   := "00:00:00" as character
+    local cElapTime := "00:00:00" as character
+    local cG15Name  := "" as character
+    local cLastTime := "" as character
+    local jItem     as json
+    local lFound    := .F. as logical
+    local lLock     := .F. as logical
+    local lOldDel   := Set(_SET_DELETED,.T.) as logical
+    local nClicks   := 0 as numeric
+    local nElapSecs := 0 as numeric
+    local nOldArea  := Select() as numeric
+    local oErr      as object
+
+    paramtype 1 var cPlayer     as character optional default "NONAME"
+    paramtype 2 var nMoves      as numeric optional default 0
+    paramtype 3 var nElapsedSec as numeric optional default 0
+    paramtype 4 var cTime       as character optional default ""
+
+    cG15Name := Upper(AllTrim(cPlayer))
+    if (Empty(cG15Name))
+        cG15Name := "NONAME"
+    endif
+    if (Len(cG15Name) > 80)
+        cG15Name := Left(cG15Name,80)
+    endif
+    ::cPlayer := AllTrim(cPlayer)
+    if (Empty(::cPlayer))
+        ::cPlayer := "NONAME"
+    endif
+
+    cElapTime := AllTrim(cTime)
+    if (Len(cElapTime) != 8 .or. SubStr(cElapTime,3,1) != ":" .or. SubStr(cElapTime,6,1) != ":")
+        cElapTime := G15SecsToTime(nElapsedSec)
+    endif
+    nClicks := if(nMoves < 0,0,nMoves)
+
+    try
+        if (::OpenTopTable())
+            (::cG15Alias)->(dbOrderNickName("G15_NAME"))
+            lFound := (::cG15Alias)->(dbSeek(cG15Name,.F.))
+
+            if (!lFound)
+                (::cG15Alias)->(dbAppend(.T.))
+                lLock := !NetErr()
+            else
+                lLock := (::cG15Alias)->(rLock())
+            endif
+
+            if (lLock)
+                (::cG15Alias)->G15_NAME   := cG15Name
+                (::cG15Alias)->G15_NPLAYS := (::cG15Alias)->G15_NPLAYS + 1
+                (::cG15Alias)->G15_TCLICK := (::cG15Alias)->G15_TCLICK + nClicks
+                (::cG15Alias)->G15_CLICKS := Min(nClicks,999)
+
+                cLastTime := AllTrim((::cG15Alias)->G15_TIME)
+                (::cG15Alias)->G15_TIME := cElapTime
+                if (Empty(cLastTime))
+                    cLastTime := cElapTime
+                endif
+
+                cDpTime := G15TimeCalc(AllTrim((::cG15Alias)->G15_DPTIME),G15TimeCalc(cLastTime,cElapTime))
+                nElapSecs := G15TimeToSecs(cDpTime)
+                if ((::cG15Alias)->G15_NPLAYS > 0)
+                    nElapSecs := Int(Round(nElapSecs / (::cG15Alias)->G15_NPLAYS,0))
+                endif
+                (::cG15Alias)->G15_DPTIME := G15SecsToTime(nElapSecs)
+
+                (::cG15Alias)->(dbUnLock())
+                (::cG15Alias)->(dbCommit())
+            endif
+        endif
+    catch oErr
+        FreeObj(@oErr)
+        lLock := .F.
+    finally
+        Set(_SET_DELETED,lOldDel)
+        if (nOldArea > 0)
+            dbSelectArea(nOldArea)
+        endif
+    endtry
+
+    if (lLock)
+        ::LoadTopTable()
+        return(::GetState("Pontuacao registrada e persistida na tabela GAME15!"))
+    endif
+
+    // Fallback em memoria caso DBFCDX nao esteja disponivel no ambiente
+    jItem := JSONObject():New()
+    jItem["player"]      := cG15Name
+    jItem["moves"]       := nClicks
+    jItem["totalClicks"] := nClicks
+    jItem["plays"]       := 1
+    jItem["elapsedSec"]  := G15TimeToSecs(cElapTime)
+    jItem["time"]        := cElapTime
+    jItem["dpTime"]      := "00:00:00"
+    aAdd(::aTop10,jItem)
+
+    aSort(::aTop10,,,{|jA as json,jB as json| (jA["elapsedSec"] < jB["elapsedSec"]) .or. (jA["elapsedSec"] == jB["elapsedSec"] .and. jA["moves"] < jB["moves"]) })
+    if (Len(::aTop10) > 10)
+        aSize(::aTop10,10)
+    endif
+return(::GetState("Pontuacao registrada no Top 10!"))
+
+method ClearTop10(cPlayer) class WebExGame15Model
+    local cG15Name := "" as character
+    local lDeleted := .F. as logical
+    local lOldDel  := Set(_SET_DELETED,.T.) as logical
+    local nOldArea := Select() as numeric
+    local oErr     as object
+
+    paramtype 1 var cPlayer as character optional default ""
+
+    cG15Name := Upper(AllTrim(if(Empty(cPlayer),::cPlayer,cPlayer)))
+    if (Empty(cG15Name))
+        cG15Name := "NONAME"
+    endif
+
+    try
+        if (::OpenTopTable())
+            (::cG15Alias)->(dbOrderNickName("G15_NAME"))
+            if ((::cG15Alias)->(dbSeek(cG15Name,.F.)))
+                if ((::cG15Alias)->(rLock()))
+                    (::cG15Alias)->(dbDelete())
+                    (::cG15Alias)->(dbUnLock())
+                    (::cG15Alias)->(dbCommit())
+                    lDeleted := .T.
+                endif
+            endif
+        endif
+    catch oErr
+        FreeObj(@oErr)
+        lDeleted := .F.
+    finally
+        Set(_SET_DELETED,lOldDel)
+        if (nOldArea > 0)
+            dbSelectArea(nOldArea)
+        endif
+    endtry
+
+    if (::lTableOpen)
+        ::LoadTopTable()
+        if (lDeleted)
+            return(::GetState("Registro de " + cG15Name + " removido da tabela GAME15."))
+        endif
+        return(::GetState("Nenhum registro encontrado para " + cG15Name + " na tabela GAME15."))
+    endif
+
+    ::aTop10 := {}
+return(::GetState("Ranking Top 10 limpo."))
+
+method GetState(cMessage) class WebExGame15Model
+    local jState := JSONObject():New() as json
+    paramtype 1 var cMessage as character optional default ""
+
+    jState["ok"]         := .T.
+    jState["board"]      := aClone(::aBoard)
+    jState["moves"]      := ::nMoves
+    jState["elapsedSec"] := ::nElapsedSec
+    jState["solved"]     := ::lSolved
+    jState["player"]     := ::cPlayer
+    jState["top10"]      := aClone(::aTop10)
+    jState["persisted"]  := ::lTableOpen
+    if (!Empty(cMessage))
+        jState["message"] := cMessage
+    endif
+return(jState)
+
+static function G15TimeToSecs(cTime as character) as numeric
+    local aParts as array
+    local nH     := 0 as numeric
+    local nM     := 0 as numeric
+    local nS     := 0 as numeric
+
+    if (Empty(cTime))
+        return(0)
+    endif
+    aParts := StrTokArr2(AllTrim(cTime),":",.T.)
+    if (Len(aParts) >= 3)
+        nH := Val(aParts[1])
+        nM := Val(aParts[2])
+        nS := Val(aParts[3])
+    endif
+    FWFreeArray(@aParts)
+return((nH * 3600) + (nM * 60) + nS)
+
+static function G15SecsToTime(nSecs as numeric) as character
+    local nH   := 0 as numeric
+    local nM   := 0 as numeric
+    local nS   := 0 as numeric
+    local nVal := Max(0,Int(Round(nSecs,0))) as numeric
+
+    nH := Int(nVal / 3600)
+    nM := Int((nVal % 3600) / 60)
+    nS := nVal % 60
+    if (nH > 99)
+        nH := 99
+    endif
+return(StrZero(nH,2) + ":" + StrZero(nM,2) + ":" + StrZero(nS,2))
+
+static function G15TimeCalc(cTime1 as character,cTime2 as character) as character
+    local nMean   := 0 as numeric
+    local nSec1   := G15TimeToSecs(cTime1) as numeric
+    local nSec2   := G15TimeToSecs(cTime2) as numeric
+    local nStdDev := 0 as numeric
+
+    nMean   := (nSec1 + nSec2) / 2
+    nStdDev := Sqrt((((nSec1 - nMean) ^ 2) + ((nSec2 - nMean) ^ 2)))
+return(G15SecsToTime(Round(nStdDev,0)))

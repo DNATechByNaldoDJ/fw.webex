@@ -1545,8 +1545,8 @@ test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1
     const pyVer = (pySrc.match(/FWWEBEX_VERSION\s*=\s*"([^"]+)"/) || [])[1];
     const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
 
-    assert.equal(thVer, "2026.12.12-fase21.2", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.12-fase21.2");
-    assert.equal(thTs, "1.7.5", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.7.5");
+    assert.equal(thVer, "2026.12.13-fase21.2", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.13-fase21.2");
+    assert.equal(thTs, "1.7.6", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.7.6");
     assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
     assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
     assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");
@@ -2545,4 +2545,150 @@ test("58. Hardening Apps & Release Patch (NX-029 / NX-016): apps desacoplados de
         entSuite.includes(`Len(aReq) == ${dsResCount}`),
         `fw.webex.suite.enterprise.tlpp deve validar exatamente ${dsResCount} resources em TestDataStudioResources`
     );
+});
+
+test("59. FWWebEx Games Arcade MVC (Game 15, SapuReCa, Sudoku & Hub): runtimes JS, TWebChannel, estrutura MVC TL++ e resources portados", async () => {
+    const mvcFiles = [
+        "src/fw.webex/extras/games/fw.webex.games.hub.tlpp",
+        "src/fw.webex/extras/games/game15/fw.webex.game15.app.tlpp",
+        "src/fw.webex/extras/games/game15/mvc/fw.webex.game15.model.tlpp",
+        "src/fw.webex/extras/games/game15/mvc/fw.webex.game15.controller.tlpp",
+        "src/fw.webex/extras/games/game15/mvc/fw.webex.game15.view.tlpp",
+        "src/fw.webex/extras/games/sapureca/fw.webex.sapureca.app.tlpp",
+        "src/fw.webex/extras/games/sapureca/mvc/fw.webex.sapureca.model.tlpp",
+        "src/fw.webex/extras/games/sapureca/mvc/fw.webex.sapureca.controller.tlpp",
+        "src/fw.webex/extras/games/sapureca/mvc/fw.webex.sapureca.view.tlpp",
+        "src/fw.webex/extras/games/sudoku/fw.webex.sudoku.app.tlpp",
+        "src/fw.webex/extras/games/sudoku/mvc/fw.webex.sudoku.model.tlpp",
+        "src/fw.webex/extras/games/sudoku/mvc/fw.webex.sudoku.controller.tlpp",
+        "src/fw.webex/extras/games/sudoku/mvc/fw.webex.sudoku.view.tlpp"
+    ];
+
+    for (const rel of mvcFiles) {
+        const content = await readFile(resolve(repoRoot, rel), "utf8");
+        assert.ok(content.length > 200, `${rel} deve existir e conter implementacao TL++`);
+        assert.ok(!content.includes("FWExampleTools"), `${rel} nao deve depender de FWExampleTools`);
+        const maxLine = Math.max(...content.split(/\r?\n/).map((l) => Buffer.byteLength(l, "utf8")));
+        assert.ok(maxLine <= 4096, `${rel} respeita limite de 4096 bytes/linha`);
+    }
+
+    // Example 000 registra Games\FWWebEx ao lado de Games\TLPPGames
+    const ex000 = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp"), "utf8");
+    assert.ok(ex000.includes("FWWebExGames(@jFWWebExExamples[\"Games\"])") && ex000.includes("FWWebEx.U_FWWebExGames"));
+
+    // Hub usa WebExTabs, WebExAppRunner e logo hexagonal FWWebEx
+    const hubSrc = await readFile(resolve(repoRoot, "src/fw.webex/extras/games/fw.webex.games.hub.tlpp"), "utf8");
+    assert.ok(hubSrc.includes("WebExTabs():New") && hubSrc.includes("WebExAppRunner():ShowHtml") && hubSrc.includes('aria-label="FWWebEx"'));
+
+    // Controllers registram rotas no WebExCustomDispatcher
+    for (const [ctrlRel, evt] of [
+        ["src/fw.webex/extras/games/game15/mvc/fw.webex.game15.controller.tlpp", "FWWEBEX_GAME15_ACTION"],
+        ["src/fw.webex/extras/games/sapureca/mvc/fw.webex.sapureca.controller.tlpp", "FWWEBEX_SAPURECA_ACTION"],
+        ["src/fw.webex/extras/games/sudoku/mvc/fw.webex.sudoku.controller.tlpp", "FWWEBEX_SUDOKU_ACTION"]
+    ]) {
+        const cSrc = await readFile(resolve(repoRoot, ctrlRel), "utf8");
+        assert.ok(cSrc.includes("WebExCustomDispatcher():RegisterRoute") && cSrc.includes(evt), `${ctrlRel} deve registrar ${evt}`);
+    }
+
+    // Resources portados existem
+    for (const assetRel of [
+        "src/resource/css/fw.webex.games.css",
+        "src/resource/js/fw.webex.game15.js",
+        "src/resource/js/fw.webex.sapureca.js",
+        "src/resource/js/fw.webex.sudoku.js",
+        "src/resource/games/game15/game15_b01_dark.png",
+        "src/resource/games/sapureca/pantano.jpg",
+        "src/resource/games/sapureca/sapu_j1.gif",
+        "src/resource/games/sapureca/sapo.wav"
+    ]) {
+        const buf = await readFile(resolve(repoRoot, assetRel));
+        assert.ok(buf.length > 0, `Resource portado ${assetRel} deve existir`);
+    }
+
+    // Executa os 3 runtimes JS em sandbox VM com stub de DOM + TWebChannel
+    const sentEvents = [];
+    const makeEl = (id) => ({
+        id,
+        isConnected: true,
+        innerHTML: "",
+        querySelector: () => null,
+        querySelectorAll: () => []
+    });
+    const hostMap = {
+        g15_host: makeEl("g15_host"),
+        sapu_host: makeEl("sapu_host"),
+        sud_host: makeEl("sud_host")
+    };
+    const sandbox = {
+        console,
+        setTimeout,
+        clearTimeout,
+        setInterval: () => 1,
+        clearInterval: () => {},
+        Date,
+        Math,
+        JSON,
+        Promise,
+        Array,
+        Object,
+        String,
+        Number,
+        parseInt,
+        document: {
+            getElementById: (id) => hostMap[id] || null,
+            addEventListener: () => {},
+            removeEventListener: () => {}
+        },
+        FWWebEx: {
+            TWebChannel: {
+                send: (evt, payload) => { sentEvents.push({ evt, payload: JSON.parse(payload) }); },
+                onAdvplToJs: () => () => {}
+            }
+        }
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    const ctx = vm.createContext(sandbox);
+
+    for (const jsRel of [
+        "src/resource/js/fw.webex.game15.js",
+        "src/resource/js/fw.webex.sapureca.js",
+        "src/resource/js/fw.webex.sudoku.js"
+    ]) {
+        const code = await readFile(resolve(repoRoot, jsRel), "utf8");
+        assert.ok(code.includes('aria-label="FWWebEx"') && code.includes(">FW</text>"), `${jsRel} deve conter logo hexagonal FWWebEx`);
+        vm.runInContext(code, ctx, { filename: jsRel });
+    }
+
+    // 1) Game 15: movimento valido vence tabuleiro quase resolvido e dispara TWebChannel
+    const g15 = sandbox.FWWebEx.Game15.mount("g15_host", {
+        targetId: "g15_host",
+        board: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 0, 15]
+    });
+    assert.equal(g15.getState().solved, false);
+    g15.moveTile(15);
+    assert.equal(g15.getState().solved, true, "Game 15 deve detectar vitoria ao mover peca 15");
+    assert.equal(g15.getState().moves, 1);
+    assert.ok(sentEvents.some((e) => e.evt === "FWWEBEX_GAME15_ACTION" && e.payload.op === "MOVE"));
+    g15.destroy();
+
+    // 2) SapuReCa: sequencia classica de 15 saltos resolve o tabuleiro completamente
+    const sapu = sandbox.FWWebEx.SapuReca.mount("sapu_host", { targetId: "sapu_host" });
+    const winSeq = [2, 4, 5, 3, 1, 0, 2, 4, 6, 5, 3, 1, 2, 4, 3];
+    for (const idx of winSeq) {
+        assert.equal(sapu.moveFrog(idx), true, `Salto valido na pedra ${idx + 1}`);
+    }
+    assert.equal(sapu.getState().solved, true, "SapuReCa deve vencer em 15 saltos");
+    assert.equal(sapu.getState().moves, 15);
+    assert.ok(sentEvents.some((e) => e.evt === "FWWEBEX_SAPURECA_ACTION" && e.payload.op === "MOVE"));
+    sapu.destroy();
+
+    // 3) Sudoku: gera tabuleiro valido, aplica dica e resolve via solveBoard()
+    const sud = sandbox.FWWebEx.Sudoku.mount("sud_host", { targetId: "sud_host", level: 2 });
+    assert.equal(sud.getState().solved, false);
+    sud.requestHint();
+    sud.solveBoard();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(sentEvents.some((e) => e.evt === "FWWEBEX_SUDOKU_ACTION" && e.payload.op === "SOLVE"));
+    sud.destroy();
 });

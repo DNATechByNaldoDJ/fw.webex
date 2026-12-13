@@ -1,0 +1,114 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExSapuRecaController - Controller MVC TL++ do SapuReCa (WebExCustomDispatcher)
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+
+class WebExSapuRecaController from ClassBase
+
+    private data cTargetId as character
+    private data lActive   as logical
+    private data oModel    as object
+    private data oView     as object
+
+    public method New(cTargetId as character,cTitle as character) as object
+    public method Activate() as logical
+    public method DeActivate() as logical
+    public method IsActive() as logical
+    public method GetModel() as object
+    public method GetView() as object
+    public method GetTargetId() as character
+    public method HandleRequest(jRequest as json) as json
+
+endclass
+
+method New(cTargetId,cTitle) class WebExSapuRecaController
+    paramtype 1 var cTargetId as character optional default "fwwebex_sapureca"
+    paramtype 2 var cTitle    as character optional default "FWWebEx SapuReCa"
+
+    ::cTargetId := if(Empty(cTargetId),"fwwebex_sapureca",AllTrim(cTargetId))
+    ::lActive   := .F.
+    ::oModel    := WebExSapuRecaModel():New()
+    ::oView     := WebExSapuRecaView():New(self,::cTargetId,cTitle)
+return(self)
+
+method Activate() class WebExSapuRecaController
+    if (!::lActive)
+        ::lActive := ::oModel:Activate()
+        if (::lActive)
+            WebExCustomDispatcher():RegisterRoute("FWWEBEX_SAPURECA_ACTION",self,"FWWEBEX_SAPURECA_RESULT",::cTargetId)
+        endif
+    endif
+return(::lActive)
+
+method DeActivate() class WebExSapuRecaController
+    if (::lActive)
+        WebExCustomDispatcher():UnregisterRoute("FWWEBEX_SAPURECA_ACTION",::cTargetId)
+        if (ValType(::oView) == "O")
+            ::oView:Clean()
+            FreeObj(@::oView)
+        endif
+        if (ValType(::oModel) == "O")
+            ::oModel:DeActivate()
+            FreeObj(@::oModel)
+        endif
+        ::lActive := .F.
+    endif
+return(.T.)
+
+method IsActive() class WebExSapuRecaController
+return(::lActive)
+
+method GetModel() class WebExSapuRecaController
+return(::oModel)
+
+method GetView() class WebExSapuRecaController
+return(::oView)
+
+method GetTargetId() class WebExSapuRecaController
+return(::cTargetId)
+
+method HandleRequest(jRequest) class WebExSapuRecaController
+    local cOp      := "" as character
+    local jRes     as json
+    local nElapsed := 0 as numeric
+    local nPos     := 0 as numeric
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("op") .and. ValType(jRequest["op"]) == "C")
+        cOp := Upper(AllTrim(jRequest["op"]))
+    endif
+
+    if (cOp == "INIT")
+        return(::oModel:GetState("SapuReCa pronto."))
+    elseif (cOp == "NEW_GAME")
+        return(::oModel:NewGame())
+    elseif (cOp == "MOVE")
+        if (jRequest:HasProperty("pos") .and. ValType(jRequest["pos"]) == "N")
+            nPos := jRequest["pos"]
+        endif
+        if (jRequest:HasProperty("elapsedSec") .and. ValType(jRequest["elapsedSec"]) == "N")
+            nElapsed := jRequest["elapsedSec"]
+        endif
+        return(::oModel:Move(nPos,nElapsed))
+    elseif (cOp == "UNDO")
+        return(::oModel:Undo())
+    endif
+
+    jRes := JSONObject():New()
+    jRes["ok"]    := .F.
+    jRes["error"] := "Operacao nao suportada no SapuReCa: " + cOp
+return(jRes)

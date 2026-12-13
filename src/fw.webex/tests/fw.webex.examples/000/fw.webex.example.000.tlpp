@@ -79,6 +79,7 @@ static procedure FWWebExExample_000()
 
     jFWWebExExamples["Games"]:=JSONObject():New()
     TLPPGames(@jFWWebExExamples["Games"])
+    FWWebExGames(@jFWWebExExamples["Games"])
 
     jFWWebExExamples["Tools"]:=JSONObject():New()
     TLPPTools(@jFWWebExExamples["Tools"])
@@ -363,6 +364,42 @@ static procedure TLPPGames(jFWWebExExamples as json)
     endif
 
     FWFreeArray(@aTLPPGames)
+
+return
+
+static procedure FWWebExGames(jFWWebExExamples as json)
+
+    local aFWWebExGames:={;
+        {"FWWebEx.U_FWWebExGames","Arcade Hub",{||FWWebEx.U_FWWebExGames()}};
+       ,{"FWWebEx.U_FWWebExGame15","GAME15",{||FWWebEx.U_FWWebExGame15()}};
+       ,{"FWWebEx.U_FWWebExSapuReca","SAPURECA",{||FWWebEx.U_FWWebExSapuReca()}};
+       ,{"FWWebEx.U_FWWebExSudoku","SUDOKU",{||FWWebEx.U_FWWebExSudoku()}};
+    }
+
+    local lWebExGame:=.F. as logical
+
+    local nGame:=0 as numeric
+    local nGames:=0 as numeric
+
+    nGames:=Len(aFWWebExGames)
+    for nGame:=1 to nGames
+        lWebExGame:=FindFunction(aFWWebExGames[nGame][1])
+        if (lWebExGame)
+            exit
+        endif
+    next nGame
+
+    if (lWebExGame)
+        jFWWebExExamples["FWWebEx"]:=JSONObject():New()
+        for nGame:=1 to nGames
+            lWebExGame:=FindFunction(aFWWebExGames[nGame][1])
+            if (lWebExGame)
+                jFWWebExExamples["FWWebEx"][aFWWebExGames[nGame][2]]:=aFWWebExGames[nGame][3]
+            endif
+        next nGame
+    endif
+
+    FWFreeArray(@aFWWebExGames)
 
 return
 

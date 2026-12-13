@@ -1,0 +1,726 @@
+/*
+  FWWebEx Games Suite CSS (Game 15, SapuReCa, Sudoku & Arcade Hub)
+  100% offline, theme-aware (Dark / Light / Sunset), responsive.
+  Released to Public Domain.
+*/
+
+.fwwebex-game-shell {
+  background: var(--bs-body-bg, #0f172a);
+  color: var(--bs-body-color, #e2e8f0);
+  border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.22));
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 0 12px 30px rgba(2, 6, 23, 0.28);
+}
+
+.fwwebex-game-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.2));
+}
+
+.fwwebex-game-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fwwebex-game-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.fwwebex-game-subtitle {
+  font-size: 0.8rem;
+  color: var(--bs-secondary-color, #94a3b8);
+}
+
+.fwwebex-game-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fwwebex-game-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  font-variant-numeric: tabular-nums;
+}
+
+.fwwebex-game-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.fwwebex-game-status {
+  min-height: 24px;
+  margin-top: 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.fwwebex-game-status.is-win {
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #4ade80;
+  font-weight: 600;
+}
+
+.fwwebex-game-status.is-warn {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fbbf24;
+}
+
+/* ==================== GAME 15 ==================== */
+.fwwebex-g15-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 420px) minmax(240px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+@media (max-width: 820px) {
+  .fwwebex-g15-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.fwwebex-g15-board {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 2px solid rgba(56, 189, 248, 0.26);
+  aspect-ratio: 1 / 1;
+  max-width: 420px;
+  width: 100%;
+  margin: 0 auto;
+  user-select: none;
+}
+
+.fwwebex-g15-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: linear-gradient(145deg, #1e293b, #0f172a);
+  color: #f8fafc;
+  font-size: 1.65rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+  padding: 0;
+  overflow: hidden;
+}
+
+.fwwebex-g15-tile:hover:not(.is-empty) {
+  transform: translateY(-2px);
+  border-color: #38bdf8;
+  box-shadow: 0 6px 14px rgba(56, 189, 248, 0.24);
+}
+
+.fwwebex-g15-tile.is-correct {
+  border-color: rgba(34, 197, 94, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.25);
+}
+
+.fwwebex-g15-tile.is-empty {
+  background: rgba(15, 23, 42, 0.25);
+  border: 1px dashed rgba(148, 163, 184, 0.22);
+  cursor: default;
+}
+
+.fwwebex-g15-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.fwwebex-g15-sidecard {
+  background: rgba(15, 23, 42, 0.35);
+  border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.2));
+  border-radius: 12px;
+  padding: 14px;
+}
+
+/* ==================== SAPURECA (635x497 AUTHENTIC SWAMP SCENE) ==================== */
+.fwwebex-sapu-stage-wrap {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 6px 0 4px;
+}
+
+.fwwebex-sapu-scene {
+  position: relative;
+  width: 100%;
+  max-width: 720px;
+  aspect-ratio: 635 / 497;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid rgba(56, 189, 248, 0.38);
+  box-shadow: 0 16px 36px rgba(2, 6, 23, 0.55);
+  background: linear-gradient(180deg, #9ce6f5 0%, #c9f2e7 48%, #2fa58d 52%, #138c76 100%);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  user-select: none;
+}
+
+.fwwebex-sapu-ambient {
+  position: absolute;
+  pointer-events: none;
+  display: block;
+  object-fit: contain;
+}
+
+.fwwebex-sapu-ambient.is-bird {
+  z-index: 2;
+}
+
+.fwwebex-sapu-ambient.is-pond {
+  z-index: 5;
+  pointer-events: auto;
+}
+
+.fwwebex-sapu-ambient.is-pond img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.fwwebex-sapu-nametag {
+  position: absolute;
+  left: 50%;
+  bottom: -20px;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #64748b;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(2, 6, 23, 0.38);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+  z-index: 9;
+}
+
+.fwwebex-sapu-frog:hover .fwwebex-sapu-nametag,
+.fwwebex-sapu-frog:focus-visible .fwwebex-sapu-nametag,
+.fwwebex-sapu-ambient.is-pond:hover .fwwebex-sapu-nametag {
+  opacity: 1;
+}
+
+.fwwebex-sapu-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+}
+
+.fwwebex-sapu-frog {
+  position: absolute;
+  z-index: 4;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: default;
+  outline: none;
+  transition: transform 0.16s ease, filter 0.16s ease, opacity 0.08s ease;
+}
+
+.fwwebex-sapu-frog img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.fwwebex-sapu-frog.can-move {
+  cursor: pointer;
+}
+
+.fwwebex-sapu-frog.can-move:hover,
+.fwwebex-sapu-frog.can-move:focus-visible {
+  transform: translateY(-7%) scale(1.06);
+  filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.92)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.35));
+  z-index: 6;
+}
+
+.fwwebex-sapu-frog.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fwwebex-sapu-frog.is-landing {
+  animation: fwwebexSapuLand 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fwwebex-sapu-frog.is-victory {
+  animation: fwwebexSapuWinHop 0.72s ease-in-out infinite;
+}
+
+.fwwebex-sapu-jump-anim {
+  position: absolute;
+  z-index: 7;
+  pointer-events: none;
+  display: block;
+  object-fit: fill;
+}
+
+.fwwebex-sapu-stone-hint {
+  position: absolute;
+  z-index: 3;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.88);
+  background: rgba(15, 23, 42, 0.45);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  transform: translateX(-50%);
+}
+
+.fwwebex-sapu-scene:hover .fwwebex-sapu-stone-hint {
+  opacity: 0.82;
+}
+
+.fwwebex-sapu-overlay-btn {
+  position: absolute;
+  z-index: 8;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: block;
+}
+
+.fwwebex-sapu-overlay-btn img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.fwwebex-sapu-overlay-btn.is-instrucoes {
+  filter: drop-shadow(0 4px 10px rgba(2, 6, 23, 0.35));
+  animation: fwwebexSapuPop 0.22s ease-out;
+}
+
+.fwwebex-sapu-overlay-btn.is-parabens {
+  cursor: default;
+  filter: drop-shadow(0 6px 16px rgba(2, 6, 23, 0.45));
+  animation: fwwebexSapuPop 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fwwebex-sapu-overlay-btn.is-reiniciar {
+  filter: drop-shadow(0 2px 6px rgba(2, 6, 23, 0.45));
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.fwwebex-sapu-overlay-btn.is-reiniciar:hover {
+  transform: scale(1.04);
+  filter: drop-shadow(0 4px 10px rgba(239, 68, 68, 0.55));
+}
+
+.fwwebex-sapu-fallback-frog {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 1.05rem;
+  color: #fff;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+
+.fwwebex-sapu-fallback-frog.is-s {
+  background: linear-gradient(135deg, #22c55e, #15803d);
+}
+
+.fwwebex-sapu-fallback-frog.is-r {
+  background: linear-gradient(135deg, #c2410c, #7c2d12);
+}
+
+@keyframes fwwebexSapuLand {
+  0% { transform: translateY(-10%) scale(1.06, 0.94); }
+  55% { transform: translateY(4%) scale(1.05, 0.92); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+
+@keyframes fwwebexSapuWinHop {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10%); }
+}
+
+@keyframes fwwebexSapuPop {
+  0% { opacity: 0; transform: scale(0.92); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+/* ==================== SUDOKU ==================== */
+.fwwebex-sudoku-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 490px) minmax(240px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+@media (max-width: 860px) {
+  .fwwebex-sudoku-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.fwwebex-sudoku-board {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  width: 100%;
+  max-width: 490px;
+  aspect-ratio: 1 / 1;
+  margin: 0 auto;
+  border: 3px solid #38bdf8;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0b1120;
+  user-select: none;
+}
+
+.fwwebex-sudoku-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-top: 0;
+  border-left: 0;
+  border-right: 1px solid rgba(148, 163, 184, 0.24);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+  font-size: 1.32rem;
+  font-weight: 700;
+  color: #38bdf8;
+  background: rgba(15, 23, 42, 0.88);
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.06s ease;
+}
+
+.fwwebex-sudoku-cell:focus {
+  outline: 2px solid #38bdf8;
+  outline-offset: -2px;
+  z-index: 2;
+}
+
+.fwwebex-sudoku-cell.box-right {
+  border-right: 2px solid rgba(56, 189, 248, 0.82);
+}
+
+.fwwebex-sudoku-cell.box-bottom {
+  border-bottom: 2px solid rgba(56, 189, 248, 0.82);
+}
+
+.fwwebex-sudoku-cell.is-fixed {
+  color: #f8fafc;
+  background: rgba(30, 58, 138, 0.52);
+}
+
+.fwwebex-sudoku-cell.is-user {
+  color: #38bdf8;
+}
+
+.fwwebex-sudoku-cell.is-peer {
+  background: rgba(56, 189, 248, 0.13);
+}
+
+.fwwebex-sudoku-cell.is-fixed.is-peer {
+  background: rgba(37, 99, 235, 0.45);
+}
+
+.fwwebex-sudoku-cell.is-same-num {
+  background: rgba(56, 189, 248, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.55);
+}
+
+.fwwebex-sudoku-cell.is-selected {
+  background: rgba(14, 165, 233, 0.42);
+  outline: 2px solid #7dd3fc;
+  outline-offset: -2px;
+  z-index: 2;
+}
+
+.fwwebex-sudoku-cell.is-error {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.28);
+}
+
+.fwwebex-sudoku-cell.is-hint {
+  color: #4ade80;
+}
+
+.fwwebex-sudoku-notes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 100%;
+  height: 100%;
+  font-size: 0.56rem;
+  line-height: 1;
+  color: #94a3b8;
+  padding: 2px;
+  align-items: center;
+  justify-items: center;
+}
+
+.fwwebex-sudoku-numpad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.fwwebex-sudoku-numkey {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 0;
+  line-height: 1.1;
+  gap: 2px;
+}
+
+.fwwebex-sudoku-numkey-val {
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.fwwebex-sudoku-numkey-rem {
+  font-size: 0.68rem;
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
+}
+
+.fwwebex-sudoku-numkey.is-complete {
+  opacity: 0.36;
+  border-style: dashed;
+}
+
+.fwwebex-sudoku-numkey.is-locked {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: #f59e0b;
+  color: #fde68a;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35);
+}
+
+.fwwebex-game-table {
+  width: 100%;
+  font-size: 0.82rem;
+  border-collapse: collapse;
+}
+
+.fwwebex-game-table th,
+.fwwebex-game-table td {
+  padding: 5px 6px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+/* ==================== FOCUS MODE (HIDE SIDE PANEL) ==================== */
+.fwwebex-g15-layout.is-side-hidden,
+.fwwebex-sudoku-layout.is-side-hidden {
+  grid-template-columns: 1fr;
+  justify-items: center;
+}
+
+.fwwebex-g15-layout.is-side-hidden .fwwebex-g15-sidecard,
+.fwwebex-sudoku-layout.is-side-hidden .fwwebex-g15-sidecard {
+  display: none;
+}
+
+.fwwebex-g15-layout.is-side-hidden .fwwebex-g15-board {
+  max-width: 520px;
+}
+
+.fwwebex-sudoku-layout.is-side-hidden .fwwebex-sudoku-board {
+  max-width: 600px;
+}
+
+.fwwebex-sudoku-layout.is-side-hidden .fwwebex-sudoku-cell {
+  font-size: 1.55rem;
+}
+
+.fwwebex-g15-board.is-skin-classic {
+  background: linear-gradient(135deg, #6d3d1c 0%, #8c5228 50%, #5c3115 100%);
+  border: 3px solid #a06636;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.45), 0 10px 24px rgba(0, 0, 0, 0.35);
+  gap: 3px;
+  padding: 8px;
+  border-radius: 8px;
+}
+
+.fwwebex-g15-board.is-skin-classic .fwwebex-g15-tile {
+  border-radius: 3px;
+  border: 0;
+  background: #9f603c;
+}
+
+.fwwebex-g15-board.is-skin-classic .fwwebex-g15-tile.is-correct {
+  box-shadow: inset 0 0 0 2px rgba(250, 204, 21, 0.72);
+}
+
+.fwwebex-g15-board.is-skin-classic .fwwebex-g15-tile.is-empty {
+  border: 0;
+  background: #a56445;
+}
+
+/* ==================== GAME 15 FULL CLASSIC WOOD ENVIRONMENT ==================== */
+.fwwebex-game-shell.is-g15-classic {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 224, 178, 0.03) 0px,
+      rgba(255, 224, 178, 0.03) 2px,
+      rgba(0, 0, 0, 0.04) 2px,
+      rgba(0, 0, 0, 0.04) 7px
+    ),
+    linear-gradient(180deg, #7a4622 0%, #5c3217 48%, #47240f 100%);
+  color: #fef3c7;
+  border: 2px solid #b57a45;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 194, 0.35),
+    inset 0 -2px 12px rgba(24, 10, 2, 0.55),
+    0 14px 32px rgba(24, 10, 2, 0.45);
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-game-header {
+  border-bottom-color: rgba(251, 191, 36, 0.28);
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-game-title {
+  color: #fde68a;
+  text-shadow: 0 1px 2px rgba(24, 10, 2, 0.75);
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-game-subtitle {
+  color: #e7c7a0;
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-game-pill {
+  background: linear-gradient(180deg, #4a2610, #361a0a);
+  border-color: rgba(217, 155, 82, 0.55);
+  color: #fde68a;
+  box-shadow: inset 0 1px 0 rgba(255, 224, 178, 0.18);
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-game-toolbar .btn {
+  background: linear-gradient(180deg, #8b5128, #633517);
+  border-color: #c2874e;
+  color: #fef3c7;
+  font-weight: 600;
+  text-shadow: 0 1px 1px rgba(24, 10, 2, 0.65);
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-game-toolbar .btn:hover {
+  background: linear-gradient(180deg, #a16032, #76401c);
+  border-color: #fde68a;
+  color: #fffbeb;
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-game-toolbar .btn-primary {
+  background: linear-gradient(180deg, #d97706, #9a4a06);
+  border-color: #fbbf24;
+  color: #fffbeb;
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-game-toolbar .btn-info {
+  background: linear-gradient(180deg, #b45309, #7c3508);
+  border-color: #fcd34d;
+  color: #fffbeb;
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-game-toolbar .btn-success {
+  background: linear-gradient(180deg, #15803d, #14532d);
+  border-color: #4ade80;
+  color: #f0fdf4;
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-g15-sidecard {
+  background: linear-gradient(180deg, rgba(46, 22, 8, 0.72), rgba(33, 15, 5, 0.84));
+  border-color: rgba(217, 155, 82, 0.45);
+  color: #fef3c7;
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-g15-sidecard h6,
+.fwwebex-game-shell.is-g15-classic .fwwebex-g15-sidecard label {
+  color: #fde68a;
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-g15-sidecard .form-control {
+  background: #fdf6e9;
+  border-color: #b57a45;
+  color: #3b1d0b;
+  font-weight: 600;
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-game-table th {
+  color: #fcd34d;
+  border-bottom-color: rgba(217, 155, 82, 0.4);
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-game-table td {
+  color: #fef3c7;
+  border-bottom-color: rgba(217, 155, 82, 0.2);
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-game-table .text-muted {
+  color: #d6b58d !important;
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-game-status {
+  background: rgba(33, 15, 5, 0.62);
+  border-color: rgba(217, 155, 82, 0.42);
+  color: #fde68a;
+}
+
+.fwwebex-game-shell.is-g15-classic .fwwebex-game-status.is-win {
+  background: rgba(21, 128, 61, 0.35);
+  border-color: #4ade80;
+  color: #bbf7d0;
+}

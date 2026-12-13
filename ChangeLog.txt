@@ -2,8 +2,75 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.12-21.2.1.7.5)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.13-21.2.1.7.6)"
  */
+
+2026-12-13 15:22 UTC naldodj (FWWebEx Games Arcade MVC 100% Web & Release fw.webex-v2026.12.13-21.2.1.7.6)
+  Release fw.webex-v2026.12.13-21.2.1.7.6 (FWWEBEX_VERSION 2026.12.13-fase21.2 / TestSuite 1.7.6)
+
+  - FWWebEx Games Arcade MVC 100% Web (src/fw.webex/extras/games/):
+    + Added unified Arcade Hub FWWebEx.U_FWWebExGames() combining Game 15, SapuReCa,
+      and Sudoku in WebExTabs, plus Games -> FWWebEx entries in U_FWWebExExample_000.
+    + Added Game 15 MVC (FWWebEx.U_FWWebExGame15): 4x4 sliding puzzle with 3 skins
+      (Classic Wood with full .is-g15-classic wooden environment theming, Dark, and
+      Modern), classic Tone(3000, 1) Web Audio synthesis with mute toggle (M),
+      Focus Mode (P, persisted in localStorage), Save/Restore, and DBFCDX Top 10
+      persistence (\game15\game15.dat + .cdx).
+    + Added SapuReCa MVC (FWWebEx.U_FWWebExSapuReca): animated parabolic jumps with
+      RPO GIF sprites and sapos.wav / aplausos.wav audio (plus Web Audio fallback),
+      Undo/Restart, and deadlock detection.
+    + Added Sudoku MVC (FWWebEx.U_FWWebExSudoku): 8 difficulty levels, keyboard-first
+      instant input (1-9, arrows/WASD, Tab/Enter, Ctrl+Z), Pencil/Brush/Auto-Advance,
+      Focus Mode (P), disk Save/Restore (\sudoku\sudoku_fwwebex.sav), and DBFCDX
+      Top 10 persistence (\sudoku\sudoku.dat + .cdx).
+    + Added tab-visibility lifecycle isolation (isHostVisible) across all 3 games
+      so hidden Arcade Hub tabs pause clocks, audio, and global keyboard shortcuts.
+
+  - Documentation, Versioning & Quality Assurance (TestSuite v1.7.6):
+    + Added dedicated README.md files for extras/games, game15, sapureca, and sudoku
+      including historical BlackTDN AdvPL (2008-2012) -> TL++ MVC (2025-2026) ->
+      FWWebEx MVC 100% Web (2026) timeline.
+    * Bumped FWWEBEX_VERSION (2026.12.13-fase21.2), FWWEBEX_TESTSUITE_VERSION (1.7.6),
+      and FWWEBEX_GIT_VERSION (fw.webex-v2026.12.13-21.2.1.7.6) across
+      include/fw.webex.th, run-testsuite.ps1, validate_html.py, README.md, and ROADMAP.md.
+    * Synchronized bin/patches/makepatch.lst and makepatch.txt (442 files).
+    + Added Test 59 in enterprise-runtime.test.mjs covering FWWebEx Games Arcade MVC.
+    * Verification: Node.js 199/199 PASSED (22 bridge + 118 browse + 59 enterprise),
+      0 W0003 (FreeObj(@oErr) in all catch blocks), 0 W0004, 0 non-ASCII, 0 RemoveClass.
+
+    * ChangeLog.txt
+    * README.md
+    * ROADMAP.md
+    * include/fw.webex.th
+    * bin/patches/makepatch.lst
+    * bin/patches/makepatch.txt
+    + src/fw.webex/extras/games/README.md
+    + src/fw.webex/extras/games/fw.webex.games.hub.tlpp
+    + src/fw.webex/extras/games/game15/README.md
+    + src/fw.webex/extras/games/game15/fw.webex.game15.app.tlpp
+    + src/fw.webex/extras/games/game15/mvc/fw.webex.game15.model.tlpp
+    + src/fw.webex/extras/games/game15/mvc/fw.webex.game15.controller.tlpp
+    + src/fw.webex/extras/games/game15/mvc/fw.webex.game15.view.tlpp
+    + src/fw.webex/extras/games/sapureca/README.md
+    + src/fw.webex/extras/games/sapureca/fw.webex.sapureca.app.tlpp
+    + src/fw.webex/extras/games/sapureca/mvc/fw.webex.sapureca.model.tlpp
+    + src/fw.webex/extras/games/sapureca/mvc/fw.webex.sapureca.controller.tlpp
+    + src/fw.webex/extras/games/sapureca/mvc/fw.webex.sapureca.view.tlpp
+    + src/fw.webex/extras/games/sudoku/README.md
+    + src/fw.webex/extras/games/sudoku/fw.webex.sudoku.app.tlpp
+    + src/fw.webex/extras/games/sudoku/mvc/fw.webex.sudoku.model.tlpp
+    + src/fw.webex/extras/games/sudoku/mvc/fw.webex.sudoku.controller.tlpp
+    + src/fw.webex/extras/games/sudoku/mvc/fw.webex.sudoku.view.tlpp
+    + src/resource/css/fw.webex.games.css
+    + src/resource/js/fw.webex.game15.js
+    + src/resource/js/fw.webex.sapureca.js
+    + src/resource/js/fw.webex.sudoku.js
+    + src/resource/games/game15/*
+    + src/resource/games/sapureca/*
+    * src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp
+    * src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1
+    * src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py
+    * src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs
 
 2026-12-13 10:54 UTC naldodj (Hardening Apps NX-029/NX-016, Standardized FW Brand Logo & TestSuite CLI Fix)
   Hardening post-Release fw.webex-v2026.12.12-21.2.1.7.5 (FWWEBEX_VERSION 2026.12.12-fase21.2 / TestSuite 1.7.5)

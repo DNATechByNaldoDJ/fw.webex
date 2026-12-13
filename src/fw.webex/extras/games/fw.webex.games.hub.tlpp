@@ -1,0 +1,141 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExGamesHubApp - Arcade Hub 100% Web (U_FWWebExGames)
+Reune Game 15, SapuReCa e Sudoku em uma unica interface WebExTabs,
+cada qual com seu proprio Model, Controller (WebExCustomDispatcher) e View MVC.
+
+Chamada via Menu Protheus / SmartClient / WebApp:
+    FWWebEx.U_FWWebExGames()
+    FWWebEx.U_FWWebExGames("SAPURECA")
+    FWWebEx.U_FWWebExGames("SUDOKU")
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExGames(cInitialGame as character,cTitle as character)
+    local bExecute as codeblock
+    local cGame    := "GAME15" as character
+    local cWinTit  := "FWWebEx Games Arcade (MVC 100% Web)" as character
+
+    if (ValType(cInitialGame) == "C" .and. !Empty(cInitialGame))
+        cGame := Upper(AllTrim(cInitialGame))
+    endif
+    if (ValType(cTitle) == "C" .and. !Empty(cTitle))
+        cWinTit := AllTrim(cTitle)
+    endif
+
+    bExecute := {|| FWMsgRun(nil,{|| WebExGamesHubApp():Run(cGame,cWinTit) },"FWWebEx Games","Preparando Arcade Hub (Game 15, SapuReCa e Sudoku)...") }
+    if (Select("SX2") == 0 .and. !FWIsInCallStack("Execute"))
+        WebExAppRunner():Execute(bExecute,cWinTit,.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+class WebExGamesHubApp from ClassBase
+    static method Run(cInitialGame as character,cTitle as character) as logical
+endclass
+
+method Run(cInitialGame,cTitle) class WebExGamesHubApp
+    local bPrevious  as codeblock
+    local cFile      := "" as character
+    local cGame      := "GAME15" as character
+    local cHTML      := "" as character
+    local cWinTit    := "FWWebEx Games Arcade (MVC 100% Web)" as character
+    local lOk        := .F. as logical
+    local oChannel   as object
+    local oError     as object
+    local oGame15    as object
+    local oPage      as object
+    local oSapuReca  as object
+    local oSudoku    as object
+    local oTabs      as object
+
+    paramtype 1 var cInitialGame as character optional default "GAME15"
+    paramtype 2 var cTitle       as character optional default "FWWebEx Games Arcade (MVC 100% Web)"
+
+    cGame   := if(Empty(cInitialGame),"GAME15",Upper(AllTrim(cInitialGame)))
+    cWinTit := if(Empty(cTitle),"FWWebEx Games Arcade (MVC 100% Web)",AllTrim(cTitle))
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (ValType(oChannel) != "O" .or. !oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cWinTit)
+        return(.F.)
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        oGame15   := WebExGame15Controller():New("fwwebex_hub_game15","FWWebEx Game 15")
+        oSapuReca := WebExSapuRecaController():New("fwwebex_hub_sapureca","FWWebEx SapuReCa")
+        oSudoku   := WebExSudokuController():New("fwwebex_hub_sudoku","FWWebEx Sudoku")
+
+        oGame15:Activate()
+        oSapuReca:Activate()
+        oSudoku:Activate()
+
+        oTabs := WebExTabs():New("fwwebex_games_hub_tabs")
+        oTabs:AddTab("tab_game15","Game 15",oGame15:GetView(),(cGame == "GAME15"))
+        oTabs:AddTab("tab_sapureca","SapuReCa",oSapuReca:GetView(),(cGame == "SAPURECA"))
+        oTabs:AddTab("tab_sudoku","Sudoku",oSudoku:GetView(),(cGame == "SUDOKU"))
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cWinTit
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-3 py-2")
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("d-flex align-items-center gap-2 mb-3")
+                            .:SetContent('<svg width="34" height="34" viewBox="0 0 80 80" role="img" aria-label="FWWebEx" style="flex-shrink:0;"><polygon points="40,5 70,22 70,58 40,75 10,58 10,22" fill="#0f172a" stroke="#1f7480" stroke-width="3.2"/><polygon points="40,11 64,25 64,55 40,69 16,55 16,25" fill="none" stroke="#38bdf8" stroke-width="1.2" stroke-opacity="0.55"/><text x="40" y="47" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="22" font-weight="800" fill="#f8fafc">FW</text></svg><div><h2 class="h4 mb-0">FWWebEx Games Arcade</h2><div class="small text-muted">Classicos AdvPL/TL++ (2011) recriados em MVC 100% Web com FWWebEx</div></div>')
+                        END WEBEXOBJECT
+                        .:AddChild(oTabs)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                WebExAppRunner():ShowHtml(cHTML,cWinTit,cFile,oChannel,oChannel:bJSToAdvPL)
+                lOk := .T.
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro ao executar FWWebEx Games Arcade: " + oError:Description,cWinTit)
+        FreeObj(@oError)
+    finally
+        if (ValType(oChannel) == "O")
+            oChannel:bJSToAdvPL := bPrevious
+        endif
+        if (ValType(oGame15) == "O")
+            oGame15:DeActivate()
+            FreeObj(@oGame15)
+        endif
+        if (ValType(oSapuReca) == "O")
+            oSapuReca:DeActivate()
+            FreeObj(@oSapuReca)
+        endif
+        if (ValType(oSudoku) == "O")
+            oSudoku:DeActivate()
+            FreeObj(@oSudoku)
+        endif
+        if (ValType(oPage) == "O")
+            oPage:Clean()
+            FreeObj(@oPage)
+        endif
+    endtry
+return(lOk)

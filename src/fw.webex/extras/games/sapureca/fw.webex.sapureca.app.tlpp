@@ -1,0 +1,103 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExSapuRecaApp - App 100% Web do SapuReCa (U_FWWebExSapuReca)
+Chamada via Menu Protheus / SmartClient / WebApp:
+    FWWebEx.U_FWWebExSapuReca()
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExSapuReca(cTitle as character)
+    local bExecute as codeblock
+    local cWinTit  := "FWWebEx SapuReCa (MVC 100% Web)" as character
+
+    if (ValType(cTitle) == "C" .and. !Empty(cTitle))
+        cWinTit := AllTrim(cTitle)
+    endif
+
+    bExecute := {|| FWMsgRun(nil,{|| WebExSapuRecaApp():Run(cWinTit) },"FWWebEx SapuReCa","Preparando SapuReCa (MVC 100% Web)...") }
+    if (Select("SX2") == 0 .and. !FWIsInCallStack("Execute"))
+        WebExAppRunner():Execute(bExecute,cWinTit,.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+class WebExSapuRecaApp from ClassBase
+    static method Run(cTitle as character) as logical
+endclass
+
+method Run(cTitle) class WebExSapuRecaApp
+    local bPrevious   as codeblock
+    local cFile       := "" as character
+    local cHTML       := "" as character
+    local cWinTit     := "FWWebEx SapuReCa (MVC 100% Web)" as character
+    local lOk         := .F. as logical
+    local oChannel    as object
+    local oController as object
+    local oError      as object
+    local oPage       as object
+
+    paramtype 1 var cTitle as character optional default "FWWebEx SapuReCa (MVC 100% Web)"
+    cWinTit := if(Empty(cTitle),"FWWebEx SapuReCa (MVC 100% Web)",AllTrim(cTitle))
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (ValType(oChannel) != "O" .or. !oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cWinTit)
+        return(.F.)
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        oController := WebExSapuRecaController():New("fwwebex_sapureca_app","FWWebEx SapuReCa")
+        oController:Activate()
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cWinTit
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oController:GetView())
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                WebExAppRunner():ShowHtml(cHTML,cWinTit,cFile,oChannel,oChannel:bJSToAdvPL)
+                lOk := .T.
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro ao executar FWWebEx SapuReCa: " + oError:Description,cWinTit)
+        FreeObj(@oError)
+    finally
+        if (ValType(oChannel) == "O")
+            oChannel:bJSToAdvPL := bPrevious
+        endif
+        if (ValType(oController) == "O")
+            oController:DeActivate()
+            FreeObj(@oController)
+        endif
+        if (ValType(oPage) == "O")
+            oPage:Clean()
+            FreeObj(@oPage)
+        endif
+    endtry
+return(lOk)

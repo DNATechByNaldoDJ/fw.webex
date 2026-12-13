@@ -1,0 +1,125 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExSapuRecaView - View MVC 100% Web do SapuReCa (herda WebExControl)
+Carrega fw.webex.games.css + fw.webex.sapureca.js + GIFs animados, pantano.jpg e WAVs do RPO.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+
+class WebExSapuRecaView from WebExControl
+
+    private data cTargetId   as character
+    private data cTitle      as character
+    private data oController as object
+
+    public method New(oController as object,cTargetId as character,cTitle as character) as object
+    public method GetRequiredResources() as array
+    public method RenderHTML() as character
+    public method Clean() as variant
+
+    private method BuildAssetsJson() as json
+
+endclass
+
+method New(oController,cTargetId,cTitle) class WebExSapuRecaView
+    paramtype 1 var oController as object optional
+    paramtype 2 var cTargetId   as character optional default "fwwebex_sapureca"
+    paramtype 3 var cTitle      as character optional default "FWWebEx SapuReCa"
+
+    _Super:New("div")
+    ::oController := oController
+    ::cTargetId   := if(Empty(cTargetId),"fwwebex_sapureca",AllTrim(cTargetId))
+    ::cTitle      := if(Empty(cTitle),"FWWebEx SapuReCa",AllTrim(cTitle))
+    ::SetFixedID(::cTargetId)
+return(self)
+
+method GetRequiredResources() class WebExSapuRecaView
+    local aRes := {} as array
+    aAdd(aRes,"fw.webex.games.css")
+    aAdd(aRes,"fw.webex.sapureca.js")
+return(aRes)
+
+method BuildAssetsJson() class WebExSapuRecaView
+    local aMap    := {} as array
+    local cRaw    := "" as character
+    local jAssets := JSONObject():New() as json
+    local nIdx    := 0 as numeric
+
+    aAdd(aMap,{"pantano","pantano.jpg","image/jpeg"})
+    aAdd(aMap,{"sapu_idle","sapu_1_frame_0000.gif","image/gif"})
+    aAdd(aMap,{"sapu_jump","sapu_j1.gif","image/gif"})
+    aAdd(aMap,{"sapu_jump2","sapu_j2.gif","image/gif"})
+    aAdd(aMap,{"reca_idle","reca_1_frame_0000.gif","image/gif"})
+    aAdd(aMap,{"reca_jump","reca_j1.gif","image/gif"})
+    aAdd(aMap,{"reca_jump2","reca_j2.gif","image/gif"})
+    aAdd(aMap,{"sapo_dancando","sapo_dancando.gif","image/gif"})
+    aAdd(aMap,{"passaro","passaro_voando.gif","image/gif"})
+    aAdd(aMap,{"sapoinseto","sapoinseto.gif","image/gif"})
+    aAdd(aMap,{"instrucoes","instrucoes.gif","image/gif"})
+    aAdd(aMap,{"parabens","parabens.gif","image/gif"})
+    aAdd(aMap,{"reiniciar","reiniciar.gif","image/gif"})
+    aAdd(aMap,{"sapo","sapo.wav","audio/wav"})
+    aAdd(aMap,{"sapos","sapos.wav","audio/wav"})
+    aAdd(aMap,{"aplausos","aplausos.wav","audio/wav"})
+
+    for nIdx := 1 to Len(aMap)
+        cRaw := ::GetResourceContent(aMap[nIdx][2])
+        if (!Empty(cRaw))
+            jAssets[aMap[nIdx][1]] := "data:" + aMap[nIdx][3] + ";base64," + Encode64(cRaw)
+        endif
+    next nIdx
+return(jAssets)
+
+method RenderHTML() class WebExSapuRecaView
+    local cCss    := "" as character
+    local cHtml   := "" as character
+    local cJs     := "" as character
+    local jConfig := JSONObject():New() as json
+    local jState  as json
+
+    if (ValType(::oController) == "O" .and. ValType(::oController:GetModel()) == "O")
+        jState := ::oController:GetModel():GetState("Mova Grobe, Grube e Grebe para a direita e Frida, Froda e Fruda para a esquerda!")
+    else
+        jState := JSONObject():New()
+    endif
+
+    jConfig["targetId"]   := ::cTargetId
+    jConfig["title"]      := ::cTitle
+    jConfig["board"]      := if(jState:HasProperty("board"), jState["board"], {"S","S","S","","R","R","R"})
+    jConfig["names"]      := if(jState:HasProperty("names"), jState["names"], {"Grobe","Grube","Grebe","","Frida","Froda","Fruda"})
+    jConfig["moves"]      := if(jState:HasProperty("moves"), jState["moves"], 0)
+    jConfig["elapsedSec"] := if(jState:HasProperty("elapsedSec"), jState["elapsedSec"], 0)
+    jConfig["solved"]     := if(jState:HasProperty("solved"), jState["solved"], .F.)
+    jConfig["assets"]     := ::BuildAssetsJson()
+
+    cCss := ::GetResourceContent("fw.webex.games.css")
+    cJs  := ::GetResourceContent("fw.webex.sapureca.js")
+
+    if (!Empty(cCss))
+        cHtml += '<style data-fwwebex-res="fw.webex.games.css">' + cCss + "</style>" + CRLF
+    endif
+    cHtml += '<div id="' + ::cTargetId + '" class="fwwebex-game-host" data-fwwebex-game="sapureca"></div>' + CRLF
+    if (!Empty(cJs))
+        cHtml += '<script data-fwwebex-res="fw.webex.sapureca.js">' + cJs + "</script>" + CRLF
+    endif
+    cHtml += "<script>(function(){ if(window.FWWebEx && window.FWWebEx.SapuReca){ window.FWWebEx.SapuReca.mount(" +;
+        '"' + ::cTargetId + '",' + jConfig:ToJSON() + "); } })();</script>" + CRLF
+
+    FreeObj(@jConfig)
+    FreeObj(@jState)
+return(cHtml)
+
+method Clean() class WebExSapuRecaView
+    ::oController := nil
+return(_Super:Clean())

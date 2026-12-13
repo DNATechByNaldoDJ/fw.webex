@@ -1,0 +1,1103 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExSudokuModel - Model MVC 100% TL++ do classico Sudoku 9x9
+Gerador de tabuleiro valido (permutacao de digitos, bandas e pilhas),
+8 niveis de complexidade (Iniciante, Facil, Medio, Intermediario,
+Avancado, Especialista, Mestre e Aleatorio) com remocao balanceada por
+bloco 3x3, controle de dicas, validacao de conflitos, solver completo,
+Save/Load em disco (\sudoku\) e Ranking Top 10 em tabela DBFCDX (\sudoku\sudoku.dat).
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+#include "dbstruct.ch"
+
+#define SUD_DEFAULT_PATH   "\sudoku\"
+#define SUD_TABLE_FILE     "\sudoku\sudoku.dat"
+#define SUD_INDEX_FILE     "\sudoku\sudoku.cdx"
+#define SUD_SAVE_FILE      "\sudoku\sudoku_fwwebex.sav"
+#define SUD_TABLE_RDD      "DBFCDX"
+
+class WebExSudokuModel from ClassBase
+
+    private data aBoard          as array
+    private data aFixed          as array
+    private data aSolution       as array
+    private data aTop10          as array
+    private data cLevelName      as character
+    private data cPlayer         as character
+    private data cSudAlias       as character
+    private data jSavedState     as json
+    private data lActive         as logical
+    private data lRealtimeErrors as logical
+    private data lSolved         as logical
+    private data lTableOpen      as logical
+    private data nBlanks         as numeric
+    private data nElapsedSec     as numeric
+    private data nErrors         as numeric
+    private data nHintsUsed      as numeric
+    private data nLevel          as numeric
+    private data nMaxHints       as numeric
+
+    public method New() as object
+    public method Activate(nLevel as numeric) as logical
+    public method DeActivate() as logical
+    public method IsActive() as logical
+
+    public method NewGame(nLevel as numeric) as json
+    public method SetCell(nRow as numeric,nCol as numeric,nValue as numeric,nElapsedSec as numeric,nErrors as numeric,cPlayer as character) as json
+    public method SyncBoard(aBoard as array,nElapsedSec as numeric) as logical
+    public method CheckBoard(aBoard as array,nElapsedSec as numeric) as json
+    public method GetHint(nPrefRow as numeric,nPrefCol as numeric) as json
+    public method SolveBoard() as json
+    public method HasConflicts() as logical
+    public method IsSolved() as logical
+
+    public method SaveGame(aBoard as array,nElapsedSec as numeric,nErrors as numeric,nHintsUsed as numeric,cPlayer as character) as json
+    public method LoadGame() as json
+    public method SaveTop10(cPlayer as character,nLevel as numeric,cLevelName as character,nErrors as numeric,nHintsUsed as numeric,nElapsedSec as numeric,cTime as character) as json
+    public method ClearTop10(cPlayer as character) as json
+    public method GetState(cMessage as character,lHasErrors as logical) as json
+
+    private method ShuffleArray(aItems as array) as array
+    private method ConfigureLevel(nLevel as numeric) as logical
+    private method EnsureSudDir() as logical
+    private method OpenTopTable() as logical
+    private method CloseTopTable() as logical
+    private method LoadTopTable() as logical
+
+endclass
+
+method New() class WebExSudokuModel
+    ::aBoard          := {}
+    ::aFixed          := {}
+    ::aSolution       := {}
+    ::aTop10          := {}
+    ::cLevelName      := "Iniciante"
+    ::cPlayer         := "Jogador"
+    ::cSudAlias       := ""
+    ::jSavedState     := nil
+    ::lActive         := .F.
+    ::lRealtimeErrors := .T.
+    ::lSolved         := .F.
+    ::lTableOpen      := .F.
+    ::nBlanks         := 30
+    ::nElapsedSec     := 0
+    ::nErrors         := 0
+    ::nHintsUsed      := 0
+    ::nLevel          := 1
+    ::nMaxHints       := 5
+return(self)
+
+method Activate(nLevel) class WebExSudokuModel
+    paramtype 1 var nLevel as numeric optional default 1
+    ::lActive := .T.
+    ::OpenTopTable()
+    ::LoadTopTable()
+    ::NewGame(nLevel)
+return(::lActive)
+
+method DeActivate() class WebExSudokuModel
+    ::CloseTopTable()
+    FWFreeArray(@::aBoard)
+    FWFreeArray(@::aFixed)
+    FWFreeArray(@::aSolution)
+    FWFreeArray(@::aTop10)
+    if (ValType(::jSavedState) == "J")
+        FreeObj(@::jSavedState)
+    endif
+    ::lActive := .F.
+return(.T.)
+
+method IsActive() class WebExSudokuModel
+return(::lActive)
+
+method EnsureSudDir() class WebExSudokuModel
+    local cSudPath  := SUD_DEFAULT_PATH as character
+    local nAttempts := 0 as numeric
+
+    while (!lIsDir(cSudPath))
+        FWMakeDir(cSudPath,.F.)
+        if (!lIsDir(cSudPath))
+            Sleep(300)
+            if (++nAttempts > 10)
+                exit
+            endif
+        endif
+    end while
+return(lIsDir(cSudPath))
+
+method CloseTopTable() class WebExSudokuModel
+    if (!Empty(::cSudAlias) .and. Select(::cSudAlias) > 0)
+        (::cSudAlias)->(dbCloseArea())
+    endif
+    ::lTableOpen := .F.
+return(.T.)
+
+/*
+    Tabela DBFCDX (\sudoku\sudoku.dat) e indice (\sudoku\sudoku.cdx)
+    baseada na mesma regra de criacao, abertura compartilhada e persistencia
+    da tabela GAME15 (\g15\game15.dat).
+*/
+method OpenTopTable() class WebExSudokuModel
+    local aNewFields as array
+    local aSudFields as array
+    local cRDD       := SUD_TABLE_RDD as character
+    local cSudAlias  := "SUDOKU" as character
+    local cSudFile   := SUD_TABLE_FILE as character
+    local cSudIndex  := SUD_INDEX_FILE as character
+    local lMissing   := .F. as logical
+    local lShared    := .T. as logical
+    local nAttempts  := 0 as numeric
+    local nField     := 0 as numeric
+    local nFields    := 0 as numeric
+    local nOldArea   := Select() as numeric
+    local oErr       as object
+
+    if (!Empty(::cSudAlias) .and. Select(::cSudAlias) > 0)
+        ::lTableOpen := .T.
+        return(.T.)
+    endif
+
+    ::lTableOpen := .F.
+
+    aSudFields := Array(8,DBS_ALEN)
+
+    aSudFields[1][DBS_NAME] := "SUD_NAME"
+    aSudFields[1][DBS_TYPE] := "C"
+    aSudFields[1][DBS_LEN]  := 80
+    aSudFields[1][DBS_DEC]  := 0
+
+    aSudFields[2][DBS_NAME] := "SUD_LEVEL"
+    aSudFields[2][DBS_TYPE] := "N"
+    aSudFields[2][DBS_LEN]  := 2
+    aSudFields[2][DBS_DEC]  := 0
+
+    aSudFields[3][DBS_NAME] := "SUD_LVNAME"
+    aSudFields[3][DBS_TYPE] := "C"
+    aSudFields[3][DBS_LEN]  := 20
+    aSudFields[3][DBS_DEC]  := 0
+
+    aSudFields[4][DBS_NAME] := "SUD_NPLAYS"
+    aSudFields[4][DBS_TYPE] := "N"
+    aSudFields[4][DBS_LEN]  := 9
+    aSudFields[4][DBS_DEC]  := 0
+
+    aSudFields[5][DBS_NAME] := "SUD_ERRORS"
+    aSudFields[5][DBS_TYPE] := "N"
+    aSudFields[5][DBS_LEN]  := 4
+    aSudFields[5][DBS_DEC]  := 0
+
+    aSudFields[6][DBS_NAME] := "SUD_HINTS"
+    aSudFields[6][DBS_TYPE] := "N"
+    aSudFields[6][DBS_LEN]  := 4
+    aSudFields[6][DBS_DEC]  := 0
+
+    aSudFields[7][DBS_NAME] := "SUD_TIME"
+    aSudFields[7][DBS_TYPE] := "C"
+    aSudFields[7][DBS_LEN]  := 8
+    aSudFields[7][DBS_DEC]  := 0
+
+    aSudFields[8][DBS_NAME] := "SUD_DPTIME"
+    aSudFields[8][DBS_TYPE] := "C"
+    aSudFields[8][DBS_LEN]  := 8
+    aSudFields[8][DBS_DEC]  := 0
+
+    try
+        if (!::EnsureSudDir())
+            return(.F.)
+        endif
+
+        nAttempts := 0
+        while (Select(cSudAlias) > 0)
+            cSudAlias := "SUDOKU" + StrZero(++nAttempts,4)
+        end while
+
+        if (!File(cSudFile))
+            lShared := .F.
+            dbCreate(cSudFile,aSudFields,cRDD)
+            nAttempts := 0
+            while (NetErr())
+                Sleep(300)
+                if (++nAttempts > 10)
+                    exit
+                endif
+                dbCreate(cSudFile,aSudFields,cRDD)
+            end while
+        endif
+
+        if (!File(cSudIndex))
+            lShared := .F.
+        endif
+
+        dbUseArea(.T.,cRDD,cSudFile,cSudAlias,lShared,.F.)
+        nAttempts := 0
+        while (NetErr())
+            Sleep(300)
+            if (++nAttempts > 10)
+                exit
+            endif
+            dbUseArea(.T.,cRDD,cSudFile,cSudAlias,lShared,.F.)
+        end while
+
+        if (Select(cSudAlias) > 0)
+            aNewFields := {"SUD_NAME","SUD_LEVEL","SUD_LVNAME","SUD_NPLAYS","SUD_ERRORS","SUD_HINTS","SUD_TIME","SUD_DPTIME"}
+            nFields := Len(aNewFields)
+            for nField := 1 to nFields
+                if ((cSudAlias)->(FieldPos(aNewFields[nField])) == 0)
+                    lMissing := .T.
+                    exit
+                endif
+            next nField
+            FWFreeArray(@aNewFields)
+
+            if (lMissing)
+                (cSudAlias)->(dbCloseArea())
+                fErase(cSudFile)
+                if (File(cSudIndex))
+                    fErase(cSudIndex)
+                endif
+                lShared := .F.
+                dbCreate(cSudFile,aSudFields,cRDD)
+                dbUseArea(.T.,cRDD,cSudFile,cSudAlias,lShared,.F.)
+            endif
+        endif
+
+        if (Select(cSudAlias) > 0)
+            if (!lShared)
+                lShared := .T.
+                (cSudAlias)->(OrdCreate(cSudIndex,"SUDOKU_01","SUD_NAME",{||Field->SUD_NAME},.F.))
+                (cSudAlias)->(OrdCreate(cSudIndex,"SUDOKU_02","SUD_TIME",{||Field->SUD_TIME},.F.))
+                (cSudAlias)->(dbClearIndex())
+                (cSudAlias)->(dbCloseArea())
+            endif
+
+            if (Select(cSudAlias) == 0)
+                dbUseArea(.T.,cRDD,cSudFile,cSudAlias,lShared,.F.)
+                nAttempts := 0
+                while (NetErr())
+                    Sleep(300)
+                    if (++nAttempts > 10)
+                        exit
+                    endif
+                    dbUseArea(.T.,cRDD,cSudFile,cSudAlias,lShared,.F.)
+                end while
+            endif
+
+            if (Select(cSudAlias) > 0)
+                (cSudAlias)->(OrdListAdd(cSudIndex,"SUDOKU_01"))
+                (cSudAlias)->(dbSetNickName("SUDOKU_01","SUD_NAME"))
+
+                (cSudAlias)->(OrdListAdd(cSudIndex,"SUDOKU_02"))
+                (cSudAlias)->(dbSetNickName("SUDOKU_02","SUD_TIME"))
+
+                (cSudAlias)->(dbOrderNickName("SUD_NAME"))
+
+                ::cSudAlias  := cSudAlias
+                ::lTableOpen := .T.
+            endif
+        endif
+    catch oErr
+        FreeObj(@oErr)
+        ::lTableOpen := .F.
+    finally
+        FWFreeArray(@aSudFields)
+        if (nOldArea > 0)
+            dbSelectArea(nOldArea)
+        endif
+    endtry
+
+return(::lTableOpen)
+
+method LoadTopTable() class WebExSudokuModel
+    local cLvName  := "" as character
+    local cTime    := "" as character
+    local jItem    as json
+    local lOldDel  := Set(_SET_DELETED,.T.) as logical
+    local nOldArea := Select() as numeric
+    local oErr     as object
+
+    if (!::OpenTopTable())
+        Set(_SET_DELETED,lOldDel)
+        return(.F.)
+    endif
+
+    ::aTop10 := {}
+
+    try
+        (::cSudAlias)->(dbOrderNickName("SUD_TIME"))
+        (::cSudAlias)->(dbGoTop())
+
+        while (!(::cSudAlias)->(Eof()))
+            cTime := AllTrim((::cSudAlias)->SUD_TIME)
+            if (Empty(cTime))
+                cTime := "00:00:00"
+            endif
+            cLvName := AllTrim((::cSudAlias)->SUD_LVNAME)
+            if (Empty(cLvName))
+                cLvName := "Iniciante"
+            endif
+            jItem := JSONObject():New()
+            jItem["player"]     := AllTrim((::cSudAlias)->SUD_NAME)
+            jItem["level"]      := (::cSudAlias)->SUD_LEVEL
+            jItem["levelName"]  := cLvName
+            jItem["plays"]      := (::cSudAlias)->SUD_NPLAYS
+            jItem["errors"]     := (::cSudAlias)->SUD_ERRORS
+            jItem["hintsUsed"]  := (::cSudAlias)->SUD_HINTS
+            jItem["time"]       := cTime
+            jItem["dpTime"]     := AllTrim((::cSudAlias)->SUD_DPTIME)
+            jItem["elapsedSec"] := SudTimeToSecs(cTime)
+            aAdd(::aTop10,jItem)
+            if (Len(::aTop10) >= 10)
+                exit
+            endif
+            (::cSudAlias)->(dbSkip())
+        end while
+
+        (::cSudAlias)->(dbOrderNickName("SUD_NAME"))
+    catch oErr
+        FreeObj(@oErr)
+    finally
+        Set(_SET_DELETED,lOldDel)
+        if (nOldArea > 0)
+            dbSelectArea(nOldArea)
+        endif
+    endtry
+
+return(.T.)
+
+method ConfigureLevel(nLevel) class WebExSudokuModel
+    paramtype 1 var nLevel as numeric optional default 1
+
+    if (nLevel < 1 .or. nLevel > 8)
+        nLevel := 1
+    endif
+    ::nLevel := nLevel
+
+    if (nLevel == 1)
+        ::cLevelName      := "Iniciante"
+        ::nBlanks         := 30
+        ::nMaxHints       := 5
+        ::lRealtimeErrors := .T.
+    elseif (nLevel == 2)
+        ::cLevelName      := "Facil"
+        ::nBlanks         := 38
+        ::nMaxHints       := 4
+        ::lRealtimeErrors := .T.
+    elseif (nLevel == 3)
+        ::cLevelName      := "Medio"
+        ::nBlanks         := 45
+        ::nMaxHints       := 3
+        ::lRealtimeErrors := .T.
+    elseif (nLevel == 4)
+        ::cLevelName      := "Intermediario"
+        ::nBlanks         := 50
+        ::nMaxHints       := 3
+        ::lRealtimeErrors := .T.
+    elseif (nLevel == 5)
+        ::cLevelName      := "Avancado"
+        ::nBlanks         := 54
+        ::nMaxHints       := 2
+        ::lRealtimeErrors := .T.
+    elseif (nLevel == 6)
+        ::cLevelName      := "Especialista"
+        ::nBlanks         := 58
+        ::nMaxHints       := 1
+        ::lRealtimeErrors := .F.
+    elseif (nLevel == 7)
+        ::cLevelName      := "Mestre"
+        ::nBlanks         := 61
+        ::nMaxHints       := 0
+        ::lRealtimeErrors := .F.
+    else
+        ::cLevelName      := "Aleatorio"
+        ::nBlanks         := Randomize(30,62)
+        ::nMaxHints       := 3
+        ::lRealtimeErrors := .T.
+    endif
+return(.T.)
+
+method ShuffleArray(aItems) class WebExSudokuModel
+    local aCopy := aClone(aItems) as array
+    local nI    := 0 as numeric
+    local nJ    := 0 as numeric
+    local nTmp  := 0 as numeric
+
+    paramtype 1 var aItems as array
+
+    for nI := Len(aCopy) to 2 step -1
+        nJ := Randomize(1,nI + 1)
+        if (nJ > nI)
+            nJ := nI
+        endif
+        nTmp      := aCopy[nI]
+        aCopy[nI] := aCopy[nJ]
+        aCopy[nJ] := nTmp
+    next nI
+return(aCopy)
+
+method NewGame(nLevel) class WebExSudokuModel
+    local aBoxRem   := {0,0,0,0,0,0,0,0,0} as array
+    local aColBands := {} as array
+    local aCols     := {} as array
+    local aDigits   := {} as array
+    local aPos      := {} as array
+    local aRow      := {} as array
+    local aRowBands := {} as array
+    local aRows     := {} as array
+    local aSub      := {} as array
+    local nB        := 0 as numeric
+    local nBox      := 0 as numeric
+    local nC        := 0 as numeric
+    local nIdx      := 0 as numeric
+    local nK        := 0 as numeric
+    local nMaxBox   := 7 as numeric
+    local nP        := 0 as numeric
+    local nR        := 0 as numeric
+    local nRemoved  := 0 as numeric
+
+    paramtype 1 var nLevel as numeric optional default 1
+
+    ::ConfigureLevel(nLevel)
+
+    aDigits   := ::ShuffleArray({1,2,3,4,5,6,7,8,9})
+    aRowBands := ::ShuffleArray({0,1,2})
+    aColBands := ::ShuffleArray({0,1,2})
+
+    for nB := 1 to 3
+        aSub := ::ShuffleArray({0,1,2})
+        for nK := 1 to 3
+            aAdd(aRows,aRowBands[nB] * 3 + aSub[nK])
+        next nK
+        aSub := ::ShuffleArray({0,1,2})
+        for nK := 1 to 3
+            aAdd(aCols,aColBands[nB] * 3 + aSub[nK])
+        next nK
+    next nB
+
+    ::aSolution := {}
+    ::aBoard    := {}
+    ::aFixed    := {}
+
+    for nR := 1 to 9
+        aRow := {}
+        for nC := 1 to 9
+            nIdx := ((aRows[nR] * 3 + Int(aRows[nR] / 3) + aCols[nC]) % 9) + 1
+            aAdd(aRow,aDigits[nIdx])
+        next nC
+        aAdd(::aSolution,aClone(aRow))
+        aAdd(::aBoard,aClone(aRow))
+        aAdd(::aFixed,{.T.,.T.,.T.,.T.,.T.,.T.,.T.,.T.,.T.})
+    next nR
+
+    for nP := 0 to 80
+        aAdd(aPos,nP)
+    next nP
+    aPos := ::ShuffleArray(aPos)
+
+    // Garante distribuicao equilibrada entre os 9 blocos 3x3 (ao menos 1 pista por bloco)
+    nMaxBox := if(::nBlanks >= 56, 8, 7)
+    for nP := 1 to 81
+        if (nRemoved >= ::nBlanks)
+            exit
+        endif
+        nR   := Int(aPos[nP] / 9) + 1
+        nC   := (aPos[nP] % 9) + 1
+        nBox := Int((nR - 1) / 3) * 3 + Int((nC - 1) / 3) + 1
+        if (aBoxRem[nBox] >= nMaxBox)
+            loop
+        endif
+        ::aBoard[nR][nC] := 0
+        ::aFixed[nR][nC] := .F.
+        aBoxRem[nBox]++
+        nRemoved++
+    next nP
+
+    ::nElapsedSec := 0
+    ::nErrors     := 0
+    ::nHintsUsed  := 0
+    ::lSolved     := .F.
+return(::GetState("Nivel " + ::cLevelName + " (" + cValToChar(81 - nRemoved) + " pistas). Digite direto 1-9 ou navegue com Tab/Setas.",.F.))
+
+method SyncBoard(aBoard,nElapsedSec) class WebExSudokuModel
+    local nC := 0 as numeric
+    local nR := 0 as numeric
+    local nV := 0 as numeric
+
+    paramtype 1 var aBoard      as array optional
+    paramtype 2 var nElapsedSec as numeric optional default 0
+
+    if (nElapsedSec > 0)
+        ::nElapsedSec := nElapsedSec
+    endif
+    if (ValType(aBoard) != "A" .or. Len(aBoard) != 9)
+        return(.F.)
+    endif
+
+    for nR := 1 to 9
+        if (ValType(aBoard[nR]) != "A" .or. Len(aBoard[nR]) != 9)
+            loop
+        endif
+        for nC := 1 to 9
+            if (!::aFixed[nR][nC] .and. ValType(aBoard[nR][nC]) == "N")
+                nV := aBoard[nR][nC]
+                if (nV >= 0 .and. nV <= 9)
+                    ::aBoard[nR][nC] := nV
+                endif
+            endif
+        next nC
+    next nR
+return(.T.)
+
+method HasConflicts() class WebExSudokuModel
+    local nBc := 0 as numeric
+    local nBr := 0 as numeric
+    local nC  := 0 as numeric
+    local nCc := 0 as numeric
+    local nK  := 0 as numeric
+    local nR  := 0 as numeric
+    local nRr := 0 as numeric
+    local nV  := 0 as numeric
+
+    for nR := 1 to 9
+        for nC := 1 to 9
+            nV := ::aBoard[nR][nC]
+            if (nV <= 0)
+                loop
+            endif
+            for nK := 1 to 9
+                if (nK != nC .and. ::aBoard[nR][nK] == nV)
+                    return(.T.)
+                endif
+                if (nK != nR .and. ::aBoard[nK][nC] == nV)
+                    return(.T.)
+                endif
+            next nK
+            nBr := Int((nR - 1) / 3) * 3 + 1
+            nBc := Int((nC - 1) / 3) * 3 + 1
+            for nRr := nBr to nBr + 2
+                for nCc := nBc to nBc + 2
+                    if ((nRr != nR .or. nCc != nC) .and. ::aBoard[nRr][nCc] == nV)
+                        return(.T.)
+                    endif
+                next nCc
+            next nRr
+        next nC
+    next nR
+return(.F.)
+
+method IsSolved() class WebExSudokuModel
+    local nC := 0 as numeric
+    local nR := 0 as numeric
+
+    if (::HasConflicts())
+        return(.F.)
+    endif
+    for nR := 1 to 9
+        for nC := 1 to 9
+            if (::aBoard[nR][nC] <= 0)
+                return(.F.)
+            endif
+        next nC
+    next nR
+return(.T.)
+
+method SetCell(nRow,nCol,nValue,nElapsedSec,nErrors,cPlayer) class WebExSudokuModel
+    local cMsg   := "" as character
+    local lError := .F. as logical
+
+    paramtype 1 var nRow        as numeric
+    paramtype 2 var nCol        as numeric
+    paramtype 3 var nValue      as numeric
+    paramtype 4 var nElapsedSec as numeric optional default 0
+    paramtype 5 var nErrors     as numeric optional default -1
+    paramtype 6 var cPlayer     as character optional default ""
+
+    if (!Empty(cPlayer))
+        ::cPlayer := AllTrim(cPlayer)
+    endif
+    if (nElapsedSec > 0)
+        ::nElapsedSec := nElapsedSec
+    endif
+    if (nErrors >= 0)
+        ::nErrors := nErrors
+    endif
+    if (nRow < 1 .or. nRow > 9 .or. nCol < 1 .or. nCol > 9)
+        return(::GetState("Posicao invalida.",.T.))
+    endif
+    if (::aFixed[nRow][nCol])
+        return(::GetState("Celula fixa do tabuleiro inicial.",.T.))
+    endif
+    if (nValue < 0 .or. nValue > 9)
+        return(::GetState("Valor deve estar entre 0 e 9.",.T.))
+    endif
+
+    ::aBoard[nRow][nCol] := nValue
+    lError    := if(::lRealtimeErrors, ::HasConflicts(), .F.)
+    if (lError .and. nErrors < 0)
+        ::nErrors++
+    endif
+    ::lSolved := ::IsSolved()
+
+    if (::lSolved)
+        cMsg := "Parabens! Sudoku (" + ::cLevelName + ") resolvido com sucesso!"
+    elseif (lError)
+        cMsg := "Conflito detectado em L" + cValToChar(nRow) + "C" + cValToChar(nCol) + "."
+    elseif (nValue == 0)
+        cMsg := "Celula limpa."
+    else
+        cMsg := "Valor " + cValToChar(nValue) + " gravado em L" + cValToChar(nRow) + "C" + cValToChar(nCol) + "."
+    endif
+return(::GetState(cMsg,lError))
+
+method CheckBoard(aBoard,nElapsedSec) class WebExSudokuModel
+    local lError := .F. as logical
+
+    paramtype 1 var aBoard      as array optional
+    paramtype 2 var nElapsedSec as numeric optional default 0
+
+    if (ValType(aBoard) == "A" .and. Len(aBoard) == 9)
+        ::SyncBoard(aBoard,nElapsedSec)
+    endif
+
+    lError    := ::HasConflicts()
+    ::lSolved := ::IsSolved()
+    if (::lSolved)
+        return(::GetState("Tabuleiro 100% correto e completo!",.F.))
+    elseif (lError)
+        return(::GetState("Existem conflitos no tabuleiro (destacados em vermelho).",.T.))
+    endif
+return(::GetState("Nenhum conflito encontrado ate agora. Continue!",.F.))
+
+method GetHint(nPrefRow,nPrefCol) class WebExSudokuModel
+    local jCell  := JSONObject():New() as json
+    local jState as json
+    local nC     := 0 as numeric
+    local nR     := 0 as numeric
+
+    paramtype 1 var nPrefRow as numeric optional default 0
+    paramtype 2 var nPrefCol as numeric optional default 0
+
+    if (::nMaxHints <= 0)
+        return(::GetState("Nivel " + ::cLevelName + " nao permite dicas (desafio puro).",.T.))
+    endif
+    if (::nHintsUsed >= ::nMaxHints)
+        return(::GetState("Limite de " + cValToChar(::nMaxHints) + " dica(s) atingido neste nivel.",.T.))
+    endif
+
+    if (nPrefRow >= 1 .and. nPrefRow <= 9 .and. nPrefCol >= 1 .and. nPrefCol <= 9)
+        if (!::aFixed[nPrefRow][nPrefCol] .and. ::aBoard[nPrefRow][nPrefCol] != ::aSolution[nPrefRow][nPrefCol])
+            ::aBoard[nPrefRow][nPrefCol] := ::aSolution[nPrefRow][nPrefCol]
+            ::nHintsUsed++
+            ::lSolved := ::IsSolved()
+            jState := ::GetState("Dica aplicada em L" + cValToChar(nPrefRow) + "C" + cValToChar(nPrefCol) + " (" + cValToChar(::nMaxHints - ::nHintsUsed) + " restante(s)).",.F.)
+            jCell["row"] := nPrefRow - 1
+            jCell["col"] := nPrefCol - 1
+            jState["hintCell"] := jCell
+            return(jState)
+        endif
+    endif
+
+    for nR := 1 to 9
+        for nC := 1 to 9
+            if (!::aFixed[nR][nC] .and. ::aBoard[nR][nC] != ::aSolution[nR][nC])
+                ::aBoard[nR][nC] := ::aSolution[nR][nC]
+                ::nHintsUsed++
+                ::lSolved := ::IsSolved()
+                jState := ::GetState("Dica aplicada em L" + cValToChar(nR) + "C" + cValToChar(nC) + " (" + cValToChar(::nMaxHints - ::nHintsUsed) + " restante(s)).",.F.)
+                jCell["row"] := nR - 1
+                jCell["col"] := nC - 1
+                jState["hintCell"] := jCell
+                return(jState)
+            endif
+        next nC
+    next nR
+return(::GetState("Tabuleiro ja esta completo.",.F.))
+
+method SolveBoard() class WebExSudokuModel
+    ::aBoard  := aClone(::aSolution)
+    ::lSolved := .T.
+return(::GetState("Tabuleiro resolvido pelo Solver TL++.",.F.))
+
+method SaveGame(aBoard,nElapsedSec,nErrors,nHintsUsed,cPlayer) class WebExSudokuModel
+    local cSaveFile := SUD_SAVE_FILE as character
+    local jSave     as json
+    local lSaved    := .F. as logical
+    local oErr      as object
+
+    paramtype 1 var aBoard      as array optional
+    paramtype 2 var nElapsedSec as numeric optional default 0
+    paramtype 3 var nErrors     as numeric optional default 0
+    paramtype 4 var nHintsUsed  as numeric optional default 0
+    paramtype 5 var cPlayer     as character optional default ""
+
+    if (ValType(aBoard) == "A" .and. Len(aBoard) == 9)
+        ::SyncBoard(aBoard,nElapsedSec)
+    elseif (nElapsedSec >= 0)
+        ::nElapsedSec := nElapsedSec
+    endif
+    if (nErrors >= 0)
+        ::nErrors := nErrors
+    endif
+    if (nHintsUsed >= 0)
+        ::nHintsUsed := nHintsUsed
+    endif
+    if (!Empty(cPlayer))
+        ::cPlayer := AllTrim(cPlayer)
+    endif
+    ::lSolved := ::IsSolved()
+
+    if (ValType(::jSavedState) == "J")
+        FreeObj(@::jSavedState)
+    endif
+
+    jSave := JSONObject():New()
+    jSave["level"]          := ::nLevel
+    jSave["levelName"]      := ::cLevelName
+    jSave["blanks"]         := ::nBlanks
+    jSave["maxHints"]       := ::nMaxHints
+    jSave["hintsUsed"]      := ::nHintsUsed
+    jSave["realtimeErrors"] := ::lRealtimeErrors
+    jSave["board"]          := aClone(::aBoard)
+    jSave["fixed"]          := aClone(::aFixed)
+    jSave["solution"]       := aClone(::aSolution)
+    jSave["errors"]         := ::nErrors
+    jSave["elapsedSec"]     := ::nElapsedSec
+    jSave["player"]         := ::cPlayer
+    jSave["solved"]         := ::lSolved
+    ::jSavedState           := jSave
+
+    try
+        if (::EnsureSudDir())
+            lSaved := MemoWrite(cSaveFile,jSave:ToJSON())
+        endif
+    catch oErr
+        FreeObj(@oErr)
+        lSaved := .F.
+    endtry
+
+    if (lSaved)
+        return(::GetState("Partida salva em " + cSaveFile + ".",.F.))
+    endif
+return(::GetState("Partida salva na sessao Protheus.",.F.))
+
+method LoadGame() class WebExSudokuModel
+    local cRaw      := "" as character
+    local cSaveFile := SUD_SAVE_FILE as character
+    local jLoaded   as json
+    local jRes      as json
+    local lOk       := .F. as logical
+    local oErr      as object
+
+    try
+        if (File(cSaveFile))
+            cRaw := MemoRead(cSaveFile)
+            if (!Empty(cRaw))
+                jLoaded := JSONObject():New()
+                if (Empty(jLoaded:FromJSON(cRaw)))
+                    if (jLoaded:HasProperty("board") .and. ValType(jLoaded["board"]) == "A" .and. Len(jLoaded["board"]) == 9)
+                        if (jLoaded:HasProperty("level") .and. ValType(jLoaded["level"]) == "N")
+                            ::ConfigureLevel(jLoaded["level"])
+                        endif
+                        if (jLoaded:HasProperty("levelName") .and. ValType(jLoaded["levelName"]) == "C" .and. !Empty(jLoaded["levelName"]))
+                            ::cLevelName := AllTrim(jLoaded["levelName"])
+                        endif
+                        if (jLoaded:HasProperty("maxHints") .and. ValType(jLoaded["maxHints"]) == "N")
+                            ::nMaxHints := jLoaded["maxHints"]
+                        endif
+                        if (jLoaded:HasProperty("hintsUsed") .and. ValType(jLoaded["hintsUsed"]) == "N")
+                            ::nHintsUsed := jLoaded["hintsUsed"]
+                        endif
+                        if (jLoaded:HasProperty("realtimeErrors") .and. ValType(jLoaded["realtimeErrors"]) == "L")
+                            ::lRealtimeErrors := jLoaded["realtimeErrors"]
+                        endif
+                        ::aBoard := aClone(jLoaded["board"])
+                        if (jLoaded:HasProperty("fixed") .and. ValType(jLoaded["fixed"]) == "A" .and. Len(jLoaded["fixed"]) == 9)
+                            ::aFixed := aClone(jLoaded["fixed"])
+                        endif
+                        if (jLoaded:HasProperty("solution") .and. ValType(jLoaded["solution"]) == "A" .and. Len(jLoaded["solution"]) == 9)
+                            ::aSolution := aClone(jLoaded["solution"])
+                        endif
+                        ::nErrors     := if(jLoaded:HasProperty("errors") .and. ValType(jLoaded["errors"]) == "N",jLoaded["errors"],0)
+                        ::nElapsedSec := if(jLoaded:HasProperty("elapsedSec") .and. ValType(jLoaded["elapsedSec"]) == "N",jLoaded["elapsedSec"],0)
+                        if (jLoaded:HasProperty("player") .and. ValType(jLoaded["player"]) == "C" .and. !Empty(jLoaded["player"]))
+                            ::cPlayer := AllTrim(jLoaded["player"])
+                        endif
+                        ::lSolved := ::IsSolved()
+                        lOk       := .T.
+                    endif
+                endif
+                FreeObj(@jLoaded)
+            endif
+        endif
+    catch oErr
+        FreeObj(@oErr)
+        lOk := .F.
+    endtry
+
+    if (lOk)
+        return(::GetState("Partida restaurada de " + cSaveFile + ".",.F.))
+    endif
+
+    if (ValType(::jSavedState) == "J")
+        if (::jSavedState:HasProperty("level"))
+            ::ConfigureLevel(::jSavedState["level"])
+        endif
+        ::aBoard      := aClone(::jSavedState["board"])
+        ::aFixed      := aClone(::jSavedState["fixed"])
+        ::aSolution   := aClone(::jSavedState["solution"])
+        ::nErrors     := ::jSavedState["errors"]
+        ::nHintsUsed  := ::jSavedState["hintsUsed"]
+        ::nElapsedSec := ::jSavedState["elapsedSec"]
+        if (::jSavedState:HasProperty("player") .and. !Empty(::jSavedState["player"]))
+            ::cPlayer := AllTrim(::jSavedState["player"])
+        endif
+        ::lSolved := ::IsSolved()
+        return(::GetState("Partida restaurada da sessao Protheus.",.F.))
+    endif
+
+    jRes := ::GetState("Nenhuma partida salva encontrada.",.T.)
+    jRes["ok"] := .F.
+return(jRes)
+
+method SaveTop10(cPlayer,nLevel,cLevelName,nErrors,nHintsUsed,nElapsedSec,cTime) class WebExSudokuModel
+    local cDpTime   := "00:00:00" as character
+    local cElapTime := "00:00:00" as character
+    local cLastTime := "" as character
+    local cLvName   := "" as character
+    local cSudName  := "" as character
+    local jItem     as json
+    local lFound    := .F. as logical
+    local lLock     := .F. as logical
+    local lOldDel   := Set(_SET_DELETED,.T.) as logical
+    local nElapSecs := 0 as numeric
+    local nErrCount := 0 as numeric
+    local nHntCount := 0 as numeric
+    local nLvNum    := 1 as numeric
+    local nOldArea  := Select() as numeric
+    local oErr      as object
+
+    paramtype 1 var cPlayer     as character optional default "NONAME"
+    paramtype 2 var nLevel      as numeric optional default 0
+    paramtype 3 var cLevelName  as character optional default ""
+    paramtype 4 var nErrors     as numeric optional default 0
+    paramtype 5 var nHintsUsed  as numeric optional default 0
+    paramtype 6 var nElapsedSec as numeric optional default 0
+    paramtype 7 var cTime       as character optional default ""
+
+    cSudName := Upper(AllTrim(cPlayer))
+    if (Empty(cSudName))
+        cSudName := "NONAME"
+    endif
+    if (Len(cSudName) > 80)
+        cSudName := Left(cSudName,80)
+    endif
+    ::cPlayer := AllTrim(cPlayer)
+    if (Empty(::cPlayer))
+        ::cPlayer := "NONAME"
+    endif
+
+    nLvNum := if(nLevel >= 1 .and. nLevel <= 8, nLevel, ::nLevel)
+    cLvName := AllTrim(if(Empty(cLevelName), ::cLevelName, cLevelName))
+    if (Len(cLvName) > 20)
+        cLvName := Left(cLvName,20)
+    endif
+
+    cElapTime := AllTrim(cTime)
+    if (Len(cElapTime) != 8 .or. SubStr(cElapTime,3,1) != ":" .or. SubStr(cElapTime,6,1) != ":")
+        cElapTime := SudSecsToTime(nElapsedSec)
+    endif
+    nErrCount := Min(Max(nErrors,0),9999)
+    nHntCount := Min(Max(nHintsUsed,0),9999)
+
+    try
+        if (::OpenTopTable())
+            (::cSudAlias)->(dbOrderNickName("SUD_NAME"))
+            lFound := (::cSudAlias)->(dbSeek(cSudName,.F.))
+
+            if (!lFound)
+                (::cSudAlias)->(dbAppend(.T.))
+                lLock := !NetErr()
+            else
+                lLock := (::cSudAlias)->(rLock())
+            endif
+
+            if (lLock)
+                (::cSudAlias)->SUD_NAME   := cSudName
+                (::cSudAlias)->SUD_LEVEL  := nLvNum
+                (::cSudAlias)->SUD_LVNAME := cLvName
+                (::cSudAlias)->SUD_NPLAYS := (::cSudAlias)->SUD_NPLAYS + 1
+                (::cSudAlias)->SUD_ERRORS := nErrCount
+                (::cSudAlias)->SUD_HINTS  := nHntCount
+
+                cLastTime := AllTrim((::cSudAlias)->SUD_TIME)
+                (::cSudAlias)->SUD_TIME := cElapTime
+                if (Empty(cLastTime))
+                    cLastTime := cElapTime
+                endif
+
+                cDpTime := SudTimeCalc(AllTrim((::cSudAlias)->SUD_DPTIME),SudTimeCalc(cLastTime,cElapTime))
+                nElapSecs := SudTimeToSecs(cDpTime)
+                if ((::cSudAlias)->SUD_NPLAYS > 0)
+                    nElapSecs := Int(Round(nElapSecs / (::cSudAlias)->SUD_NPLAYS,0))
+                endif
+                (::cSudAlias)->SUD_DPTIME := SudSecsToTime(nElapSecs)
+
+                (::cSudAlias)->(dbUnLock())
+                (::cSudAlias)->(dbCommit())
+            endif
+        endif
+    catch oErr
+        FreeObj(@oErr)
+        lLock := .F.
+    finally
+        Set(_SET_DELETED,lOldDel)
+        if (nOldArea > 0)
+            dbSelectArea(nOldArea)
+        endif
+    endtry
+
+    if (lLock)
+        ::LoadTopTable()
+        return(::GetState("Pontuacao registrada e persistida na tabela SUDOKU!",.F.))
+    endif
+
+    // Fallback em memoria caso DBFCDX nao esteja disponivel no ambiente
+    jItem := JSONObject():New()
+    jItem["player"]     := cSudName
+    jItem["level"]      := nLvNum
+    jItem["levelName"]  := cLvName
+    jItem["plays"]      := 1
+    jItem["errors"]     := nErrCount
+    jItem["hintsUsed"]  := nHntCount
+    jItem["elapsedSec"] := SudTimeToSecs(cElapTime)
+    jItem["time"]       := cElapTime
+    jItem["dpTime"]     := "00:00:00"
+    aAdd(::aTop10,jItem)
+
+    aSort(::aTop10,,,{|jA as json,jB as json| (jA["elapsedSec"] < jB["elapsedSec"]) .or. (jA["elapsedSec"] == jB["elapsedSec"] .and. jA["errors"] < jB["errors"]) })
+    if (Len(::aTop10) > 10)
+        aSize(::aTop10,10)
+    endif
+return(::GetState("Pontuacao registrada no Top 10!",.F.))
+
+method ClearTop10(cPlayer) class WebExSudokuModel
+    local cSudName := "" as character
+    local lDeleted := .F. as logical
+    local lOldDel  := Set(_SET_DELETED,.T.) as logical
+    local nOldArea := Select() as numeric
+    local oErr     as object
+
+    paramtype 1 var cPlayer as character optional default ""
+
+    cSudName := Upper(AllTrim(if(Empty(cPlayer),::cPlayer,cPlayer)))
+    if (Empty(cSudName))
+        cSudName := "NONAME"
+    endif
+
+    try
+        if (::OpenTopTable())
+            (::cSudAlias)->(dbOrderNickName("SUD_NAME"))
+            if ((::cSudAlias)->(dbSeek(cSudName,.F.)))
+                if ((::cSudAlias)->(rLock()))
+                    (::cSudAlias)->(dbDelete())
+                    (::cSudAlias)->(dbUnLock())
+                    (::cSudAlias)->(dbCommit())
+                    lDeleted := .T.
+                endif
+            endif
+        endif
+    catch oErr
+        FreeObj(@oErr)
+        lDeleted := .F.
+    finally
+        Set(_SET_DELETED,lOldDel)
+        if (nOldArea > 0)
+            dbSelectArea(nOldArea)
+        endif
+    endtry
+
+    if (::lTableOpen)
+        ::LoadTopTable()
+        if (lDeleted)
+            return(::GetState("Registro de " + cSudName + " removido da tabela SUDOKU.",.F.))
+        endif
+        return(::GetState("Nenhum registro encontrado para " + cSudName + " na tabela SUDOKU.",.T.))
+    endif
+
+    ::aTop10 := {}
+return(::GetState("Ranking Top 10 limpo.",.F.))
+
+method GetState(cMessage,lHasErrors) class WebExSudokuModel
+    local jState := JSONObject():New() as json
+    paramtype 1 var cMessage   as character optional default ""
+    paramtype 2 var lHasErrors as logical   optional default .F.
+
+    jState["ok"]             := .T.
+    jState["level"]          := ::nLevel
+    jState["levelName"]      := ::cLevelName
+    jState["blanks"]         := ::nBlanks
+    jState["maxHints"]       := ::nMaxHints
+    jState["hintsUsed"]      := ::nHintsUsed
+    jState["realtimeErrors"] := ::lRealtimeErrors
+    jState["board"]          := aClone(::aBoard)
+    jState["fixed"]          := aClone(::aFixed)
+    jState["solution"]       := aClone(::aSolution)
+    jState["errors"]         := ::nErrors
+    jState["elapsedSec"]     := ::nElapsedSec
+    jState["solved"]         := ::lSolved
+    jState["player"]         := ::cPlayer
+    jState["top10"]          := aClone(::aTop10)
+    jState["persisted"]      := ::lTableOpen
+    jState["hasErrors"]      := lHasErrors
+    if (!Empty(cMessage))
+        jState["message"] := cMessage
+    endif
+return(jState)
+
+static function SudTimeToSecs(cTime as character) as numeric
+    local aParts as array
+    local nH     := 0 as numeric
+    local nM     := 0 as numeric
+    local nS     := 0 as numeric
+
+    if (Empty(cTime))
+        return(0)
+    endif
+    aParts := StrTokArr2(AllTrim(cTime),":",.T.)
+    if (Len(aParts) >= 3)
+        nH := Val(aParts[1])
+        nM := Val(aParts[2])
+        nS := Val(aParts[3])
+    elseif (Len(aParts) == 2)
+        nM := Val(aParts[1])
+        nS := Val(aParts[2])
+    endif
+    FWFreeArray(@aParts)
+return((nH * 3600) + (nM * 60) + nS)
+
+static function SudSecsToTime(nSecs as numeric) as character
+    local nH := 0 as numeric
+    local nM := 0 as numeric
+    local nS := 0 as numeric
+    local nT := Max(0,Int(nSecs)) as numeric
+
+    nH := Int(nT / 3600)
+    nM := Int((nT % 3600) / 60)
+    nS := nT % 60
+return(StrZero(Min(nH,99),2) + ":" + StrZero(nM,2) + ":" + StrZero(nS,2))
+
+static function SudTimeCalc(cTime1 as character,cTime2 as character) as character
+    local nSec1 := SudTimeToSecs(cTime1) as numeric
+    local nSec2 := SudTimeToSecs(cTime2) as numeric
+return(SudSecsToTime(Abs(nSec1 - nSec2)))

@@ -1,0 +1,202 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExSapuRecaModel - Model MVC 100% TL++ do classico SapuReCa (2011)
+7 pedras: {"S","S","S","","R","R","R"} -> objetivo {"R","R","R","","S","S","S"}.
+Nomes originais: Grobe, Grube, Grebe (sapos verdes) e Frida, Froda, Fruda (pererecas marrons).
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+
+class WebExSapuRecaModel from ClassBase
+
+    private data aBoard      as array
+    private data aNames      as array
+    private data aHistory    as array
+    private data lActive     as logical
+    private data lSolved     as logical
+    private data nElapsedSec as numeric
+    private data nMoves      as numeric
+
+    public method New() as object
+    public method Activate() as logical
+    public method DeActivate() as logical
+    public method IsActive() as logical
+
+    public method NewGame() as json
+    public method GetTargetPos(nPos as numeric) as numeric
+    public method Move(nPos as numeric,nElapsedSec as numeric) as json
+    public method Undo() as json
+    public method IsSolved() as logical
+    public method IsStuck() as logical
+    public method GetState(cMessage as character) as json
+
+endclass
+
+method New() class WebExSapuRecaModel
+    ::aBoard      := {}
+    ::aNames      := {}
+    ::aHistory    := {}
+    ::lActive     := .F.
+    ::lSolved     := .F.
+    ::nElapsedSec := 0
+    ::nMoves      := 0
+return(self)
+
+method Activate() class WebExSapuRecaModel
+    ::lActive := .T.
+    ::NewGame()
+return(::lActive)
+
+method DeActivate() class WebExSapuRecaModel
+    FWFreeArray(@::aBoard)
+    FWFreeArray(@::aNames)
+    FWFreeArray(@::aHistory)
+    ::lActive := .F.
+return(.T.)
+
+method IsActive() class WebExSapuRecaModel
+return(::lActive)
+
+method NewGame() class WebExSapuRecaModel
+    ::aBoard      := {"S","S","S","","R","R","R"}
+    ::aNames      := {"Grobe","Grube","Grebe","","Frida","Froda","Fruda"}
+    ::aHistory    := {}
+    ::nMoves      := 0
+    ::nElapsedSec := 0
+    ::lSolved     := .F.
+return(::GetState("Tabuleiro reiniciado: Grobe, Grube e Grebe contra Frida, Froda e Fruda!"))
+
+method GetTargetPos(nPos) class WebExSapuRecaModel
+    local cFrog := "" as character
+    paramtype 1 var nPos as numeric
+
+    if (nPos < 1 .or. nPos > 7 .or. Len(::aBoard) != 7)
+        return(0)
+    endif
+
+    cFrog := ::aBoard[nPos]
+    if (cFrog == "S")
+        if (nPos + 1 <= 7 .and. Empty(::aBoard[nPos + 1]))
+            return(nPos + 1)
+        endif
+        if (nPos + 2 <= 7 .and. Empty(::aBoard[nPos + 2]) .and. !Empty(::aBoard[nPos + 1]))
+            return(nPos + 2)
+        endif
+    elseif (cFrog == "R")
+        if (nPos - 1 >= 1 .and. Empty(::aBoard[nPos - 1]))
+            return(nPos - 1)
+        endif
+        if (nPos - 2 >= 1 .and. Empty(::aBoard[nPos - 2]) .and. !Empty(::aBoard[nPos - 1]))
+            return(nPos - 2)
+        endif
+    endif
+return(0)
+
+method IsSolved() class WebExSapuRecaModel
+    local aTarget := {"R","R","R","","S","S","S"} as array
+    local nIdx    := 0 as numeric
+    if (Len(::aBoard) != 7)
+        return(.F.)
+    endif
+    for nIdx := 1 to 7
+        if (::aBoard[nIdx] != aTarget[nIdx])
+            return(.F.)
+        endif
+    next nIdx
+return(.T.)
+
+method IsStuck() class WebExSapuRecaModel
+    local nIdx := 0 as numeric
+    if (::IsSolved())
+        return(.F.)
+    endif
+    for nIdx := 1 to 7
+        if (::GetTargetPos(nIdx) > 0)
+            return(.F.)
+        endif
+    next nIdx
+return(.T.)
+
+method Move(nPos,nElapsedSec) class WebExSapuRecaModel
+    local cFrog := "" as character
+    local cName := "" as character
+    local cMsg  := "" as character
+    local nDst  := 0 as numeric
+
+    paramtype 1 var nPos        as numeric
+    paramtype 2 var nElapsedSec as numeric optional default 0
+
+    if (nElapsedSec > 0)
+        ::nElapsedSec := nElapsedSec
+    endif
+
+    if (::lSolved)
+        return(::GetState("Jogo ja finalizado!"))
+    endif
+
+    nDst := ::GetTargetPos(nPos)
+    if (nDst <= 0)
+        return(::GetState("Salto invalido na pedra " + cValToChar(nPos) + "."))
+    endif
+
+    aAdd(::aHistory,{aClone(::aBoard),aClone(::aNames)})
+    cFrog          := ::aBoard[nPos]
+    cName          := if(Len(::aNames) == 7 .and. !Empty(::aNames[nPos]), ::aNames[nPos], if(cFrog == "S","Sapo","Perereca"))
+    ::aBoard[nDst] := cFrog
+    ::aBoard[nPos] := ""
+    if (Len(::aNames) == 7)
+        ::aNames[nDst] := cName
+        ::aNames[nPos] := ""
+    endif
+    ::nMoves++
+    ::lSolved := ::IsSolved()
+
+    if (::lSolved)
+        cMsg := "Parabens! Grobe, Grube, Grebe, Frida, Froda e Fruda atravessaram em " + cValToChar(::nMoves) + " saltos!"
+    elseif (::IsStuck())
+        cMsg := cName + " travou o pantano! Use Desfazer ou Reiniciar."
+    else
+        cMsg := cName + " saltou da pedra " + cValToChar(nPos) + " para a pedra " + cValToChar(nDst) + "."
+    endif
+return(::GetState(cMsg))
+
+method Undo() class WebExSapuRecaModel
+    local nLast := Len(::aHistory) as numeric
+    if (nLast <= 0)
+        return(::GetState("Nenhuma jogada para desfazer."))
+    endif
+    ::aBoard := aClone(::aHistory[nLast][1])
+    ::aNames := aClone(::aHistory[nLast][2])
+    aSize(::aHistory,nLast - 1)
+    if (::nMoves > 0)
+        ::nMoves--
+    endif
+    ::lSolved := .F.
+return(::GetState("Ultima jogada desfeita."))
+
+method GetState(cMessage) class WebExSapuRecaModel
+    local jState := JSONObject():New() as json
+    paramtype 1 var cMessage as character optional default ""
+
+    jState["ok"]         := .T.
+    jState["board"]      := aClone(::aBoard)
+    jState["names"]      := aClone(::aNames)
+    jState["moves"]      := ::nMoves
+    jState["elapsedSec"] := ::nElapsedSec
+    jState["solved"]     := ::lSolved
+    jState["stuck"]      := ::IsStuck()
+    if (!Empty(cMessage))
+        jState["message"] := cMessage
+    endif
+return(jState)

@@ -1,0 +1,118 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExGame15View - View MVC 100% Web do Game 15 (herda WebExControl)
+Carrega fw.webex.games.css + fw.webex.game15.js + sprites classicos PNG do RPO
+e monta FWWebEx.Game15.mount(...) no navegador.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+
+class WebExGame15View from WebExControl
+
+    private data cTargetId   as character
+    private data cTitle      as character
+    private data oController as object
+
+    public method New(oController as object,cTargetId as character,cTitle as character) as object
+    public method GetRequiredResources() as array
+    public method RenderHTML() as character
+    public method Clean() as variant
+
+    private method BuildSpritesJson() as json
+
+endclass
+
+method New(oController,cTargetId,cTitle) class WebExGame15View
+    paramtype 1 var oController as object optional
+    paramtype 2 var cTargetId   as character optional default "fwwebex_game15"
+    paramtype 3 var cTitle      as character optional default "FWWebEx Game 15"
+
+    _Super:New("div")
+    ::oController := oController
+    ::cTargetId   := if(Empty(cTargetId),"fwwebex_game15",AllTrim(cTargetId))
+    ::cTitle      := if(Empty(cTitle),"FWWebEx Game 15",AllTrim(cTitle))
+    ::SetFixedID(::cTargetId)
+return(self)
+
+method GetRequiredResources() class WebExGame15View
+    local aRes := {} as array
+    aAdd(aRes,"fw.webex.games.css")
+    aAdd(aRes,"fw.webex.game15.js")
+return(aRes)
+
+method BuildSpritesJson() class WebExGame15View
+    local cKey     := "" as character
+    local cRaw     := "" as character
+    local cResName := "" as character
+    local jSprites := JSONObject():New() as json
+    local nIdx     := 0 as numeric
+
+    for nIdx := 1 to 16
+        cKey     := StrZero(nIdx,2)
+        cResName := "game15_b" + cKey + ".png"
+        cRaw     := ::GetResourceContent(cResName)
+        if (!Empty(cRaw))
+            jSprites["wood_" + cKey] := "data:image/png;base64," + Encode64(cRaw)
+        endif
+        cResName := "game15_b" + cKey + "_dark.png"
+        cRaw     := ::GetResourceContent(cResName)
+        if (!Empty(cRaw))
+            jSprites["dark_" + cKey] := "data:image/png;base64," + Encode64(cRaw)
+        endif
+    next nIdx
+return(jSprites)
+
+method RenderHTML() class WebExGame15View
+    local cCss     := "" as character
+    local cHtml    := "" as character
+    local cJs      := "" as character
+    local jConfig  := JSONObject():New() as json
+    local jState   as json
+
+    if (ValType(::oController) == "O" .and. ValType(::oController:GetModel()) == "O")
+        jState := ::oController:GetModel():GetState("Clique em uma peca adjacente ao espaco vazio ou use as setas do teclado.")
+    else
+        jState := JSONObject():New()
+    endif
+
+    jConfig["targetId"]   := ::cTargetId
+    jConfig["title"]      := ::cTitle
+    jConfig["board"]      := if(jState:HasProperty("board"), jState["board"], {})
+    jConfig["moves"]      := if(jState:HasProperty("moves"), jState["moves"], 0)
+    jConfig["elapsedSec"] := if(jState:HasProperty("elapsedSec"), jState["elapsedSec"], 0)
+    jConfig["solved"]     := if(jState:HasProperty("solved"), jState["solved"], .F.)
+    jConfig["player"]     := if(jState:HasProperty("player"), jState["player"], "Jogador")
+    jConfig["top10"]      := if(jState:HasProperty("top10"), jState["top10"], {})
+    jConfig["sprites"]    := ::BuildSpritesJson()
+
+    cCss := ::GetResourceContent("fw.webex.games.css")
+    cJs  := ::GetResourceContent("fw.webex.game15.js")
+
+    if (!Empty(cCss))
+        cHtml += '<style data-fwwebex-res="fw.webex.games.css">' + cCss + "</style>" + CRLF
+    endif
+    cHtml += '<div id="' + ::cTargetId + '" class="fwwebex-game-host" data-fwwebex-game="game15"></div>' + CRLF
+    if (!Empty(cJs))
+        cHtml += '<script data-fwwebex-res="fw.webex.game15.js">' + cJs + "</script>" + CRLF
+    endif
+    cHtml += "<script>(function(){ if(window.FWWebEx && window.FWWebEx.Game15){ window.FWWebEx.Game15.mount(" +;
+        '"' + ::cTargetId + '",' + jConfig:ToJSON() + "); } })();</script>" + CRLF
+
+    FreeObj(@jConfig)
+    FreeObj(@jState)
+return(cHtml)
+
+method Clean() class WebExGame15View
+    ::oController := nil
+return(_Super:Clean())

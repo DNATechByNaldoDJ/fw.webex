@@ -4,9 +4,9 @@
 >
 > **Linha evolutiva ativa:** `main` única permanente, branches temporárias e releases por tags (`CONTRIBUTING.md`).
 >
-> **Última conciliação:** `2026-12-12` (`FWWEBEX_VERSION = 2026.12.12-fase21.2` | `FWWEBEX_TESTSUITE_VERSION = 1.7.5` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.12-21.2.1.7.5`).
+> **Última conciliação:** `2026-12-13` (`FWWEBEX_VERSION = 2026.12.13-fase21.2` | `FWWEBEX_TESTSUITE_VERSION = 1.7.6` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.13-21.2.1.7.6`).
 >
-> **Qualidade atual:** `197/197` testes Node.js aprovados (`22` bridge + `118` browse/features + `57` enterprise) + **TestSuite Headless Protheus v1.7.5 ALL GREEN** (`73` casos CLI, `53` HTMLs validados, `0` avisos A11y), `280 .tlpp`, `5 .th`, `61 .js`, `28 .css`, `0 W0003`, `0 W0004`, `0 non-ASCII`, `0 RemoveClass`, `0` erros JS/CSS, limite `<= 4096 bytes/linha` validado, todos os bridges operando sobre `FWWebEx.TWebChannel`.
+> **Qualidade atual:** `199/199` testes Node.js aprovados (`22` bridge + `118` browse/features + `59` enterprise — incluindo **FWWebEx Games Arcade MVC**) + **TestSuite Headless Protheus v1.7.6 ALL GREEN** (`73` casos CLI, `53` HTMLs validados, `0` avisos A11y), `0 W0003`, `0 W0004`, `0 non-ASCII`, `0 RemoveClass`, `0` erros JS/CSS, limite `<= 4096 bytes/linha` validado, todos os bridges operando sobre `FWWebEx.TWebChannel`.
 
 ## 1) Visão da Geração
 

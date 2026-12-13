@@ -1,0 +1,155 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExGame15Controller - Controller MVC TL++ do Game 15 (via WebExCustomDispatcher)
+Conecta WebExGame15Model <-> WebExGame15View via eventos TWebChannel.
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+
+class WebExGame15Controller from ClassBase
+
+    private data cTargetId as character
+    private data lActive   as logical
+    private data oModel    as object
+    private data oView     as object
+
+    public method New(cTargetId as character,cTitle as character) as object
+    public method Activate() as logical
+    public method DeActivate() as logical
+    public method IsActive() as logical
+    public method GetModel() as object
+    public method GetView() as object
+    public method GetTargetId() as character
+    public method HandleRequest(jRequest as json) as json
+
+endclass
+
+method New(cTargetId,cTitle) class WebExGame15Controller
+    paramtype 1 var cTargetId as character optional default "fwwebex_game15"
+    paramtype 2 var cTitle    as character optional default "FWWebEx Game 15"
+
+    ::cTargetId := if(Empty(cTargetId),"fwwebex_game15",AllTrim(cTargetId))
+    ::lActive   := .F.
+    ::oModel    := WebExGame15Model():New()
+    ::oView     := WebExGame15View():New(self,::cTargetId,cTitle)
+return(self)
+
+method Activate() class WebExGame15Controller
+    if (!::lActive)
+        ::lActive := ::oModel:Activate()
+        if (::lActive)
+            WebExCustomDispatcher():RegisterRoute("FWWEBEX_GAME15_ACTION",self,"FWWEBEX_GAME15_RESULT",::cTargetId)
+        endif
+    endif
+return(::lActive)
+
+method DeActivate() class WebExGame15Controller
+    if (::lActive)
+        WebExCustomDispatcher():UnregisterRoute("FWWEBEX_GAME15_ACTION",::cTargetId)
+        if (ValType(::oView) == "O")
+            ::oView:Clean()
+            FreeObj(@::oView)
+        endif
+        if (ValType(::oModel) == "O")
+            ::oModel:DeActivate()
+            FreeObj(@::oModel)
+        endif
+        ::lActive := .F.
+    endif
+return(.T.)
+
+method IsActive() class WebExGame15Controller
+return(::lActive)
+
+method GetModel() class WebExGame15Controller
+return(::oModel)
+
+method GetView() class WebExGame15Controller
+return(::oView)
+
+method GetTargetId() class WebExGame15Controller
+return(::cTargetId)
+
+method HandleRequest(jRequest) class WebExGame15Controller
+    local aBoard   as array
+    local cOp      := "" as character
+    local cPlayer  := "" as character
+    local cTime    := "00:00:00" as character
+    local jRes     as json
+    local nElapsed := 0 as numeric
+    local nMoves   := 0 as numeric
+    local nPos     := 0 as numeric
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("op") .and. ValType(jRequest["op"]) == "C")
+        cOp := Upper(AllTrim(jRequest["op"]))
+    endif
+
+    if (cOp == "INIT")
+        return(::oModel:GetState("Game 15 pronto."))
+    elseif (cOp == "NEW_GAME")
+        return(::oModel:NewGame())
+    elseif (cOp == "MOVE")
+        if (jRequest:HasProperty("pos") .and. ValType(jRequest["pos"]) == "N")
+            nPos := jRequest["pos"]
+        endif
+        if (jRequest:HasProperty("elapsedSec") .and. ValType(jRequest["elapsedSec"]) == "N")
+            nElapsed := jRequest["elapsedSec"]
+        endif
+        if (jRequest:HasProperty("player") .and. ValType(jRequest["player"]) == "C")
+            cPlayer := jRequest["player"]
+        endif
+        return(::oModel:Move(nPos,nElapsed,cPlayer))
+    elseif (cOp == "SAVE")
+        if (jRequest:HasProperty("board") .and. ValType(jRequest["board"]) == "A")
+            aBoard := jRequest["board"]
+        endif
+        if (jRequest:HasProperty("moves") .and. ValType(jRequest["moves"]) == "N")
+            nMoves := jRequest["moves"]
+        endif
+        if (jRequest:HasProperty("elapsedSec") .and. ValType(jRequest["elapsedSec"]) == "N")
+            nElapsed := jRequest["elapsedSec"]
+        endif
+        if (jRequest:HasProperty("player") .and. ValType(jRequest["player"]) == "C")
+            cPlayer := jRequest["player"]
+        endif
+        return(::oModel:SaveGame(aBoard,nMoves,nElapsed,cPlayer))
+    elseif (cOp == "LOAD")
+        return(::oModel:LoadGame())
+    elseif (cOp == "SAVE_TOP10")
+        if (jRequest:HasProperty("player") .and. ValType(jRequest["player"]) == "C")
+            cPlayer := jRequest["player"]
+        endif
+        if (jRequest:HasProperty("moves") .and. ValType(jRequest["moves"]) == "N")
+            nMoves := jRequest["moves"]
+        endif
+        if (jRequest:HasProperty("elapsedSec") .and. ValType(jRequest["elapsedSec"]) == "N")
+            nElapsed := jRequest["elapsedSec"]
+        endif
+        if (jRequest:HasProperty("time") .and. ValType(jRequest["time"]) == "C")
+            cTime := jRequest["time"]
+        endif
+        return(::oModel:SaveTop10(cPlayer,nMoves,nElapsed,cTime))
+    elseif (cOp == "CLEAR_TOP10")
+        if (jRequest:HasProperty("player") .and. ValType(jRequest["player"]) == "C")
+            cPlayer := jRequest["player"]
+        endif
+        return(::oModel:ClearTop10(cPlayer))
+    endif
+
+    jRes := JSONObject():New()
+    jRes["ok"]    := .F.
+    jRes["error"] := "Operacao nao suportada no Game 15: " + cOp
+return(jRes)

@@ -1,0 +1,208 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExSudokuController - Controller MVC TL++ do Sudoku (WebExCustomDispatcher)
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+
+class WebExSudokuController from ClassBase
+
+    private data cTargetId as character
+    private data lActive   as logical
+    private data oModel    as object
+    private data oView     as object
+
+    public method New(cTargetId as character,cTitle as character) as object
+    public method Activate(nLevel as numeric) as logical
+    public method DeActivate() as logical
+    public method IsActive() as logical
+    public method GetModel() as object
+    public method GetView() as object
+    public method GetTargetId() as character
+    public method HandleRequest(jRequest as json) as json
+
+endclass
+
+method New(cTargetId,cTitle) class WebExSudokuController
+    paramtype 1 var cTargetId as character optional default "fwwebex_sudoku"
+    paramtype 2 var cTitle    as character optional default "FWWebEx Sudoku"
+
+    ::cTargetId := if(Empty(cTargetId),"fwwebex_sudoku",AllTrim(cTargetId))
+    ::lActive   := .F.
+    ::oModel    := WebExSudokuModel():New()
+    ::oView     := WebExSudokuView():New(self,::cTargetId,cTitle)
+return(self)
+
+method Activate(nLevel) class WebExSudokuController
+    paramtype 1 var nLevel as numeric optional default 1
+    if (!::lActive)
+        ::lActive := ::oModel:Activate(nLevel)
+        if (::lActive)
+            WebExCustomDispatcher():RegisterRoute("FWWEBEX_SUDOKU_ACTION",self,"FWWEBEX_SUDOKU_RESULT",::cTargetId)
+        endif
+    endif
+return(::lActive)
+
+method DeActivate() class WebExSudokuController
+    if (::lActive)
+        WebExCustomDispatcher():UnregisterRoute("FWWEBEX_SUDOKU_ACTION",::cTargetId)
+        if (ValType(::oView) == "O")
+            ::oView:Clean()
+            FreeObj(@::oView)
+        endif
+        if (ValType(::oModel) == "O")
+            ::oModel:DeActivate()
+            FreeObj(@::oModel)
+        endif
+        ::lActive := .F.
+    endif
+return(.T.)
+
+method IsActive() class WebExSudokuController
+return(::lActive)
+
+method GetModel() class WebExSudokuController
+return(::oModel)
+
+method GetView() class WebExSudokuController
+return(::oView)
+
+method GetTargetId() class WebExSudokuController
+return(::cTargetId)
+
+method HandleRequest(jRequest) class WebExSudokuController
+    local aBoard   as array
+    local cLvName  := "" as character
+    local cOp      := "" as character
+    local cPlayer  := "" as character
+    local cTime    := "" as character
+    local jRes     as json
+    local nCol     := 0 as numeric
+    local nElapsed := 0 as numeric
+    local nErrors  := -1 as numeric
+    local nHints   := 0 as numeric
+    local nLevel   := 1 as numeric
+    local nRow     := 0 as numeric
+    local nVal     := 0 as numeric
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("op") .and. ValType(jRequest["op"]) == "C")
+        cOp := Upper(AllTrim(jRequest["op"]))
+    endif
+
+    if (cOp == "INIT")
+        return(::oModel:GetState("Sudoku pronto.",.F.))
+    elseif (cOp == "NEW_GAME")
+        if (jRequest:HasProperty("level") .and. ValType(jRequest["level"]) == "N")
+            nLevel := jRequest["level"]
+        endif
+        return(::oModel:NewGame(nLevel))
+    elseif (cOp == "SET_CELL")
+        if (jRequest:HasProperty("row") .and. ValType(jRequest["row"]) == "N")
+            nRow := jRequest["row"]
+        endif
+        if (jRequest:HasProperty("col") .and. ValType(jRequest["col"]) == "N")
+            nCol := jRequest["col"]
+        endif
+        if (jRequest:HasProperty("value") .and. ValType(jRequest["value"]) == "N")
+            nVal := jRequest["value"]
+        endif
+        if (jRequest:HasProperty("elapsedSec") .and. ValType(jRequest["elapsedSec"]) == "N")
+            nElapsed := jRequest["elapsedSec"]
+        endif
+        if (jRequest:HasProperty("errors") .and. ValType(jRequest["errors"]) == "N")
+            nErrors := jRequest["errors"]
+        endif
+        if (jRequest:HasProperty("player") .and. ValType(jRequest["player"]) == "C")
+            cPlayer := jRequest["player"]
+        endif
+        return(::oModel:SetCell(nRow,nCol,nVal,nElapsed,nErrors,cPlayer))
+    elseif (cOp == "CHECK")
+        if (jRequest:HasProperty("board") .and. ValType(jRequest["board"]) == "A")
+            aBoard := jRequest["board"]
+        endif
+        if (jRequest:HasProperty("elapsedSec") .and. ValType(jRequest["elapsedSec"]) == "N")
+            nElapsed := jRequest["elapsedSec"]
+        endif
+        return(::oModel:CheckBoard(aBoard,nElapsed))
+    elseif (cOp == "HINT")
+        if (jRequest:HasProperty("board") .and. ValType(jRequest["board"]) == "A")
+            aBoard := jRequest["board"]
+            ::oModel:SyncBoard(aBoard,nElapsed)
+        endif
+        if (jRequest:HasProperty("row") .and. ValType(jRequest["row"]) == "N")
+            nRow := jRequest["row"]
+        endif
+        if (jRequest:HasProperty("col") .and. ValType(jRequest["col"]) == "N")
+            nCol := jRequest["col"]
+        endif
+        return(::oModel:GetHint(nRow,nCol))
+    elseif (cOp == "SOLVE")
+        return(::oModel:SolveBoard())
+    elseif (cOp == "SAVE")
+        if (jRequest:HasProperty("board") .and. ValType(jRequest["board"]) == "A")
+            aBoard := jRequest["board"]
+        endif
+        if (jRequest:HasProperty("elapsedSec") .and. ValType(jRequest["elapsedSec"]) == "N")
+            nElapsed := jRequest["elapsedSec"]
+        endif
+        nErrors := 0
+        if (jRequest:HasProperty("errors") .and. ValType(jRequest["errors"]) == "N")
+            nErrors := jRequest["errors"]
+        endif
+        if (jRequest:HasProperty("hintsUsed") .and. ValType(jRequest["hintsUsed"]) == "N")
+            nHints := jRequest["hintsUsed"]
+        endif
+        if (jRequest:HasProperty("player") .and. ValType(jRequest["player"]) == "C")
+            cPlayer := jRequest["player"]
+        endif
+        return(::oModel:SaveGame(aBoard,nElapsed,nErrors,nHints,cPlayer))
+    elseif (cOp == "LOAD")
+        return(::oModel:LoadGame())
+    elseif (cOp == "SAVE_TOP10")
+        if (jRequest:HasProperty("player") .and. ValType(jRequest["player"]) == "C")
+            cPlayer := jRequest["player"]
+        endif
+        if (jRequest:HasProperty("level") .and. ValType(jRequest["level"]) == "N")
+            nLevel := jRequest["level"]
+        endif
+        if (jRequest:HasProperty("levelName") .and. ValType(jRequest["levelName"]) == "C")
+            cLvName := jRequest["levelName"]
+        endif
+        nErrors := 0
+        if (jRequest:HasProperty("errors") .and. ValType(jRequest["errors"]) == "N")
+            nErrors := jRequest["errors"]
+        endif
+        if (jRequest:HasProperty("hintsUsed") .and. ValType(jRequest["hintsUsed"]) == "N")
+            nHints := jRequest["hintsUsed"]
+        endif
+        if (jRequest:HasProperty("elapsedSec") .and. ValType(jRequest["elapsedSec"]) == "N")
+            nElapsed := jRequest["elapsedSec"]
+        endif
+        if (jRequest:HasProperty("time") .and. ValType(jRequest["time"]) == "C")
+            cTime := jRequest["time"]
+        endif
+        return(::oModel:SaveTop10(cPlayer,nLevel,cLvName,nErrors,nHints,nElapsed,cTime))
+    elseif (cOp == "CLEAR_TOP10")
+        if (jRequest:HasProperty("player") .and. ValType(jRequest["player"]) == "C")
+            cPlayer := jRequest["player"]
+        endif
+        return(::oModel:ClearTop10(cPlayer))
+    endif
+
+    jRes := JSONObject():New()
+    jRes["ok"]    := .F.
+    jRes["error"] := "Operacao nao suportada no Sudoku: " + cOp
+return(jRes)

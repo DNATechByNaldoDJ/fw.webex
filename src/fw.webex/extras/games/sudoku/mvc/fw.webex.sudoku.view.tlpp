@@ -1,0 +1,98 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+WebExSudokuView - View MVC 100% Web do Sudoku (herda WebExControl)
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+using namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+
+class WebExSudokuView from WebExControl
+
+    private data cTargetId   as character
+    private data cTitle      as character
+    private data oController as object
+
+    public method New(oController as object,cTargetId as character,cTitle as character) as object
+    public method GetRequiredResources() as array
+    public method RenderHTML() as character
+    public method Clean() as variant
+
+endclass
+
+method New(oController,cTargetId,cTitle) class WebExSudokuView
+    paramtype 1 var oController as object optional
+    paramtype 2 var cTargetId   as character optional default "fwwebex_sudoku"
+    paramtype 3 var cTitle      as character optional default "FWWebEx Sudoku"
+
+    _Super:New("div")
+    ::oController := oController
+    ::cTargetId   := if(Empty(cTargetId),"fwwebex_sudoku",AllTrim(cTargetId))
+    ::cTitle      := if(Empty(cTitle),"FWWebEx Sudoku",AllTrim(cTitle))
+    ::SetFixedID(::cTargetId)
+return(self)
+
+method GetRequiredResources() class WebExSudokuView
+    local aRes := {} as array
+    aAdd(aRes,"fw.webex.games.css")
+    aAdd(aRes,"fw.webex.sudoku.js")
+return(aRes)
+
+method RenderHTML() class WebExSudokuView
+    local cCss    := "" as character
+    local cHtml   := "" as character
+    local cJs     := "" as character
+    local jConfig := JSONObject():New() as json
+    local jState  as json
+
+    if (ValType(::oController) == "O" .and. ValType(::oController:GetModel()) == "O")
+        jState := ::oController:GetModel():GetState("Digite 1-9 direto no teclado, use Tab/Setas para navegar ou clique nos numeros.",.F.)
+    else
+        jState := JSONObject():New()
+    endif
+
+    jConfig["targetId"]       := ::cTargetId
+    jConfig["title"]          := ::cTitle
+    jConfig["level"]          := if(jState:HasProperty("level"), jState["level"], 1)
+    jConfig["levelName"]      := if(jState:HasProperty("levelName"), jState["levelName"], "Iniciante")
+    jConfig["maxHints"]       := if(jState:HasProperty("maxHints"), jState["maxHints"], 5)
+    jConfig["hintsUsed"]      := if(jState:HasProperty("hintsUsed"), jState["hintsUsed"], 0)
+    jConfig["realtimeErrors"] := if(jState:HasProperty("realtimeErrors"), jState["realtimeErrors"], .T.)
+    jConfig["board"]          := if(jState:HasProperty("board"), jState["board"], {})
+    jConfig["fixed"]          := if(jState:HasProperty("fixed"), jState["fixed"], {})
+    jConfig["solution"]       := if(jState:HasProperty("solution"), jState["solution"], {})
+    jConfig["errors"]         := if(jState:HasProperty("errors"), jState["errors"], 0)
+    jConfig["elapsedSec"]     := if(jState:HasProperty("elapsedSec"), jState["elapsedSec"], 0)
+    jConfig["solved"]         := if(jState:HasProperty("solved"), jState["solved"], .F.)
+    jConfig["player"]         := if(jState:HasProperty("player"), jState["player"], "Jogador")
+    jConfig["top10"]          := if(jState:HasProperty("top10"), jState["top10"], {})
+
+    cCss := ::GetResourceContent("fw.webex.games.css")
+    cJs  := ::GetResourceContent("fw.webex.sudoku.js")
+
+    if (!Empty(cCss))
+        cHtml += '<style data-fwwebex-res="fw.webex.games.css">' + cCss + "</style>" + CRLF
+    endif
+    cHtml += '<div id="' + ::cTargetId + '" class="fwwebex-game-host" data-fwwebex-game="sudoku"></div>' + CRLF
+    if (!Empty(cJs))
+        cHtml += '<script data-fwwebex-res="fw.webex.sudoku.js">' + cJs + "</script>" + CRLF
+    endif
+    cHtml += "<script>(function(){ if(window.FWWebEx && window.FWWebEx.Sudoku){ window.FWWebEx.Sudoku.mount(" +;
+        '"' + ::cTargetId + '",' + jConfig:ToJSON() + "); } })();</script>" + CRLF
+
+    FreeObj(@jConfig)
+    FreeObj(@jState)
+return(cHtml)
+
+method Clean() class WebExSudokuView
+    ::oController := nil
+return(_Super:Clean())
