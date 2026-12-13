@@ -797,7 +797,7 @@ method TestDataStudioResources(oAssert) class WebExSuiteEnterprise
     aReq     := oStudio:GetRequiredResources()
     aMissing := oStudio:GetMissingResources()
     oAssert:AssertTrue(oStudio:HasRequiredResources(),"WebExDataStudio deve declarar resources obrigatorios")
-    oAssert:AssertTrue(Len(aReq) == 9,"WebExDataStudio deve declarar 9 resources")
+    oAssert:AssertTrue(Len(aReq) == 13,"WebExDataStudio deve declarar 13 resources")
     oAssert:AssertTrue(Empty(aMissing),"Resources faltantes no RPO: " + if(Empty(aMissing),"nenhum",cValToChar(aMissing[1])))
     oAssert:AssertTrue(oStudio:HasCompiledResources(),"WebExDataStudio:HasCompiledResources() deve retornar .T.")
 

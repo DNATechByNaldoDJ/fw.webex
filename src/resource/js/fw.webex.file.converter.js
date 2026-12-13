@@ -1117,10 +1117,14 @@
                 : "";
 
             var dis = state.busy || !active ? " disabled" : "";
+            var brandSvg = '<svg width="34" height="34" viewBox="0 0 80 80" role="img" aria-label="FWWebEx" style="flex-shrink:0;">' +
+                '<polygon points="40,5 70,22 70,58 40,75 10,58 10,22" fill="#0f172a" stroke="#1f7480" stroke-width="3.2"/>' +
+                '<polygon points="40,11 64,25 64,55 40,69 16,55 16,25" fill="none" stroke="#38bdf8" stroke-width="1.2" stroke-opacity="0.55"/>' +
+                '<text x="40" y="47" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="22" font-weight="800" fill="#f8fafc">FW</text></svg>';
             host.innerHTML = '<div class="fwwebex-conv-shell">' +
                 '<div class="fwwebex-conv-header">' +
-                '<div><h3 class="fwwebex-conv-title">' + escHtml(decodeEntities(state.cfg.title || "Conversor Universal de Arquivos")) + "</h3>" +
-                '<div class="fwwebex-conv-sub">' + escHtml(decodeEntities(state.cfg.subtitle || "Tabular (.xlsx, .csv, .txt, .xml, .json, .dbf, .sqlite) + Documentos (.md, .html, .txt, .pdf)")) + "</div></div>" +
+                '<div class="d-flex align-items-center gap-2">' + brandSvg + '<div><h3 class="fwwebex-conv-title">' + escHtml(decodeEntities(state.cfg.title || "Conversor Universal de Arquivos")) + "</h3>" +
+                '<div class="fwwebex-conv-sub">' + escHtml(decodeEntities(state.cfg.subtitle || "Tabular (.xlsx, .csv, .txt, .xml, .json, .dbf, .sqlite) + Documentos (.md, .html, .txt, .pdf)")) + "</div></div></div>" +
                 '<div class="fwwebex-conv-hdr-actions">' +
                 '<button type="button" class="fwwebex-conv-icon-btn" data-conv-msgcenter="1" aria-label="Central de Mensagens" title="Central de Mensagens"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 16a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2zm.995-14.901a1 1 0 1 0-1.99 0A5.002 5.002 0 0 0 3 6c0 1.098-.5 6-2 7h14c-1.5-1-2-5.902-2-7 0-2.42-1.72-4.44-4.005-4.901z"/></svg><span data-conv-msgcount="1"' + (getMsgCount() > 0 ? "" : ' style="display:none"') + ">" + (getMsgCount() > 0 ? getMsgCount() : "") + "</span></button>" +
                 '<span class="fwwebex-conv-chip">CONVERTER</span>' +

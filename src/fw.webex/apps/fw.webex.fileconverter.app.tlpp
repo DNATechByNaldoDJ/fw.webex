@@ -96,7 +96,7 @@ method Run(cTitle,xPermissions) class WebExFileConverterApp
 
         if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
             if (!Empty(cFile) .and. File(cFile))
-                FWExampleTools():HtmlFileShow(cHTML,cWinTit,cFile,oChannel,oChannel:bJSToAdvPL)
+                WebExAppRunner():ShowHtml(cHTML,cWinTit,cFile,oChannel,oChannel:bJSToAdvPL)
                 lOk := .T.
             endif
         endif

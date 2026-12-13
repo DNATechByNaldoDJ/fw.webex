@@ -5,6 +5,60 @@
    (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.12-21.2.1.7.5)"
  */
 
+2026-12-13 10:54 UTC naldodj (Hardening Apps NX-029/NX-016, Standardized FW Brand Logo & TestSuite CLI Fix)
+  Hardening post-Release fw.webex-v2026.12.12-21.2.1.7.5 (FWWEBEX_VERSION 2026.12.12-fase21.2 / TestSuite 1.7.5)
+
+  - Production Apps Decoupling (NX-029):
+    * Replaced FWExampleTools():HtmlFileShow(...) with WebExAppRunner():ShowHtml(...)
+      across all 6 standalone production apps under src/fw.webex/apps/
+      (DBStudio, DataStudio, FileConverter, Import, LabelStudio, PictureLab),
+      eliminating runtime dependency on src/fw.webex/tests/fw.webex.examples/.
+
+  - Standardized FWWebEx Brand Logo Across Production Apps:
+    * Standardized the 34x34 hexagonal FW SVG brand badge (aria-label="FWWebEx")
+      across all 6 production apps, adding it to WebExFileConverter
+      (src/resource/js/fw.webex.file.converter.js), WebExImportWizard
+      (src/resource/js/fw.webex.import.wizard.js), WebExLabelStudioApp
+      (src/fw.webex/apps/fw.webex.labelstudio.app.tlpp), and WebExPictureLabApp
+      (src/fw.webex/apps/fw.webex.picturelab.app.tlpp) to match DBStudio and DataStudio.
+
+  - Release Patch Automation (NX-016):
+    + Added cross-platform scripts/sync-makepatch.mjs (generation + --check mode)
+      to keep bin/patches/makepatch.lst and bin/patches/makepatch.txt synchronized
+      with src/ (376 files, including apps, resources, CSS, and SVG).
+    ! Fixed bin/patches/ext.txt typo (**.JPEG -> *.JPEG) and added *.CSS and *.SVG.
+
+  - Roadmap & Quality Assurance (TestSuite v1.7.5):
+    ! Fixed Protheus Headless CLI test Enterprise.WebExDataStudioResources in
+      src/fw.webex/tests/fw.webex.testsuite/suites/fw.webex.suite.enterprise.tlpp
+      (updated expected RPO resource count from 9 to 13 after DataStudio BI Wizard
+      resources: group.grid.js/css, pivot.js, fwwebex_loading_lockup.svg).
+    + Added Test 58 in enterprise-runtime.test.mjs enforcing NX-029 decoupling,
+      makepatch.lst completeness, hexagonal FW logo standardization across all 6
+      apps, and automatic sync between WebExDataStudio:GetRequiredResources() and
+      TestDataStudioResources.
+    * Reconciled ROADMAP.md (NX-016 marked DONE, NX-029 removed from pending queue,
+      NX-032/NX-033/NX-034 aligned to Fases 21.3/21.4/21.5).
+    * Verification: Protheus Headless CLI 73/73 PASSED (53/53 HTML5/DOM/Snapshots,
+      0 A11y warnings); Node.js 198/198 PASSED (22 bridge + 118 browse +
+      58 enterprise), 0 W0003/W0004, 0 non-ASCII, 0 RemoveClass.
+
+    + scripts/sync-makepatch.mjs
+    * ROADMAP.md
+    * bin/patches/ext.txt
+    * bin/patches/makepatch.lst
+    * bin/patches/makepatch.txt
+    * src/fw.webex/apps/fw.webex.datastudio.app.tlpp
+    * src/fw.webex/apps/fw.webex.dbstudio.app.tlpp
+    * src/fw.webex/apps/fw.webex.fileconverter.app.tlpp
+    * src/fw.webex/apps/fw.webex.import.app.tlpp
+    * src/fw.webex/apps/fw.webex.labelstudio.app.tlpp
+    * src/fw.webex/apps/fw.webex.picturelab.app.tlpp
+    * src/fw.webex/tests/fw.webex.testsuite/suites/fw.webex.suite.enterprise.tlpp
+    * src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs
+    * src/resource/js/fw.webex.file.converter.js
+    * src/resource/js/fw.webex.import.wizard.js
+
 2026-12-12 18:16 UTC naldodj (Release fw.webex-v2026.12.12-21.2.1.7.5: Production Apps Suite, DataStudio BI Wizard & WebExTabs/Browse Fixes)
   Release fw.webex-v2026.12.12-21.2.1.7.5 (FWWEBEX_VERSION 2026.12.12-fase21.2 / TestSuite 1.7.5)
 

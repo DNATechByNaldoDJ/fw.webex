@@ -2489,3 +2489,60 @@ test("57. Production Apps Suite (DataStudio, FileConverter, LabelStudio, Import,
         "WebExBrowse/WebExMarkBrowse devem travar largura compacta das colunas de check e legenda"
     );
 });
+
+test("58. Hardening Apps & Release Patch (NX-029 / NX-016): apps desacoplados de FWExampleTools e makepatch.lst sincronizado", async () => {
+    const appFiles = [
+        "src/fw.webex/apps/fw.webex.dbstudio.app.tlpp",
+        "src/fw.webex/apps/fw.webex.datastudio.app.tlpp",
+        "src/fw.webex/apps/fw.webex.fileconverter.app.tlpp",
+        "src/fw.webex/apps/fw.webex.labelstudio.app.tlpp",
+        "src/fw.webex/apps/fw.webex.import.app.tlpp",
+        "src/fw.webex/apps/fw.webex.picturelab.app.tlpp"
+    ];
+    for (const rel of appFiles) {
+        const src = await readFile(resolve(repoRoot, rel), "utf8");
+        assert.ok(!src.includes("FWExampleTools"), `${rel} nao deve referenciar FWExampleTools (usar WebExAppRunner)`);
+        assert.ok(src.includes("WebExAppRunner():Execute(") && src.includes("WebExAppRunner():ShowHtml("), `${rel} deve usar WebExAppRunner():Execute e WebExAppRunner():ShowHtml`);
+    }
+
+    const extTxt = await readFile(resolve(repoRoot, "bin/patches/ext.txt"), "utf8");
+    assert.ok(extTxt.includes("*.CSS") && extTxt.includes("*.SVG") && extTxt.includes("*.JS") && !extTxt.includes("**.JPEG"), "bin/patches/ext.txt deve incluir *.CSS, *.SVG, *.JS e sem typo **.JPEG");
+
+    const lst = await readFile(resolve(repoRoot, "bin/patches/makepatch.lst"), "utf8");
+    for (const required of [
+        "fw.webex.dbstudio.app.tlpp;",
+        "fw.webex.datastudio.app.tlpp;",
+        "fw.webex.fileconverter.app.tlpp;",
+        "fw.webex.labelstudio.app.tlpp;",
+        "fw.webex.import.app.tlpp;",
+        "fw.webex.picturelab.app.tlpp;",
+        "fw.webex.permissions.tlpp;",
+        "fw.webex.tabs.js;",
+        "fw.webex.browse.css;",
+        "fwwebex_loading_lockup.svg;"
+    ]) {
+        assert.ok(lst.includes(required), `bin/patches/makepatch.lst deve conter ${required}`);
+    }
+
+    // Logo hexagonal FWWebEx padronizado em todos os apps de producao
+    for (const branded of [
+        "src/resource/js/fw.webex.db.studio.js",
+        "src/resource/js/fw.webex.data.studio.js",
+        "src/resource/js/fw.webex.file.converter.js",
+        "src/resource/js/fw.webex.import.wizard.js",
+        "src/fw.webex/apps/fw.webex.labelstudio.app.tlpp",
+        "src/fw.webex/apps/fw.webex.picturelab.app.tlpp"
+    ]) {
+        const bSrc = await readFile(resolve(repoRoot, branded), "utf8");
+        assert.ok(bSrc.includes('aria-label="FWWebEx"') && bSrc.includes(">FW</text>"), `${branded} deve exibir o logo hexagonal padrao FWWebEx`);
+    }
+
+    // Sincronismo entre WebExDataStudio:GetRequiredResources() e TestDataStudioResources
+    const dsTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.data.studio.tlpp"), "utf8");
+    const entSuite = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.testsuite/suites/fw.webex.suite.enterprise.tlpp"), "utf8");
+    const dsResCount = (dsTlpp.match(/aAdd\(aRes,/g) || []).length;
+    assert.ok(
+        entSuite.includes(`Len(aReq) == ${dsResCount}`),
+        `fw.webex.suite.enterprise.tlpp deve validar exatamente ${dsResCount} resources em TestDataStudioResources`
+    );
+});

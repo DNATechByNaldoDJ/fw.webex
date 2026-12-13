@@ -1,8 +1,8 @@
-# FWWebEx TestSuite Report — v1.7.4
+# FWWebEx TestSuite Report — v1.7.5
 
 - **Status**: **ALL GREEN**
-- **FWWebEx**: `2026.12.12-fase21.1` | **TestSuite**: `1.7.4`
-- **Gerado em**: `2026-12-12 12:52:40`
+- **FWWebEx**: `2026.12.12-fase21.2` | **TestSuite**: `1.7.5`
+- **Gerado em**: `2026-12-13 07:45:37`
 
 ## Resumo Executivo
 
@@ -11,7 +11,7 @@
 | Protheus Headless CLI | **73/73** casos PASS (445 assercoes, 0 falhas) |
 | Python HTML5/DOM/JSON | **53/53** arquivos PASS (0 falhas) |
 | Acessibilidade (A11y) | **0** avisos |
-| Snapshots Estruturais | **PASS (53/53 identicos)** |
+| Snapshots Estruturais | **UPDATED (53 arquivos)** |
 
 ## Cobertura por Suite
 
@@ -42,7 +42,7 @@
 | `enterprise_webexapproval.html` | Enterprise | **PASS** | 18 | 1 | 0 | 0 |
 | `enterprise_webexcalendar.html` | Enterprise | **PASS** | 13 | 3 | 0 | 0 |
 | `enterprise_webexdashboard.html` | Enterprise | **PASS** | 41 | 3 | 0 | 0 |
-| `enterprise_webexdatastudio.html` | Enterprise | **PASS** | 11 | 7 | 0 | 0 |
+| `enterprise_webexdatastudio.html` | Enterprise | **PASS** | 14 | 9 | 0 | 0 |
 | `enterprise_webexfileconverter.html` | Enterprise | **PASS** | 6 | 4 | 0 | 0 |
 | `enterprise_webexgantt.html` | Enterprise | **PASS** | 16 | 1 | 0 | 0 |
 | `enterprise_webexgroupgrid.html` | Enterprise | **PASS** | 46 | 2 | 1 | 0 |
@@ -69,7 +69,7 @@
 | `nav_webexdatatablefilters.html` | Nav | **PASS** | 39 | 0 | 0 | 0 |
 | `nav_webexnavtopsidebar.html` | Nav | **PASS** | 11 | 0 | 0 | 0 |
 | `nav_webextable.html` | Nav | **PASS** | 4 | 0 | 0 | 0 |
-| `nav_webextabs.html` | Nav | **PASS** | 3 | 0 | 0 | 0 |
+| `nav_webextabs.html` | Nav | **PASS** | 4 | 1 | 0 | 0 |
 | `themes_fullpagedark.html` | Themes | **PASS** | 83 | 7 | 2 | 0 |
 | `themes_fullpagelight.html` | Themes | **PASS** | 83 | 7 | 2 | 0 |
 | `themes_fullpagesunset.html` | Themes | **PASS** | 84 | 7 | 2 | 0 |

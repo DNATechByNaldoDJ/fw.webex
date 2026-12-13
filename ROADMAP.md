@@ -143,10 +143,9 @@ Pilares estruturais para consolidar o **FWWebEx** como plataforma pronta para es
 | **1** | `NX-019` (Escaping Centralizado) | `WebExEscape` (TL++) + `FWWebEx.Safe` (JS) | Segurança contra XSS e fim de duplicação |
 | **2** | `NX-014` (Fase 20 — Cockpit ERP) | App ponta a ponta unindo Browse, ExecAuto, GroupGrid, Dashboard, ImportWizard e Report | Showcase definitivo de produção ERP |
 | **3** | `NX-017` (Offline-First & Manifesto) | Eliminar dependência silenciosa de CDN nas features legadas | Confiabilidade em 100% dos ambientes ERP |
-| **4** | `NX-013` / `NX-015` / `NX-016` | Catálogo automático (`000`), CI completo e `makepatch.lst` gerado | Governança e release sem atrito |
-| **5** | `NX-029` (`WebExAppRunner`) | Desacoplar execução de apps de `FWExampleTools` via Feature oficial em `totvs.features` | Pronto para produção sem acoplamento a `tests/` |
+| **4** | `NX-013` / `NX-015` | Catálogo automático (`000`) e consolidação de CI (`NX-016` e `NX-029` concluídos) | Governança e release sem atrito |
 
-## 5) Backlog Priorizado (Conciliado — Fases 1 a 19.5)
+## 5) Backlog Priorizado (Conciliado — Fases 1 a 21.2)
 
 Legenda: **Prioridade** `P0` (crítico), `P1` (alto), `P2` (médio) · **Status** `TODO` | `IN_PROGRESS` | `DONE`.
 
@@ -170,9 +169,9 @@ Legenda: **Prioridade** `P0` (crítico), `P1` (alto), `P2` (médio) · **Status*
 | NX-029 | P1 | features/runtime | Profissionalizar execução de apps FWWebEx (`WebExAppRunner` em `totvs.features`), desacoplando de `FWExampleTools` (mantido como fachada de compatibilidade) | Sim | DONE |
 | NX-030 | P1 | core/dbstudio | `WebExDBStudio` + `WebExDBEngine` (Fase 20.0–20.8 — Ex. `082`): TOPCONN, hb.Bridge (TCP/HTTP), SQLite (`.SDB`/`.DTC`/`.DBF`), paginação incremental do catálogo, índices SIX/SGBD/SQLite com ordenação, alternância automática de conector, SQL Beautifier e exportação completa (`CSV`/`JSON`/`XML`/`SDF`/`REPORT`) | Sim | DONE |
 | NX-031 | P1 | core/dbstudio-bi | **Fase 21.1 — DBStudio BI Instantâneo:** 1 clique para *Abrir no Dashboard* (`WebExDashboard` + `WebExDataStudio` + Carrossel + Homologação), *Agrupar/Pivotar* (`WebExGroupGrid` + `WebExPivot`) e visões contextuais (Kanban / Timeline por data) sobre qualquer tabela ou query SQL | Sim | DONE |
-| NX-032 | P1 | core/dbstudio-etl | **Fase 21.2 — DBStudio ETL & Diff Multi-Conector:** importação direta via `WebExImportWizard` (Auto-Match + Diff Antes × Depois), comparador de estrutura/dados entre conectores (`TOPCONN` × `SQLite` × `hb.Bridge`) com script `INSERT`/`UPDATE` e exportação em lote `.ZIP` via `WebExFileConverter` | Sim | TODO |
-| NX-033 | P1 | core/dbstudio-dev | **Fase 21.3 — DBStudio Dev AdvPL/TL++:** gerador de código (`BeginSql`/`FWPreparedStatement`/`TCSetField`, esqueletos `WebExBrowse`/`WebExFormView`/`WebExReport`, `INSERT`/`UPDATE` de linhas), biblioteca de queries salvas com parâmetros (`WebExStateStore` + `WebExParamBox`) e Command Palette `Ctrl+K` (`WebExCommandPalette`) | Sim | TODO |
-| NX-034 | P1 | core/dbstudio-gov | **Fase 21.4 — DBStudio Governança, SX9 & Profiling:** visualizador da trilha de auditoria JSONL com rollback assistido, navegação pai→filho via `SX9` já filtrada pela chave do registro e Data Profiling por coluna (distintos, nulos, mín/máx, média e Top 10) | Sim | TODO |
+| NX-032 | P1 | core/dbstudio-etl | **Fase 21.3 — DBStudio ETL & Diff Multi-Conector:** importação direta via `WebExImportWizard` (Auto-Match + Diff Antes × Depois), comparador de estrutura/dados entre conectores (`TOPCONN` × `SQLite` × `hb.Bridge`) com script `INSERT`/`UPDATE` e exportação em lote `.ZIP` via `WebExFileConverter` | Sim | TODO |
+| NX-033 | P1 | core/dbstudio-dev | **Fase 21.4 — DBStudio Dev AdvPL/TL++:** gerador de código (`BeginSql`/`FWPreparedStatement`/`TCSetField`, esqueletos `WebExBrowse`/`WebExFormView`/`WebExReport`, `INSERT`/`UPDATE` de linhas), biblioteca de queries salvas com parâmetros (`WebExStateStore` + `WebExParamBox`) e Command Palette `Ctrl+K` (`WebExCommandPalette`) | Sim | TODO |
+| NX-034 | P1 | core/dbstudio-gov | **Fase 21.5 — DBStudio Governança, SX9 & Profiling:** visualizador da trilha de auditoria JSONL com rollback assistido, navegação pai→filho via `SX9` já filtrada pela chave do registro e Data Profiling por coluna (distintos, nulos, mín/máx, média e Top 10) | Sim | TODO |
 | NX-014 | P1 | examples/real-app | Fase 20 — Cockpit de Pedidos/Faturamento (`SetBranchTree` + `WebExBrowse` + `MATA410` + `WebExGroupGrid` + `WebExDashboard` + `WebExImportWizard` + `WebExReport` + `MessageCenter`) | Sim | TODO |
 | NX-017 | P1 | core/assets | Política Offline-First e governança de assets externos/CDN nas features legadas (versões fixas, fallback local e SRI) | Não | TODO |
 | NX-018 | P1 | integrations/datatable | Padronizar contrato server-side de DataTable para Protheus REST | Sim | TODO |
@@ -180,7 +179,7 @@ Legenda: **Prioridade** `P0` (crítico), `P1` (alto), `P2` (médio) · **Status*
 | NX-003 | P2 | features/markdown | Revisar TODOs de plugins markdown e avaliar adaptador Markdown -> PDF | Sim | TODO |
 | NX-004 | P2 | tests/md | Corrigir cenário PageHeader/PageFooter (`testemd.tlpp`) | Não | TODO |
 | NX-013 | P2 | docs/examples | Auditar catálogo de exemplos e eliminar contador manual hardcoded (`000`) | Não | TODO |
-| NX-016 | P2 | release/patch | Automatizar geração de `bin/patches/makepatch.lst` a partir da árvore atual | Não | TODO |
+| NX-016 | P2 | release/patch | Automatizar geração de `bin/patches/makepatch.lst` (`scripts/sync-makepatch.mjs`) a partir da árvore atual | Não | DONE |
 | NX-020 | P2 | ux/i18n/a11y | Revisar acessibilidade, ARIA, mensagens e consistência PT-BR/EN | Não | TODO |
 
 ## 6) Sub-Roadmaps de Módulos Especializados
@@ -209,9 +208,9 @@ Módulos de grande porte mantêm seu detalhamento tático próprio em `TODO.md` 
 Expansão incremental do `WebExDBStudio` (`Example 082`) reutilizando os módulos Enterprise já prontos em `src/resource/js/`:
 
 - **Onda 21.1 (`NX-031`) — BI Instantâneo:** integração direta da grade (`TOP_FILES`, `Files` e `Console SQL`) com `fw.webex.dashboard.js` + `fw.webex.data.studio.js` (Auto-Dashboard, Cross-Filtering e Carrossel Executivo), `fw.webex.group.grid.js` (agrupamento multinível com subtotais `SUM`/`AVG`/`MIN`/`MAX`/`COUNT`), `fw.webex.pivot.js` (tabela dinâmica) e visões contextuais (`fw.webex.kanban.js`, `fw.webex.timeline.js`, `fw.webex.gantt.js`).
-- **Onda 21.2 (`NX-032`) — ETL, Migração & Diff entre Ambientes:** botão *Importar* na aba da tabela conectado ao `fw.webex.import.wizard.js` (com schema pré-carregado do `SX3`/`DbStruct`, Auto-Match, Diff Antes × Depois e gravação auditada); comparador visual entre duas abas/conectores (`TOPCONN` × `SQLite` × `hb.Bridge`) destacando diferenças de estrutura e registros com geração de `INSERT`/`UPDATE`; exportação multi-tabela em `.ZIP` via `fw.webex.file.converter.js`.
-- **Onda 21.3 (`NX-033`) — Produtividade Dev AdvPL/TL++:** gerador de código a partir de qualquer tabela ou query (`BeginSql`/`FWPreparedStatement`/`TCGenQry` + `TCSetField`, esqueletos `WebExBrowse`/`WebExFormView`/`WebExReport` e `INSERT`/`UPDATE` das linhas selecionadas); biblioteca de queries favoritas por usuário/empresa via `fw.webex.state.store.js` (`PROFILE`) com parâmetros nomeados (`:PARAM`) abertos em `fw.webex.parambox.js`; atalho global `Ctrl+K` via `fw.webex.commandpalette.js`.
-- **Onda 21.4 (`NX-034`) — Governança, SX9 & Data Profiling:** visualizador da trilha de auditoria JSONL (`\fwwebex\webexdbengine\<emp>\<fil>\audit\`) com filtros e script de rollback; navegação por relacionamentos `SX9` (abrir tabela filha filtrada pela chave do registro selecionado); painel de Data Profiling por coluna (distintos, vazios/nulos, mínimo, máximo, média e Top 10 valores).
+- **Onda 21.3 (`NX-032`) — ETL, Migração & Diff entre Ambientes:** botão *Importar* na aba da tabela conectado ao `fw.webex.import.wizard.js` (com schema pré-carregado do `SX3`/`DbStruct`, Auto-Match, Diff Antes × Depois e gravação auditada); comparador visual entre duas abas/conectores (`TOPCONN` × `SQLite` × `hb.Bridge`) destacando diferenças de estrutura e registros com geração de `INSERT`/`UPDATE`; exportação multi-tabela em `.ZIP` via `fw.webex.file.converter.js`.
+- **Onda 21.4 (`NX-033`) — Produtividade Dev AdvPL/TL++:** gerador de código a partir de qualquer tabela ou query (`BeginSql`/`FWPreparedStatement`/`TCGenQry` + `TCSetField`, esqueletos `WebExBrowse`/`WebExFormView`/`WebExReport` e `INSERT`/`UPDATE` das linhas selecionadas); biblioteca de queries favoritas por usuário/empresa via `fw.webex.state.store.js` (`PROFILE`) com parâmetros nomeados (`:PARAM`) abertos em `fw.webex.parambox.js`; atalho global `Ctrl+K` via `fw.webex.commandpalette.js`.
+- **Onda 21.5 (`NX-034`) — Governança, SX9 & Data Profiling:** visualizador da trilha de auditoria JSONL (`\fwwebex\webexdbengine\<emp>\<fil>\audit\`) com filtros e script de rollback; navegação por relacionamentos `SX9` (abrir tabela filha filtrada pela chave do registro selecionado); painel de Data Profiling por coluna (distintos, vazios/nulos, mínimo, máximo, média e Top 10 valores).
 
 ## 8) Governança, DoR e DoD
 

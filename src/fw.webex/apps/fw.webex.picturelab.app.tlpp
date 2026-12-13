@@ -216,6 +216,10 @@ method Run(cTitle,xPermissions) class WebExPictureLabApp
                 WITH WEBEXOBJECT CLASS WebExMain
                     WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
                         .:AddClass("px-2 py-2")
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("d-flex align-items-center gap-2 mb-2 px-1")
+                            .:SetContent('<svg width="34" height="34" viewBox="0 0 80 80" role="img" aria-label="FWWebEx" style="flex-shrink:0;"><polygon points="40,5 70,22 70,58 40,75 10,58 10,22" fill="#0f172a" stroke="#1f7480" stroke-width="3.2"/><polygon points="40,11 64,25 64,55 40,69 16,55 16,25" fill="none" stroke="#38bdf8" stroke-width="1.2" stroke-opacity="0.55"/><text x="40" y="47" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="22" font-weight="800" fill="#f8fafc">FW</text></svg><div><h4 class="mb-0">FWWebEx PictureLab</h4><div class="small text-body-secondary">Laboratorio interativo de mascaras SX3 Protheus / Clipper 5.3 com validacao em tempo real no AppServer.</div></div>')
+                        END WEBEXOBJECT
                         WITH WEBEXOBJECT oLayer CLASS WebExLayer
                             .:AddLine("LIN_FORM",55,.F.)
                             .:AddCollumn("COL_FORM",100,.F.,"LIN_FORM")
@@ -234,7 +238,7 @@ method Run(cTitle,xPermissions) class WebExPictureLabApp
 
         if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
             if (!Empty(cFile) .and. File(cFile))
-                FWExampleTools():HtmlFileShow(cHTML,cWinTit,cFile,oChannel,oChannel:bJSToAdvPL)
+                WebExAppRunner():ShowHtml(cHTML,cWinTit,cFile,oChannel,oChannel:bJSToAdvPL)
                 lOk := .T.
             endif
         endif

@@ -141,11 +141,9 @@ method Run(cTab,cTitle,cLayoutJSON,cRecordsJSON,xPermissions) class WebExLabelSt
                 WITH WEBEXOBJECT CLASS WebExMain
                     WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
                         .:AddClass("py-3")
-                        WITH WEBEXOBJECT CLASS WebExH2
-                            .:SetContent("FWWebEx LabelStudio")
-                        END WEBEXOBJECT
-                        WITH WEBEXOBJECT CLASS WebExParagraph
-                            .:SetContent("Studio unificado de etiquetas: edite layouts visuais no Designer ou valide e gere PDFs vetoriais no Gerador.")
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("d-flex align-items-center gap-2 mb-3")
+                            .:SetContent('<svg width="34" height="34" viewBox="0 0 80 80" role="img" aria-label="FWWebEx" style="flex-shrink:0;"><polygon points="40,5 70,22 70,58 40,75 10,58 10,22" fill="#0f172a" stroke="#1f7480" stroke-width="3.2"/><polygon points="40,11 64,25 64,55 40,69 16,55 16,25" fill="none" stroke="#38bdf8" stroke-width="1.2" stroke-opacity="0.55"/><text x="40" y="47" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="22" font-weight="800" fill="#f8fafc">FW</text></svg><div><h4 class="mb-0">FWWebEx LabelStudio</h4><div class="small text-body-secondary">Studio unificado de etiquetas: edite layouts visuais no Designer ou valide e gere PDFs vetoriais no Gerador.</div></div>')
                         END WEBEXOBJECT
                         .:AddChild(oTabs)
                     END WEBEXOBJECT
@@ -156,7 +154,7 @@ method Run(cTab,cTitle,cLayoutJSON,cRecordsJSON,xPermissions) class WebExLabelSt
         if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
             if (!Empty(cFile) .and. File(cFile))
                 oChannel := WebApp():GetTWebChannel()
-                FWExampleTools():HtmlFileShow(cHTML,cWinTit,cFile,oChannel)
+                WebExAppRunner():ShowHtml(cHTML,cWinTit,cFile,oChannel)
                 FErase(cFile)
                 lOk := .T.
             endif
