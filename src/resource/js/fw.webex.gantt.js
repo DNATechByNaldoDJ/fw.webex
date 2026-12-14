@@ -3,7 +3,7 @@ window.FWWebEx.Gantt = window.FWWebEx.Gantt || (function(){
     const instances = {};
     let reqSeq = 0;
     const DAY_MS = 86400000;
-    function esc(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function esc(v){ if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Safe) return window.FWWebEx.Safe.escHtml(v); return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
     function parseIsoDay(s){
         const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ''));
         if (!m) return NaN;

@@ -2,8 +2,38 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.13-21.2.1.7.7)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.14-21.2.5.1.7.8)"
  */
+
+2026-12-14 08:05 UTC naldodj (Fase 21.2.5 Ciclo Antecipado: NX-019 Escaping Centralizado, NX-035 Core Lifecycle & Focus Mode & Release fw.webex-v2026.12.14-21.2.5.1.7.8)
+  Release fw.webex-v2026.12.14-21.2.5.1.7.8 (FWWEBEX_VERSION 2026.12.14-fase21.2.5 / TestSuite 1.7.8)
+
+  - NX-019 — Escaping & Sanitizacao Centralizados no Core:
+    + Added src/fw.webex/core/control/fw.webex.escape.tlpp (FWWebEx.WebExEscape):
+      Html(), Attr(), JsString(), Url() (blocks javascript:/vbscript:/data:text/html
+      while allowing data:image/ offline assets) and StripTags().
+    + Added FWWebEx.Safe (escHtml, escAttr, escJs, safeUrl, sanitizeHtml) to
+      src/resource/js/fw.webex.page.js.
+    * Refactored 28 JS component runtimes in src/resource/js/ (including Browse,
+      FormView, GroupGrid, Dashboard, DBStudio, DataStudio, Report, ImportWizard,
+      FileConverter, Mnemonics, and Games) to delegate HTML escaping to FWWebEx.Safe.
+
+  - NX-035 — Core Tab Lifecycle & Focus Mode (Promocao do Games Arcade para o Core):
+    + Added FWWebEx.Lifecycle (isHostVisible, onVisibilityChange) and FWWebEx.FocusMode
+      (attach with localStorage persistence, keyboard shortcut, editable-target guard,
+      and hidden-tab isolation) to src/resource/js/fw.webex.page.js.
+    * Updated src/resource/js/fw.webex.tabs.js to dispatch fwwebex:tab-change on both
+      Bootstrap and offline tab transitions.
+    + Added reusable .fwwebex-focus-layout / .fwwebex-focus-side utility classes to
+      src/resource/css/fw.webex.page.theme.css.
+    * Refactored all 4 Games Arcade runtimes (Game 15, SapuReCa, Sudoku, Pac-Man) to
+      delegate isHostVisible() to FWWebEx.Lifecycle.isHostVisible().
+
+  - Governance, Roadmap & Quality Assurance (TestSuite v1.7.8):
+    + Added Tests 61 and 62 in enterprise-runtime.test.mjs (202/202 Node.js tests PASSED).
+    * Updated ROADMAP.md marking Fase 21.2.5 (NX-019 + NX-035) as DONE preemptive cycle
+      and advancing Fase 21.3 (NX-032) as the next product milestone.
+    * Synced bin/patches/makepatch.lst and bin/patches/makepatch.txt.
 
 2026-12-13 18:55 UTC naldodj (FWWebEx Pac-Man MVC, Light/Sunset Pill Contrast Fix & Release fw.webex-v2026.12.13-21.2.1.7.7)
   Release fw.webex-v2026.12.13-21.2.1.7.7 (FWWEBEX_VERSION 2026.12.13-fase21.2 / TestSuite 1.7.7)

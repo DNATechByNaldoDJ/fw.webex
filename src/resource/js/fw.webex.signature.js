@@ -2,7 +2,7 @@ window.FWWebEx = window.FWWebEx || {};
 window.FWWebEx.Signature = window.FWWebEx.Signature || (function(){
     const instances = {};
     let reqSeq = 0;
-    function esc(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function esc(v){ if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Safe) return window.FWWebEx.Safe.escHtml(v); return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
     function showFeedback(id, ok, msg){
         const slot = document.getElementById(id + '_feedback');
         if (!slot || !msg) return;

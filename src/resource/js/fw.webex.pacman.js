@@ -91,7 +91,7 @@ Released to Public Domain.
         return out;
     }
 
-    function escapeHtml(str) {
+    function escapeHtml(str) { if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Safe) return window.FWWebEx.Safe.escHtml(str);
         return String(str == null ? "" : str)
             .replace(/&/g, "&amp;")
             .replace(/</g, "&lt;")
@@ -305,6 +305,9 @@ Released to Public Domain.
         var keyHandler = null;
 
         function isHostVisible() {
+          if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Lifecycle) {
+            return window.FWWebEx.Lifecycle.isHostVisible(host);
+          }
             if (!host || host.isConnected === false) {
                 return false;
             }

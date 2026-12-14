@@ -716,7 +716,7 @@
             }
         }
 
-        function escHtml(s) {
+        function escHtml(s) { if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Safe) return window.FWWebEx.Safe.escHtml(s);
             return String(s == null ? '' : s)
                 .replace(/&/g, '&amp;')
                 .replace(/</g, '&lt;')

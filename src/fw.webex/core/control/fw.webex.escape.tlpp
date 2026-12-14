@@ -1,0 +1,128 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+    WebExEscape - Escaping e sanitizacao centralizados no Core (NX-019)
+    Html(), Attr(), JsString(), Url() e StripTags()
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+static __cCR:=CHR(13) as character
+static __cLF:=CHR(10) as character
+static __cTAB:=CHR(9) as character
+
+class WebExEscape
+
+    static method Html(cText as character) as character
+    static method Attr(cText as character) as character
+    static method JsString(cText as character) as character
+    static method Url(cUrl as character) as character
+    static method StripTags(cHtml as character) as character
+
+end class
+
+static method Html(cText) class WebExEscape
+    local cOut as character
+    paramtype 1 var cText as character optional default ""
+    cOut:=cText
+    if (!Empty(cOut))
+        cOut:=StrTran(cOut,"&","&amp;")
+        cOut:=StrTran(cOut,"<","&lt;")
+        cOut:=StrTran(cOut,">","&gt;")
+        cOut:=StrTran(cOut,'"',"&quot;")
+        cOut:=StrTran(cOut,"'","&#39;")
+    endif
+return(cOut)
+
+static method Attr(cText) class WebExEscape
+    local cOut as character
+    paramtype 1 var cText as character optional default ""
+    cOut:=WebExEscape():Html(cText)
+    if (!Empty(cOut))
+        cOut:=StrTran(cOut,"`","&#96;")
+        cOut:=StrTran(cOut,__cCR,"&#13;")
+        cOut:=StrTran(cOut,__cLF,"&#10;")
+        cOut:=StrTran(cOut,__cTAB,"&#9;")
+    endif
+return(cOut)
+
+static method JsString(cText) class WebExEscape
+    local cOut as character
+    paramtype 1 var cText as character optional default ""
+    cOut:=cText
+    if (!Empty(cOut))
+        cOut:=StrTran(cOut,"\","\\")
+        cOut:=StrTran(cOut,"'","\'")
+        cOut:=StrTran(cOut,'"','\"')
+        cOut:=StrTran(cOut,"`","\`")
+        cOut:=StrTran(cOut,"</","<\/")
+        cOut:=StrTran(cOut,__cCR,"\r")
+        cOut:=StrTran(cOut,__cLF,"\n")
+        cOut:=StrTran(cOut,__cTAB,"\t")
+    endif
+return(cOut)
+
+static method Url(cUrl) class WebExEscape
+    local cRaw as character
+    local cProbe as character
+    local nPos as numeric
+    local cChar as character
+    local nAsc as numeric
+    paramtype 1 var cUrl as character optional default ""
+    cRaw:=AllTrim(cUrl)
+    if (Empty(cRaw))
+        return("")
+    endif
+    // Remove control chars and whitespace for scheme inspection
+    cProbe:=""
+    for nPos:=1 to Len(cRaw)
+        cChar:=SubStr(cRaw,nPos,1)
+        nAsc:=Asc(cChar)
+        if (nAsc>32)
+            cProbe+=Lower(cChar)
+        endif
+    next nPos
+    if (Empty(cProbe))
+        return("")
+    endif
+    if (Left(cProbe,11)=="javascript:";
+        .or. Left(cProbe,9)=="vbscript:";
+        .or. Left(cProbe,14)=="data:text/html";
+        .or. Left(cProbe,15)=="data:application")
+        return("")
+    endif
+    if (Left(cProbe,5)=="data:" .and. !(Left(cProbe,11)=="data:image/"))
+        return("")
+    endif
+return(WebExEscape():Attr(cRaw))
+
+static method StripTags(cHtml) class WebExEscape
+    local cOut as character
+    local nLen as numeric
+    local nPos as numeric
+    local cChar as character
+    local lInTag as logical
+    paramtype 1 var cHtml as character optional default ""
+    cOut:=""
+    nLen:=Len(cHtml)
+    lInTag:=.F.
+    for nPos:=1 to nLen
+        cChar:=SubStr(cHtml,nPos,1)
+        if (cChar=="<")
+            lInTag:=.T.
+        elseif (cChar==">" .and. lInTag)
+            lInTag:=.F.
+        elseif (!lInTag)
+            cOut+=cChar
+        endif
+    next nPos
+return(cOut)

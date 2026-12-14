@@ -34,7 +34,7 @@
         CINZA: 'bg-secondary'
     };
 
-    function escapeHtml(text) {
+    function escapeHtml(text) { if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Safe) return window.FWWebEx.Safe.escHtml(text);
         return String(text == null ? '' : text)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')

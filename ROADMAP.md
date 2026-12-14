@@ -4,9 +4,9 @@
 >
 > **Linha evolutiva ativa:** `main` única permanente, branches temporárias e releases por tags (`CONTRIBUTING.md`).
 >
-> **Última conciliação:** `2026-12-13` (`FWWEBEX_VERSION = 2026.12.13-fase21.2` | `FWWEBEX_TESTSUITE_VERSION = 1.7.7` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.13-21.2.1.7.7`).
+> **Última conciliação:** `2026-12-14` (`FWWEBEX_VERSION = 2026.12.14-fase21.2.5` | `FWWEBEX_TESTSUITE_VERSION = 1.7.8` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.14-21.2.5.1.7.8`).
 >
-> **Qualidade atual:** `200/200` testes Node.js aprovados (`22` bridge + `118` browse/features + `60` enterprise — incluindo **FWWebEx Games Arcade MVC** com Game 15, SapuReCa, Sudoku e **Pac-Man**) + **TestSuite Headless Protheus v1.7.7 ALL GREEN** (`73` casos CLI, `53` HTMLs validados, `0` avisos A11y), `0 W0003`, `0 W0004`, `0 non-ASCII`, `0 RemoveClass`, `0` erros JS/CSS, limite `<= 4096 bytes/linha` validado, todos os bridges operando sobre `FWWebEx.TWebChannel`.
+> **Qualidade atual:** `202/202` testes Node.js aprovados (`22` bridge + `118` browse/features + `62` enterprise — incluindo **FWWebEx Games Arcade MVC** com Game 15, SapuReCa, Sudoku e **Pac-Man**) + **TestSuite Headless Protheus v1.7.8 ALL GREEN** (`73` casos CLI, `53` HTMLs validados, `0` avisos A11y), `0 W0003`, `0 W0004`, `0 non-ASCII`, `0 RemoveClass`, `0` erros JS/CSS, limite `<= 4096 bytes/linha` validado, todos os bridges operando sobre `FWWebEx.TWebChannel`.
 
 ## 1) Visão da Geração
 
@@ -24,7 +24,7 @@ Esta geração consolida o **FWWebEx** como plataforma completa de interface web
 - exemplos reais de aplicações ERP ponta a ponta além dos exemplos isolados por componente (`000` a `081`);
 - qualidade operacional contínua (CI, catálogo automático de exemplos e geração reproduzível de patches).
 
-## 2) Entregas Consolidadas (Fases 1 a 21.2)
+## 2) Entregas Consolidadas (Fases 1 a 21.2.5)
 
 ### 2.1) Fases 1 a 13 — Base ERP, Dicionário SX3, MVC, ExecAuto e Mensageria
 
@@ -92,6 +92,12 @@ Esta geração consolida o **FWWebEx** como plataforma completa de interface web
 - **`WebExDataStudio` com BI Wizard 3 Passos:** seleção guiada de Métricas, Dimensões e Colunas com presets em `localStorage`, abas `GroupGrid` e `Pivot`, `FWWebEx.Loading` e `WebExPermissions`.
 - **Correções Core & UX:** `WebExTabs` agora desativa abas anteriores ao ativar uma aba posterior (corrigindo a troca Designer/Gerador no Exemplo 032), expõe `SetActiveTab()` e ganha resource externo `fw.webex.tabs.js` (fallback offline + `resize`); `WebExBrowse`/`WebExMarkBrowse` travam largura compacta (`34px–44px`) nas colunas de check e legenda sem ícone de ordenação fantasma.
 
+
+### 2.12) Fase 21.2.5 (Ciclo Antecipado) — Hardening Core & UX (`NX-019` + `NX-035`)
+
+- **Escaping e Sanitização Centralizados (`NX-019` — Concluído):** classe TL++ `WebExEscape` (`src/fw.webex/core/control/fw.webex.escape.tlpp`) com `Html()`, `Attr()`, `JsString()`, `Url()` (bloqueio de `javascript:`/`vbscript:`/`data:text/html` preservando `data:image/`) e `StripTags()`; runtime JS `FWWebEx.Safe` (`escHtml`, `escAttr`, `escJs`, `safeUrl`, `sanitizeHtml`) em `fw.webex.page.js` com delegação unificada nos 28 runtimes JS do framework.
+- **Core Tab Lifecycle & Focus Mode (`NX-035` — Concluído):** promoção dos padrões validados no Games Arcade para o core — `FWWebEx.Lifecycle` (`isHostVisible`, `onVisibilityChange`), evento `fwwebex:tab-change` em `fw.webex.tabs.js`, `FWWebEx.FocusMode.attach()` (atalho `P` com guarda de inputs/abas ocultas + `localStorage`) e classes CSS utilitárias `.fwwebex-focus-layout` / `.fwwebex-focus-side` em `fw.webex.page.theme.css`.
+
 ## 3) Próximas Entregas de Produto — Fases 21.3+ (`NX-032` a `NX-034`) & Cockpit ERP (`NX-014`)
 
 - **Objetivo:** construir a primeira aplicação ERP real ponta a ponta demonstrando a orquestração completa do framework em um único fluxo operacional — **Cockpit de Pedidos & Faturamento** integrando `SetBranchTree`, `WebExBrowse`, `MATA410` (`WebExExecAutoAdapter`), `WebExGroupGrid`, `WebExDashboard`, `WebExImportWizard`, `WebExReport` e `FWWebEx.MessageCenter`.
@@ -140,12 +146,12 @@ Pilares estruturais para consolidar o **FWWebEx** como plataforma pronta para es
 
 | Etapa | Item | Objetivo Principal | Impacto |
 | :--- | :--- | :--- | :--- |
-| **1** | `NX-019` (Escaping Centralizado) | `WebExEscape` (TL++) + `FWWebEx.Safe` (JS) | Segurança contra XSS e fim de duplicação |
+| **1** | `NX-032` (Fase 21.3 — DBStudio ETL & Diff) | Importação via `WebExImportWizard` + Diff Multi-Conector (`TOPCONN` × `SQLite` × `hb.Bridge`) + `.ZIP` | Próximo ciclo de produto (após ciclo antecipado `NX-019`/`NX-035`) |
 | **2** | `NX-014` (Fase 20 — Cockpit ERP) | App ponta a ponta unindo Browse, ExecAuto, GroupGrid, Dashboard, ImportWizard e Report | Showcase definitivo de produção ERP |
 | **3** | `NX-017` (Offline-First & Manifesto) | Eliminar dependência silenciosa de CDN nas features legadas | Confiabilidade em 100% dos ambientes ERP |
 | **4** | `NX-013` / `NX-015` | Catálogo automático (`000`) e consolidação de CI (`NX-016` e `NX-029` concluídos) | Governança e release sem atrito |
 
-## 5) Backlog Priorizado (Conciliado — Fases 1 a 21.2)
+## 5) Backlog Priorizado (Conciliado — Fases 1 a 21.2.5)
 
 Legenda: **Prioridade** `P0` (crítico), `P1` (alto), `P2` (médio) · **Status** `TODO` | `IN_PROGRESS` | `DONE`.
 
@@ -165,7 +171,8 @@ Legenda: **Prioridade** `P0` (crítico), `P1` (alto), `P2` (médio) · **Status*
 | NX-008 | P1 | integrations/protheus-mvc | Suporte a MVC padrão Protheus (`WebExMVCAdapter` + Exemplos `065`–`069` validados; consolidar docs) | Sim | IN_PROGRESS |
 | NX-015 | P1 | quality/ci | Consolidar esteira de CI (validação de roadmap/catálogo, checagem estática e testes Node) | Não | IN_PROGRESS |
 | NX-022 | P1 | features/pdf | Feature genérica `WebExFeatureJsPDF` e `WebExFeaturePDFJS` desacopladas de Labels/Markdown | Sim | IN_PROGRESS |
-| NX-019 | P1 | security/render | Centralizar escaping/sanitização (`WebExEscape` + `FWWebEx.Safe`) | Não | TODO |
+| NX-019 | P1 | security/render | Centralizar escaping/sanitização (`WebExEscape` + `FWWebEx.Safe`) — Ciclo Antecipado 21.2.5 | Não | DONE |
+| NX-035 | P1 | core/ux-lifecycle | Promover `FWWebEx.Lifecycle` (`isHostVisible`/`onVisibilityChange` + `fwwebex:tab-change`) e `FWWebEx.FocusMode` ao core — Ciclo Antecipado 21.2.5 | Não | DONE |
 | NX-029 | P1 | features/runtime | Profissionalizar execução de apps FWWebEx (`WebExAppRunner` em `totvs.features`), desacoplando de `FWExampleTools` (mantido como fachada de compatibilidade) | Sim | DONE |
 | NX-030 | P1 | core/dbstudio | `WebExDBStudio` + `WebExDBEngine` (Fase 20.0–20.8 — Ex. `082`): TOPCONN, hb.Bridge (TCP/HTTP), SQLite (`.SDB`/`.DTC`/`.DBF`), paginação incremental do catálogo, índices SIX/SGBD/SQLite com ordenação, alternância automática de conector, SQL Beautifier e exportação completa (`CSV`/`JSON`/`XML`/`SDF`/`REPORT`) | Sim | DONE |
 | NX-031 | P1 | core/dbstudio-bi | **Fase 21.1 — DBStudio BI Instantâneo:** 1 clique para *Abrir no Dashboard* (`WebExDashboard` + `WebExDataStudio` + Carrossel + Homologação), *Agrupar/Pivotar* (`WebExGroupGrid` + `WebExPivot`) e visões contextuais (Kanban / Timeline por data) sobre qualquer tabela ou query SQL | Sim | DONE |

@@ -127,3 +127,22 @@ html[data-bs-theme] code:not(pre code) {
     border-radius: 4px;
     padding: 0.1em 0.38em;
 }
+
+/* Core Focus Mode Layout Utility (NX-035) */
+.fwwebex-focus-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 360px);
+    gap: 1rem;
+    align-items: start;
+}
+.fwwebex-focus-layout.is-focus-mode {
+    grid-template-columns: minmax(0, 1fr);
+}
+.fwwebex-focus-layout.is-focus-mode .fwwebex-focus-side {
+    display: none !important;
+}
+@media (max-width: 900px) {
+    .fwwebex-focus-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

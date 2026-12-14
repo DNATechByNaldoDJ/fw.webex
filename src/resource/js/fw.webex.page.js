@@ -16,6 +16,273 @@ function FWWebExWaitForElementID(id, callback) {
 window.FWWebEx = window.FWWebEx || {};
 
 /***********************************************************************
+* FWWebEx.Safe (NX-019)
+* - Escaping e sanitizacao centralizados no Core JS
+* - Evita duplicacao de escHtml e protege contra quebra de DOM / XSS
+**********************************************************************/
+FWWebEx.Safe = (() => {
+    const HTML_MAP = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    };
+
+    function escHtml(value) {
+        return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => HTML_MAP[ch]);
+    }
+
+    function escAttr(value) {
+        return escHtml(value)
+            .replace(/`/g, '&#96;')
+            .replace(/\r/g, '&#13;')
+            .replace(/\n/g, '&#10;')
+            .replace(/\t/g, '&#9;');
+    }
+
+    function escJs(value) {
+        return String(value == null ? '' : value)
+            .replace(/\\/g, '\\\\')
+            .replace(/'/g, "\\'")
+            .replace(/"/g, '\\"')
+            .replace(/`/g, '\\`')
+            .replace(/<\//g, '<\\/')
+            .replace(/\r/g, '\\r')
+            .replace(/\n/g, '\\n')
+            .replace(/\t/g, '\\t');
+    }
+
+    function safeUrl(url, fallback = '') {
+        const raw = String(url == null ? '' : url).trim();
+        if (!raw) return fallback;
+        let probe = '';
+        for (let i = 0; i < raw.length; i += 1) {
+            const code = raw.charCodeAt(i);
+            if (code > 32) probe += raw.charAt(i).toLowerCase();
+        }
+        if (!probe) return fallback;
+        if (
+            probe.startsWith('javascript:') ||
+            probe.startsWith('vbscript:') ||
+            probe.startsWith('data:text/html') ||
+            probe.startsWith('data:application')
+        ) {
+            return fallback;
+        }
+        if (probe.startsWith('data:') && !probe.startsWith('data:image/')) {
+            return fallback;
+        }
+        return raw;
+    }
+
+    function sanitizeHtml(html) {
+        const raw = String(html == null ? '' : html);
+        if (!raw) return '';
+        let clean = raw
+            .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+            .replace(/<(iframe|object|embed|applet|base|meta)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+            .replace(/<(iframe|object|embed|applet|base|meta)\b[^>]*\/?>/gi, '')
+            .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+        clean = clean.replace(
+            /\b(href|src|xlink:href|formaction)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/gi,
+            (match, attr, _quoted, dq, sq, bare) => {
+                const candidate = dq != null ? dq : (sq != null ? sq : bare);
+                const checked = safeUrl(candidate, '');
+                if (!checked) return attr + '=""';
+                return attr + '="' + escAttr(checked) + '"';
+            }
+        );
+        return clean;
+    }
+
+    return {
+        escHtml,
+        escAttr,
+        escJs,
+        safeUrl,
+        sanitizeHtml
+    };
+})();
+
+/***********************************************************************
+* FWWebEx.Lifecycle (NX-035)
+* - Controle oficial de visibilidade de hosts em abas (WebExTabs) e documento
+* - Permite pausar timers, polling, atalhos e audio quando a aba esta oculta
+**********************************************************************/
+FWWebEx.Lifecycle = (() => {
+    function isHostVisible(el) {
+        if (!el) return false;
+        if (typeof document !== 'undefined' && document.hidden) return false;
+        if (typeof el.isConnected === 'boolean' && !el.isConnected) return false;
+        let cur = el;
+        while (cur && cur.nodeType === 1) {
+            if (cur.hidden) return false;
+            if (cur.classList && cur.classList.contains('tab-pane') && !cur.classList.contains('active')) {
+                return false;
+            }
+            if (cur.style && (cur.style.display === 'none' || cur.style.visibility === 'hidden')) {
+                return false;
+            }
+            if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+                try {
+                    const cs = window.getComputedStyle(cur);
+                    if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+                } catch (_err) {}
+            }
+            cur = cur.parentElement;
+        }
+        if (typeof el.getBoundingClientRect === 'function') {
+            try {
+                const rect = el.getBoundingClientRect();
+                if (rect && rect.width === 0 && rect.height === 0 && el.offsetParent === null) {
+                    return false;
+                }
+            } catch (_err) {}
+        }
+        return true;
+    }
+
+    function onVisibilityChange(el, callback) {
+        if (!el || typeof callback !== 'function' || typeof document === 'undefined') {
+            return function () {};
+        }
+        let lastState = isHostVisible(el);
+        function check() {
+            const nextState = isHostVisible(el);
+            if (nextState !== lastState) {
+                lastState = nextState;
+                try {
+                    callback(nextState, el);
+                } catch (_err) {}
+            }
+        }
+        const events = ['visibilitychange', 'shown.bs.tab', 'hidden.bs.tab', 'fwwebex:tab-change'];
+        events.forEach((ev) => document.addEventListener(ev, check));
+        return function unsubscribe() {
+            events.forEach((ev) => document.removeEventListener(ev, check));
+        };
+    }
+
+    return {
+        isHostVisible,
+        onVisibilityChange
+    };
+})();
+
+/***********************************************************************
+* FWWebEx.FocusMode (NX-035)
+* - Modo Foco reutilizavel para layouts split-view, paineis e apps ERP
+* - Persiste preferencia em localStorage e respeita visibilidade de aba
+**********************************************************************/
+FWWebEx.FocusMode = (() => {
+    function isEditableTarget(target) {
+        if (!target) return false;
+        const tag = String(target.tagName || '').toUpperCase();
+        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!target.isContentEditable;
+    }
+
+    function readSaved(storageKey, fallback) {
+        if (!storageKey || typeof window === 'undefined' || !window.localStorage) return !!fallback;
+        try {
+            const raw = window.localStorage.getItem(storageKey);
+            if (raw === '1' || raw === 'true') return true;
+            if (raw === '0' || raw === 'false') return false;
+        } catch (_err) {}
+        return !!fallback;
+    }
+
+    function writeSaved(storageKey, active) {
+        if (!storageKey || typeof window === 'undefined' || !window.localStorage) return;
+        try {
+            window.localStorage.setItem(storageKey, active ? '1' : '0');
+        } catch (_err) {}
+    }
+
+    function attach(options) {
+        const cfg = options || {};
+        const host = cfg.host || null;
+        const button = cfg.button || null;
+        const className = cfg.className || 'is-focus-mode';
+        const storageKey = cfg.storageKey || '';
+        const shortcutKey = cfg.shortcutKey == null ? 'p' : String(cfg.shortcutKey || '').toLowerCase();
+        const labelShow = cfg.labelShow || 'Mostrar Painel';
+        const labelHide = cfg.labelHide || 'Ocultar Painel';
+        const onChange = typeof cfg.onChange === 'function' ? cfg.onChange : null;
+
+        let active = readSaved(storageKey, !!cfg.defaultActive);
+
+        function apply(notify) {
+            if (host && host.classList) {
+                host.classList.toggle(className, active);
+            }
+            if (button) {
+                button.textContent = active ? labelShow : labelHide;
+                if (typeof button.setAttribute === 'function') {
+                    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+                }
+            }
+            if (notify && onChange) {
+                try {
+                    onChange(active, host);
+                } catch (_err) {}
+            }
+        }
+
+        function setActive(flag) {
+            active = !!flag;
+            writeSaved(storageKey, active);
+            apply(true);
+            return active;
+        }
+
+        function toggle() {
+            return setActive(!active);
+        }
+
+        function onClick() {
+            toggle();
+        }
+
+        function onKeyDown(ev) {
+            if (!shortcutKey || !ev || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+            if (isEditableTarget(ev.target)) return;
+            if (host && FWWebEx.Lifecycle && !FWWebEx.Lifecycle.isHostVisible(host)) return;
+            if (String(ev.key || '').toLowerCase() === shortcutKey) {
+                if (typeof ev.preventDefault === 'function') ev.preventDefault();
+                toggle();
+            }
+        }
+
+        if (button && typeof button.addEventListener === 'function') {
+            button.addEventListener('click', onClick);
+        }
+        if (shortcutKey && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+            document.addEventListener('keydown', onKeyDown);
+        }
+
+        apply(false);
+
+        return {
+            isActive: () => active,
+            setActive,
+            toggle,
+            destroy: () => {
+                if (button && typeof button.removeEventListener === 'function') {
+                    button.removeEventListener('click', onClick);
+                }
+                if (shortcutKey && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+                    document.removeEventListener('keydown', onKeyDown);
+                }
+            }
+        };
+    }
+
+    return { attach };
+})();
+
+
+/***********************************************************************
 * FWWebEx.Events
 * - Event bus com memoria de eventos disparados
 * - Evita polling espalhado pela aplicacao
@@ -683,6 +950,7 @@ FWWebEx.Mnemonics = (() => {
     let listenerBound = false;
 
     function escapeHtml(text) {
+        if (FWWebEx && FWWebEx.Safe) return FWWebEx.Safe.escHtml(text);
         return String(text == null ? '' : text)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')

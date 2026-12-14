@@ -25,7 +25,7 @@ window.FWWebEx.GroupGrid = window.FWWebEx.GroupGrid || (function(){
             return m;
         });
     }
-    function esc(v){
+    function esc(v){ if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Safe) return window.FWWebEx.Safe.escHtml(v);
         return decodeEntities(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
     function toNum(v){

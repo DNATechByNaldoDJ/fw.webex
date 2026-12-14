@@ -42,7 +42,7 @@
         return "info";
     }
 
-    function escHtml(v) {
+    function escHtml(v) { if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Safe) return window.FWWebEx.Safe.escHtml(v);
         return String(v === undefined || v === null ? "" : v)
             .replace(/&/g, "&amp;")
             .replace(/</g, "&lt;")

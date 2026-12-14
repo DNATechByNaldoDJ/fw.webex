@@ -18,7 +18,7 @@
     '<text x="40" y="47" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="22" font-weight="800" fill="#f8fafc">FW</text>' +
     "</svg>";
 
-  function escHtml(v) {
+  function escHtml(v) { if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Safe) return window.FWWebEx.Safe.escHtml(v);
     return String(v == null ? "" : v)
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
@@ -187,6 +187,9 @@
     var timerHandle = null;
 
     function isHostVisible() {
+      if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Lifecycle) {
+        return window.FWWebEx.Lifecycle.isHostVisible(host);
+      }
       if (!el.isConnected) return false;
       if (typeof el.closest === "function") {
         var pane = el.closest(".tab-pane");

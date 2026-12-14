@@ -2,7 +2,7 @@ window.FWWebEx = window.FWWebEx || {};
 window.FWWebEx.Upload = window.FWWebEx.Upload || (function(){
     const instances = {};
     let reqSeq = 0;
-    function esc(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function esc(v){ if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Safe) return window.FWWebEx.Safe.escHtml(v); return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
     function formatSize(bytes){
         const n = Number(bytes || 0);
         if (n < 1024) return n + ' B';

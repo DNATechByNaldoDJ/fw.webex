@@ -6,7 +6,7 @@
     const registries = {};
     let seq = 0;
 
-    function esc(str) {
+    function esc(str) { if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Safe) return window.FWWebEx.Safe.escHtml(str);
         return String(str === null || str === undefined ? '' : str)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')

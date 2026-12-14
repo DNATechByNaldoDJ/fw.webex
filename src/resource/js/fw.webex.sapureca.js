@@ -45,7 +45,7 @@
     );
   }
 
-  function escHtml(v) {
+  function escHtml(v) { if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Safe) return window.FWWebEx.Safe.escHtml(v);
     return String(v == null ? "" : v)
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
@@ -291,6 +291,9 @@
     var bgWasPlaying = false;
 
     function isHostVisible() {
+      if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Lifecycle) {
+        return window.FWWebEx.Lifecycle.isHostVisible(host);
+      }
       if (!el.isConnected) return false;
       if (typeof el.closest === "function") {
         var pane = el.closest(".tab-pane");

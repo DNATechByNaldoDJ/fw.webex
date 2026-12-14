@@ -8,7 +8,7 @@
     const DOW_PT    = ['Dom','Seg','Ter','Qua','Qui','Sex','Sab'];
     const states    = {};
 
-    function escapeHtml(s) {
+    function escapeHtml(s) { if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Safe) return window.FWWebEx.Safe.escHtml(s);
         return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 

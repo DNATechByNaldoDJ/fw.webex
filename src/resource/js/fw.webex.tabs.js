@@ -5,6 +5,14 @@
     }
     window.__fwwebexTabsBound = true;
 
+    function emitTabChange(btn, pane) {
+        try {
+            document.dispatchEvent(new CustomEvent("fwwebex:tab-change", {
+                detail: { button: btn || null, pane: pane || null }
+            }));
+        } catch (e) {}
+    }
+
     function notifyResize() {
         try {
             if (typeof requestAnimationFrame === "function") {
@@ -43,10 +51,14 @@
             }
             targetPane.classList.add("show", "active");
         }
+        emitTabChange(btn, targetPane);
         notifyResize();
     }
 
-    document.addEventListener("shown.bs.tab", notifyResize);
+    document.addEventListener("shown.bs.tab", function (ev) {
+        emitTabChange(ev && ev.target ? ev.target : null, null);
+        notifyResize();
+    });
     document.addEventListener("click", function (ev) {
         var btn = ev.target && ev.target.closest ? ev.target.closest('.fwwebex-tabs [data-bs-toggle="tab"]') : null;
         if (!btn) {

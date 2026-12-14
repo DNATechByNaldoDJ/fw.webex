@@ -1545,8 +1545,8 @@ test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1
     const pyVer = (pySrc.match(/FWWEBEX_VERSION\s*=\s*"([^"]+)"/) || [])[1];
     const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
 
-    assert.equal(thVer, "2026.12.13-fase21.2", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.13-fase21.2");
-    assert.equal(thTs, "1.7.7", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.7.7");
+    assert.equal(thVer, "2026.12.14-fase21.2.5", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.14-fase21.2.5");
+    assert.equal(thTs, "1.7.8", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.7.8");
     assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
     assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
     assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");
@@ -2752,4 +2752,165 @@ test("60. FWWebEx Pac-Man MVC (naldodj-html5-pacman): TL++ MVC, DBFCDX Top 10, W
     assert.ok(host.innerHTML.includes("fwwebex-pacman-canvas"));
     assert.ok(sent.some(s => s.action === "FWWEBEX_PACMAN_ACTION"));
     inst.destroy();
+});
+test("61. Hardening Core Escaping & Sanitizacao (NX-019): WebExEscape TL++, FWWebEx.Safe JS e delegacao nos runtimes", async () => {
+    const escTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/control/fw.webex.escape.tlpp"), "utf8");
+    const pageJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.page.js"), "utf8");
+
+    assert.match(escTlpp, /class WebExEscape/);
+    assert.match(escTlpp, /static method Html\(/);
+    assert.match(escTlpp, /static method Attr\(/);
+    assert.match(escTlpp, /static method JsString\(/);
+    assert.match(escTlpp, /static method Url\(/);
+    assert.match(escTlpp, /static method StripTags\(/);
+    assert.match(escTlpp, /javascript:/i);
+    assert.match(escTlpp, /data:image\//i);
+
+    const safeStart = pageJS.indexOf("FWWebEx.Safe = (() => {");
+    const safeEnd = pageJS.indexOf("FWWebEx.Lifecycle = (() => {");
+    assert.ok(safeStart > 0 && safeEnd > safeStart, "fw.webex.page.js deve definir FWWebEx.Safe antes de FWWebEx.Lifecycle");
+    const safeSlice = pageJS.slice(safeStart, safeEnd);
+
+    const ctx = { window: {}, FWWebEx: {} };
+    ctx.window = ctx;
+    vm.runInNewContext(safeSlice, ctx);
+
+    const Safe = ctx.FWWebEx.Safe;
+    assert.equal(Safe.escHtml('<script>"a" & \'b\'</script>'), '&lt;script&gt;&quot;a&quot; &amp; &#39;b&#39;&lt;/script&gt;');
+    assert.equal(Safe.escAttr("a`b\rc\nd\te"), "a&#96;b&#13;c&#10;d&#9;e");
+    assert.equal(Safe.escJs("a'b\"c</script>\n"), "a\\'b\\\"c<\\/script>\\n");
+    assert.equal(Safe.safeUrl("javascript:alert(1)"), "");
+    assert.equal(Safe.safeUrl("  JaVa\tScRiPt:alert(1) "), "");
+    assert.equal(Safe.safeUrl("data:text/html,<script>1</script>"), "");
+    assert.equal(Safe.safeUrl("https://totvs.com/protheus"), "https://totvs.com/protheus");
+    assert.equal(Safe.safeUrl("data:image/png;base64,AAAA"), "data:image/png;base64,AAAA");
+
+    const dirty = '<div onclick="evil()"><script>alert(1)</script><iframe src="x"></iframe><a href="javascript:alert(2)">x</a><p>ok</p></div>';
+    const clean = Safe.sanitizeHtml(dirty);
+    assert.ok(!clean.includes("<script"), "sanitizeHtml deve remover <script>");
+    assert.ok(!clean.includes("<iframe"), "sanitizeHtml deve remover <iframe>");
+    assert.ok(!/onclick=/i.test(clean), "sanitizeHtml deve remover event handlers inline");
+    assert.ok(!/javascript:/i.test(clean), "sanitizeHtml deve neutralizar href javascript:");
+    assert.ok(clean.includes("<p>ok</p>"), "sanitizeHtml deve preservar markup seguro");
+
+    // Todos os principais runtimes delegam para FWWebEx.Safe
+    for (const rel of [
+        "src/resource/js/fw.webex.browse.js",
+        "src/resource/js/fw.webex.form.view.js",
+        "src/resource/js/fw.webex.group.grid.js",
+        "src/resource/js/fw.webex.dashboard.js",
+        "src/resource/js/fw.webex.db.studio.js",
+        "src/resource/js/fw.webex.report.js",
+        "src/resource/js/fw.webex.import.wizard.js",
+        "src/resource/js/fw.webex.file.converter.js",
+        "src/resource/js/fw.webex.pacman.js"
+    ]) {
+        const s = await readFile(resolve(repoRoot, rel), "utf8");
+        assert.ok(s.includes("FWWebEx.Safe"), `${rel} deve delegar escape HTML para FWWebEx.Safe`);
+    }
+});
+
+test("62. Core Tab Lifecycle & Focus Mode (NX-035): FWWebEx.Lifecycle, FWWebEx.FocusMode, evento fwwebex:tab-change e CSS utilitario", async () => {
+    const pageJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.page.js"), "utf8");
+    const tabsJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.tabs.js"), "utf8");
+    const themeCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.page.theme.css"), "utf8");
+
+    assert.ok(tabsJS.includes("fwwebex:tab-change"), "fw.webex.tabs.js deve emitir evento fwwebex:tab-change");
+    assert.ok(themeCSS.includes(".fwwebex-focus-layout") && themeCSS.includes(".fwwebex-focus-side"), "fw.webex.page.theme.css deve incluir classes utilitarias do Focus Mode");
+
+    for (const rel of [
+        "src/resource/js/fw.webex.game15.js",
+        "src/resource/js/fw.webex.sapureca.js",
+        "src/resource/js/fw.webex.sudoku.js",
+        "src/resource/js/fw.webex.pacman.js"
+    ]) {
+        const g = await readFile(resolve(repoRoot, rel), "utf8");
+        assert.ok(g.includes("FWWebEx.Lifecycle.isHostVisible"), `${rel} deve delegar visibilidade de aba para FWWebEx.Lifecycle`);
+    }
+
+    const lifeStart = pageJS.indexOf("FWWebEx.Lifecycle = (() => {");
+    const lifeEnd = pageJS.indexOf("/***********************************************************************\n* FWWebEx.Events");
+    assert.ok(lifeStart > 0 && lifeEnd > lifeStart, "fw.webex.page.js deve expor FWWebEx.Lifecycle e FWWebEx.FocusMode");
+    const slice = pageJS.slice(lifeStart, lifeEnd);
+
+    const listeners = {};
+    const store = {};
+    const makeClassList = (initial = []) => {
+        const set = new Set(initial);
+        return {
+            contains: (c) => set.has(c),
+            add: (c) => set.add(c),
+            remove: (c) => set.delete(c),
+            toggle: (c, force) => {
+                if (typeof force === "boolean") { if (force) set.add(c); else set.delete(c); return force; }
+                if (set.has(c)) { set.delete(c); return false; }
+                set.add(c); return true;
+            }
+        };
+    };
+
+    const tabPane = { nodeType: 1, hidden: false, classList: makeClassList(["tab-pane", "active"]), style: {}, parentElement: null };
+    const host = { nodeType: 1, isConnected: true, hidden: false, classList: makeClassList(["fwwebex-focus-layout"]), style: {}, parentElement: tabPane };
+    const btn = { textContent: "", attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(e, fn) { this._click = fn; }, removeEventListener() { this._click = null; } };
+
+    const ctx = {
+        window: {},
+        FWWebEx: {},
+        localStorage: {
+            getItem: (k) => (k in store ? store[k] : null),
+            setItem: (k, v) => { store[k] = String(v); }
+        },
+        document: {
+            hidden: false,
+            addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+            removeEventListener(ev, fn) { listeners[ev] = (listeners[ev] || []).filter((f) => f !== fn); }
+        }
+    };
+    ctx.window = ctx;
+    vm.runInNewContext(slice, ctx);
+
+    // Lifecycle visibility transitions
+    assert.equal(ctx.FWWebEx.Lifecycle.isHostVisible(host), true);
+    let visEvents = [];
+    const unsub = ctx.FWWebEx.Lifecycle.onVisibilityChange(host, (v) => visEvents.push(v));
+    tabPane.classList.remove("active");
+    (listeners["fwwebex:tab-change"] || []).forEach((fn) => fn());
+    assert.equal(ctx.FWWebEx.Lifecycle.isHostVisible(host), false);
+    assert.deepEqual(visEvents, [false]);
+    tabPane.classList.add("active");
+    (listeners["fwwebex:tab-change"] || []).forEach((fn) => fn());
+    assert.equal(ctx.FWWebEx.Lifecycle.isHostVisible(host), true);
+    assert.deepEqual(visEvents, [false, true]);
+    unsub();
+
+    // FocusMode toggle, persistence, shortcut P, input guard & hidden-tab isolation
+    let focusChanges = [];
+    const fm = ctx.FWWebEx.FocusMode.attach({
+        host,
+        button: btn,
+        storageKey: "fwwebex_test_focus",
+        shortcutKey: "p",
+        onChange: (a) => focusChanges.push(a)
+    });
+    assert.equal(fm.isActive(), false);
+    assert.equal(btn.textContent, "Ocultar Painel");
+    assert.equal(btn.attrs["aria-pressed"], "false");
+
+    // Shortcut 'p' toggles active when host is visible
+    (listeners["keydown"] || []).forEach((fn) => fn({ key: "p", target: { tagName: "DIV" }, preventDefault() {} }));
+    assert.equal(fm.isActive(), true);
+    assert.equal(host.classList.contains("is-focus-mode"), true);
+    assert.equal(btn.textContent, "Mostrar Painel");
+    assert.equal(store["fwwebex_test_focus"], "1");
+
+    // Shortcut ignored inside INPUT
+    (listeners["keydown"] || []).forEach((fn) => fn({ key: "p", target: { tagName: "INPUT" }, preventDefault() {} }));
+    assert.equal(fm.isActive(), true);
+
+    // Shortcut ignored when tab is hidden
+    tabPane.classList.remove("active");
+    (listeners["keydown"] || []).forEach((fn) => fn({ key: "p", target: { tagName: "DIV" }, preventDefault() {} }));
+    assert.equal(fm.isActive(), true);
+    assert.deepEqual(focusChanges, [true]);
+    fm.destroy();
 });

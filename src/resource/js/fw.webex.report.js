@@ -49,7 +49,7 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
         const s = String(sz || '10pt').trim();
         return /^\d+(?:\.\d+)?(?:pt|px|rem|em)$/i.test(s) ? s : '10pt';
     }
-    function esc(v){ return decodeEntities(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function esc(v){ var d = decodeEntities(v); if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Safe) return window.FWWebEx.Safe.escHtml(d); return d.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
     function paint(){
         return new Promise(function(resolve){
             if (typeof requestAnimationFrame === 'function') {

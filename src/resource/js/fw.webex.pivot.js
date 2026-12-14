@@ -2,7 +2,7 @@ window.FWWebEx = window.FWWebEx || {};
 window.FWWebEx.Pivot = window.FWWebEx.Pivot || (function(){
     const instances = {};
     let reqSeq = 0;
-    function esc(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function esc(v){ if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Safe) return window.FWWebEx.Safe.escHtml(v); return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
     function aggValues(arr, agg){
         if (!arr || !arr.length) return 0;
         const mode = String(agg || 'SUM').toUpperCase();
