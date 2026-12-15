@@ -212,6 +212,9 @@ method GetRequiredResources() class WebExDBStudio
     aAdd(aRes,"fw.webex.group.grid.js")
     aAdd(aRes,"fw.webex.group.grid.css")
     aAdd(aRes,"fw.webex.pivot.js")
+    aAdd(aRes,"fw.webex.import.parsers.js")
+    aAdd(aRes,"fw.webex.db.studio.etl.js")
+    aAdd(aRes,"fw.webex.db.studio.etl.css")
     aAdd(aRes,"fw.webex.db.studio.js")
     aAdd(aRes,"fw.webex.db.studio.css")
     aAdd(aRes,"fwwebex_loading_lockup.svg")
@@ -270,7 +273,7 @@ method HandleDBStudioRequest(jRequest) class WebExDBStudio
 
     lIsSqlite := (if(!Empty(cConnReq), cConnReq, Upper(AllTrim(::oEngine:cConnector))) $ "SQLITE|SQLITE_SYS")
 
-    if (cAction $ "TABLE_META|QUERY_PAGE|EXEC_SQL|SAVE_ROW|TOGGLE_DELETE|BATCH_REPLACE|BATCH_DELETE|BATCH_RECALL|PACK_TABLE|ZAP_TABLE|COUNT_SUM")
+    if (cAction $ "TABLE_META|QUERY_PAGE|EXEC_SQL|SAVE_ROW|TOGGLE_DELETE|BATCH_REPLACE|BATCH_IMPORT|BATCH_DELETE|BATCH_RECALL|PACK_TABLE|ZAP_TABLE|COUNT_SUM|EXPORT_SQLITE|EXPORT_TOPCONN")
         if (!Empty(cConnReq))
             cPrevConn := ::oEngine:cConnector
             cPrevFile := ::oEngine:cSqliteFile
@@ -458,6 +461,49 @@ method HandleDBStudioRequest(jRequest) class WebExDBStudio
                 jRes := ::oEngine:DeleteOrRecallRow(jRequest)
             endif
 
+        case (cAction == "BATCH_IMPORT")
+            if (lIsSqlite .and. !::CanDBStudio("files.allowWrite", .T.))
+                jRes := WebExPermissions():DenyResponse("dbStudio.files.allowWrite", "Importacao em arquivos nao permitida.")
+            elseif (!lIsSqlite .and. (!::CanDBStudio("topFiles.allowWrite", .T.) .or. (!::CanDBStudio("topFiles.insert", .T.) .and. !::CanDBStudio("topFiles.edit", .T.))))
+                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.allowWrite", "Importacao em lote nao permitida pela politica de permissoes.")
+            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
+                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida: " + cTableReq)
+            else
+                jRes := ::oEngine:BatchImport(jRequest)
+            endif
+
+        case (cAction == "SAVE_SERVER_FILE")
+            if (!::CanDBStudio("tools.export", .T.))
+                jRes := WebExPermissions():DenyResponse("dbStudio.tools.export", "Exportacao para o servidor nao permitida pela politica de permissoes.")
+            else
+                jRes := ::oEngine:SaveServerFile(jRequest)
+            endif
+
+        case (cAction == "READ_SERVER_FILE")
+            if (!::CanDBStudio("files.browseServer", .T.))
+                jRes := WebExPermissions():DenyResponse("dbStudio.files.browseServer", "Leitura de arquivos no servidor nao permitida pela politica de permissoes.")
+            else
+                jRes := ::oEngine:ReadServerFile(jRequest)
+            endif
+
+        case (cAction == "EXPORT_SQLITE")
+            if (!::CanDBStudio("tools.export", .T.))
+                jRes := WebExPermissions():DenyResponse("dbStudio.tools.export", "Exportacao para SQLite desabilitada pela politica de permissoes.")
+            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
+                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida para exportacao: " + cTableReq)
+            else
+                jRes := ::oEngine:ExportToSqlite(jRequest)
+            endif
+
+        case (cAction == "EXPORT_TOPCONN")
+            if (!::CanDBStudio("tools.export", .T.) .or. !::CanDBStudio("topFiles.allowWrite", .T.))
+                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.allowWrite", "Exportacao para nova tabela TOPCONN desabilitada pela politica de permissoes.")
+            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
+                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida para exportacao: " + cTableReq)
+            else
+                jRes := ::oEngine:ExportToTopconn(jRequest)
+            endif
+
         case (cAction == "BATCH_REPLACE")
             if (!::CanDBStudio("topFiles.allowWrite", .T.) .or. !::CanDBStudio("topFiles.replace", .T.))
                 jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.replace", "Replace em lote nao permitido.")
@@ -544,8 +590,8 @@ method HandleDBStudioRequest(jRequest) class WebExDBStudio
 return(jRes)
 
 method RenderHTML() class WebExDBStudio
-    local aScripts := {"fw.webex.modal.js","fw.webex.form.view.js","fw.webex.file.browser.js","fw.webex.report.js","fw.webex.dashboard.js","fw.webex.data.studio.js","fw.webex.group.grid.js","fw.webex.pivot.js","fw.webex.db.studio.js"} as array
-    local aStyles  := {"fw.webex.modal.css","fw.webex.file.browser.css","fw.webex.report.css","fw.webex.dashboard.css","fw.webex.data.studio.css","fw.webex.group.grid.css","fw.webex.db.studio.css"} as array
+    local aScripts := {"fw.webex.modal.js","fw.webex.form.view.js","fw.webex.file.browser.js","fw.webex.report.js","fw.webex.dashboard.js","fw.webex.data.studio.js","fw.webex.group.grid.js","fw.webex.pivot.js","fw.webex.import.parsers.js","fw.webex.db.studio.etl.js","fw.webex.db.studio.js"} as array
+    local aStyles  := {"fw.webex.modal.css","fw.webex.file.browser.css","fw.webex.report.css","fw.webex.dashboard.css","fw.webex.data.studio.css","fw.webex.group.grid.css","fw.webex.db.studio.etl.css","fw.webex.db.studio.css"} as array
     local cContent    := "" as character
     local cHTML       := "" as character
     local cLoadingSvg := "" as character

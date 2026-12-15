@@ -136,3 +136,45 @@
 .fwwebex-fb-header .btn-close:hover {
     opacity: 1;
 }
+.fwwebex-fb-sortable {
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+.fwwebex-fb-sortable:hover {
+    color: var(--bs-primary, #3b82f6);
+}
+.fwwebex-fb-sort-ind {
+    font-size: 0.72em;
+    opacity: 0.45;
+    margin-left: 0.25rem;
+}
+.fwwebex-fb-sort-ind.is-active {
+    opacity: 1;
+    color: var(--bs-primary, #3b82f6);
+}
+.fwwebex-fb-pane-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.35rem 0.65rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: var(--bs-tertiary-bg, #111827);
+    border-bottom: 1px solid var(--bs-border-color, #334155);
+    cursor: pointer;
+    user-select: none;
+}
+.fwwebex-fb-savebar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 8px;
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.45));
+}

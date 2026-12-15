@@ -1809,18 +1809,136 @@
             var filterNote = g.filterLabel ? (' | filtro: ' + g.filterLabel) : '';
             var truncNote = g.truncated ? (' [teto de seguranca: ' + g.rows.length + ' de ' + (g.total || g.rows.length) + ' registros; use WHERE para refinar]') : '';
             var countInfo = g.rows.length + ' registros de ' + g.title + filterNote + truncNote;
+            var deliverText = function (label, text, fname, mime) {
+                var saveToServer = function (dir, fileName, alsoLocal) {
+                    sendAction('SAVE_SERVER_FILE', { dir: dir, fileName: fileName, content: text }).then(function (res) {
+                        if (res && res.ok) {
+                            var prefix = alsoLocal ? ('Exportacao ' + label + ' baixada local e salva no servidor: ') : ('Exportacao ' + label + ' salva no servidor: ');
+                            dispatchToastAndCenter(prefix + (res.path || fileName), g.truncated ? 'warning' : 'success', { details: (res.path || fileName) + ' (' + countInfo + ')' });
+                        } else {
+                            dispatchToastAndCenter('Falha ao salvar ' + label + ' no servidor: ' + ((res && res.error) || 'erro'), 'danger');
+                        }
+                    });
+                };
+                if (state.exportTarget === 'server') {
+                    if (root.FileBrowser && typeof root.FileBrowser.openSaveDialog === 'function') {
+                        root.FileBrowser.openSaveDialog({
+                            title: 'Salvar Exportacao ' + label + ' (' + (g.title || 'Dados') + ')',
+                            subtitle: 'Pesquise ou navegue nas pastas do servidor, defina o nome e escolha Servidor, Local ou Ambos',
+                            initialDir: state.exportServerDir || '\\fwwebex\\exports\\',
+                            defaultFileName: fname,
+                            filter: '*.csv;*.json;*.xml;*.txt;*.zip',
+                            allowLocalChoice: true,
+                            defaultTarget: 'server',
+                            fetchDir: function (targetDir, mask) {
+                                return sendAction('LIST_SERVER_FILES', { dir: targetDir || '\\', filter: mask || '*.*' });
+                            },
+                            onSave: function (sel) {
+                                var chosenName = (sel && sel.fileName) ? sel.fileName : fname;
+                                var chosenDir = (sel && sel.dir) ? sel.dir : state.exportServerDir;
+                                var chosenTarget = (sel && sel.target) ? sel.target : 'server';
+                                if (chosenDir) state.exportServerDir = chosenDir;
+                                if (chosenTarget === 'local' || chosenTarget === 'both') {
+                                    downloadText(text, chosenName, mime);
+                                }
+                                if (chosenTarget === 'server' || chosenTarget === 'both') {
+                                    saveToServer(chosenDir, chosenName, chosenTarget === 'both');
+                                } else {
+                                    dispatchToastAndCenter('Exportacao ' + label + ' gerada (' + countInfo + ').', g.truncated ? 'warning' : 'success', { details: chosenName + filterNote + truncNote });
+                                }
+                            }
+                        });
+                    } else {
+                        saveToServer(state.exportServerDir, fname, false);
+                    }
+                } else {
+                    downloadText(text, fname, mime);
+                    dispatchToastAndCenter('Exportacao ' + label + ' gerada (' + countInfo + ').', g.truncated ? 'warning' : 'success', { details: fname + filterNote + truncNote });
+                }
+            };
             if (fmt === 'csv') {
-                downloadText(toDelim(g.columns, g.rows, ';'), base + '.csv', 'text/csv;charset=utf-8');
-                dispatchToastAndCenter('Exportacao CSV gerada (' + countInfo + ').', g.truncated ? 'warning' : 'success', { details: base + '.csv' + filterNote + truncNote });
+                deliverText('CSV', toDelim(g.columns, g.rows, ';'), base + '.csv', 'text/csv;charset=utf-8');
             } else if (fmt === 'json') {
-                downloadText(JSON.stringify(g.rows, null, 2), base + '.json', 'application/json;charset=utf-8');
-                dispatchToastAndCenter('Exportacao JSON gerada (' + countInfo + ').', g.truncated ? 'warning' : 'success', { details: base + '.json' + filterNote + truncNote });
+                deliverText('JSON', JSON.stringify(g.rows, null, 2), base + '.json', 'application/json;charset=utf-8');
             } else if (fmt === 'xml') {
-                downloadText(toXml(g.columns, g.rows, base), base + '.xml', 'application/xml;charset=utf-8');
-                dispatchToastAndCenter('Exportacao XML gerada (' + countInfo + ').', g.truncated ? 'warning' : 'success', { details: base + '.xml' + filterNote + truncNote });
+                deliverText('XML', toXml(g.columns, g.rows, base), base + '.xml', 'application/xml;charset=utf-8');
             } else if (fmt === 'sdf') {
-                downloadText(toSdf(g.columns, g.rows), base + '.txt', 'text/plain;charset=utf-8');
-                dispatchToastAndCenter('Exportacao SDF gerada (' + countInfo + ').', g.truncated ? 'warning' : 'success', { details: base + '.txt' + filterNote + truncNote });
+                deliverText('SDF', toSdf(g.columns, g.rows), base + '.txt', 'text/plain;charset=utf-8');
+            } else if (fmt === 'xlsx') {
+                var colNames = g.columns.map(function (c) { return typeof c === 'string' ? c : c.name; });
+                var xlsxBuilder = (root.ImportParsers && typeof root.ImportParsers.buildXlsxBytes === 'function')
+                    ? root.ImportParsers.buildXlsxBytes
+                    : ((root.DBStudioETL && typeof root.DBStudioETL.buildXlsxBytes === 'function') ? root.DBStudioETL.buildXlsxBytes : null);
+                var xlsxBytes = xlsxBuilder ? xlsxBuilder(colNames, g.rows, base.slice(0, 31) || 'Dados') : null;
+                if (!xlsxBytes) {
+                    setNotice('warning', 'Motor OOXML (.xlsx) indisponivel; utilize Relatorio (Report) -> Excel.');
+                    render();
+                    return;
+                }
+                var xlsxMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+                var xlsxName = base + '.xlsx';
+                var dlXlsxLocal = function (fn) {
+                    var blob = new Blob([xlsxBytes], { type: xlsxMime });
+                    var url = URL.createObjectURL(blob);
+                    var a = document.createElement('a');
+                    a.href = url;
+                    a.download = fn;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+                };
+                var saveXlsxSrv = function (dir, fn, alsoLocal) {
+                    var b64 = (root.DBStudioETL && typeof root.DBStudioETL.bytesToBase64 === 'function')
+                        ? root.DBStudioETL.bytesToBase64(xlsxBytes)
+                        : '';
+                    if (!b64 && typeof btoa === 'function') {
+                        var chunks = [];
+                        for (var i = 0; i < xlsxBytes.length; i += 8192) {
+                            chunks.push(String.fromCharCode.apply(null, xlsxBytes.subarray(i, i + 8192)));
+                        }
+                        b64 = btoa(chunks.join(''));
+                    }
+                    sendAction('SAVE_SERVER_FILE', { dir: dir, fileName: fn, contentBase64: b64 }).then(function (res) {
+                        if (res && res.ok) {
+                            var prefix = alsoLocal ? 'Exportacao XLSX baixada local e salva no servidor: ' : 'Exportacao XLSX salva no servidor: ';
+                            dispatchToastAndCenter(prefix + (res.path || fn), g.truncated ? 'warning' : 'success', { details: (res.path || fn) + ' (' + countInfo + ')' });
+                        } else {
+                            dispatchToastAndCenter('Falha ao salvar XLSX no servidor: ' + ((res && res.error) || 'erro'), 'danger');
+                        }
+                    });
+                };
+                if (state.exportTarget === 'server') {
+                    if (root.FileBrowser && typeof root.FileBrowser.openSaveDialog === 'function') {
+                        root.FileBrowser.openSaveDialog({
+                            title: 'Salvar Exportacao Excel (.xlsx) - ' + (g.title || 'Dados'),
+                            subtitle: 'Escolha pasta no servidor, nome do arquivo .xlsx e destino (Servidor, Local ou Ambos)',
+                            initialDir: state.exportServerDir || '\\fwwebex\\exports\\',
+                            defaultFileName: xlsxName,
+                            filter: '*.*',
+                            allowLocalChoice: true,
+                            defaultTarget: 'server',
+                            fetchDir: function (targetDir, mask) {
+                                return sendAction('LIST_SERVER_FILES', { dir: targetDir || '\\', filter: mask || '*.*' });
+                            },
+                            onSave: function (sel) {
+                                var fn = (sel && sel.fileName) ? sel.fileName : xlsxName;
+                                if (!/\.xlsx$/i.test(fn)) fn += '.xlsx';
+                                var d = (sel && sel.dir) ? sel.dir : state.exportServerDir;
+                                var tgt = (sel && sel.target) ? sel.target : 'server';
+                                if (d) state.exportServerDir = d;
+                                if (tgt === 'local' || tgt === 'both') dlXlsxLocal(fn);
+                                if (tgt === 'server' || tgt === 'both') saveXlsxSrv(d, fn, tgt === 'both');
+                                else dispatchToastAndCenter('Exportacao XLSX gerada (' + countInfo + ').', g.truncated ? 'warning' : 'success', { details: fn + filterNote + truncNote });
+                            }
+                        });
+                    } else {
+                        saveXlsxSrv(state.exportServerDir, xlsxName, false);
+                    }
+                } else {
+                    dlXlsxLocal(xlsxName);
+                    dispatchToastAndCenter('Exportacao XLSX gerada (' + countInfo + ').', g.truncated ? 'warning' : 'success', { details: xlsxName + filterNote + truncNote });
+                }
             } else if (fmt === 'report') {
                 if (root.Report && typeof root.Report.openQuickReport === 'function') {
                     var cols = g.columns.map(function (c) {
@@ -1980,7 +2098,265 @@
             });
         }
 
+        function downloadBase64Bytes(b64, fileName, mime) {
+            if (!b64) return;
+            var bytes = null;
+            if (root.DBStudioETL && typeof root.DBStudioETL.base64ToBytes === 'function') {
+                bytes = root.DBStudioETL.base64ToBytes(b64);
+            } else if (typeof atob === 'function') {
+                var bin = atob(b64);
+                bytes = new Uint8Array(bin.length);
+                for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            }
+            if (!bytes) return;
+            var blob = new Blob([bytes], { type: mime || 'application/octet-stream' });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        }
+
+        function exportToSqliteActive() {
+            var isSqlRes = (state.activeWorkspace === 'sql' && activeSqlResIdx() >= 0);
+            var curTab = !isSqlRes ? activeTabObj() : null;
+            var curSqlRes = isSqlRes ? (state.sqlResults[activeSqlResIdx()] || null) : null;
+            if (!curTab && !curSqlRes) {
+                setNotice('warning', 'Abra uma tabela ou execute uma consulta SQL para exportar para SQLite.');
+                render();
+                return;
+            }
+            var rawTitle = curSqlRes ? (curSqlRes.title || 'QUERY_RESULT') : (curTab.table || 'TABELA');
+            var cleanTbl = String(rawTitle).replace(/[^a-zA-Z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'DADOS';
+            var defaultFname = cleanTbl.toLowerCase() + '.sqlite';
+
+            var runExport = function (sel) {
+                var chosenDir = (sel && sel.dir) ? sel.dir : (state.exportServerDir || '\\fwwebex\\exports\\');
+                var chosenName = (sel && sel.fileName) ? sel.fileName : defaultFname;
+                var chosenTarget = (sel && sel.target) ? sel.target : (state.exportTarget === 'server' ? 'server' : 'local');
+                if (chosenDir) state.exportServerDir = chosenDir;
+
+                var conn = curSqlRes ? getWorkspaceConnector('sql') : (curTab.connector || state.connector);
+                var useRowsFallback = isHbConnector(conn) || (curSqlRes && !curSqlRes.sql);
+                var payload = {
+                    sourceType: useRowsFallback ? 'ROWS' : (curSqlRes ? 'SQL' : 'TABLE'),
+                    table: curTab ? curTab.table : '',
+                    sql: curSqlRes ? (curSqlRes.sql || '') : '',
+                    where: curTab ? (curTab.where || '') : '',
+                    orderBy: curTab ? (curTab.orderBy || '') : '',
+                    delMode: curTab ? (curTab.delMode || 'ACTIVE') : 'ACTIVE',
+                    connector: conn,
+                    sqliteFile: curTab ? (curTab.sqliteFile || '') : '',
+                    dir: chosenDir,
+                    fileName: chosenName,
+                    tableName: cleanTbl,
+                    driver: 'SQLITE',
+                    keepOnServer: (chosenTarget === 'server' || chosenTarget === 'both'),
+                    returnBase64: (chosenTarget === 'local' || chosenTarget === 'both')
+                };
+                if (useRowsFallback) {
+                    payload.columns = curSqlRes ? (curSqlRes.columns || []) : ((curTab.metaFields && curTab.metaFields.length) ? curTab.metaFields : (curTab.columns || []));
+                    payload.rows = curSqlRes ? (curSqlRes.rows || []) : (curTab.rows || []);
+                }
+                if (root.Loading) root.Loading.show('Exportando para SQLite...', useRowsFallback ? 'Gravando registros tipados' : 'Copiando dados via DBTblCopy (nativo)');
+                sendAction('EXPORT_SQLITE', payload).then(function (res) {
+                    if (root.Loading) root.Loading.hide();
+                    if (res && res.ok) {
+                        if ((chosenTarget === 'local' || chosenTarget === 'both') && res.contentBase64) {
+                            downloadBase64Bytes(res.contentBase64, res.fileName || chosenName, 'application/x-sqlite3');
+                        }
+                        var msg = 'SQLite gerado (' + (res.rowCount || 0) + ' regs, ' + (res.mode || 'DBTBLCOPY') + ')';
+                        if (chosenTarget === 'server' || chosenTarget === 'both' || res.downloadSkipped) {
+                            msg += ': ' + (res.path || chosenName);
+                        }
+                        if (res.downloadWarning) {
+                            dispatchToastAndCenter(res.downloadWarning, 'warning', { details: msg });
+                        } else {
+                            dispatchToastAndCenter(msg, 'success', { details: (res.path || chosenName) + ' | tabela: ' + (res.tableName || cleanTbl) });
+                        }
+                    } else {
+                        dispatchToastAndCenter('Falha ao exportar para SQLite: ' + ((res && res.error) || 'erro'), 'danger');
+                    }
+                }).catch(function (err) {
+                    if (root.Loading) root.Loading.hide();
+                    dispatchToastAndCenter('Erro ao exportar para SQLite: ' + ((err && err.message) || String(err)), 'danger');
+                });
+            };
+
+            if (root.FileBrowser && typeof root.FileBrowser.openSaveDialog === 'function') {
+                root.FileBrowser.openSaveDialog({
+                    title: 'Exportar para SQLite (' + rawTitle + ')',
+                    subtitle: 'Escolha pasta no servidor, nome do arquivo .sqlite/.sdb e destino (Servidor, Local ou Ambos)',
+                    initialDir: state.exportServerDir || '\\fwwebex\\exports\\',
+                    defaultFileName: defaultFname,
+                    filter: 'DATABASE',
+                    allowLocalChoice: true,
+                    defaultTarget: state.exportTarget === 'server' ? 'server' : 'both',
+                    fetchDir: function (targetDir, mask) {
+                        return sendAction('LIST_SERVER_FILES', { dir: targetDir || '\\', filter: mask || 'DATABASE' });
+                    },
+                    onSave: runExport
+                });
+            } else {
+                runExport({ dir: state.exportServerDir, fileName: defaultFname, target: state.exportTarget || 'local' });
+            }
+        }
+
+        function isReservedTopconnName(name) {
+            var n = String(name || '').trim().toUpperCase();
+            if (!n) return true;
+            var pref = ['SX', 'SIX', 'SM0', 'SM2', 'SM4', 'SYS_', 'MP_', 'TOP_', 'XX', 'H_'];
+            for (var i = 0; i < pref.length; i++) {
+                if (n.indexOf(pref[i]) === 0) return true;
+            }
+            return false;
+        }
+
+        function exportToTopconnActive() {
+            var isSqlRes = (state.activeWorkspace === 'sql' && activeSqlResIdx() >= 0);
+            var curTab = !isSqlRes ? activeTabObj() : null;
+            var curSqlRes = isSqlRes ? (state.sqlResults[activeSqlResIdx()] || null) : null;
+            if (!curTab && !curSqlRes) {
+                setNotice('warning', 'Abra uma tabela ou execute uma consulta SQL para exportar para TOPCONN.');
+                render();
+                return;
+            }
+            var rawTitle = curSqlRes ? (curSqlRes.title || 'QUERY') : (curTab.table || 'TABELA');
+            var cleanBase = String(rawTitle).split(/[\\/]/).pop().replace(/\.[a-z0-9]+$/i, '').replace(/[^a-zA-Z0-9_]+/g, '_').replace(/^_+|_+$/g, '').toUpperCase() || 'DADOS';
+            var suggested = cleanBase.indexOf('FWX_') === 0 ? (cleanBase + '_COPY').slice(0, 24) : ('FWX_' + cleanBase).slice(0, 24);
+            var sameTableSource = (curTab && !isFileTab(curTab) && !isHbConnector(curTab.connector || state.connector)) ? String(curTab.table || '').trim().toUpperCase() : '';
+
+            var oldModal = document.getElementById('fwwebex_dbsdu_exp_topconn_modal');
+            if (oldModal) oldModal.remove();
+            var wrap = document.createElement('div');
+            wrap.id = 'fwwebex_dbsdu_exp_topconn_modal';
+            wrap.className = 'fwwebex-dbsdu-modal-backdrop';
+            wrap.innerHTML =
+                '<div class="fwwebex-dbsdu-modal" style="max-width:520px;">' +
+                    '<div class="fwwebex-dbsdu-modal-header">' +
+                        '<div><strong>Exportar para TOPCONN (Nova Tabela)</strong><div class="fwwebex-dbsdu-sub">Origem: ' + esc(rawTitle) + '</div></div>' +
+                        '<button type="button" class="btn-close" data-sdu-topexp-close aria-label="Fechar"></button>' +
+                    '</div>' +
+                    '<div class="fwwebex-dbsdu-modal-body">' +
+                        '<div class="mb-3">' +
+                            '<label class="form-label small mb-1"><strong>Nome da tabela destino (TOP_FILES)</strong></label>' +
+                            '<input type="text" class="form-control form-control-sm" maxlength="30" data-sdu-topexp-name value="' + esc(suggested) + '" placeholder="Ex: FWX_SX5990">' +
+                            '<div class="form-text small" data-sdu-topexp-hint>Criada via DBCreate(..., "TOPCONN") e populada via INSERT/DBTblCopy. Tabelas do SX2 e prefixos reservados (SX, SIX, SM0, SYS_, TOP_, MP_) sao protegidos.</div>' +
+                        '</div>' +
+                        '<div class="form-check form-check-sm mb-2">' +
+                            '<input class="form-check-input" type="checkbox" id="fwxTopExpOverwrite" data-sdu-topexp-overwrite>' +
+                            '<label class="form-check-label small" for="fwxTopExpOverwrite">Substituir se ja existir (somente tabelas nao-sistema)</label>' +
+                        '</div>' +
+                        '<div class="form-check form-check-sm mb-2">' +
+                            '<input class="form-check-input" type="checkbox" id="fwxTopExpOpen" data-sdu-topexp-open checked>' +
+                            '<label class="form-check-label small" for="fwxTopExpOpen">Abrir nova tabela automaticamente apos exportar</label>' +
+                        '</div>' +
+                        '<div class="small text-danger d-none" data-sdu-topexp-err></div>' +
+                    '</div>' +
+                    '<div class="fwwebex-dbsdu-modal-footer">' +
+                        '<button type="button" class="btn btn-sm btn-outline-secondary" data-sdu-topexp-close>Cancelar</button>' +
+                        '<button type="button" class="btn btn-sm btn-primary" data-sdu-topexp-go>Criar e Exportar</button>' +
+                    '</div>' +
+                '</div>';
+            document.body.appendChild(wrap);
+
+            var nameEl = wrap.querySelector('[data-sdu-topexp-name]');
+            var ovwEl = wrap.querySelector('[data-sdu-topexp-overwrite]');
+            var openEl = wrap.querySelector('[data-sdu-topexp-open]');
+            var errEl = wrap.querySelector('[data-sdu-topexp-err]');
+            var goBtn = wrap.querySelector('[data-sdu-topexp-go]');
+            var closeModal = function () { if (wrap && wrap.parentNode) wrap.parentNode.removeChild(wrap); };
+
+            wrap.querySelectorAll('[data-sdu-topexp-close]').forEach(function (b) { b.addEventListener('click', closeModal); });
+            var validateInput = function () {
+                var val = String(nameEl.value || '').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
+                if (!val || !/^[A-Z]/.test(val)) {
+                    errEl.textContent = 'Informe um nome iniciando por letra (A-Z, 0-9, _).';
+                    errEl.classList.remove('d-none');
+                    goBtn.disabled = true;
+                    return '';
+                }
+                if (isReservedTopconnName(val)) {
+                    errEl.textContent = 'Nome bloqueado: prefixo reservado do sistema Protheus/DBAccess. Use ex: FWX_' + val;
+                    errEl.classList.remove('d-none');
+                    goBtn.disabled = true;
+                    return '';
+                }
+                if (sameTableSource && val === sameTableSource) {
+                    errEl.textContent = 'Operacao bloqueada: nao e permitido exportar a tabela para ela mesma (' + val + ').';
+                    errEl.classList.remove('d-none');
+                    goBtn.disabled = true;
+                    return '';
+                }
+                errEl.classList.add('d-none');
+                goBtn.disabled = false;
+                return val;
+            };
+            nameEl.addEventListener('input', validateInput);
+            validateInput();
+            nameEl.focus();
+            nameEl.select();
+
+            goBtn.addEventListener('click', function () {
+                var targetName = validateInput();
+                if (!targetName) return;
+                var overwrite = !!(ovwEl && ovwEl.checked);
+                var openAfter = !!(openEl && openEl.checked);
+                closeModal();
+
+                var conn = curSqlRes ? getWorkspaceConnector('sql') : (curTab.connector || state.connector);
+                var useRowsFallback = isHbConnector(conn) || (curSqlRes && !curSqlRes.sql);
+                var payload = {
+                    sourceType: useRowsFallback ? 'ROWS' : (curSqlRes ? 'SQL' : 'TABLE'),
+                    table: curTab ? curTab.table : '',
+                    sql: curSqlRes ? (curSqlRes.sql || '') : '',
+                    where: curTab ? (curTab.where || '') : '',
+                    orderBy: curTab ? (curTab.orderBy || '') : '',
+                    delMode: curTab ? (curTab.delMode || 'ACTIVE') : 'ACTIVE',
+                    connector: conn,
+                    sqliteFile: curTab ? (curTab.sqliteFile || '') : '',
+                    targetTable: targetName,
+                    overwrite: overwrite
+                };
+                if (useRowsFallback) {
+                    payload.columns = curSqlRes ? (curSqlRes.columns || []) : ((curTab.metaFields && curTab.metaFields.length) ? curTab.metaFields : (curTab.columns || []));
+                    payload.rows = curSqlRes ? (curSqlRes.rows || []) : (curTab.rows || []);
+                }
+                if (root.Loading) root.Loading.show('Exportando para TOPCONN (' + targetName + ')...', 'Criando via DBCreate e populando dados');
+                sendAction('EXPORT_TOPCONN', payload).then(function (res) {
+                    if (root.Loading) root.Loading.hide();
+                    if (res && res.ok) {
+                        var createdTbl = res.table || targetName;
+                        dispatchToastAndCenter('Tabela TOPCONN criada: ' + createdTbl + ' (' + (res.rowCount || 0) + ' regs, ' + (res.mode || 'DBTBLCOPY') + ').', 'success', { details: 'Tabela ' + createdTbl + ' registrada em TOP_FILES.' });
+                        state.activeWorkspace = 'topfiles';
+                        state.connector = 'TOPCONN';
+                        state.sqliteFile = '';
+                        refreshTableList();
+                        if (openAfter) {
+                            openTable(createdTbl, true, 'TOPCONN', '');
+                        }
+                    } else {
+                        dispatchToastAndCenter('Falha ao exportar para TOPCONN: ' + ((res && res.error) || 'erro'), 'danger');
+                    }
+                }).catch(function (err) {
+                    if (root.Loading) root.Loading.hide();
+                    dispatchToastAndCenter('Erro ao exportar para TOPCONN: ' + ((err && err.message) || String(err)), 'danger');
+                });
+            });
+        }
+
         function exportData(fmt) {
+            if (fmt === 'sqlite') {
+                exportToSqliteActive();
+                return Promise.resolve(true);
+            }
+            if (fmt === 'topconn') {
+                exportToTopconnActive();
+                return Promise.resolve(true);
+            }
             return fetchActiveDataset(String(fmt || '').toUpperCase(), 10000).then(function (ds) {
                 if (!ds) return false;
                 emitExportOutput(fmt, ds);
@@ -2472,81 +2848,132 @@
             });
         }
 
-        function renderMenuBar() {
-            var cur = activeTabObj();
-            var hasTab = !!cur;
-            var html = '<div class="fwwebex-dbsdu-menubar mt-2">';
-            // Arquivo
-            html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="arquivo">';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-btn" data-sdu-menu-toggle="arquivo">Arquivo</button>';
-            html += '<div class="fwwebex-dbsdu-menu-drop">';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="open"><span>Abrir</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+B</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="close"' + (hasTab ? '' : ' disabled') + '><span>Fechar</span></button>';
-            html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="struct"' + (hasTab && canPerm('topFiles.viewStruct', true) ? '' : ' disabled') + '><span>Estrutura</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="indexes"' + (hasTab && canPerm('topFiles.viewIndexes', true) ? '' : ' disabled') + '><span>Indices</span></button>';
+        function renderContextActionBar(scope, targetObj) {
+            var isTable = (scope === 'table' && !!targetObj);
+            var isSql = (scope === 'sql' && !!targetObj);
+            if (!isTable && !isSql) return '';
+
+            var hasRows = isSql
+                ? (Array.isArray(targetObj.rows) && targetObj.rows.length > 0)
+                : (Array.isArray(targetObj.rows) && targetObj.rows.length > 0);
+            var isSrvExp = state.exportTarget === 'server';
+            var html = '<div class="fwwebex-dbsdu-ctxbar-menus">';
+
+            // 1. Exportar (valido em TOP_FILES, Files e Resultado SQL)
             if (canPerm('tools.export', true)) {
-                html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
-                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="export-csv"><span>Exportar CSV</span></button>';
-                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="export-report"><span>Relatorio (Report)</span></button>';
-            }
-            html += '</div></div>';
-            // Util
-            html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="util">';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-btn" data-sdu-menu-toggle="util">Util</button>';
-            html += '<div class="fwwebex-dbsdu-menu-drop">';
-            if (canPerm('tools.setDeleted', true)) {
-                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="set-deleted"><span>Set Deleted</span><span class="fwwebex-dbsdu-menu-kbd">' + (state.setDeleted ? 'ON' : 'OFF') + '</span></button>';
-            }
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="filter"' + (hasTab ? '' : ' disabled') + '><span>Filtrar (WHERE)</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+F</span></button>';
-            var curWrite = isActiveWriteAllowed(cur) && canWriteWorkspace(cur && isFileTab(cur) ? 'files' : 'topfiles');
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="replace"' + (hasTab && curWrite && canPerm('topFiles.replace', true) ? '' : ' disabled') + '><span>Substituir (Replace)</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+R</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="batch-delete"' + (hasTab && curWrite && canPerm('topFiles.delete', true) ? '' : ' disabled') + '><span>Deletar em Lote (WHERE)</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="batch-recall"' + (hasTab && curWrite && canPerm('topFiles.recall', true) ? '' : ' disabled') + '><span>Recuperar em Lote (Recall)</span></button>';
-            if (canPerm('tools.countSum', true)) {
-                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="count"' + (hasTab ? '' : ' disabled') + '><span>Contar (Count/Sum)</span></button>';
-            }
-            if (canPerm('topFiles.pack', true) || canPerm('topFiles.zap', true)) {
-                html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
-                if (canPerm('topFiles.pack', true)) {
-                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="pack"' + (hasTab && curWrite ? '' : ' disabled') + '><span>Pack</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+P</span></button>';
+                html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="exportar">';
+                html += '<button type="button" class="btn btn-sm btn-outline-primary fwwebex-dbsdu-ctx-btn" data-sdu-menu-toggle="exportar">Exportar &#x25BE;</button>';
+                html += '<div class="fwwebex-dbsdu-menu-drop fwwebex-dbsdu-menu-drop-end">';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="export-csv"' + (isSql && !hasRows ? ' disabled' : '') + '><span>CSV (.csv)</span><span class="fwwebex-dbsdu-menu-kbd">' + (isSrvExp ? 'Srv...' : 'Local') + '</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="export-xlsx"' + (isSql && !hasRows ? ' disabled' : '') + '><span>Excel (.xlsx)</span><span class="fwwebex-dbsdu-menu-kbd">' + (isSrvExp ? 'Srv...' : 'Local') + '</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="export-json"' + (isSql && !hasRows ? ' disabled' : '') + '><span>JSON</span><span class="fwwebex-dbsdu-menu-kbd">' + (isSrvExp ? 'Srv...' : 'Local') + '</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="export-xml"' + (isSql && !hasRows ? ' disabled' : '') + '><span>XML</span><span class="fwwebex-dbsdu-menu-kbd">' + (isSrvExp ? 'Srv...' : 'Local') + '</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="export-sdf"' + (isSql && !hasRows ? ' disabled' : '') + '><span>SDF (Posicional)</span><span class="fwwebex-dbsdu-menu-kbd">' + (isSrvExp ? 'Srv...' : 'Local') + '</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="export-sqlite"' + (isSql && !hasRows ? ' disabled' : '') + '><span><strong>SQLite (.sqlite / .sdb)</strong></span><span class="fwwebex-dbsdu-menu-kbd">DBTblCopy</span></button>';
+                if (canPerm('topFiles.allowWrite', true)) {
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="export-topconn"' + (isSql && !hasRows ? ' disabled' : '') + '><span><strong>TOPCONN (Nova Tabela)</strong></span><span class="fwwebex-dbsdu-menu-kbd">DBCreate</span></button>';
                 }
-                if (canPerm('topFiles.zap', true)) {
-                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="zap"' + (hasTab && curWrite ? '' : ' disabled') + '><span>Zap</span></button>';
-                }
-            }
-            if (canPerm('sqlConsole.enabled', true)) {
                 html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
-                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="sql"><span>Query Analyzer</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="export-report"' + (isSql && !hasRows ? ' disabled' : '') + '><span>Relatorio (Report)</span></button>';
+                if (root.DBStudioETL) {
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-etl-zip><span>Lote .ZIP (Multi-Tabela)</span></button>';
+                }
+                html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-export-target><span>Destino: ' + (isSrvExp ? 'Salvar Como (Srv/Local)' : 'Local (Download 1-clique)') + '</span><span class="fwwebex-dbsdu-menu-kbd">Alternar</span></button>';
+                html += '</div></div>';
             }
+
+            // 2. ETL (somente em TOP_FILES e Files - nao aplicavel ao Console SQL)
+            if (isTable && (root.DBStudioETL || canPerm('tools.countSum', true))) {
+                html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="etl">';
+                html += '<button type="button" class="btn btn-sm btn-outline-info fwwebex-dbsdu-ctx-btn" data-sdu-menu-toggle="etl">ETL &#x25BE;</button>';
+                html += '<div class="fwwebex-dbsdu-menu-drop fwwebex-dbsdu-menu-drop-end">';
+                if (root.DBStudioETL) {
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-etl-import><span>Importar (Local / Servidor)</span></button>';
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-etl-diff><span>Comparar (Diff Multi-Conector)</span></button>';
+                }
+                if (canPerm('tools.countSum', true)) {
+                    if (root.DBStudioETL) html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-count-sum><span>Contar / Somar (Count/Sum)</span></button>';
+                }
+                html += '</div></div>';
+            }
+
+            // 3. Manutencao (somente em TOP_FILES e Files - respeitando permissoes e modo escrita)
+            if (isTable) {
+                var tabWritePerm = canWriteWorkspace(isFileTab(targetObj) ? 'files' : 'topfiles');
+                var curWrite = !!(targetObj.allowWrite && tabWritePerm);
+                html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="manutencao">';
+                html += '<button type="button" class="btn btn-sm ' + (curWrite ? 'btn-warning' : 'btn-outline-secondary') + ' fwwebex-dbsdu-ctx-btn" data-sdu-menu-toggle="manutencao">Manutencao &#x25BE;</button>';
+                html += '<div class="fwwebex-dbsdu-menu-drop fwwebex-dbsdu-menu-drop-end">';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="toggle-write"' + (tabWritePerm ? '' : ' disabled') + '><span>' + (curWrite ? 'Desativar Manutencao' : 'Ativar Manutencao (Escrita)') + '</span><span class="fwwebex-dbsdu-menu-kbd">' + (curWrite ? 'ATIVO' : 'RO') + '</span></button>';
+                html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
+                if (canPerm('topFiles.insert', true)) {
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="insert"' + (curWrite ? '' : ' disabled') + '><span>Inserir (+ Novo)</span></button>';
+                }
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="edit-first"' + (hasRows ? '' : ' disabled') + '><span>' + (curWrite && canPerm('topFiles.edit', true) ? 'Editar' : 'Visualizar') + ' (1o Registro)</span></button>';
+                if (canPerm('topFiles.replace', true)) {
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-replace' + (curWrite ? '' : ' disabled') + '><span>Substituir (Replace)</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+R</span></button>';
+                }
+                if (canPerm('topFiles.delete', true)) {
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-batch-del' + (curWrite ? '' : ' disabled') + '><span>Deletar em Lote (WHERE)</span></button>';
+                }
+                if (canPerm('topFiles.recall', true)) {
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-batch-rec' + (curWrite ? '' : ' disabled') + '><span>Recuperar em Lote (Recall)</span></button>';
+                }
+                if (canPerm('topFiles.pack', true) || canPerm('topFiles.zap', true)) {
+                    html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
+                    if (canPerm('topFiles.pack', true)) {
+                        html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="pack"' + (curWrite ? '' : ' disabled') + '><span>Pack</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+P</span></button>';
+                    }
+                    if (canPerm('topFiles.zap', true)) {
+                        html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="zap"' + (curWrite ? '' : ' disabled') + '><span>Zap</span></button>';
+                    }
+                }
+                if (canPerm('tools.setDeleted', true)) {
+                    html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="set-deleted"><span>Set Deleted</span><span class="fwwebex-dbsdu-menu-kbd">' + (state.setDeleted ? 'ON' : 'OFF') + '</span></button>';
+                }
+                html += '</div></div>';
+            }
+
+            // 4. Analisar (BI) (valido em TOP_FILES, Files e Resultado SQL com linhas)
             if (canPerm('tools.bi', true)) {
+                html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="bi">';
+                html += '<button type="button" class="btn btn-sm btn-success fwwebex-dbsdu-ctx-btn" data-sdu-menu-toggle="bi"' + (isSql && !hasRows ? ' disabled' : '') + '>Analisar (BI) &#x25BE;</button>';
+                html += '<div class="fwwebex-dbsdu-menu-drop fwwebex-dbsdu-menu-drop-end">';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-bi-open="dashboard"><span>Auto-Dashboard</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-groupgrid"><span>Agrupar (GroupGrid)</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-pivot"><span>Pivot (Dinamica)</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-context"><span>Kanban / Timeline</span></button>';
+                html += '</div></div>';
+            }
+
+            // 5. Mais / Navegar (somente em tabelas)
+            if (isTable) {
+                html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="mais">';
+                html += '<button type="button" class="btn btn-sm btn-outline-secondary fwwebex-dbsdu-ctx-btn" data-sdu-menu-toggle="mais">Mais &#x25BE;</button>';
+                html += '<div class="fwwebex-dbsdu-menu-drop fwwebex-dbsdu-menu-drop-end">';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="filter"><span>Filtrar (WHERE)</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+F</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="goto"><span>Va para (RecNo)</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+G</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="search-tbl"><span>Busca (Tabela)</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+L</span></button>';
+                if (canPerm('sqlConsole.enabled', true)) {
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="sql"><span>Abrir Console SQL</span></button>';
+                }
+                if (isFileTab(targetObj) && canPerm('files.browseServer', true)) {
+                    html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="open"><span>Abrir Arquivo...</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+B</span></button>';
+                }
                 html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
-                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-dashboard"><span>Analisar (BI): Auto-Dashboard</span></button>';
-                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-groupgrid"><span>Analisar (BI): Agrupar (GroupGrid)</span></button>';
-                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-pivot"><span>Analisar (BI): Pivot (Dinamica)</span></button>';
-                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="bi-context"><span>Analisar (BI): Kanban / Timeline</span></button>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="close"><span>Fechar Aba</span></button>';
+                html += '</div></div>';
             }
-            html += '</div></div>';
-            // Editar
-            html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="editar">';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-btn" data-sdu-menu-toggle="editar">Editar</button>';
-            html += '<div class="fwwebex-dbsdu-menu-drop">';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="insert"' + (hasTab && curWrite && canPerm('topFiles.insert', true) ? '' : ' disabled') + '><span>Inserir (+ Novo)</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="edit-first"' + (hasTab && cur.rows && cur.rows.length ? '' : ' disabled') + '><span>' + (curWrite && canPerm('topFiles.edit', true) ? 'Editar' : 'Visualizar') + ' (1o Registro)</span></button>';
-            html += '</div></div>';
-            // Pesquisar
-            html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="pesquisar">';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-btn" data-sdu-menu-toggle="pesquisar">Pesquisar</button>';
-            html += '<div class="fwwebex-dbsdu-menu-drop">';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="goto"' + (hasTab ? '' : ' disabled') + '><span>Va para (RecNo)</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+G</span></button>';
-            html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-menu-act="search-tbl"><span>Busca (Tabela)</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+L</span></button>';
-            html += '</div></div>';
-            if (canPerm('tools.setDeleted', true)) {
-                html += '<button type="button" class="btn btn-sm ms-auto ' + (state.setDeleted ? 'btn-outline-warning' : 'btn-outline-info') + '" data-sdu-set-deleted title="Alternar Set Deleted (ON oculta deletados / OFF exibe deletados destacados)">Set Deleted: ' + (state.setDeleted ? 'ON' : 'OFF') + '</button>';
-            }
+
             html += '</div>';
             return html;
         }
+
+
 
         function getTableItemMeta(tblName) {
             var item = null;
@@ -2971,23 +3398,12 @@
             html += '<button type="button" class="btn btn-sm ' + (state.verticalGrid ? 'btn-primary' : 'btn-outline-secondary') + '" data-sdu-toggle-vgrid>';
             html += 'Grade Vertical</button>';
 
-            if (canPerm('tools.export', true)) {
-                html += '<div class="btn-group btn-group-sm">';
-                ['csv', 'json', 'xml', 'sdf', 'report'].forEach(function (f) {
-                    html += '<button type="button" class="btn btn-outline-primary" data-sdu-export="' + f + '">' + f.toUpperCase() + '</button>';
-                });
-                html += '</div>';
-            }
-            if (canPerm('tools.bi', true)) {
-                html += '<button type="button" class="btn btn-sm btn-success" data-sdu-bi-open="dashboard" title="BI Instantaneo: Auto-Dashboard, GroupGrid, Pivot e Kanban/Timeline sobre os dados ativos">Analisar (BI)</button>';
-            }
             var msgMeta = getMsgMeta();
             html += '<button type="button" class="btn btn-sm btn-outline-secondary fwwebex-dbsdu-bell-btn" data-sdu-msgcenter="1" aria-label="Central de Mensagens" title="Central de Mensagens (Mensageria)">';
             html += '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 16a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2zm.995-14.901a1 1 0 1 0-1.99 0A5.002 5.002 0 0 0 3 6c0 1.098-.5 6-2 7h14c-1.5-1-2-5.902-2-7 0-2.42-1.72-4.44-4.005-4.901z"/></svg>';
             html += '<span class="fwwebex-dbsdu-bell-badge is-' + esc(msgMeta.lastType) + '" data-sdu-msgcount="1" data-sdu-msgtype="' + esc(msgMeta.lastType) + '"' + (msgMeta.count > 0 ? '' : ' style="display:none"') + '>' + (msgMeta.count > 0 ? msgMeta.count : '') + '</span>';
             html += '</button>';
             html += '</div></div>';
-            html += renderMenuBar();
             if (state.loading) {
                 var sec = state.loadingStartedAt ? ((Date.now() - state.loadingStartedAt) / 1000).toFixed(1) : '0.0';
                 html += '<div class="fwwebex-dbsdu-progress">';
@@ -3121,7 +3537,8 @@
 
             var curTab = activeTabObj();
             if (curTab) {
-                html += '<div class="btn-group btn-group-sm mb-3">';
+                html += '<div class="fwwebex-dbsdu-ctxbar mb-2">';
+                html += '<div class="btn-group btn-group-sm">';
                 [
                     { id: 'data', label: 'Dados (' + curTab.table + ')', ok: canPerm('topFiles.viewData', true) },
                     { id: 'struct', label: 'Estrutura (' + curTab.metaFields.length + ')', ok: canPerm('topFiles.viewStruct', true) },
@@ -3129,6 +3546,8 @@
                 ].filter(function (st) { return st.ok; }).forEach(function (st) {
                     html += '<button type="button" class="btn ' + (curTab.subTab === st.id ? 'btn-primary' : 'btn-outline-secondary') + '" data-sdu-subtab="' + st.id + '">' + esc(st.label) + '</button>';
                 });
+                html += '</div>';
+                html += renderContextActionBar('table', curTab);
                 html += '</div>';
 
                 if (curTab.subTab === 'data') {
@@ -3139,26 +3558,16 @@
                         html += '<option value="' + m + '"' + (curTab.delMode === m ? ' selected' : '') + '>' + m + '</option>';
                     });
                     html += '</select></div>';
-                    html += '<div class="col-md-2"><input type="number" class="form-control form-control-sm" placeholder="GoTo RecNo" value="' + esc(curTab.recnoSearch) + '" data-sdu-recno></div>';
-                    html += '<div class="col-md-5 d-flex flex-wrap gap-1 justify-content-end">';
+                    html += '<div class="col-md-3 d-flex align-items-center gap-1"><input type="number" class="form-control form-control-sm" placeholder="GoTo RecNo" value="' + esc(curTab.recnoSearch) + '" data-sdu-recno><button type="button" class="btn btn-sm btn-primary flex-shrink-0" data-sdu-run-page>Consultar</button></div>';
+                    html += '<div class="col-md-4 d-flex flex-wrap gap-1 justify-content-end">';
                     var tabWritePerm = canWriteWorkspace(isFileTab(curTab) ? 'files' : 'topfiles');
                     var tabWrite = !!(curTab.allowWrite && tabWritePerm);
                     html += '<button type="button" class="btn btn-sm ' + (tabWrite ? 'btn-warning' : 'btn-outline-secondary') + '" data-sdu-toggle-write data-sdu-write-scope="table"' + (tabWritePerm ? '' : ' disabled') + ' title="' + (tabWritePerm ? ('Alternar alteracao somente para ' + esc(curTab.table) + ' (padrao global: ' + (state.defaultAllowWrite ? 'Manutencao' : 'Somente Leitura') + ')') : 'Escrita bloqueada pela politica de permissoes') + '">' + (tabWrite ? 'Manutencao: ATIVO' : (tabWritePerm ? 'Somente Leitura' : 'Somente Leitura (Bloqueado)')) + '</button>';
-                    html += '<button type="button" class="btn btn-sm btn-primary" data-sdu-run-page>Consultar</button>';
                     if (canPerm('topFiles.insert', true)) {
                         html += '<button type="button" class="btn btn-sm btn-success" data-sdu-new-row ' + (tabWrite ? '' : 'disabled') + '>+ Novo</button>';
                     }
-                    if (canPerm('tools.countSum', true)) {
-                        html += '<button type="button" class="btn btn-sm btn-outline-secondary" data-sdu-count-sum>Count/Sum</button>';
-                    }
-                    if (canPerm('topFiles.replace', true)) {
-                        html += '<button type="button" class="btn btn-sm btn-outline-warning" data-sdu-replace ' + (tabWrite ? '' : 'disabled') + '>Replace</button>';
-                    }
-                    if (canPerm('topFiles.delete', true)) {
-                        html += '<button type="button" class="btn btn-sm btn-outline-danger" data-sdu-batch-del ' + (tabWrite ? '' : 'disabled') + '>Delete</button>';
-                    }
-                    if (canPerm('topFiles.recall', true)) {
-                        html += '<button type="button" class="btn btn-sm btn-outline-info" data-sdu-batch-rec ' + (tabWrite ? '' : 'disabled') + '>Recall</button>';
+                    if (canPerm('tools.setDeleted', true)) {
+                        html += '<button type="button" class="btn btn-sm ' + (state.setDeleted ? 'btn-outline-warning' : 'btn-outline-info') + '" data-sdu-set-deleted title="Alternar Set Deleted (ON oculta deletados / OFF exibe deletados destacados)">Set Deleted: ' + (state.setDeleted ? 'ON' : 'OFF') + '</button>';
                     }
                     html += '</div></div>';
                     html += '<div class="fwwebex-dbsdu-grid-wrap">' + renderGridTable(curTab.columns, curTab.rows, true, tabWrite) + '</div>';
@@ -3244,6 +3653,10 @@
             } else if (activeSqlResIdx() >= 0) {
                 var curSqlRes = state.sqlResults[activeSqlResIdx()] || null;
                 if (curSqlRes) {
+                    html += '<div class="fwwebex-dbsdu-ctxbar mb-2">';
+                    html += '<span class="fwwebex-dbsdu-sub"><strong>' + esc(curSqlRes.title) + '</strong> (' + (curSqlRes.rows ? curSqlRes.rows.length : 0) + ' linhas nesta pagina)</span>';
+                    html += renderContextActionBar('sql', curSqlRes);
+                    html += '</div>';
                     if (curSqlRes.error) {
                         html += '<div class="alert alert-danger py-2 px-3 small mb-2">' + esc(curSqlRes.error) + '</div>';
                     }
@@ -4026,11 +4439,62 @@
                 });
             });
 
+            host.querySelectorAll('[data-sdu-export-target]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    state.exportTarget = state.exportTarget === 'server' ? 'local' : 'server';
+                    render();
+                });
+            });
             host.querySelectorAll('[data-sdu-export]').forEach(function (btn) {
                 btn.addEventListener('click', function () { exportData(btn.getAttribute('data-sdu-export')); });
             });
             host.querySelectorAll('[data-sdu-bi-open]').forEach(function (btn) {
                 btn.addEventListener('click', function () { openBiModal(btn.getAttribute('data-sdu-bi-open') || 'dashboard'); });
+            });
+            host.querySelectorAll('[data-sdu-etl-import]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var tab = activeTabObj();
+                    if (!tab || !root.DBStudioETL) return;
+                    root.DBStudioETL.openImportModal({
+                        table: tab.name,
+                        connector: tab.connector || state.connector,
+                        sqliteFile: tab.sqliteFile || state.sqliteFile || '',
+                        metaFields: tab.metaFields || [],
+                        rows: tab.rows || [],
+                        allowWrite: !!(tab.allowWrite != null ? tab.allowWrite : state.allowWrite),
+                        sendAction: sendAction,
+                        exportServerDir: state.exportServerDir,
+                        onImported: function () { openTable(tab.name, true, tab.connector, tab.sqliteFile); }
+                    });
+                });
+            });
+            host.querySelectorAll('[data-sdu-etl-diff]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var tab = activeTabObj();
+                    if (!tab || !root.DBStudioETL) return;
+                    var others = (state.openTabs || []).filter(function (t) { return t && t.id !== tab.id; });
+                    root.DBStudioETL.openDiffModal({
+                        leftTab: tab,
+                        otherTabs: others,
+                        onOpenSql: function (sqlText) {
+                            state.sqlText = sqlText;
+                            state.activeWorkspace = 'sql';
+                            state.activeMainTab = 'sql';
+                            render();
+                        }
+                    });
+                });
+            });
+            host.querySelectorAll('[data-sdu-etl-zip]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    if (!root.DBStudioETL) return;
+                    root.DBStudioETL.openBatchZipModal({
+                        tabs: state.openTabs || [],
+                        sendAction: sendAction,
+                        exportServerDir: state.exportServerDir,
+                        onExportDirChange: function (d) { if (d) state.exportServerDir = d; }
+                    });
+                });
             });
             if (state.biModal) {
                 var btnBiClose = host.querySelectorAll('[data-sdu-bi-close]');
@@ -4373,8 +4837,23 @@
                     if (!tab.metaIndexes.length) loadMeta(tab); else render();
                 } else if (act === 'export-csv') {
                     exportData('csv');
+                } else if (act === 'export-xlsx') {
+                    exportData('xlsx');
+                } else if (act === 'export-json') {
+                    exportData('json');
+                } else if (act === 'export-xml') {
+                    exportData('xml');
+                } else if (act === 'export-sdf') {
+                    exportData('sdf');
+                } else if (act === 'export-sqlite') {
+                    exportData('sqlite');
+                } else if (act === 'export-topconn') {
+                    exportData('topconn');
                 } else if (act === 'export-report') {
                     exportData('report');
+                } else if (act === 'toggle-write' && tab) {
+                    var btw = host.querySelector('[data-sdu-toggle-write]');
+                    if (btw && !btw.disabled) btw.click();
                 } else if (act === 'set-deleted') {
                     toggleSetDeleted();
                 } else if (act === 'filter') {

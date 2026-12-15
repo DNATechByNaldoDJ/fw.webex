@@ -2,8 +2,47 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.14-21.2.5.1.7.8)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.14-21.3.1.7.9)"
  */
+
+2026-12-14 22:00 UTC naldodj (Fase 21.3 NX-032: WebExDBStudio ETL, Diff Multi-Conector, Lote .ZIP Offline & Release fw.webex-v2026.12.14-21.3.1.7.9)
+  Release fw.webex-v2026.12.14-21.3.1.7.9 (FWWEBEX_VERSION 2026.12.14-fase21.3 / TestSuite 1.7.9)
+
+  - NX-032 — WebExDBStudio ETL, Diff Multi-Conector & Lote .ZIP Offline:
+    + Added src/resource/js/fw.webex.db.studio.etl.js (FWWebEx.DBStudioETL):
+      * autoMatchColumns(), coerceValue(), reconcileImport() (NEW/UPDATE/UNCHANGED/ERROR + Dry-Run)
+      * compareSchemas(), compareDatasets(), generateSyncSql() (TOPCONN x SQLite x hb.Bridge)
+      * buildMultiTableZip() (100% offline pure-JS CRC32 Stored ZIP + MANIFEST.txt para CSV/JSON/XML/SDF)
+      * Modais openImportModal(), openDiffModal() (envio direto ao SQL Console) e openBatchZipModal()
+    + Added src/resource/css/fw.webex.db.studio.etl.css (tema Light/Dark/Sunset)
+    * Updated src/fw.webex/core/tools/fw.webex.db.engine.tlpp:
+      * Novos metodos publicos BatchImport(jParams), SaveServerFile(jParams) e ReadServerFile(jParams) com auditoria e protecao RootPath
+    * Updated src/fw.webex/core/component/fw.webex.db.studio.tlpp:
+      * Acoes BATCH_IMPORT, SAVE_SERVER_FILE e READ_SERVER_FILE com guarda WebExPermissions e resources fw.webex.db.studio.etl.{js,css}
+    * Updated src/resource/js/fw.webex.db.studio.js:
+      * Novos botoes na toolbar (Importar Local/Servidor, Comparar, Lote .ZIP Local/Servidor/Ambos) e seletor opcional Local/Srv... com dialogo Salvar Como
+    * Updated src/resource/js/fw.webex.file.browser.js e src/resource/css/fw.webex.file.browser.css:
+      * Ordenacao clicavel em colunas (Nome do Arquivo, Tamanho numerico, Data cronologica) e Pastas (ASC/DESC)
+      * Pesquisa instantanea em tempo real (pastas e arquivos) com contador de resultados
+      * Modo Salvar Como (FWWebEx.FileBrowser.openSaveDialog) com pasta, nome editavel e destino opcional (Servidor, Local ou Ambos), integrado ao DBStudio (CSV/JSON/XML/SDF, Lote .ZIP e Importar)
+    * Updated src/fw.webex/core/tools/fw.webex.db.engine.tlpp e src/fw.webex/core/component/fw.webex.db.studio.tlpp:
+      * Novo metodo ExportToSqlite(jParams) e acao EXPORT_SQLITE usando DBTblCopy() nativo + TCSetField() (TOPCONN/SQLite) e fallback tipado (hb.Bridge/ROWS) com destino Servidor/Local/Ambos
+      * Novos metodos IsProtectedSystemTable(cTableName) e ExportToTopconn(jParams) + acao EXPORT_TOPCONN (DBCreate TOPCONN + INSERT INTO SELECT / DBTblCopy + protecao SX2/prefixos reservados + refresh automatico de TOP_FILES)
+    * Updated src/fw.webex/core/component/fw.webex.file.converter.tlpp:
+      * __HandleSqliteExport() aprimorado com inferencia automatica de tipos (C/N/D/L), nomes ate 30 chars, driver SQLITE e destino opcional Servidor/Local/Ambos
+    * Updated src/resource/js/fw.webex.db.studio.js, src/resource/css/fw.webex.db.studio.css e src/resource/js/fw.webex.db.studio.etl.js:
+      * Interface simplificada: topo global limpo (1 linha), barra contextual de operacoes (Exportar, ETL, Manutencao, Analisar BI, Mais) colada na aba ativa de TOP_FILES, Files e Console SQL, rotulo CSV (.csv) e botao Consultar posicionado ao lado de GoTo RecNo
+      * Exportacao direta Excel (.xlsx) independente no menu Exportar (FWWebEx.ImportParsers / fallback OOXML pure-JS FWWebEx.DBStudioETL.buildXlsxBytes) com suporte a Local, Servidor e Ambos
+    * Hardening & Auditoria de Seguranca (fw.webex.db.engine.tlpp e fw.webex.db.studio.tlpp):
+      * Novos guards IsAllowedServerExt() (allowlist de leitura/gravacao bloqueando .ini/.rpo/.exe/.bat/.ps1/.dll -> BLOCKED_EXT) e IsProtectedSystemFile() (protecao de SYSTEM.DB, APPSERVER.INI, TOTVSDBACCESS.INI e arquivos SX*/SIX*/SM0* -> BLOCKED_SYSTEM_FILE)
+      * Protecao contra auto-exportacao (BLOCKED_SELF_EXPORT) e nomeacao inteligente sem duplicacao de prefixo FWX_ em ExportToTopconn()
+      * Permissoes files.browseServer em READ_SERVER_FILE, IsTableAllowed() em EXPORT_SQLITE/EXPORT_TOPCONN, suporte a filtro WHERE em exportacoes SQLite e strip de ';' final em INSERT INTO ... SELECT
+
+  - Versao, Testes & Documentacao:
+    * Updated include/fw.webex.th, run-testsuite.ps1, validate_html.py, README.md, ROADMAP.md (NX-032 -> DONE)
+    * Updated src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs:
+      * Teste 63 validando WebExDBEngine:BatchImport, WebExDBStudio ETL/Diff/ZIP e 203/203 testes Node.js
+    * Updated bin/patches/makepatch.lst e bin/patches/makepatch.txt (450 arquivos sincronizados)
 
 2026-12-14 08:05 UTC naldodj (Fase 21.2.5 Ciclo Antecipado: NX-019 Escaping Centralizado, NX-035 Core Lifecycle & Focus Mode & Release fw.webex-v2026.12.14-21.2.5.1.7.8)
   Release fw.webex-v2026.12.14-21.2.5.1.7.8 (FWWEBEX_VERSION 2026.12.14-fase21.2.5 / TestSuite 1.7.8)

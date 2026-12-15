@@ -19,11 +19,73 @@
         return (n / (1024 * 1024)).toFixed(2) + ' MB';
     }
 
+    function parseDateKey(str) {
+        var s = String(str || '').trim();
+        if (!s) return 0;
+        var m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+        if (m) return Number(m[3] + m[2] + m[1]);
+        m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) return Number(m[1] + m[2] + m[3]);
+        m = s.match(/^(\d{8})$/);
+        if (m) return Number(m[1]);
+        return 0;
+    }
+
+    function filterEntries(entries, query) {
+        var list = Array.isArray(entries) ? entries : [];
+        var q = String(query || '').trim().toLowerCase();
+        if (!q) return list.slice();
+        return list.filter(function (it) {
+            var n = String((it && it.name) || '').toLowerCase();
+            var p = String((it && it.path) || '').toLowerCase();
+            return n.indexOf(q) >= 0 || p.indexOf(q) >= 0;
+        });
+    }
+
+    function sortDirs(dirs, sortDir) {
+        var list = (Array.isArray(dirs) ? dirs : []).slice();
+        var mult = sortDir === 'desc' ? -1 : 1;
+        list.sort(function (a, b) {
+            var na = String((a && a.name) || '').toLowerCase();
+            var nb = String((b && b.name) || '').toLowerCase();
+            if (na < nb) return -1 * mult;
+            if (na > nb) return 1 * mult;
+            return 0;
+        });
+        return list;
+    }
+
+    function sortFiles(files, sortBy, sortDir) {
+        var list = (Array.isArray(files) ? files : []).slice();
+        var col = sortBy || 'name';
+        var mult = sortDir === 'desc' ? -1 : 1;
+        list.sort(function (a, b) {
+            var cmp = 0;
+            if (col === 'size') {
+                cmp = (Number(a && a.size) || 0) - (Number(b && b.size) || 0);
+            } else if (col === 'date') {
+                cmp = parseDateKey(a && a.date) - parseDateKey(b && b.date);
+            } else {
+                var na = String((a && a.name) || '').toLowerCase();
+                var nb = String((b && b.name) || '').toLowerCase();
+                cmp = na < nb ? -1 : (na > nb ? 1 : 0);
+            }
+            if (cmp === 0 && col !== 'name') {
+                var fa = String((a && a.name) || '').toLowerCase();
+                var fb = String((b && b.name) || '').toLowerCase();
+                cmp = fa < fb ? -1 : (fa > fb ? 1 : 0);
+            }
+            return cmp * mult;
+        });
+        return list;
+    }
+
     var PRESET_FILTERS = [
         { value: 'DATABASE', label: 'Database SQLite (*.sqlite, *.db, *.sdb)' },
         { value: '*.*', label: 'Todos os Arquivos (*.*)' },
         { value: '*.sdb', label: 'Dicionario/Tabela SQLite (*.sdb)' },
-        { value: '*.dbf', label: 'Tabelas DBF (*.dbf)' }
+        { value: '*.dbf', label: 'Tabelas DBF (*.dbf)' },
+        { value: '*.csv;*.json;*.xml;*.txt;*.zip', label: 'Exportacoes / ETL (*.csv, *.json, *.xml, *.txt, *.zip)' }
     ];
 
     function open(opts) {
@@ -36,26 +98,36 @@
             document.body.appendChild(host);
         }
 
+        var isSave = o.dialogMode === 'save';
         var state = {
-            title: o.title || 'Abrir Arquivo no Servidor',
-            subtitle: o.subtitle || 'Navegue a partir da raiz [SERVIDOR]\\ para selecionar um arquivo',
+            dialogMode: isSave ? 'save' : 'open',
+            title: o.title || (isSave ? 'Salvar Arquivo' : 'Abrir Arquivo no Servidor'),
+            subtitle: o.subtitle || (isSave ? 'Escolha a pasta, o nome do arquivo e o destino (Servidor ou Local)' : 'Navegue a partir da raiz [SERVIDOR]\\ para selecionar um arquivo'),
             currentDir: o.initialDir || '\\',
             parentDir: '\\',
             rootLabel: '[SERVIDOR]\\',
-            filter: o.filter || 'DATABASE',
+            filter: o.filter || (isSave ? '*.*' : 'DATABASE'),
             customFilter: '',
             mode: o.mode === 'list' ? 'list' : 'split',
             dirs: [],
             files: [],
             selectedFile: o.selectedFile || '',
             previewDir: '',
+            searchQuery: '',
+            sortBy: o.sortBy || 'name',
+            sortDir: o.sortDir === 'desc' ? 'desc' : 'asc',
+            dirSortDir: 'asc',
+            saveFileName: o.defaultFileName || '',
+            allowLocalChoice: !!o.allowLocalChoice,
+            saveTarget: o.defaultTarget || 'server',
             loading: false,
             error: '',
             maximized: false,
             dx: 0,
             dy: 0,
             allowDefaultAction: !!o.allowDefaultAction,
-            defaultActionLabel: o.defaultActionLabel || 'Usar padrao'
+            defaultActionLabel: o.defaultActionLabel || 'Usar padrao',
+            confirmLabel: o.confirmLabel || (isSave ? 'Salvar' : 'Abrir')
         };
 
         function close() {
@@ -68,6 +140,12 @@
                 return String(state.customFilter || '*.*').trim() || '*.*';
             }
             return state.filter || 'DATABASE';
+        }
+
+        function activeDir() {
+            var d = state.previewDir || state.currentDir || '\\';
+            if (d.charAt(d.length - 1) !== '\\') d += '\\';
+            return d;
         }
 
         function loadDir(dir) {
@@ -117,35 +195,74 @@
         }
 
         function confirmSelection(filePath) {
+            if (state.dialogMode === 'save') {
+                var cleanName = String(state.saveFileName || '').trim().replace(/[\\/:*?"<>|]/g, '_');
+                if (!cleanName) {
+                    state.error = 'Informe o nome do arquivo para salvar.';
+                    render();
+                    return;
+                }
+                var targetDir = activeDir();
+                var payload = {
+                    dir: targetDir,
+                    fileName: cleanName,
+                    path: targetDir + cleanName,
+                    target: state.allowLocalChoice ? state.saveTarget : 'server'
+                };
+                close();
+                if (typeof o.onSave === 'function') o.onSave(payload);
+                else if (typeof o.onSelect === 'function') o.onSelect(payload.path, payload);
+                return;
+            }
             var chosen = filePath || state.selectedFile;
             if (!chosen) return;
             close();
             if (typeof o.onSelect === 'function') o.onSelect(chosen);
         }
 
-        function render() {
-            var activeDirShown = state.previewDir || state.currentDir || '\\';
+        function sortIndicator(col) {
+            if (state.sortBy !== col) return '<span class="fwwebex-fb-sort-ind">&#x2195;</span>';
+            return '<span class="fwwebex-fb-sort-ind is-active">' + (state.sortDir === 'desc' ? '&#x25BC;' : '&#x25B2;') + '</span>';
+        }
+
+        function render(preserveFocusAttr) {
+            var prevActive = (typeof document !== 'undefined' && document.activeElement) ? document.activeElement : null;
+            var selStart = (prevActive && typeof prevActive.selectionStart === 'number') ? prevActive.selectionStart : null;
+            var selEnd = (prevActive && typeof prevActive.selectionEnd === 'number') ? prevActive.selectionEnd : null;
+
+            var activeDirShown = activeDir();
             var displayPath = (state.rootLabel || '[SERVIDOR]\\').replace(/\\+$/, '') + activeDirShown;
             var transformStyle = (!state.maximized && (state.dx || state.dy))
                 ? (' style="transform:translate(' + state.dx + 'px,' + state.dy + 'px)"')
                 : '';
+
+            var visibleDirs = sortDirs(filterEntries(state.dirs, state.searchQuery), state.dirSortDir);
+            var visibleFiles = sortFiles(filterEntries(state.files, state.searchQuery), state.sortBy, state.sortDir);
 
             var modeBtns = '<div class="btn-group btn-group-sm">'
                 + '<button type="button" class="btn ' + (state.mode === 'split' ? 'btn-primary' : 'btn-outline-secondary') + '" data-fb-mode="split" title="Modo Lado a Lado (Protheus)">Lado a Lado</button>'
                 + '<button type="button" class="btn ' + (state.mode === 'list' ? 'btn-primary' : 'btn-outline-secondary') + '" data-fb-mode="list" title="Modo Lista Unica">Lista</button>'
                 + '</div>';
             var html = '';
-            // Path toolbar
+            // Path + Search toolbar
             html += '<div class="d-flex flex-wrap align-items-center gap-2">';
-            html += '<div class="input-group input-group-sm flex-grow-1">';
+            html += '<div class="input-group input-group-sm flex-grow-1" style="min-width:220px;">';
             html += '<span class="input-group-text">Caminho</span>';
-            html += '<input type="text" class="form-control" readonly value="' + esc(state.selectedFile ? ((state.rootLabel || '[SERVIDOR]\\').replace(/\\+$/, '') + state.selectedFile) : displayPath) + '">';
+            html += '<input type="text" class="form-control" readonly value="' + esc(state.selectedFile && state.dialogMode !== 'save' ? ((state.rootLabel || '[SERVIDOR]\\').replace(/\\+$/, '') + state.selectedFile) : displayPath) + '">';
             html += '</div>';
             html += '<div class="btn-group btn-group-sm">';
             html += '<button type="button" class="btn btn-outline-secondary" data-fb-nav="' + esc(state.parentDir || '\\') + '"' + (state.currentDir === '\\' ? ' disabled' : '') + ' title="Pasta acima">Acima</button>';
             html += '<button type="button" class="btn btn-outline-secondary" data-fb-nav="\\" title="Raiz do Servidor">Raiz</button>';
             html += '<button type="button" class="btn btn-outline-primary" data-fb-refresh title="Atualizar">Atualizar</button>';
-            html += '</div></div>';
+            html += '</div>';
+            html += '<div class="input-group input-group-sm" style="max-width:290px;">';
+            html += '<input type="search" class="form-control" data-fb-search placeholder="Pesquisar pasta ou arquivo..." value="' + esc(state.searchQuery) + '" aria-label="Pesquisar pasta ou arquivo">';
+            if (state.searchQuery) {
+                html += '<button type="button" class="btn btn-outline-secondary" data-fb-search-clear title="Limpar pesquisa">&times;</button>';
+            }
+            html += '</div>';
+            html += '<span class="small text-secondary">' + visibleDirs.length + ' pasta(s) &middot; ' + visibleFiles.length + ' arquivo(s)</span>';
+            html += '</div>';
 
             if (state.error) {
                 html += '<div class="alert alert-danger py-2 px-3 small mb-0">' + esc(state.error) + '</div>';
@@ -157,28 +274,33 @@
                 html += '<div class="fwwebex-fb-split">';
                 // Left pane: Directories
                 html += '<div class="fwwebex-fb-pane">';
+                html += '<div class="fwwebex-fb-pane-head" data-fb-sort-dirs title="Clique para ordenar pastas"><span>Pastas</span><span class="fwwebex-fb-sort-ind is-active">' + (state.dirSortDir === 'desc' ? '&#x25BC;' : '&#x25B2;') + '</span></div>';
                 if (state.currentDir && state.currentDir !== '\\') {
                     html += '<button type="button" class="fwwebex-fb-dir-item" data-fb-nav="' + esc(state.parentDir || '\\') + '"><span>.. (Voltar)</span></button>';
                 }
-                if (!state.dirs.length) {
-                    html += '<div class="p-3 small text-secondary">Nenhuma subpasta neste diretorio.</div>';
+                if (!visibleDirs.length) {
+                    html += '<div class="p-3 small text-secondary">' + (state.searchQuery ? 'Nenhuma pasta encontrada para "' + esc(state.searchQuery) + '".' : 'Nenhuma subpasta neste diretorio.') + '</div>';
                 } else {
-                    state.dirs.forEach(function (d) {
+                    visibleDirs.forEach(function (d) {
                         var dirAct = state.previewDir === d.path ? ' active' : '';
                         html += '<button type="button" class="fwwebex-fb-dir-item' + dirAct + '" data-fb-dir="' + esc(d.path) + '" title="Clique para ver arquivos; duplo clique para entrar"><span>[Pasta] ' + esc(d.name) + '</span><span class="small text-secondary">&gt;</span></button>';
                     });
                 }
                 html += '</div>';
 
-                // Right pane: Files table
+                // Right pane: Sortable Files table
                 html += '<div class="fwwebex-fb-pane">';
-                if (!state.files.length) {
-                    html += '<div class="p-3 small text-secondary">Nenhum arquivo encontrado para o filtro <code>' + esc(activeFilterMask()) + '</code>.</div>';
+                if (!visibleFiles.length) {
+                    html += '<div class="p-3 small text-secondary">' + (state.searchQuery ? ('Nenhum arquivo encontrado para "' + esc(state.searchQuery) + '".') : ('Nenhum arquivo encontrado para o filtro <code>' + esc(activeFilterMask()) + '</code>.')) + '</div>';
                 } else {
-                    html += '<table class="table table-sm table-hover align-middle mb-0"><thead><tr><th>Nome do Arquivo</th><th>Tamanho</th><th>Data</th></tr></thead><tbody>';
-                    state.files.forEach(function (f) {
+                    html += '<table class="table table-sm table-hover align-middle mb-0"><thead><tr>'
+                        + '<th class="fwwebex-fb-sortable" data-fb-sort="name" title="Ordenar por Nome">Nome do Arquivo ' + sortIndicator('name') + '</th>'
+                        + '<th class="fwwebex-fb-sortable" data-fb-sort="size" title="Ordenar por Tamanho">Tamanho ' + sortIndicator('size') + '</th>'
+                        + '<th class="fwwebex-fb-sortable" data-fb-sort="date" title="Ordenar por Data">Data ' + sortIndicator('date') + '</th>'
+                        + '</tr></thead><tbody>';
+                    visibleFiles.forEach(function (f) {
                         var act = state.selectedFile === f.path ? ' active' : '';
-                        html += '<tr class="fwwebex-fb-file-row' + act + '" data-fb-file="' + esc(f.path) + '">';
+                        html += '<tr class="fwwebex-fb-file-row' + act + '" data-fb-file="' + esc(f.path) + '" data-fb-file-name="' + esc(f.name) + '">';
                         html += '<td>' + esc(f.name) + '</td>';
                         html += '<td class="small">' + esc(formatSize(f.size)) + '</td>';
                         html += '<td class="small">' + esc(f.date || '') + '</td>';
@@ -188,20 +310,48 @@
                 }
                 html += '</div></div>';
             } else {
-                // Single list mode
+                // Single list mode with sort bar
+                html += '<div class="d-flex align-items-center gap-2 small">';
+                html += '<span class="text-secondary">Ordenar por:</span>';
+                html += '<div class="btn-group btn-group-sm">';
+                ['name', 'size', 'date'].forEach(function (col) {
+                    var lbl = col === 'name' ? 'Nome' : (col === 'size' ? 'Tamanho' : 'Data');
+                    html += '<button type="button" class="btn ' + (state.sortBy === col ? 'btn-primary' : 'btn-outline-secondary') + '" data-fb-sort="' + col + '">' + lbl + ' ' + sortIndicator(col) + '</button>';
+                });
+                html += '</div></div>';
                 html += '<div class="fwwebex-fb-pane" style="max-height:52vh">';
                 if (state.currentDir && state.currentDir !== '\\') {
                     html += '<button type="button" class="fwwebex-fb-dir-item" data-fb-nav="' + esc(state.parentDir || '\\') + '"><span>.. (Voltar)</span></button>';
                 }
-                state.dirs.forEach(function (d) {
+                visibleDirs.forEach(function (d) {
                     html += '<button type="button" class="fwwebex-fb-dir-item" data-fb-dir="' + esc(d.path) + '"><span>[Pasta] ' + esc(d.name) + '</span><span class="small text-secondary">Abrir</span></button>';
                 });
-                state.files.forEach(function (f) {
+                visibleFiles.forEach(function (f) {
                     var act = state.selectedFile === f.path ? ' active' : '';
-                    html += '<button type="button" class="fwwebex-fb-dir-item' + act + '" data-fb-file="' + esc(f.path) + '"><span>[Arquivo] ' + esc(f.name) + '</span><span class="small text-secondary">' + esc(formatSize(f.size)) + '</span></button>';
+                    html += '<button type="button" class="fwwebex-fb-dir-item' + act + '" data-fb-file="' + esc(f.path) + '" data-fb-file-name="' + esc(f.name) + '"><span>[Arquivo] ' + esc(f.name) + '</span><span class="small text-secondary">' + esc(formatSize(f.size)) + (f.date ? ' | ' + esc(f.date) : '') + '</span></button>';
                 });
-                if (!state.dirs.length && !state.files.length) {
+                if (!visibleDirs.length && !visibleFiles.length) {
                     html += '<div class="p-3 small text-secondary">Pasta vazia para o filtro <code>' + esc(activeFilterMask()) + '</code>.</div>';
+                }
+                html += '</div>';
+            }
+
+            // Optional Save As bar (filename + Local/Server/Both destination)
+            if (state.dialogMode === 'save') {
+                html += '<div class="fwwebex-fb-savebar">';
+                html += '<div class="input-group input-group-sm flex-grow-1" style="min-width:240px;">';
+                html += '<span class="input-group-text">Nome do arquivo</span>';
+                html += '<input type="text" class="form-control" data-fb-save-name value="' + esc(state.saveFileName) + '" placeholder="arquivo.csv">';
+                html += '</div>';
+                if (state.allowLocalChoice) {
+                    html += '<div class="input-group input-group-sm" style="max-width:300px;">';
+                    html += '<span class="input-group-text">Salvar em</span>';
+                    html += '<select class="form-select" data-fb-save-target>'
+                        + '<option value="server"' + (state.saveTarget === 'server' ? ' selected' : '') + '>Servidor (RootPath)</option>'
+                        + '<option value="local"' + (state.saveTarget === 'local' ? ' selected' : '') + '>Local (Download)</option>'
+                        + '<option value="both"' + (state.saveTarget === 'both' ? ' selected' : '') + '>Ambos (Local + Servidor)</option>'
+                        + '</select>';
+                    html += '</div>';
                 }
                 html += '</div>';
             }
@@ -220,12 +370,13 @@
                 ftr += '<button type="button" class="btn btn-sm btn-outline-primary" data-fb-apply-filter>Aplicar</button>';
             }
             ftr += '</div>';
+            var canConfirm = state.dialogMode === 'save' ? !!String(state.saveFileName || '').trim() : !!state.selectedFile;
             ftr += '<div class="d-flex gap-2">';
             if (state.allowDefaultAction && typeof o.onDefaultAction === 'function') {
                 ftr += '<button type="button" class="btn btn-sm btn-outline-warning" data-fb-default>' + esc(state.defaultActionLabel) + '</button>';
             }
             ftr += '<button type="button" class="btn btn-sm btn-outline-secondary" data-fb-close>Cancelar</button>';
-            ftr += '<button type="button" class="btn btn-sm btn-primary" data-fb-open ' + (state.selectedFile ? '' : 'disabled') + '>Abrir</button>';
+            ftr += '<button type="button" class="btn btn-sm btn-primary" data-fb-open ' + (canConfirm ? '' : 'disabled') + '>' + esc(state.confirmLabel) + '</button>';
             ftr += '</div>';
 
             if (root.Modal && typeof root.Modal.renderWindow === 'function') {
@@ -257,6 +408,16 @@
                 host.innerHTML = fbFallback;
             }
             bindEvents();
+
+            if (preserveFocusAttr) {
+                var focusEl = host.querySelector('[' + preserveFocusAttr + ']');
+                if (focusEl && typeof focusEl.focus === 'function') {
+                    focusEl.focus();
+                    if (selStart !== null && typeof focusEl.setSelectionRange === 'function') {
+                        try { focusEl.setSelectionRange(selStart, selEnd); } catch (e) {}
+                    }
+                }
+            }
         }
 
         function bindEvents() {
@@ -298,22 +459,82 @@
             });
             var btnRef = host.querySelector('[data-fb-refresh]');
             if (btnRef) btnRef.addEventListener('click', function () {
-                if (state.previewDir) {
-                    previewFolder(state.previewDir);
-                } else {
-                    (state.previewDir ? previewFolder(state.previewDir) : loadDir(state.currentDir));
-                }
+                if (state.previewDir) previewFolder(state.previewDir);
+                else loadDir(state.currentDir);
             });
+
+            var inpSearch = host.querySelector('[data-fb-search]');
+            if (inpSearch) {
+                inpSearch.addEventListener('input', function () {
+                    state.searchQuery = inpSearch.value;
+                    render('data-fb-search');
+                });
+            }
+            var btnClrSearch = host.querySelector('[data-fb-search-clear]');
+            if (btnClrSearch) {
+                btnClrSearch.addEventListener('click', function () {
+                    state.searchQuery = '';
+                    render('data-fb-search');
+                });
+            }
+
+            host.querySelectorAll('[data-fb-sort]').forEach(function (el) {
+                el.addEventListener('click', function () {
+                    var col = el.getAttribute('data-fb-sort');
+                    if (state.sortBy === col) {
+                        state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+                    } else {
+                        state.sortBy = col;
+                        state.sortDir = 'asc';
+                    }
+                    render();
+                });
+            });
+            var btnSortDirs = host.querySelector('[data-fb-sort-dirs]');
+            if (btnSortDirs) {
+                btnSortDirs.addEventListener('click', function () {
+                    state.dirSortDir = state.dirSortDir === 'asc' ? 'desc' : 'asc';
+                    render();
+                });
+            }
 
             host.querySelectorAll('[data-fb-file]').forEach(function (el) {
                 el.addEventListener('click', function () {
                     state.selectedFile = el.getAttribute('data-fb-file');
+                    if (state.dialogMode === 'save') {
+                        var fn = el.getAttribute('data-fb-file-name');
+                        if (fn) state.saveFileName = fn;
+                    }
                     render();
                 });
                 el.addEventListener('dblclick', function () {
-                    confirmSelection(el.getAttribute('data-fb-file'));
+                    if (state.dialogMode === 'save') {
+                        var fn = el.getAttribute('data-fb-file-name');
+                        if (fn) state.saveFileName = fn;
+                        confirmSelection();
+                    } else {
+                        confirmSelection(el.getAttribute('data-fb-file'));
+                    }
                 });
             });
+
+            var inpSaveName = host.querySelector('[data-fb-save-name]');
+            if (inpSaveName) {
+                inpSaveName.addEventListener('input', function () {
+                    state.saveFileName = inpSaveName.value;
+                    var btnConfirm = host.querySelector('[data-fb-open]');
+                    if (btnConfirm) btnConfirm.disabled = !String(state.saveFileName || '').trim();
+                });
+                inpSaveName.addEventListener('keydown', function (ev) {
+                    if (ev.key === 'Enter') { ev.preventDefault(); confirmSelection(); }
+                });
+            }
+            var selTarget = host.querySelector('[data-fb-save-target]');
+            if (selTarget) {
+                selTarget.addEventListener('change', function () {
+                    state.saveTarget = selTarget.value || 'server';
+                });
+            }
 
             var selFilter = host.querySelector('[data-fb-filter]');
             if (selFilter) selFilter.addEventListener('change', function () {
@@ -381,13 +602,26 @@
             }
         }
 
-        (state.previewDir ? previewFolder(state.previewDir) : loadDir(state.currentDir));
+        loadDir(state.currentDir);
         return { close: close, reload: function () { (state.previewDir ? previewFolder(state.previewDir) : loadDir(state.currentDir)); } };
+    }
+
+    function openSaveDialog(opts) {
+        var merged = {};
+        var src = opts || {};
+        Object.keys(src).forEach(function (k) { merged[k] = src[k]; });
+        merged.dialogMode = 'save';
+        return open(merged);
     }
 
     root.FileBrowser = {
         __loaded: true,
         open: open,
+        openSaveDialog: openSaveDialog,
+        parseDateKey: parseDateKey,
+        filterEntries: filterEntries,
+        sortDirs: sortDirs,
+        sortFiles: sortFiles,
         PRESET_FILTERS: PRESET_FILTERS
     };
 })(typeof window !== 'undefined' ? window : global);

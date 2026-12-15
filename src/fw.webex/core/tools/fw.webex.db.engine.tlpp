@@ -56,6 +56,14 @@ class WebExDBEngine from ClassBase
     public method SaveRow(jParams as json) as json
     public method DeleteOrRecallRow(jParams as json) as json
     public method BatchReplace(jParams as json) as json
+    public method BatchImport(jParams as json) as json
+    public method SaveServerFile(jParams as json) as json
+    public method ReadServerFile(jParams as json) as json
+    public method ExportToSqlite(jParams as json) as json
+    public method IsProtectedSystemTable(cTableName as character) as logical
+    public method IsAllowedServerExt(cFileName as character,lWrite as logical) as logical
+    public method IsProtectedSystemFile(cFileName as character) as logical
+    public method ExportToTopconn(jParams as json) as json
     public method DeleteWhere(jParams as json) as json
     public method RecallWhere(jParams as json) as json
     public method PackTable(jParams as json) as json
@@ -3956,3 +3964,1175 @@ method __CompileAliasWhere(cAlias,cWhere,cErrMsg) class WebExDBEngine
         FreeObj(@oErr)
     endtry
 return(bFilter)
+
+method BatchImport(jParams) class WebExDBEngine
+    local aErrors   := Array(0) as array
+    local aRows     := Array(0) as array
+    local cOp       := "" as character
+    local cTable    := "" as character
+    local jErrItem  as json
+    local jItem     as json
+    local jRes      := JSONObject():New() as json
+    local jRowReq   as json
+    local jRowRes   as json
+    local lDryRun   := .T. as logical
+    local nFailed   := 0 as numeric
+    local nIdx      := 0 as numeric
+    local nInserted := 0 as numeric
+    local nRecno    := 0 as numeric
+    local nUpdated  := 0 as numeric
+    local oErr      as object
+
+    paramtype 1 var jParams as json
+
+    cTable  := if(jParams:HasProperty("table"), AllTrim(cValToChar(jParams["table"])), "")
+    lDryRun := if(jParams:HasProperty("dryRun") .and. ValType(jParams["dryRun"]) == "L", jParams["dryRun"], .T.)
+    if (jParams:HasProperty("rows") .and. ValType(jParams["rows"]) == "A")
+        aRows := jParams["rows"]
+    endif
+
+    jRes["ok"]       := .F.
+    jRes["table"]    := cTable
+    jRes["dryRun"]   := lDryRun
+    jRes["total"]    := Len(aRows)
+    jRes["inserted"] := 0
+    jRes["updated"]  := 0
+    jRes["failed"]   := 0
+    jRes["errors"]   := aErrors
+
+    if (Empty(cTable))
+        jRes["error"] := "Tabela destino nao informada para BATCH_IMPORT."
+        return(jRes)
+    endif
+    if (!lDryRun .and. !::lAllowWrite)
+        jRes["error"] := "Modo somente leitura ativo. Ative o modo Manutencao para importar registros."
+        return(jRes)
+    endif
+    if (Len(aRows) == 0)
+        jRes["ok"] := .T.
+        return(jRes)
+    endif
+
+    try
+        for nIdx := 1 to Len(aRows)
+            jItem := aRows[nIdx]
+            if (ValType(jItem) != "J" .or. !jItem:HasProperty("values") .or. ValType(jItem["values"]) != "J")
+                nFailed += 1
+                jErrItem := JSONObject():New()
+                jErrItem["index"]   := nIdx
+                jErrItem["message"] := "Linha invalida ou sem objeto values."
+                aAdd(aErrors, jErrItem)
+                loop
+            endif
+            cOp    := if(jItem:HasProperty("op"), Upper(AllTrim(cValToChar(jItem["op"]))), "INSERT")
+            nRecno := if(jItem:HasProperty("recno") .and. ValType(jItem["recno"]) == "N", Int(jItem["recno"]), 0)
+            if (lDryRun)
+                if (cOp == "UPDATE" .and. nRecno > 0)
+                    nUpdated += 1
+                else
+                    nInserted += 1
+                endif
+                loop
+            endif
+            jRowReq := JSONObject():New()
+            jRowReq["table"]  := cTable
+            jRowReq["recno"]  := if(cOp == "UPDATE" .and. nRecno > 0, nRecno, 0)
+            jRowReq["values"] := jItem["values"]
+            jRowRes := ::SaveRow(jRowReq)
+            if (ValType(jRowRes) == "J" .and. jRowRes:HasProperty("ok") .and. jRowRes["ok"])
+                if (cOp == "UPDATE" .and. nRecno > 0)
+                    nUpdated += 1
+                else
+                    nInserted += 1
+                endif
+            else
+                nFailed += 1
+                jErrItem := JSONObject():New()
+                jErrItem["index"]   := nIdx
+                jErrItem["message"] := if(ValType(jRowRes) == "J" .and. jRowRes:HasProperty("error"), cValToChar(jRowRes["error"]), "Falha ao gravar registro.")
+                aAdd(aErrors, jErrItem)
+            endif
+            FreeObj(@jRowReq)
+            FreeObj(@jRowRes)
+        next nIdx
+        jRes["ok"]       := (nFailed == 0)
+        jRes["inserted"] := nInserted
+        jRes["updated"]  := nUpdated
+        jRes["failed"]   := nFailed
+        jRes["errors"]   := aErrors
+        ::__LogAudit("BATCH_IMPORT", cTable, if(lDryRun, "DRYRUN ", "") + "INS=" + AllTrim(Str(nInserted)) + " UPD=" + AllTrim(Str(nUpdated)) + " ERR=" + AllTrim(Str(nFailed)), jRes["ok"])
+    catch oErr
+        jRes["ok"]    := .F.
+        jRes["error"] := "Erro no BATCH_IMPORT: " + oErr:Description
+        FreeObj(@oErr)
+    endtry
+return(jRes)
+/*/{Protheus.doc} SaveServerFile
+Salva arquivo (texto ou binario Base64) em diretorio seguro dentro do RootPath do servidor Protheus.
+@type method
+@author Marinaldo de Jesus
+@since 2026-12-14
+@param jParams, json, { dir, fileName, content, contentBase64 }
+@return json, { ok, path, fileName, bytes, error }
+/*/
+method SaveServerFile(jParams) class WebExDBEngine
+    local aParts    := Array(0) as array
+    local cBase64   := "" as character
+    local cBytes    := "" as character
+    local cCurr     := "" as character
+    local cDir      := "" as character
+    local cFileName := "" as character
+    local cFullPath := "" as character
+    local cSep      := Chr(92) as character
+    local jRes      := JSONObject():New() as json
+    local nHandle   := -1 as numeric
+    local nI        := 0 as numeric
+    local nWritten  := 0 as numeric
+    local oErr      as object
+
+    paramtype 1 var jParams as json optional default JSONObject():New()
+
+    jRes["ok"] := .F.
+    try
+        if (jParams:HasProperty("dir"))
+            cDir := AllTrim(cValToChar(jParams["dir"]))
+        endif
+        if (Empty(cDir))
+            cDir := cSep + "fwwebex" + cSep + "exports" + cSep
+        endif
+        cDir := StrTran(cDir, "/", cSep)
+        while (".." $ cDir)
+            cDir := StrTran(cDir, "..", "")
+        enddo
+        if (":" $ cDir)
+            cDir := SubStr(cDir, At(":", cDir) + 1)
+        endif
+        if (Left(cDir, 1) != cSep)
+            cDir := cSep + cDir
+        endif
+        if (Right(cDir, 1) != cSep)
+            cDir += cSep
+        endif
+
+        if (jParams:HasProperty("fileName"))
+            cFileName := AllTrim(cValToChar(jParams["fileName"]))
+        endif
+        cFileName := StrTran(cFileName, "/", "_")
+        cFileName := StrTran(cFileName, cSep, "_")
+        cFileName := StrTran(cFileName, "..", "_")
+        cFileName := StrTran(cFileName, ":", "_")
+        if (!Empty(cFileName) .and. !::IsAllowedServerExt(cFileName, .T.))
+            jRes["error"] := "Extensao nao permitida para gravacao no servidor: " + cFileName
+            ::__LogAudit("SAVE_SERVER_FILE", cFileName, "BLOCKED_EXT", .F.)
+            return(jRes)
+        endif
+        if (!Empty(cFileName) .and. ::IsProtectedSystemFile(cFileName))
+            jRes["error"] := "Operacao bloqueada: '" + cFileName + "' corresponde a um arquivo protegido do sistema."
+            ::__LogAudit("SAVE_SERVER_FILE", cFileName, "BLOCKED_SYSTEM_FILE", .F.)
+            return(jRes)
+        endif
+        if (Empty(cFileName))
+            jRes["error"] := "Nome do arquivo obrigatorio."
+            return(jRes)
+        endif
+
+        if (jParams:HasProperty("contentBase64") .and. !Empty(jParams["contentBase64"]))
+            cBase64 := cValToChar(jParams["contentBase64"])
+            cBytes  := Decode64(cBase64)
+        elseif (jParams:HasProperty("content"))
+            cBytes  := cValToChar(jParams["content"])
+        endif
+
+        // Garante criacao recursiva dos subdiretorios no RootPath
+        aParts := StrTokArr(cDir, cSep)
+        cCurr  := ""
+        for nI := 1 to Len(aParts)
+            if (!Empty(aParts[nI]))
+                cCurr += cSep + aParts[nI]
+                if (!ExistDir(cCurr))
+                    MakeDir(cCurr)
+                endif
+            endif
+        next nI
+
+        cFullPath := cDir + cFileName
+        nHandle   := FCreate(cFullPath)
+        if (nHandle < 0)
+            jRes["error"] := "Nao foi possivel criar o arquivo no servidor: " + cFullPath + " (FError=" + AllTrim(Str(FError())) + ")"
+            return(jRes)
+        endif
+
+        if (Len(cBytes) > 0)
+            nWritten := FWrite(nHandle, cBytes, Len(cBytes))
+        endif
+        FClose(nHandle)
+        nHandle := -1
+
+        jRes["ok"]       := .T.
+        jRes["path"]     := cFullPath
+        jRes["dir"]      := cDir
+        jRes["fileName"] := cFileName
+        jRes["bytes"]    := nWritten
+        ::__LogAudit("SAVE_SERVER_FILE", cFullPath, "BYTES=" + AllTrim(Str(nWritten)), .T.)
+    catch oErr
+        if (nHandle >= 0)
+            FClose(nHandle)
+        endif
+        jRes["ok"]    := .F.
+        jRes["error"] := "Erro ao salvar arquivo no servidor: " + oErr:Description
+        FreeObj(@oErr)
+    endtry
+return(jRes)
+
+/*/{Protheus.doc} ReadServerFile
+Le arquivo do RootPath do servidor Protheus e retorna conteudo em Base64 (ate 10 MB).
+@type method
+@author Marinaldo de Jesus
+@since 2026-12-14
+@param jParams, json, { path }
+@return json, { ok, path, fileName, contentBase64, bytes, error }
+/*/
+method ReadServerFile(jParams) class WebExDBEngine
+    local cBuf      := "" as character
+    local cBytes    := "" as character
+    local cFileName := "" as character
+    local cPath     := "" as character
+    local cSep      := Chr(92) as character
+    local jRes      := JSONObject():New() as json
+    local nChunk    := 65536 as numeric
+    local nHandle   := -1 as numeric
+    local nMaxBytes := 10485760 as numeric
+    local nPos      := 0 as numeric
+    local nRead     := 0 as numeric
+    local nSize     := 0 as numeric
+    local oErr      as object
+
+    paramtype 1 var jParams as json optional default JSONObject():New()
+
+    jRes["ok"] := .F.
+    try
+        if (jParams:HasProperty("path"))
+            cPath := AllTrim(cValToChar(jParams["path"]))
+        endif
+        cPath := StrTran(cPath, "/", cSep)
+        while (".." $ cPath)
+            cPath := StrTran(cPath, "..", "")
+        enddo
+        if (":" $ cPath)
+            cPath := SubStr(cPath, At(":", cPath) + 1)
+        endif
+        if (Empty(cPath))
+            jRes["error"] := "Informe o caminho do arquivo no servidor (ex: \fwwebex\imports\dados.csv)."
+            return(jRes)
+        endif
+        if (Left(cPath, 1) != cSep)
+            cPath := cSep + cPath
+        endif
+        if (!::IsAllowedServerExt(cPath, .F.))
+            jRes["error"] := "Extensao nao permitida para leitura pelo DBStudio: " + cPath
+            ::__LogAudit("READ_SERVER_FILE", cPath, "BLOCKED_EXT", .F.)
+            return(jRes)
+        endif
+        if (!File(cPath))
+            jRes["error"] := "Arquivo nao encontrado no servidor: " + cPath
+            return(jRes)
+        endif
+
+        nHandle := FOpen(cPath, 0)
+        if (nHandle < 0)
+            jRes["error"] := "Nao foi possivel abrir o arquivo no servidor: " + cPath + " (FError=" + AllTrim(Str(FError())) + ")"
+            return(jRes)
+        endif
+        nSize := FSeek(nHandle, 0, 2)
+        FSeek(nHandle, 0, 0)
+        if (nSize > nMaxBytes)
+            FClose(nHandle)
+            nHandle := -1
+            jRes["error"] := "Arquivo excede o limite de 10 MB para leitura direta (" + AllTrim(Str(nSize)) + " bytes)."
+            return(jRes)
+        endif
+
+        cBytes := ""
+        while (Len(cBytes) < nSize)
+            cBuf  := Space(Min(nChunk, nSize - Len(cBytes)))
+            nRead := FRead(nHandle, @cBuf, Len(cBuf))
+            if (nRead <= 0)
+                exit
+            endif
+            cBytes += Left(cBuf, nRead)
+        enddo
+        FClose(nHandle)
+        nHandle := -1
+
+        nPos := RAt(cSep, cPath)
+        cFileName := if(nPos > 0, SubStr(cPath, nPos + 1), cPath)
+
+        jRes["ok"]            := .T.
+        jRes["path"]          := cPath
+        jRes["fileName"]      := cFileName
+        jRes["bytes"]         := Len(cBytes)
+        jRes["contentBase64"] := Encode64(cBytes)
+        ::__LogAudit("READ_SERVER_FILE", cPath, "BYTES=" + AllTrim(Str(Len(cBytes))), .T.)
+    catch oErr
+        if (nHandle >= 0)
+            FClose(nHandle)
+        endif
+        jRes["ok"]    := .F.
+        jRes["error"] := "Erro ao ler arquivo do servidor: " + oErr:Description
+        FreeObj(@oErr)
+    endtry
+return(jRes)
+/*/{Protheus.doc} ExportToSqlite
+Exporta uma tabela (TOPCONN/SQLITE/hb.Bridge), consulta SQL (SELECT) ou conjunto de linhas
+para um banco SQLite (.sqlite/.sdb no RootPath via driver SQLITE ou tabela em SQLITE_SYS),
+utilizando DBTblCopy() nativo sempre que a origem puder ser aberta como alias AdvPL.
+@type method
+@author FWWebEx
+@since 15/12/2026
+@param jParams, json, { sourceType, table, sql, where, orderBy, delMode, columns, rows, dir, fileName, tableName, driver, keepOnServer, returnBase64 }
+@return json, { ok, path, fileName, tableName, driver, mode, rowCount, bytes, contentBase64 }
+/*/
+method ExportToSqlite(jParams) class WebExDBEngine
+    local aCols        := {} as array
+    local aParts       := {} as array
+    local aRows        := {} as array
+    local aStruct      := {} as array
+    local bFilter      := Nil as codeblock
+    local cAliasDst    := GetNextAlias() as character
+    local cAliasOri    := GetNextAlias() as character
+    local cBaseName    := "" as character
+    local cBytes       := "" as character
+    local cColName     := "" as character
+    local cColType     := "C" as character
+    local cCurDir      := "" as character
+    local cDelClause   := "" as character
+    local cDelMode     := "ACTIVE" as character
+    local cDestTarget  := "" as character
+    local cDir         := "\fwwebex\exports\" as character
+    local cDriver      := "SQLITE" as character
+    local cErrMsg      := "" as character
+    local cFileName    := "" as character
+    local cFullPath    := "" as character
+    local cMode        := "DBTBLCOPY" as character
+    local cOrderBy     := "" as character
+    local cRealTbl     := "" as character
+    local cSourceType  := "TABLE" as character
+    local cSql         := "" as character
+    local cTable       := "" as character
+    local cTableName   := "DADOS" as character
+    local cUpSql       := "" as character
+    local cWhere       := "" as character
+    local jMeta        := Nil as json
+    local jRes         := JSONObject():New() as json
+    local jRow         := Nil as json
+    local lKeepServer  := .T. as logical
+    local lRetB64      := .F. as logical
+    local nC           := 0 as numeric
+    local nColDec      := 0 as numeric
+    local nColLen      := 0 as numeric
+    local nHandle      := -1 as numeric
+    local nI           := 0 as numeric
+    local nMaxBytes    := 10485760 as numeric
+    local nR           := 0 as numeric
+    local nRowCount    := 0 as numeric
+    local nSize        := 0 as numeric
+    local oErr         := Nil as object
+    local xVal         := Nil as variant
+
+    jRes["ok"] := .F.
+    if (ValType(jParams) != "J")
+        jRes["error"] := "Parametros invalidos para ExportToSqlite."
+        return(jRes)
+    endif
+
+    if (jParams:HasProperty("sourceType") .and. !Empty(jParams["sourceType"]))
+        cSourceType := Upper(AllTrim(cValToChar(jParams["sourceType"])))
+    endif
+    if (jParams:HasProperty("table") .and. !Empty(jParams["table"]))
+        cTable := AllTrim(cValToChar(jParams["table"]))
+    endif
+    if (jParams:HasProperty("sql") .and. !Empty(jParams["sql"]))
+        cSql := AllTrim(cValToChar(jParams["sql"]))
+    endif
+    if (jParams:HasProperty("where") .and. !Empty(jParams["where"]))
+        cWhere := AllTrim(cValToChar(jParams["where"]))
+    endif
+    if (jParams:HasProperty("orderBy") .and. !Empty(jParams["orderBy"]))
+        cOrderBy := AllTrim(cValToChar(jParams["orderBy"]))
+    endif
+    if (jParams:HasProperty("delMode") .and. !Empty(jParams["delMode"]))
+        cDelMode := Upper(AllTrim(cValToChar(jParams["delMode"])))
+    endif
+    if (jParams:HasProperty("columns") .and. ValType(jParams["columns"]) == "A")
+        aCols := jParams["columns"]
+    endif
+    if (jParams:HasProperty("rows") .and. ValType(jParams["rows"]) == "A")
+        aRows := jParams["rows"]
+    endif
+    if (jParams:HasProperty("dir") .and. !Empty(jParams["dir"]))
+        cDir := AllTrim(cValToChar(jParams["dir"]))
+    endif
+    if (jParams:HasProperty("fileName") .and. !Empty(jParams["fileName"]))
+        cFileName := AllTrim(cValToChar(jParams["fileName"]))
+    endif
+    if (jParams:HasProperty("tableName") .and. !Empty(jParams["tableName"]))
+        cTableName := Upper(AllTrim(cValToChar(jParams["tableName"])))
+    elseif (!Empty(cTable))
+        cTableName := Upper(::SanitizeIdent(cTable))
+    else
+        cTableName := "QUERY_RESULT"
+    endif
+    cTableName := StrTran(StrTran(StrTran(cTableName, " ", "_"), ".", "_"), "-", "_")
+    if (Empty(cTableName))
+        cTableName := "DADOS"
+    endif
+
+    if (jParams:HasProperty("driver") .and. !Empty(jParams["driver"]))
+        cDriver := Upper(AllTrim(cValToChar(jParams["driver"])))
+    endif
+    if (!(cDriver $ "SQLITE|SQLITE_SYS"))
+        cDriver := "SQLITE"
+    endif
+    if (jParams:HasProperty("keepOnServer") .and. ValType(jParams["keepOnServer"]) == "L")
+        lKeepServer := jParams["keepOnServer"]
+    endif
+    if (jParams:HasProperty("returnBase64") .and. ValType(jParams["returnBase64"]) == "L")
+        lRetB64 := jParams["returnBase64"]
+    endif
+
+    if (cDriver == "SQLITE")
+        cDir := StrTran(cDir, "/", "\")
+        if (".." $ cDir .or. ":" $ cDir)
+            jRes["error"] := "Diretorio invalido (fora do RootPath)."
+            return(jRes)
+        endif
+        if (Left(cDir, 1) != "\")
+            cDir := "\" + cDir
+        endif
+        if (Right(cDir, 1) != "\")
+            cDir += "\"
+        endif
+        if (Empty(cFileName))
+            cFileName := Lower(cTableName) + "_" + DtoS(Date()) + "_" + StrTran(Time(), ":", "") + ".sqlite"
+        endif
+        if (".." $ cFileName .or. "\" $ cFileName .or. "/" $ cFileName .or. ":" $ cFileName)
+            jRes["error"] := "Nome de arquivo invalido."
+            return(jRes)
+        endif
+        cBaseName := Lower(cFileName)
+        if (!(Right(cBaseName, 7) == ".sqlite" .or. Right(cBaseName, 4) == ".sdb" .or. Right(cBaseName, 3) == ".db"))
+            cFileName += ".sqlite"
+        endif
+        if (::IsProtectedSystemFile(cFileName))
+            jRes["error"] := "Operacao bloqueada: '" + cFileName + "' e um arquivo de sistema/dicionario protegido."
+            ::__LogAudit("EXPORT_SQLITE", cFileName, "BLOCKED_SYSTEM_FILE", .F.)
+            return(jRes)
+        endif
+
+        aParts := StrTokArr2(cDir, "\", .F.)
+        cCurDir := ""
+        for nI := 1 to Len(aParts)
+            if (!Empty(aParts[nI]))
+                cCurDir += "\" + aParts[nI]
+                if (!ExistDir(cCurDir))
+                    MakeDir(cCurDir)
+                endif
+            endif
+        next nI
+        cFullPath := cDir + cFileName
+        cDestTarget := cFullPath
+    else
+        cFullPath := "SQLITE_SYS:" + cTableName
+        cDestTarget := cTableName
+    endif
+
+    try
+        if (cDriver == "SQLITE" .and. File(cFullPath))
+            FErase(cFullPath)
+        elseif (cDriver == "SQLITE_SYS" .and. FindFunction("DBSqlExec"))
+            DBSqlExec(cTableName, "DROP TABLE IF EXISTS " + cTableName, "SQLITE_SYS")
+        endif
+
+        // Caminho turbo via DBTblCopy para TABLE/SQL em TOPCONN ou SQLITE
+        if ((cSourceType == "TABLE" .or. cSourceType == "SQL") .and. !("HBBRIDGE" $ ::cConnector) .and. FindFunction("DBTblCopy"))
+            if (cSourceType == "SQL")
+                cUpSql := Upper(LTrim(cSql))
+                if (!(Left(cUpSql, 6) == "SELECT" .or. Left(cUpSql, 4) == "WITH"))
+                    UserException("Somente consultas SELECT/WITH podem ser exportadas para SQLite.")
+                endif
+                if (::__IsSqliteConnector())
+                    if (FindFunction("DBSqlExec"))
+                        DbUseArea(.T., "TOPCONN", TcGenQry(,, ChangeQuery(cSql)), cAliasOri, .T., .T.)
+                    endif
+                else
+                    DbUseArea(.T., "TOPCONN", TcGenQry(,, ChangeQuery(cSql)), cAliasOri, .T., .T.)
+                endif
+            else
+                if (::__IsSqliteConnector())
+                    cRealTbl := if(Empty(::cSqliteFile), cTable, if(Upper(cTable) == Upper(AllTrim(::cSqliteFile)) .or. "\" $ cTable .or. "/" $ cTable, cTable, ::cSqliteFile + ":" + cTable))
+                    DbUseArea(.T., ::__SqliteDriver(), cRealTbl, cAliasOri, .T., .T.)
+                else
+                    cRealTbl := ::SanitizeIdent(::__ResolveRealTable(cTable))
+                    cDelClause := ::__BuildDeleteClause(cDelMode)
+                    cSql := "SELECT * FROM " + cRealTbl
+                    if (!Empty(cDelClause) .and. !Empty(cWhere))
+                        cSql += " WHERE " + cDelClause + " AND (" + cWhere + ")"
+                    elseif (!Empty(cDelClause))
+                        cSql += " WHERE " + cDelClause
+                    elseif (!Empty(cWhere))
+                        cSql += " WHERE " + cWhere
+                    endif
+                    if (!Empty(cOrderBy))
+                        cSql += " ORDER BY " + ::__NormalizeOrderBy(cOrderBy)
+                    endif
+                    DbUseArea(.T., "TOPCONN", TcGenQry(,, ChangeQuery(cSql)), cAliasOri, .T., .T.)
+                    jMeta := ::GetTableMeta(cTable)
+                    if (ValType(jMeta) == "J" .and. jMeta["ok"] .and. ValType(jMeta["fields"]) == "A")
+                        for nC := 1 to Len(jMeta["fields"])
+                            cColName := Upper(AllTrim(cValToChar(jMeta["fields"][nC]["name"])))
+                            cColType := Upper(AllTrim(cValToChar(jMeta["fields"][nC]["type"])))
+                            nColLen  := Val(cValToChar(jMeta["fields"][nC]["size"]))
+                            nColDec  := Val(cValToChar(jMeta["fields"][nC]["dec"]))
+                            if ((cAliasOri)->(FieldPos(cColName)) > 0 .and. cColType $ "D|N|L")
+                                TCSetField(cAliasOri, cColName, cColType, if(nColLen > 0, nColLen, 8), nColDec)
+                            endif
+                        next nC
+                    endif
+                endif
+            endif
+
+            if (Select(cAliasOri) == 0)
+                UserException("Nao foi possivel abrir a origem para exportacao SQLite.")
+            endif
+
+            aStruct := (cAliasOri)->(DbStruct())
+            if (Len(aStruct) == 0)
+                UserException("A origem nao possui colunas para exportar.")
+            endif
+
+            DBCreate(cDestTarget, aStruct, cDriver)
+            DbUseArea(.T., cDriver, cDestTarget, cAliasDst, .F., .F.)
+            if (Select(cAliasDst) == 0)
+                UserException("Nao foi possivel criar/abrir o destino SQLite (" + cDestTarget + ").")
+            endif
+
+            if (::__IsSqliteConnector() .and. !Empty(cWhere))
+                bFilter := ::__CompileAliasWhere(cAliasOri, cWhere, @cErrMsg)
+                if (ValType(bFilter) != "B")
+                    UserException(if(!Empty(cErrMsg), cErrMsg, "Filtro WHERE invalido para arquivo SQLite."))
+                endif
+                (cAliasOri)->(DbGoTop())
+                while (!(cAliasOri)->(Eof()))
+                    if (Eval(bFilter))
+                        (cAliasDst)->(DBAppend(.T.))
+                        for nC := 1 to Len(aStruct)
+                            (cAliasDst)->(FieldPut(nC, (cAliasOri)->(FieldGet(nC))))
+                        next nC
+                        (cAliasDst)->(DBUnlock())
+                        nRowCount++
+                    endif
+                    (cAliasOri)->(DbSkip())
+                enddo
+                cMode := "FILTERED_COPY"
+            else
+                if (!DBTblCopy(cAliasOri, cAliasDst))
+                    UserException("Falha ao copiar registros via DBTblCopy.")
+                endif
+                nRowCount := (cAliasDst)->(LastRec())
+                cMode := "DBTBLCOPY"
+            endif
+        else
+            // Fallback tipado para hb.Bridge ou conjuntos de linhas JSON (ROWS)
+            if (Len(aCols) == 0 .and. Len(aRows) > 0 .and. ValType(aRows[1]) == "J")
+                aCols := aRows[1]:GetNames()
+            endif
+            if (Len(aCols) == 0)
+                UserException("Nenhuma coluna disponivel para exportar para SQLite.")
+            endif
+            for nC := 1 to Len(aCols)
+                if (ValType(aCols[nC]) == "J")
+                    cColName := Upper(AllTrim(cValToChar(aCols[nC]["name"])))
+                    cColType := Upper(AllTrim(cValToChar(if(aCols[nC]:HasProperty("type"), aCols[nC]["type"], "C"))))
+                    nColLen  := Val(cValToChar(if(aCols[nC]:HasProperty("size"), aCols[nC]["size"], 0)))
+                    nColDec  := Val(cValToChar(if(aCols[nC]:HasProperty("dec"), aCols[nC]["dec"], 0)))
+                else
+                    cColName := Upper(AllTrim(cValToChar(aCols[nC])))
+                    cColType := "C"
+                    nColLen  := 0
+                    nColDec  := 0
+                endif
+                cColName := SubStr(StrTran(StrTran(cColName, " ", "_"), "-", "_"), 1, 30)
+                if (Empty(cColName) .or. Left(cColName, 1) == "_")
+                    cColName := "COL_" + AllTrim(Str(nC))
+                endif
+                if (!(cColType $ "C|N|D|L"))
+                    cColType := "C"
+                endif
+                if (cColType == "D")
+                    nColLen := 8
+                    nColDec := 0
+                elseif (cColType == "L")
+                    nColLen := 1
+                    nColDec := 0
+                elseif (cColType == "N")
+                    nColLen := if(nColLen > 0, Min(nColLen, 18), 16)
+                    nColDec := Min(Max(nColDec, 0), 6)
+                else
+                    nColLen := if(nColLen > 0, Min(nColLen, 254), 120)
+                    nColDec := 0
+                endif
+                aAdd(aStruct, { cColName, cColType, nColLen, nColDec })
+            next nC
+
+            DBCreate(cDestTarget, aStruct, cDriver)
+            DbUseArea(.T., cDriver, cDestTarget, cAliasDst, .F., .F.)
+            if (Select(cAliasDst) == 0)
+                UserException("Nao foi possivel criar/abrir o destino SQLite (" + cDestTarget + ").")
+            endif
+
+            for nR := 1 to Len(aRows)
+                jRow := aRows[nR]
+                if (ValType(jRow) != "J")
+                    loop
+                endif
+                (cAliasDst)->(DBAppend(.T.))
+                for nC := 1 to Len(aStruct)
+                    cColName := if(ValType(aCols[nC]) == "J", AllTrim(cValToChar(aCols[nC]["name"])), AllTrim(cValToChar(aCols[nC])))
+                    if (jRow:HasProperty(cColName))
+                        xVal := jRow[cColName]
+                        if (aStruct[nC][2] == "N")
+                            (cAliasDst)->(FieldPut(nC, if(ValType(xVal) == "N", xVal, Val(StrTran(cValToChar(xVal), ",", ".")))))
+                        elseif (aStruct[nC][2] == "D")
+                            if (ValType(xVal) == "D")
+                                (cAliasDst)->(FieldPut(nC, xVal))
+                            else
+                                (cAliasDst)->(FieldPut(nC, SToD(StrTran(StrTran(cValToChar(xVal), "-", ""), "/", ""))))
+                            endif
+                        elseif (aStruct[nC][2] == "L")
+                            (cAliasDst)->(FieldPut(nC, if(ValType(xVal) == "L", xVal, Upper(AllTrim(cValToChar(xVal))) $ "T|.T.|TRUE|1|S")))
+                        else
+                            (cAliasDst)->(FieldPut(nC, SubStr(cValToChar(xVal), 1, aStruct[nC][3])))
+                        endif
+                    endif
+                next nC
+                (cAliasDst)->(DBUnlock())
+                nRowCount++
+            next nR
+            cMode := "TYPED_ROWS"
+        endif
+
+        if (Select(cAliasDst) > 0)
+            (cAliasDst)->(DbCloseArea())
+        endif
+        if (Select(cAliasOri) > 0)
+            (cAliasOri)->(DbCloseArea())
+        endif
+
+        if (cDriver == "SQLITE" .and. File(cFullPath))
+            nHandle := FOpen(cFullPath, 0)
+            if (nHandle >= 0)
+                nSize := FSeek(nHandle, 0, 2)
+                if (lRetB64)
+                    if (nSize <= nMaxBytes)
+                        FSeek(nHandle, 0, 0)
+                        cBytes := Space(nSize)
+                        FRead(nHandle, @cBytes, nSize)
+                        jRes["contentBase64"] := Encode64(cBytes)
+                    else
+                        jRes["downloadSkipped"] := .T.
+                        jRes["downloadWarning"] := "Arquivo SQLite excede 10 MB para download via navegador; mantido no servidor em " + cFullPath
+                        lKeepServer := .T.
+                    endif
+                endif
+                FClose(nHandle)
+            endif
+            if (!lKeepServer .and. File(cFullPath))
+                FErase(cFullPath)
+            endif
+        endif
+
+        jRes["ok"]        := .T.
+        jRes["path"]      := cFullPath
+        jRes["fileName"]  := cFileName
+        jRes["tableName"] := cTableName
+        jRes["driver"]    := cDriver
+        jRes["mode"]      := cMode
+        jRes["rowCount"]  := nRowCount
+        jRes["bytes"]     := nSize
+        ::__LogAudit("EXPORT_SQLITE", cFullPath, "MODE=" + cMode + ";ROWS=" + AllTrim(Str(nRowCount)), .T.)
+    catch oErr
+        cErrMsg := if(ValType(oErr) == "O" .and. !Empty(oErr:Description), oErr:Description, "Falha ao exportar para SQLite.")
+        jRes["ok"]    := .F.
+        jRes["error"] := cErrMsg
+        ::__LogAudit("EXPORT_SQLITE", cFullPath, cErrMsg, .F.)
+        FreeObj(@oErr)
+    finally
+        if (Select(cAliasDst) > 0)
+            (cAliasDst)->(DbCloseArea())
+        endif
+        if (Select(cAliasOri) > 0)
+            (cAliasOri)->(DbCloseArea())
+        endif
+    endtry
+return(jRes)
+/*/{Protheus.doc} IsProtectedSystemTable
+Verifica se o nome da tabela pertence a tabelas reservadas do sistema Protheus/DBAccess
+ou ao dicionario SX2, impedindo sobrescrita acidental.
+@type method
+@author FWWebEx
+@since 15/12/2026
+@param cTableName, character, Nome da tabela a validar
+@return logical, .T. se for tabela protegida do sistema
+/*/
+method IsProtectedSystemTable(cTableName) class WebExDBEngine
+    local aReserved := {"SX","SIX","SM0","SM2","SM4","SYS_","MP_","TOP_","XX","H_"} as array
+    local cAlias3   := "" as character
+    local cClean    := Upper(AllTrim(cValToChar(cTableName))) as character
+    local cPref     := "" as character
+    local cRealSx2  := "" as character
+    local lProt     := .F. as logical
+    local nI        := 0 as numeric
+    local oErr      := Nil as object
+
+    if (Empty(cClean))
+        return(.T.)
+    endif
+
+    for nI := 1 to Len(aReserved)
+        cPref := aReserved[nI]
+        if (Left(cClean, Len(cPref)) == cPref)
+            return(.T.)
+        endif
+    next nI
+
+    if (Len(cClean) >= 3)
+        cAlias3 := Left(cClean, 3)
+        try
+            if (FindFunction("FWSX2Util") .or. FindClass("FWSX2Util"))
+                cRealSx2 := Upper(AllTrim(cValToChar(FWSX2Util():GetFile(cAlias3))))
+                if (!Empty(cRealSx2) .and. (cClean == cRealSx2 .or. cClean == cAlias3))
+                    lProt := .T.
+                endif
+            elseif (Select("SX2") > 0)
+                if (SX2->(MsSeek(cAlias3)))
+                    cRealSx2 := Upper(AllTrim(SX2->X2_ARQUIVO))
+                    if (cClean == cRealSx2 .or. cClean == cAlias3)
+                        lProt := .T.
+                    endif
+                endif
+            endif
+        catch oErr
+            FreeObj(@oErr)
+        endtry
+    endif
+return(lProt)
+
+/*/{Protheus.doc} ExportToTopconn
+Cria uma nova tabela no DBAccess via DBCreate(..., "TOPCONN") garantindo registro em TOP_FILES/TOP_FIELD
+e popula a partir de uma tabela TOPCONN, query SQL, arquivo SQLite ou conjunto de linhas JSON.
+Protege tabelas do sistema (SX2 e prefixos reservados).
+@type method
+@author FWWebEx
+@since 15/12/2026
+@param jParams, json, { sourceType, table, sql, where, orderBy, delMode, columns, rows, targetTable, overwrite }
+@return json, { ok, table, mode, rowCount }
+/*/
+method ExportToTopconn(jParams) class WebExDBEngine
+    local aCols        := {} as array
+    local aRawStruct   := {} as array
+    local aRows        := {} as array
+    local aStruct      := {} as array
+    local bFilter      := Nil as codeblock
+    local cAliasDst    := GetNextAlias() as character
+    local cAliasOri    := GetNextAlias() as character
+    local cColList     := "" as character
+    local cColName     := "" as character
+    local cColType     := "C" as character
+    local cCtrlCols    := "|R_E_C_N_O_|D_E_L_E_T_|R_E_C_D_E_L_|R_E_C_D_E_|" as character
+    local cDelClause   := "" as character
+    local cDelMode     := "ACTIVE" as character
+    local cDestTbl     := "" as character
+    local cErrMsg      := "" as character
+    local cInsSql      := "" as character
+    local cMode        := "DBTBLCOPY" as character
+    local cOrderBy     := "" as character
+    local cRealTbl     := "" as character
+    local cSourceSql   := "" as character
+    local cSourceType  := "TABLE" as character
+    local cSql         := "" as character
+    local cTable       := "" as character
+    local cUpSql       := "" as character
+    local cWhere       := "" as character
+    local jMeta        := Nil as json
+    local jRes         := JSONObject():New() as json
+    local jRow         := Nil as json
+    local lHasMemo     := .F. as logical
+    local lInsOk       := .F. as logical
+    local lOverwrite   := .F. as logical
+    local nC           := 0 as numeric
+    local nColDec      := 0 as numeric
+    local nColLen      := 0 as numeric
+    local nR           := 0 as numeric
+    local nRowCount    := 0 as numeric
+    local oErr         := Nil as object
+    local xVal         := Nil as variant
+
+    jRes["ok"] := .F.
+    if (ValType(jParams) != "J")
+        jRes["error"] := "Parametros invalidos para ExportToTopconn."
+        return(jRes)
+    endif
+
+    if (jParams:HasProperty("sourceType") .and. !Empty(jParams["sourceType"]))
+        cSourceType := Upper(AllTrim(cValToChar(jParams["sourceType"])))
+    endif
+    if (jParams:HasProperty("table") .and. !Empty(jParams["table"]))
+        cTable := AllTrim(cValToChar(jParams["table"]))
+    endif
+    if (jParams:HasProperty("sql") .and. !Empty(jParams["sql"]))
+        cSql := AllTrim(cValToChar(jParams["sql"]))
+    endif
+    if (jParams:HasProperty("where") .and. !Empty(jParams["where"]))
+        cWhere := AllTrim(cValToChar(jParams["where"]))
+    endif
+    if (jParams:HasProperty("orderBy") .and. !Empty(jParams["orderBy"]))
+        cOrderBy := AllTrim(cValToChar(jParams["orderBy"]))
+    endif
+    if (jParams:HasProperty("delMode") .and. !Empty(jParams["delMode"]))
+        cDelMode := Upper(AllTrim(cValToChar(jParams["delMode"])))
+    endif
+    if (jParams:HasProperty("columns") .and. ValType(jParams["columns"]) == "A")
+        aCols := jParams["columns"]
+    endif
+    if (jParams:HasProperty("rows") .and. ValType(jParams["rows"]) == "A")
+        aRows := jParams["rows"]
+    endif
+    if (jParams:HasProperty("targetTable") .and. !Empty(jParams["targetTable"]))
+        cDestTbl := Upper(::SanitizeIdent(cValToChar(jParams["targetTable"])))
+    endif
+    if (jParams:HasProperty("overwrite") .and. ValType(jParams["overwrite"]) == "L")
+        lOverwrite := jParams["overwrite"]
+    endif
+
+    if (Empty(cDestTbl) .or. Len(cDestTbl) > 30 .or. !(Left(cDestTbl, 1) >= "A" .and. Left(cDestTbl, 1) <= "Z"))
+        jRes["error"] := "Nome de tabela destino invalido. Use letras, numeros e _ (iniciando por letra, ate 30 chars)."
+        return(jRes)
+    endif
+
+    if (::IsProtectedSystemTable(cDestTbl))
+        jRes["error"] := "Operacao bloqueada: '" + cDestTbl + "' e uma tabela protegida do sistema/dicionario SX2."
+        ::__LogAudit("EXPORT_TOPCONN", cDestTbl, "BLOCKED_SYSTEM_TABLE", .F.)
+        return(jRes)
+    endif
+
+    if (cSourceType == "TABLE" .and. !::__IsSqliteConnector() .and. !("HBBRIDGE" $ ::cConnector) .and. !Empty(cTable))
+        cRealTbl := Upper(::SanitizeIdent(::__ResolveRealTable(cTable)))
+        if (cDestTbl == cRealTbl .or. cDestTbl == Upper(::SanitizeIdent(cTable)))
+            jRes["error"] := "Operacao bloqueada: nao e permitido exportar a tabela '" + cDestTbl + "' para ela mesma."
+            ::__LogAudit("EXPORT_TOPCONN", cDestTbl, "BLOCKED_SELF_EXPORT", .F.)
+            return(jRes)
+        endif
+    endif
+
+    try
+        if (TCCanOpen(cDestTbl))
+            if (!lOverwrite)
+                jRes["ok"]     := .F.
+                jRes["exists"] := .T.
+                jRes["error"]  := "Tabela '" + cDestTbl + "' ja existe no TOPCONN. Marque 'Substituir se ja existir' para recriar."
+                return(jRes)
+            endif
+            if (!TCDelFile(cDestTbl))
+                UserException("Nao foi possivel remover a tabela destino existente (" + cDestTbl + "). Verifique locks ativos.")
+            endif
+        endif
+
+        // Caminho 1: Origem TOPCONN ou SQLITE (abre alias nativo -> DBCreate TOPCONN -> INSERT SELECT ou DBTblCopy)
+        if ((cSourceType == "TABLE" .or. cSourceType == "SQL") .and. !("HBBRIDGE" $ ::cConnector))
+            if (cSourceType == "SQL")
+                cUpSql := Upper(LTrim(cSql))
+                if (!(Left(cUpSql, 6) == "SELECT" .or. Left(cUpSql, 4) == "WITH"))
+                    UserException("Somente consultas SELECT/WITH podem ser exportadas para TOPCONN.")
+                endif
+                cSourceSql := AllTrim(cSql)
+                while (!Empty(cSourceSql) .and. Right(cSourceSql, 1) == ";")
+                    cSourceSql := AllTrim(Left(cSourceSql, Len(cSourceSql) - 1))
+                enddo
+                DbUseArea(.T., "TOPCONN", TcGenQry(,, ChangeQuery(cSourceSql)), cAliasOri, .T., .T.)
+            else
+                if (::__IsSqliteConnector())
+                    cRealTbl := if(Empty(::cSqliteFile), cTable, if(Upper(cTable) == Upper(AllTrim(::cSqliteFile)) .or. "\" $ cTable .or. "/" $ cTable, cTable, ::cSqliteFile + ":" + cTable))
+                    DbUseArea(.T., ::__SqliteDriver(), cRealTbl, cAliasOri, .T., .T.)
+                else
+                    cRealTbl := ::SanitizeIdent(::__ResolveRealTable(cTable))
+                    cDelClause := ::__BuildDeleteClause(cDelMode)
+                    cSourceSql := "SELECT * FROM " + cRealTbl
+                    if (!Empty(cDelClause) .and. !Empty(cWhere))
+                        cSourceSql += " WHERE " + cDelClause + " AND (" + cWhere + ")"
+                    elseif (!Empty(cDelClause))
+                        cSourceSql += " WHERE " + cDelClause
+                    elseif (!Empty(cWhere))
+                        cSourceSql += " WHERE " + cWhere
+                    endif
+                    if (!Empty(cOrderBy))
+                        cSourceSql += " ORDER BY " + ::__NormalizeOrderBy(cOrderBy)
+                    endif
+                    DbUseArea(.T., "TOPCONN", TcGenQry(,, ChangeQuery(cSourceSql)), cAliasOri, .T., .T.)
+                    jMeta := ::GetTableMeta(cTable)
+                    if (ValType(jMeta) == "J" .and. jMeta["ok"] .and. ValType(jMeta["fields"]) == "A")
+                        for nC := 1 to Len(jMeta["fields"])
+                            cColName := Upper(AllTrim(cValToChar(jMeta["fields"][nC]["name"])))
+                            cColType := Upper(AllTrim(cValToChar(jMeta["fields"][nC]["type"])))
+                            nColLen  := Val(cValToChar(jMeta["fields"][nC]["size"]))
+                            nColDec  := Val(cValToChar(jMeta["fields"][nC]["dec"]))
+                            if ((cAliasOri)->(FieldPos(cColName)) > 0 .and. cColType $ "D|N|L")
+                                TCSetField(cAliasOri, cColName, cColType, if(nColLen > 0, nColLen, 8), nColDec)
+                            endif
+                        next nC
+                    endif
+                endif
+            endif
+
+            if (Select(cAliasOri) == 0)
+                UserException("Nao foi possivel abrir a origem para exportacao TOPCONN.")
+            endif
+
+            aRawStruct := (cAliasOri)->(DbStruct())
+            for nC := 1 to Len(aRawStruct)
+                cColName := Upper(AllTrim(aRawStruct[nC][1]))
+                if ("|" + cColName + "|" $ cCtrlCols)
+                    loop
+                endif
+                if (aRawStruct[nC][2] == "M")
+                    lHasMemo := .T.
+                endif
+                aAdd(aStruct, aRawStruct[nC])
+                cColList += if(Empty(cColList), "", ", ") + cColName
+            next nC
+
+            if (Len(aStruct) == 0)
+                UserException("A origem nao possui colunas exportaveis para TOPCONN.")
+            endif
+
+            // 1. Cria via DBCreate garantindo registro em TOP_FILES / TOP_FIELD
+            DBCreate(cDestTbl, aStruct, "TOPCONN")
+            if (!TCCanOpen(cDestTbl))
+                UserException("DBCreate nao conseguiu criar a tabela '" + cDestTbl + "' no TOPCONN.")
+            endif
+
+            // 2. Popula: tenta INSERT INTO ... SELECT no mesmo SGBD (sem trafego de rede); fallback DBTblCopy
+            if (!::__IsSqliteConnector() .and. !Empty(cSourceSql) .and. !lHasMemo .and. !("ORDER BY" $ Upper(cSourceSql)))
+                cInsSql := "INSERT INTO " + cDestTbl + " (" + cColList + ", D_E_L_E_T_, R_E_C_N_O_) " + ;
+                    "SELECT " + cColList + ", ' ', ROW_NUMBER() OVER (ORDER BY (SELECT 1)) FROM (" + cSourceSql + ") FWX_SRC"
+                if (TCSqlExec(cInsSql) >= 0)
+                    lInsOk := .T.
+                    cMode := "INSERT_SELECT"
+                endif
+            endif
+
+            if (!lInsOk)
+                DbUseArea(.T., "TOPCONN", cDestTbl, cAliasDst, .F., .F.)
+                if (Select(cAliasDst) == 0)
+                    UserException("Nao foi possivel abrir a tabela destino '" + cDestTbl + "' no TOPCONN.")
+                endif
+                if (::__IsSqliteConnector() .and. !Empty(cWhere))
+                    bFilter := ::__CompileAliasWhere(cAliasOri, cWhere, @cErrMsg)
+                    if (ValType(bFilter) != "B")
+                        UserException(if(!Empty(cErrMsg), cErrMsg, "Filtro WHERE invalido para arquivo SQLite."))
+                    endif
+                    (cAliasOri)->(DbGoTop())
+                    while (!(cAliasOri)->(Eof()))
+                        if (Eval(bFilter))
+                            (cAliasDst)->(DBAppend(.T.))
+                            for nC := 1 to Len(aStruct)
+                                cColName := aStruct[nC][1]
+                                if ((cAliasOri)->(FieldPos(cColName)) > 0)
+                                    (cAliasDst)->(FieldPut(nC, (cAliasOri)->(FieldGet((cAliasOri)->(FieldPos(cColName))))))
+                                endif
+                            next nC
+                            (cAliasDst)->(DBUnlock())
+                        endif
+                        (cAliasOri)->(DbSkip())
+                    enddo
+                    cMode := "FILTERED_COPY"
+                elseif (FindFunction("DBTblCopy") .and. DBTblCopy(cAliasOri, cAliasDst))
+                    cMode := "DBTBLCOPY"
+                else
+                    (cAliasOri)->(DbGoTop())
+                    while (!(cAliasOri)->(Eof()))
+                        (cAliasDst)->(DBAppend(.T.))
+                        for nC := 1 to Len(aStruct)
+                            cColName := aStruct[nC][1]
+                            if ((cAliasOri)->(FieldPos(cColName)) > 0)
+                                (cAliasDst)->(FieldPut(nC, (cAliasOri)->(FieldGet((cAliasOri)->(FieldPos(cColName))))))
+                            endif
+                        next nC
+                        (cAliasDst)->(DBUnlock())
+                        (cAliasOri)->(DbSkip())
+                    enddo
+                    cMode := "APPEND_LOOP"
+                endif
+                nRowCount := (cAliasDst)->(LastRec())
+                (cAliasDst)->(DbCloseArea())
+            else
+                DbUseArea(.T., "TOPCONN", cDestTbl, cAliasDst, .T., .T.)
+                if (Select(cAliasDst) > 0)
+                    nRowCount := (cAliasDst)->(LastRec())
+                    (cAliasDst)->(DbCloseArea())
+                endif
+            endif
+        else
+            // Caminho 2: hb.Bridge ou linhas JSON (ROWS) -> DBCreate TOPCONN + carga tipada
+            if (Len(aCols) == 0 .and. Len(aRows) > 0 .and. ValType(aRows[1]) == "J")
+                aCols := aRows[1]:GetNames()
+            endif
+            if (Len(aCols) == 0)
+                UserException("Nenhuma coluna disponivel para criar a tabela TOPCONN.")
+            endif
+            for nC := 1 to Len(aCols)
+                if (ValType(aCols[nC]) == "J")
+                    cColName := Upper(AllTrim(cValToChar(aCols[nC]["name"])))
+                    cColType := Upper(AllTrim(cValToChar(if(aCols[nC]:HasProperty("type"), aCols[nC]["type"], "C"))))
+                    nColLen  := Val(cValToChar(if(aCols[nC]:HasProperty("size"), aCols[nC]["size"], 0)))
+                    nColDec  := Val(cValToChar(if(aCols[nC]:HasProperty("dec"), aCols[nC]["dec"], 0)))
+                else
+                    cColName := Upper(AllTrim(cValToChar(aCols[nC])))
+                    cColType := "C"
+                    nColLen  := 0
+                    nColDec  := 0
+                endif
+                cColName := SubStr(StrTran(StrTran(cColName, " ", "_"), "-", "_"), 1, 30)
+                if (Empty(cColName) .or. "|" + cColName + "|" $ cCtrlCols .or. Left(cColName, 1) == "_")
+                    loop
+                endif
+                if (!(cColType $ "C|N|D|L"))
+                    cColType := "C"
+                endif
+                if (cColType == "D")
+                    nColLen := 8
+                    nColDec := 0
+                elseif (cColType == "L")
+                    nColLen := 1
+                    nColDec := 0
+                elseif (cColType == "N")
+                    nColLen := if(nColLen > 0, Min(nColLen, 18), 16)
+                    nColDec := Min(Max(nColDec, 0), 6)
+                else
+                    nColLen := if(nColLen > 0, Min(nColLen, 254), 120)
+                    nColDec := 0
+                endif
+                aAdd(aStruct, { cColName, cColType, nColLen, nColDec })
+            next nC
+
+            if (Len(aStruct) == 0)
+                UserException("Nenhuma coluna valida para criar a tabela TOPCONN.")
+            endif
+
+            DBCreate(cDestTbl, aStruct, "TOPCONN")
+            DbUseArea(.T., "TOPCONN", cDestTbl, cAliasDst, .F., .F.)
+            if (Select(cAliasDst) == 0)
+                UserException("Nao foi possivel criar/abrir a tabela destino '" + cDestTbl + "' no TOPCONN.")
+            endif
+
+            for nR := 1 to Len(aRows)
+                jRow := aRows[nR]
+                if (ValType(jRow) != "J")
+                    loop
+                endif
+                (cAliasDst)->(DBAppend(.T.))
+                for nC := 1 to Len(aStruct)
+                    cColName := aStruct[nC][1]
+                    if (jRow:HasProperty(cColName))
+                        xVal := jRow[cColName]
+                        if (aStruct[nC][2] == "N")
+                            (cAliasDst)->(FieldPut(nC, if(ValType(xVal) == "N", xVal, Val(StrTran(cValToChar(xVal), ",", ".")))))
+                        elseif (aStruct[nC][2] == "D")
+                            (cAliasDst)->(FieldPut(nC, if(ValType(xVal) == "D", xVal, SToD(StrTran(StrTran(cValToChar(xVal), "-", ""), "/", "")))))
+                        elseif (aStruct[nC][2] == "L")
+                            (cAliasDst)->(FieldPut(nC, if(ValType(xVal) == "L", xVal, Upper(AllTrim(cValToChar(xVal))) $ "T|.T.|TRUE|1|S")))
+                        else
+                            (cAliasDst)->(FieldPut(nC, SubStr(cValToChar(xVal), 1, aStruct[nC][3])))
+                        endif
+                    endif
+                next nC
+                (cAliasDst)->(DBUnlock())
+                nRowCount++
+            next nR
+            cMode := "TYPED_ROWS"
+        endif
+
+        jRes["ok"]       := .T.
+        jRes["table"]    := cDestTbl
+        jRes["mode"]     := cMode
+        jRes["rowCount"] := nRowCount
+        ::__LogAudit("EXPORT_TOPCONN", cDestTbl, "MODE=" + cMode + ";ROWS=" + AllTrim(Str(nRowCount)), .T.)
+    catch oErr
+        cErrMsg := if(ValType(oErr) == "O" .and. !Empty(oErr:Description), oErr:Description, "Falha ao exportar para TOPCONN.")
+        jRes["ok"]    := .F.
+        jRes["error"] := cErrMsg
+        ::__LogAudit("EXPORT_TOPCONN", cDestTbl, cErrMsg, .F.)
+        FreeObj(@oErr)
+    finally
+        if (Select(cAliasDst) > 0)
+            (cAliasDst)->(DbCloseArea())
+        endif
+        if (Select(cAliasOri) > 0)
+            (cAliasOri)->(DbCloseArea())
+        endif
+    endtry
+return(jRes)
+/*/{Protheus.doc} IsAllowedServerExt
+Valida allowlist de extensoes de arquivos de dados para leitura/gravacao segura no RootPath.
+@type method
+@author FWWebEx
+@since 15/12/2026
+@param cFileName, character, Nome ou caminho do arquivo
+@param lWrite, logical, .T. para gravacao, .F. para leitura
+@return logical, .T. se a extensao for permitida
+/*/
+method IsAllowedServerExt(cFileName, lWrite) class WebExDBEngine
+    local cAllowed := "" as character
+    local cClean   := Upper(AllTrim(cValToChar(cFileName))) as character
+    local cExt     := "" as character
+    local nDot     := 0 as numeric
+
+    paramtype 2 var lWrite as logical optional default .T.
+    nDot := RAt(".", cClean)
+    if (nDot <= 0 .or. nDot >= Len(cClean))
+        return(.F.)
+    endif
+    cExt := SubStr(cClean, nDot + 1)
+    if (lWrite)
+        cAllowed := "|CSV|TSV|TXT|JSON|JSONL|XML|XLSX|ZIP|SQLITE|SDB|DB|SQL|"
+    else
+        cAllowed := "|CSV|TSV|TXT|JSON|JSONL|XML|XLSX|DBF|ZIP|SQLITE|SDB|DB|SQL|LOG|"
+    endif
+return("|" + cExt + "|" $ cAllowed)
+
+/*/{Protheus.doc} IsProtectedSystemFile
+Impede sobrescrita de arquivos criticos de dicionario/sistema no RootPath (SX*, SIX*, SM0*, SYSTEM.DB).
+@type method
+@author FWWebEx
+@since 15/12/2026
+@param cFileName, character, Nome ou caminho do arquivo
+@return logical, .T. se for arquivo protegido do sistema
+/*/
+method IsProtectedSystemFile(cFileName) class WebExDBEngine
+    local cBase := Upper(AllTrim(cValToChar(cFileName))) as character
+    local nSep  := 0 as numeric
+
+    nSep := Max(RAt("\", cBase), RAt("/", cBase))
+    if (nSep > 0)
+        cBase := SubStr(cBase, nSep + 1)
+    endif
+    if (Empty(cBase))
+        return(.T.)
+    endif
+    if (cBase == "SYSTEM.DB" .or. cBase == "APPSERVER.INI" .or. cBase == "TOTVSDBACCESS.INI")
+        return(.T.)
+    endif
+    if ((Right(cBase, 4) == ".SDB" .or. Right(cBase, 3) == ".DB" .or. Right(cBase, 4) == ".DTC" .or. Right(cBase, 4) == ".DBF") .and. ;
+        (Left(cBase, 2) == "SX" .or. Left(cBase, 3) == "SIX" .or. Left(cBase, 3) == "SM0" .or. Left(cBase, 3) == "SM2" .or. Left(cBase, 3) == "SM4" .or. Left(cBase, 4) == "SYS_"))
+        return(.T.)
+    endif
+return(.F.)

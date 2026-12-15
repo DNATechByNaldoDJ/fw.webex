@@ -1545,8 +1545,8 @@ test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1
     const pyVer = (pySrc.match(/FWWEBEX_VERSION\s*=\s*"([^"]+)"/) || [])[1];
     const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
 
-    assert.equal(thVer, "2026.12.14-fase21.2.5", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.14-fase21.2.5");
-    assert.equal(thTs, "1.7.8", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.7.8");
+    assert.equal(thVer, "2026.12.14-fase21.3", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.14-fase21.3");
+    assert.equal(thTs, "1.7.9", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.7.9");
     assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
     assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
     assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");
@@ -2347,7 +2347,7 @@ test('Fase 21.1+ Modo Somente Leitura / Manutencao isolado por tabela (e Console
 
     // Header global nao deve mais conter o botao Somente Leitura global
     const hdrStart = dbJs.indexOf('fwwebex-dbsdu-brand');
-    const hdrEnd = dbJs.indexOf('renderMenuBar()', hdrStart);
+    const hdrEnd = dbJs.indexOf('fwwebex-dbsdu-layout', hdrStart);
     assert.ok(hdrStart > 0 && hdrEnd > hdrStart, 'Cabecalho global deve existir');
     const hdrChunk = dbJs.slice(hdrStart, hdrEnd);
     assert.ok(!hdrChunk.includes('data-sdu-toggle-write'), 'Cabecalho global nao deve mais renderizar data-sdu-toggle-write');
@@ -2913,4 +2913,186 @@ test("62. Core Tab Lifecycle & Focus Mode (NX-035): FWWebEx.Lifecycle, FWWebEx.F
     assert.equal(fm.isActive(), true);
     assert.deepEqual(focusChanges, [true]);
     fm.destroy();
+});
+// ---------------------------------------------------------------------------
+// 63) Fase 21.3 (NX-032): WebExDBStudio ETL, Diff Multi-Conector & Lote .ZIP
+// ---------------------------------------------------------------------------
+test("63. Fase 21.3 (NX-032): WebExDBStudio ETL (Auto-Match, Diff, Sync SQL, Batch .ZIP) e BatchImport TL++", async () => {
+    const engineSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
+    const studioSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+    const studioJs = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+    const etlJs = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.etl.js"), "utf8");
+    const etlCss = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.db.studio.etl.css"), "utf8");
+
+    // Backend TL++ contracts
+    assert.match(engineSrc, /public method BatchImport\s*\(\s*jParams as json\s*\)\s*as json/i);
+    assert.match(engineSrc, /::__LogAudit\s*\(\s*"BATCH_IMPORT"/);
+    assert.match(studioSrc, /"fw\.webex\.import\.parsers\.js"/);
+    assert.match(studioSrc, /"fw\.webex\.db\.studio\.etl\.js"/);
+    assert.match(studioSrc, /"fw\.webex\.db\.studio\.etl\.css"/);
+    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*"BATCH_IMPORT"\s*\)/);
+    assert.match(studioJs, /data-sdu-etl-import/);
+    assert.match(studioJs, /data-sdu-etl-diff/);
+    assert.match(studioJs, /data-sdu-etl-zip/);
+    assert.match(etlCss, /\.fwwebex-etl-backdrop/);
+
+    // Runtime execution of FWWebEx.DBStudioETL
+    const ctx = { window: null, FWWebEx: {} };
+    ctx.window = ctx;
+    vm.createContext(ctx);
+    vm.runInContext(etlJs, ctx);
+
+    const etl = ctx.FWWebEx.DBStudioETL;
+    assert.ok(etl, "FWWebEx.DBStudioETL deve estar registrado");
+
+    // 1. autoMatchColumns + coerceValue
+    const meta = [
+        { name: "B1_COD", type: "C", size: 15, title: "Codigo" },
+        { name: "B1_DESC", type: "C", size: 30, title: "Descricao" },
+        { name: "B1_PRV1", type: "N", size: 12, dec: 2, title: "Preco" }
+    ];
+    const matched = etl.autoMatchColumns(["b1_cod", "Descricao", "B1_PRV1", "IGNORAR"], meta);
+    assert.equal(matched["b1_cod"], "B1_COD");
+    assert.equal(matched["Descricao"], "B1_DESC");
+    assert.equal(matched["B1_PRV1"], "B1_PRV1");
+    assert.equal(matched["IGNORAR"], "");
+    assert.equal(etl.coerceValue("1.234,56", meta[2]).value, 1234.56);
+
+    // 2. reconcileImport (NEW / UPDATE / UNCHANGED / ERROR)
+    const srcRows = [
+        { b1_cod: "P001", Descricao: "TECLADO MEC", B1_PRV1: "250,00" },
+        { b1_cod: "P002", Descricao: "MOUSE OPT", B1_PRV1: "80.00" },
+        { b1_cod: "P003", Descricao: "MONITOR 27", B1_PRV1: "999.90" },
+        { b1_cod: "P004", Descricao: "INVALIDO", B1_PRV1: "ABC" }
+    ];
+    const tgtRows = [
+        { _recno: 10, B1_COD: "P001", B1_DESC: "TECLADO", B1_PRV1: 200 },
+        { _recno: 11, B1_COD: "P002", B1_DESC: "MOUSE OPT", B1_PRV1: 80 }
+    ];
+    const rec = etl.reconcileImport(srcRows, tgtRows, matched, "B1_COD", meta);
+    assert.equal(rec.summary.newCount, 1);
+    assert.equal(rec.summary.updateCount, 1);
+    assert.equal(rec.summary.unchangedCount, 1);
+    assert.equal(rec.summary.errorCount, 1);
+
+    // 3. compareSchemas + compareDatasets + generateSyncSql
+    const schemaDiff = etl.compareSchemas(
+        [{ name: "B1_COD", type: "C", len: 15, dec: 0 }, { name: "B1_DESC", type: "C", len: 30, dec: 0 }, { name: "B1_EXTRA", type: "N", len: 8, dec: 0 }],
+        [{ name: "B1_COD", type: "C", len: 15, dec: 0 }, { name: "B1_DESC", type: "C", len: 40, dec: 0 }, { name: "B1_ONLY_R", type: "C", len: 10, dec: 0 }]
+    );
+    assert.equal(schemaDiff.stats.match, 1);
+    assert.equal(schemaDiff.stats.diffType, 1);
+    assert.equal(schemaDiff.stats.onlyLeft, 1);
+    assert.equal(schemaDiff.stats.onlyRight, 1);
+
+    const dataDiff = etl.compareDatasets(
+        [{ B1_COD: "P001", B1_DESC: "A1" }, { B1_COD: "P002", B1_DESC: "B1" }, { B1_COD: "P003", B1_DESC: "C1" }],
+        [{ B1_COD: "P001", B1_DESC: "A1" }, { B1_COD: "P002", B1_DESC: "B2" }, { B1_COD: "P004", B1_DESC: "D1" }],
+        ["B1_COD"],
+        ["B1_COD", "B1_DESC"]
+    );
+    assert.equal(dataDiff.stats.equal, 1);
+    assert.equal(dataDiff.stats.changed, 1);
+    assert.equal(dataDiff.stats.onlyLeft, 1);
+    assert.equal(dataDiff.stats.onlyRight, 1);
+
+    const sql = etl.generateSyncSql("SB1010", dataDiff, { keyFields: ["B1_COD"], dialect: "ANSI" });
+    assert.match(sql, /INSERT INTO SB1010/);
+    assert.match(sql, /UPDATE SB1010 SET/);
+    assert.match(sql, /'P003'/);
+    assert.match(sql, /'P002'/);
+
+    // 4. buildMultiTableZip (valid PK\x03\x04 ZIP header + MANIFEST.txt + CSV/JSON/XML/SDF)
+    const zipEntries = [
+        { name: "SB1010", fields: meta, rows: [{ B1_COD: "P001", B1_DESC: "TECLADO", B1_PRV1: 200 }] },
+        { name: "SA1010", fields: [{ name: "A1_COD", type: "C", size: 6 }], rows: [{ A1_COD: "000001" }] }
+    ];
+    for (const fmt of ["CSV", "JSON", "XML", "SDF"]) {
+        const z = etl.buildMultiTableZip(zipEntries, fmt);
+        assert.equal(z.count, 2);
+        assert.equal(z.bytes[0], 0x50); // 'P'
+        assert.equal(z.bytes[1], 0x4B); // 'K'
+        assert.equal(z.bytes[2], 0x03);
+        assert.equal(z.bytes[3], 0x04);
+        const asLatin1 = Buffer.from(z.bytes).toString("latin1");
+        assert.ok(asLatin1.includes("MANIFEST.txt"), "ZIP deve conter MANIFEST.txt");
+        const expectedExt = fmt === "SDF" ? "txt" : fmt.toLowerCase();
+        assert.ok(asLatin1.includes("SB1010." + expectedExt), "ZIP deve conter SB1010." + expectedExt);
+    }
+
+    // 5. Destino opcional Local / Servidor (RootPath) / Ambos (SAVE_SERVER_FILE & READ_SERVER_FILE)
+    assert.match(engineSrc, /public method SaveServerFile\s*\(\s*jParams as json\s*\)\s*as json/i);
+    assert.match(engineSrc, /public method ReadServerFile\s*\(\s*jParams as json\s*\)\s*as json/i);
+    assert.match(engineSrc, /::__LogAudit\s*\(\s*"SAVE_SERVER_FILE"/);
+    assert.match(engineSrc, /::__LogAudit\s*\(\s*"READ_SERVER_FILE"/);
+    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*"SAVE_SERVER_FILE"\s*\)/);
+    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*"READ_SERVER_FILE"\s*\)/);
+    assert.match(studioJs, /data-sdu-export-target/);
+    assert.match(etlJs, /data-zip-target/);
+    assert.match(etlJs, /data-etl-srv-load/);
+    const b64 = etl.bytesToBase64(new Uint8Array([0x50, 0x4B, 0x03, 0x04, 0x41, 0x42]));
+    assert.equal(b64, "UEsDBEFC");
+    assert.deepEqual(Array.from(etl.base64ToBytes(b64)), [0x50, 0x4B, 0x03, 0x04, 0x41, 0x42]);
+
+    // 6. FWWebEx.FileBrowser: ordenacao (Nome/Tamanho/Data + Pastas), pesquisa instantanea e dialogo Salvar Como (Servidor/Local/Ambos)
+    const fbJs = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.file.browser.js"), "utf8");
+    const fbSandbox = { window: {}, globalThis: {}, console };
+    fbSandbox.window = fbSandbox;
+    fbSandbox.globalThis = fbSandbox;
+    vm.runInNewContext(fbJs, fbSandbox);
+    const fb = fbSandbox.FWWebEx && fbSandbox.FWWebEx.FileBrowser;
+    assert.ok(fb && typeof fb.openSaveDialog === "function", "FWWebEx.FileBrowser.openSaveDialog deve existir");
+    assert.equal(fb.parseDateKey("14/12/2026"), 20261214);
+    assert.equal(fb.parseDateKey("09/10/2023"), 20231009);
+    const sampleDirs = [{ name: "SYSTEM" }, { name: "COMEX" }, { name: "FWWEBEX" }];
+    assert.deepEqual(fb.sortDirs(sampleDirs, "asc").map((d) => d.name), ["COMEX", "FWWEBEX", "SYSTEM"]);
+    assert.deepEqual(fb.sortDirs(sampleDirs, "desc").map((d) => d.name), ["SYSTEM", "FWWEBEX", "COMEX"]);
+    const sampleFiles = [
+        { name: "ERROR.LOG", size: 91955, date: "14/12/2026" },
+        { name: "API_MONITOR.JSON", size: 1843, date: "09/12/2025" },
+        { name: "MARCAC.CSV", size: 1572864, date: "16/10/2025" }
+    ];
+    assert.deepEqual(fb.sortFiles(sampleFiles, "size", "desc").map((f) => f.name), ["MARCAC.CSV", "ERROR.LOG", "API_MONITOR.JSON"]);
+    assert.deepEqual(fb.sortFiles(sampleFiles, "date", "asc").map((f) => f.name), ["MARCAC.CSV", "API_MONITOR.JSON", "ERROR.LOG"]);
+    assert.deepEqual(fb.filterEntries(sampleFiles, "api").map((f) => f.name), ["API_MONITOR.JSON"]);
+    assert.match(fbJs, /data-fb-search/);
+    assert.match(fbJs, /data-fb-sort=/);
+    assert.match(fbJs, /data-fb-save-name/);
+    assert.match(fbJs, /data-fb-save-target/);
+    assert.match(studioJs, /openSaveDialog/);
+    assert.match(etlJs, /data-etl-srv-browse/);
+    assert.match(etlJs, /data-zip-browse/);
+    assert.match(etlJs, /data-zip-name/);
+
+    // 7. Exportacao SQLite via DBTblCopy (WebExDBEngine/WebExDBStudio + WebExFileConverter) e Barra Contextual por Workspace
+    const convTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.file.converter.tlpp"), "utf8");
+    assert.match(engineSrc, /public method ExportToSqlite\s*\(\s*jParams as json\s*\)\s*as json/i);
+    assert.match(engineSrc, /DBTblCopy\s*\(\s*cAliasOri\s*,\s*cAliasDst\s*\)/);
+    assert.match(engineSrc, /TCSetField\s*\(/);
+    assert.match(engineSrc, /::__LogAudit\s*\(\s*"EXPORT_SQLITE"/);
+    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*"EXPORT_SQLITE"\s*\)/);
+    assert.match(studioJs, /function renderContextActionBar/);
+    assert.match(studioJs, /function exportToSqliteActive/);
+    assert.match(studioJs, /data-sdu-menu-act="export-sqlite"/);
+    assert.match(studioJs, /fwwebex-dbsdu-ctxbar/);
+    assert.match(convTlpp, /saveTarget/);
+    assert.match(convTlpp, /cDriver\s*:=\s*"SQLITE"/);
+
+    // 8. Exportacao para TOPCONN (DBCreate + INSERT_SELECT/DBTblCopy + protecao SX2/prefixos reservados + auto-refresh)
+    assert.match(engineSrc, /public method IsProtectedSystemTable\s*\(\s*cTableName as character\s*\)\s*as logical/i);
+    assert.match(engineSrc, /public method ExportToTopconn\s*\(\s*jParams as json\s*\)\s*as json/i);
+    assert.match(engineSrc, /DBCreate\s*\(\s*cDestTbl\s*,\s*aStruct\s*,\s*"TOPCONN"\s*\)/);
+    assert.match(engineSrc, /::__LogAudit\s*\(\s*"EXPORT_TOPCONN"/);
+    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*"EXPORT_TOPCONN"\s*\)/);
+    assert.match(studioJs, /function exportToTopconnActive/);
+    assert.match(studioJs, /data-sdu-menu-act="export-topconn"/);
+    assert.match(studioJs, /data-sdu-menu-act="export-xlsx"/);
+
+    // 9. Hardening de seguranca I/O servidor & exportacoes (allowlist extensoes, arquivos protegidos, permissoes READ_SERVER_FILE/allowedTables)
+    assert.match(engineSrc, /public method IsAllowedServerExt\s*\(/i);
+    assert.match(engineSrc, /public method IsProtectedSystemFile\s*\(/i);
+    assert.match(engineSrc, /BLOCKED_EXT/);
+    assert.match(engineSrc, /BLOCKED_SYSTEM_FILE/);
+    assert.match(engineSrc, /BLOCKED_SELF_EXPORT/);
+    assert.match(studioSrc, /dbStudio\.files\.browseServer/);
 });

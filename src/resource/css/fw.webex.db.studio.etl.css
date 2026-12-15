@@ -1,0 +1,135 @@
+/*
+  FWWebEx DBStudio ETL & Diff Multi-Conector CSS (Fase 21.3 / NX-032)
+  100% offline, theme-aware (Light / Dark / Sunset).
+  Released to Public Domain.
+*/
+
+.fwwebex-etl-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1080;
+    background: rgba(2, 6, 23, 0.64);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+
+.fwwebex-etl-modal {
+    width: min(1120px, 96vw);
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bs-body-bg, #0f172a);
+    color: var(--bs-body-color, #e2e8f0);
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 12px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+}
+
+.fwwebex-etl-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.85rem 1.1rem;
+    border-bottom: 1px solid var(--bs-border-color, #334155);
+}
+
+.fwwebex-etl-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.fwwebex-etl-sub {
+    font-size: 0.78rem;
+    color: var(--bs-secondary-color, #94a3b8);
+}
+
+.fwwebex-etl-body {
+    padding: 0.9rem 1.1rem;
+    overflow: auto;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.fwwebex-etl-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 1.1rem;
+    border-top: 1px solid var(--bs-border-color, #334155);
+}
+
+.fwwebex-etl-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.fwwebex-etl-muted {
+    font-size: 0.82rem;
+    color: var(--bs-secondary-color, #94a3b8);
+}
+
+.fwwebex-etl-kpis {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.fwwebex-etl-split {
+    display: grid;
+    grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
+    gap: 0.9rem;
+    margin-top: 0.6rem;
+}
+
+.fwwebex-etl-pane {
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 8px;
+    padding: 0.65rem;
+    max-height: 48vh;
+    overflow: auto;
+}
+
+.fwwebex-etl-sql {
+    margin: 0;
+    padding: 0.85rem;
+    border-radius: 8px;
+    border: 1px solid var(--bs-border-color, #334155);
+    background: var(--bs-tertiary-bg, #111827);
+    font-size: 0.82rem;
+    max-height: 52vh;
+    overflow: auto;
+    white-space: pre-wrap;
+}
+
+.fwwebex-etl-checklist {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.fwwebex-etl-check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+@media (max-width: 820px) {
+    .fwwebex-etl-split {
+        grid-template-columns: 1fr;
+    }
+}

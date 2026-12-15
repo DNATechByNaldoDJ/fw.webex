@@ -1008,3 +1008,29 @@
     flex: 0 0 auto;
     margin: 0 0.15rem;
 }
+
+/* Contextual operation bar inside active workspace (TOP_FILES / Files / Console SQL) */
+.fwwebex-dbsdu-ctxbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.35rem 0.5rem;
+    border-radius: 0.5rem;
+    background: var(--dbsdu-subtle, rgba(148, 163, 184, 0.08));
+    border: 1px solid var(--dbsdu-border, rgba(148, 163, 184, 0.2));
+}
+.fwwebex-dbsdu-ctxbar-menus {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+}
+.fwwebex-dbsdu-ctx-btn {
+    white-space: nowrap;
+}
+.fwwebex-dbsdu-menu-drop-end {
+    left: auto;
+    right: 0;
+}
