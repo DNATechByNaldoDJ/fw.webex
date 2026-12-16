@@ -8,12 +8,11 @@
 Released to Public Domain.
 --------------------------------------------------------------------------------------
 WebExDBStudioApp - Programa Principal de Producao (U_FWWebExDBStudio)
-Aplicacao standalone SGBD / MPSDU / APSDU Web + BI Instantaneo do FWWebEx:
+Bootstrap declarativo MVC sobre WebExAppRunner():Run (padrao unificado FWWebEx):
 - Conectores: TOPCONN, hb.Bridge (TCP/HTTP com timeout personalizavel) e SQLite
 - Catalogo SX2/SGBD, Estrutura SX3/DBStruct, Indices SIX, Browse paginado e GoTo RecNo
 - Console SQL com historico PROFILE, tempo de execucao e trava Read-Only
-- Replace Multi-Campo atomico, Delete/Recall protegidos e auditoria JSONL
-- BI Instantaneo com Wizard 3 passos, Auto-Dashboard, GroupGrid, Pivot e Kanban/Timeline
+- ETL, Diff Multi-Conector, Exportacao SQLite/TOPCONN/XLSX e BI Instantaneo
 
 Chamada via Menu Protheus / SmartClient / WebApp:
     FWWebEx.U_FWWebExDBStudio()
@@ -31,106 +30,62 @@ using namespace FWWebEx.Tools
 #include "fw.webex.object.context.th"
 
 procedure U_FWWebExDBStudio(cConnector as character,lAllowWrite as logical,cTitle as character,xPermissions as variant)
-
-    local bExecute as codeblock
-    local cConn    := "TOPCONN" as character
-    local cWinTit  := "FWWebEx DBStudio (WebExDBEngine / SGBD)" as character
-    local lWrite   := .F. as logical
-
-    if (ValType(cConnector) == "C" .and. !Empty(cConnector))
-        cConn := Upper(AllTrim(cConnector))
-    endif
-    if (ValType(lAllowWrite) == "L")
-        lWrite := lAllowWrite
-    endif
-    if (ValType(cTitle) == "C" .and. !Empty(cTitle))
-        cWinTit := AllTrim(cTitle)
-    endif
-
-    bExecute := {|| FWMsgRun(nil,{|| WebExDBStudioApp():Run(cConn,lWrite,cWinTit,xPermissions) },"FWWebEx DBStudio","Preparando WebExDBStudio (" + cConn + ")...") }
-    if (Select("SX2") == 0 .and. !FWIsInCallStack("Execute"))
-        WebExAppRunner():Execute(bExecute,cWinTit,.T.)
-    else
-        Eval(bExecute)
-    endif
+    WebExDBStudioApp():Run(cConnector,lAllowWrite,cTitle,xPermissions)
 return
 
 class WebExDBStudioApp from ClassBase
     static method Run(cConnector as character,lAllowWrite as logical,cTitle as character,xPermissions as variant) as logical
+    static method BuildPage(cConnector as character,lAllowWrite as logical,cTitle as character,xPermissions as variant) as object
 endclass
 
-method Run(cConnector,lAllowWrite,cTitle,xPermissions) class WebExDBStudioApp
-    local bPrevious as codeblock
-    local cConn     := "TOPCONN" as character
-    local cFile     := "" as character
-    local cHTML     := "" as character
-    local cWinTit   := "FWWebEx DBStudio (WebExDBEngine / SGBD)" as character
-    local lOk       := .F. as logical
-    local lWrite    := .F. as logical
-    local oChannel  as object
-    local oError    as object
-    local oPage     as object
-    local oStudio   as object
+static method Run(cConnector,lAllowWrite,cTitle,xPermissions) class WebExDBStudioApp
+    local bBuilder as codeblock
+    local cConn    := "TOPCONN" as character
+    local cWinTit  := "FWWebEx DBStudio (WebExDBEngine / SGBD)" as character
+    local lPrepEnv := .F. as logical
+    local lWrite   := .F. as logical
 
-    paramtype 1 var cConnector  as character optional default "TOPCONN"
-    paramtype 2 var lAllowWrite as logical   optional default .F.
+    paramtype 1 var cConnector   as character optional default "TOPCONN"
+    paramtype 2 var lAllowWrite  as logical   optional default .F.
     paramtype 3 var cTitle       as character optional default "FWWebEx DBStudio (WebExDBEngine / SGBD)"
     paramtype 4 var xPermissions as character,json optional
 
-    cConn   := if(Empty(cConnector), "TOPCONN", Upper(AllTrim(cConnector)))
-    lWrite  := lAllowWrite
-    cWinTit := if(Empty(cTitle), "FWWebEx DBStudio (WebExDBEngine / SGBD)", AllTrim(cTitle))
+    cConn    := if(Empty(cConnector), "TOPCONN", Upper(AllTrim(cConnector)))
+    lWrite   := lAllowWrite
+    cWinTit  := if(Empty(cTitle), "FWWebEx DBStudio (WebExDBEngine / SGBD)", AllTrim(cTitle))
+    lPrepEnv := (Select("SX2") == 0 .and. !FWIsInCallStack("Execute"))
 
-    oChannel := WebApp():GetTWebChannel(.T.)
-    if (ValType(oChannel) != "O" .or. !oChannel:lConnected)
-        MsgStop("Nao foi possivel conectar o TWebChannel.",cWinTit)
-        return(.F.)
+    bBuilder := {|| WebExDBStudioApp():BuildPage(cConn,lWrite,cWinTit,xPermissions) }
+
+    WebExAppRunner():Run(bBuilder,cWinTit,lPrepEnv)
+return(.T.)
+
+static method BuildPage(cConnector,lAllowWrite,cTitle,xPermissions) class WebExDBStudioApp
+    local oPage   as object
+    local oStudio as object
+
+    paramtype 1 var cConnector   as character optional default "TOPCONN"
+    paramtype 2 var lAllowWrite  as logical   optional default .F.
+    paramtype 3 var cTitle       as character optional default "FWWebEx DBStudio (WebExDBEngine / SGBD)"
+    paramtype 4 var xPermissions as character,json optional
+
+    oStudio := WebExDBStudio():New(cTitle)
+    oStudio:SetFixedID("fwwebex_dbstudio_app")
+    oStudio:SetConnector(cConnector)
+    oStudio:SetAllowWrite(lAllowWrite)
+    if (ValType(xPermissions) $ "C|J")
+        oStudio:SetPermissions(xPermissions)
     endif
+    oStudio:Activate()
 
-    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
-
-    try
-        oStudio := WebExDBStudio():New("FWWebEx DBStudio (WebExDBEngine / SGBD)")
-        oStudio:SetFixedID("fwwebex_dbstudio_app")
-        oStudio:SetConnector(cConn)
-        oStudio:SetAllowWrite(lWrite)
-        if (ValType(xPermissions) $ "C|J")
-            oStudio:SetPermissions(xPermissions)
-        endif
-        oStudio:Activate()
-
-        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cWinTit
-            WITH WEBEXOBJECT CLASS WebExBody
-                WITH WEBEXOBJECT CLASS WebExMain
-                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
-                        .:AddClass("px-2 py-2")
-                        .:AddChild(oStudio)
-                    END WEBEXOBJECT
+    BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+        WITH WEBEXOBJECT CLASS WebExBody
+            WITH WEBEXOBJECT CLASS WebExMain
+                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                    .:AddClass("px-2 py-2")
+                    .:AddChild(oStudio)
                 END WEBEXOBJECT
             END WEBEXOBJECT
-        END FWWEBEX
-
-        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
-            if (!Empty(cFile) .and. File(cFile))
-                WebExAppRunner():ShowHtml(cHTML,cWinTit,cFile,oChannel,oChannel:bJSToAdvPL)
-                lOk := .T.
-            endif
-        endif
-    catch oError
-        WebExBrowseDispatcher():LogError(ProcName(0),oError)
-        MsgStop("Erro ao executar FWWebEx DBStudio: " + oError:Description,cWinTit)
-        FreeObj(@oError)
-    finally
-        if (ValType(oChannel) == "O")
-            oChannel:bJSToAdvPL := bPrevious
-        endif
-        if (ValType(oStudio) == "O")
-            oStudio:Clean()
-            FreeObj(@oStudio)
-        endif
-        if (ValType(oPage) == "O")
-            oPage:Clean()
-            FreeObj(@oPage)
-        endif
-    endtry
-return(lOk)
+        END WEBEXOBJECT
+    END FWWEBEX
+return(oPage)

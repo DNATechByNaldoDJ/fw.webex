@@ -7,29 +7,28 @@
 
 Released to Public Domain.
 --------------------------------------------------------------------------------------
-WebExDBStudio (Fase 20 - WebExDBEngine):
-  MPSDU / APSDU Web para FWWebEx com conectores duais (TOPCONN nativo e hb.Bridge):
-  - Catalogo de tabelas (SX2 + SGBD), estrutura (SX3 + DBStruct) e indices (SIX)
-  - Grid SGBD paginado por R_E_C_N_O_, filtro D_E_L_E_T_, WHERE, GoTo RecNo
-  - Console SQL com historico no WebExStateStore, FormatSQL e StripHTML
-  - Manutencao protegida (Somente Leitura por padrao): SaveRow, Delete/Recall, BatchReplace, Count/Sum
-  - Exportacao direta (CSV, JSON, XML, SDF, XLSX e QuickReport)
-  - Permissoes granulares integradas ao motor global WebExPermissions (heranca global + override local)
+WebExDBStudio (Fachada MVC - Fase 21.4):
+  Componente SGBD / MPSDU / APSDU Web para FWWebEx estruturado em MVC estrito:
+  - Model:      WebExDBStudioModel      (dbstudio/fw.webex.db.studio.model.tlpp)
+  - Controller: WebExDBStudioController (dbstudio/fw.webex.db.studio.controller.tlpp)
+  - View:       WebExDBStudioView       (dbstudio/fw.webex.db.studio.view.tlpp)
+  Mantem 100% de compatibilidade com todos os chamadores e testes existentes.
 */
 
 namespace FWWebEx
 
 #include "fw.webex.th"
+#include "fw.webex.db.studio.th"
 
 class WebExDBStudio from WebExControl
 
-    protected data cTitle      as character
-    protected data cSubtitle   as character
-    protected data cDefTable   as character
-    protected data oEngine     as object
-    protected data oStore      as object
+    protected data oController as object
 
     public method New(cTitle as character) as object
+    public method GetController() as object
+    public method GetModel() as object
+    public method GetView() as object
+
     public method SetTitle(cTitle as character) as object
     public method SetSubtitle(cSubtitle as character) as object
     public method SetConnector(cConnector as character) as object
@@ -56,169 +55,79 @@ end class
 method New(cTitle) class WebExDBStudio
     paramtype 1 var cTitle as character optional default "FWWebEx DBStudio (WebExDBEngine / SGBD)"
     _Super:New("div")
-    ::cTitle    := cTitle
-    ::cSubtitle := "Consulta, Dicionario SX2/SX3/SIX, Console SQL e Manutencao SGBD (TOPCONN / hb.Bridge)"
-    ::cDefTable := ""
-    ::oEngine   := WebExDBEngine():New("TOPCONN")
-    ::oStore    := WebExStateStore():New("PROFILE")
+    ::oController := WebExDBStudioController():New(cTitle)
 return(self)
+
+method GetController() class WebExDBStudio
+return(::oController)
+
+method GetModel() class WebExDBStudio
+return(::oController:GetModel())
+
+method GetView() class WebExDBStudio
+return(::oController:GetView())
 
 method SetTitle(cTitle) class WebExDBStudio
     paramtype 1 var cTitle as character
-    ::cTitle := cTitle
+    ::oController:GetModel():SetTitle(cTitle)
 return(self)
 
 method SetSubtitle(cSubtitle) class WebExDBStudio
     paramtype 1 var cSubtitle as character
-    ::cSubtitle := cSubtitle
+    ::oController:GetModel():SetSubtitle(cSubtitle)
 return(self)
 
 method SetConnector(cConnector) class WebExDBStudio
     paramtype 1 var cConnector as character
-    ::oEngine:SetConnector(cConnector)
+    ::oController:GetModel():SetConnector(cConnector)
 return(self)
 
 method SetAllowWrite(lAllow) class WebExDBStudio
     paramtype 1 var lAllow as logical
-    ::oEngine:SetAllowWrite(lAllow)
+    ::oController:GetModel():SetAllowWrite(lAllow)
 return(self)
 
 method SetDefaultTable(cTable) class WebExDBStudio
     paramtype 1 var cTable as character
-    ::cDefTable := Upper(AllTrim(cTable))
+    ::oController:GetModel():SetDefaultTable(cTable)
 return(self)
 
 method SetMaxRows(nMax) class WebExDBStudio
     paramtype 1 var nMax as numeric
-    ::oEngine:SetMaxRows(nMax)
+    ::oController:GetModel():SetMaxRows(nMax)
 return(self)
 
 method SetPermissions(xPolicy) class WebExDBStudio
-    local jResolved as json
-    local jWrapped  as json
-    local lHasLocal := .F. as logical
-
+    local jPolicy as json
     paramtype 1 var xPolicy as character,json optional
-
     if (ValType(xPolicy) == "U")
         return(_Super:SetPermissions(nil))
     endif
-
-    jResolved := WebExPermissions():Resolve(xPolicy)
-    if (ValType(jResolved) == "J" .and. !jResolved:HasProperty("dbStudio"))
-        lHasLocal := (jResolved:HasProperty("topFiles") .or.;
-                      jResolved:HasProperty("files") .or.;
-                      jResolved:HasProperty("sqlConsole") .or.;
-                      jResolved:HasProperty("connectors") .or.;
-                      jResolved:HasProperty("tools") .or.;
-                      jResolved:HasProperty("allowedTables") .or.;
-                      jResolved:HasProperty("blockedTables"))
-        if (lHasLocal)
-            jWrapped := JSONObject():New()
-            jWrapped["dbStudio"] := jResolved
-            return(_Super:SetPermissions(jWrapped))
-        endif
-    endif
-return(_Super:SetPermissions(jResolved))
+    jPolicy := ::oController:GetModel():WrapLocalPermissions(xPolicy)
+return(_Super:SetPermissions(jPolicy))
 
 method GetDBStudioPermissions() class WebExDBStudio
-    local jBase     as json
-    local jDef      as json
-    local jEff      as json
-    local jOverride as json
-
-    jDef  := WebExPermissions():Preset("DBA")
-    jBase := if(ValType(jDef) == "J" .and. jDef:HasProperty("dbStudio"), jDef["dbStudio"], JSONObject():New())
-    jEff  := ::GetPermissions()
-
-    if (ValType(jEff) == "J" .and. jEff:HasProperty("dbStudio") .and. ValType(jEff["dbStudio"]) == "J")
-        jOverride := jEff["dbStudio"]
-        return(WebExPermissions():DeepMerge(jBase, jOverride))
-    endif
-return(WebExPermissions():DeepClone(jBase))
+return(::oController:GetModel():GetDBStudioPermissions(::GetPermissions()))
 
 method CanDBStudio(cPath, lDefault) class WebExDBStudio
-    local jPerms as json
     paramtype 1 var cPath    as character
     paramtype 2 var lDefault as logical optional default .T.
-    jPerms := ::GetDBStudioPermissions()
-return(WebExPermissions():Can(jPerms, cPath, lDefault))
+return(::oController:GetModel():CanDBStudio(::GetPermissions(), cPath, lDefault))
 
 method IsTableAllowed(cTable) class WebExDBStudio
-    local aAllowed := {} as array
-    local aBlocked := {} as array
-    local jPerms   as json
     paramtype 1 var cTable as character
-    jPerms := ::GetDBStudioPermissions()
-    if (jPerms:HasProperty("allowedTables") .and. ValType(jPerms["allowedTables"]) == "A")
-        aAllowed := jPerms["allowedTables"]
-    endif
-    if (jPerms:HasProperty("blockedTables") .and. ValType(jPerms["blockedTables"]) == "A")
-        aBlocked := jPerms["blockedTables"]
-    endif
-return(WebExPermissions():IsResourceAllowed(cTable, aAllowed, aBlocked))
+return(::oController:GetModel():IsTableAllowed(::GetPermissions(), cTable))
 
 method IsConnectorAllowed(cConnector) class WebExDBStudio
-    local cConn := "" as character
     paramtype 1 var cConnector as character
-    cConn := Upper(AllTrim(cConnector))
-    do case
-        case (cConn == "TOPCONN")
-            return(::CanDBStudio("connectors.topconn", .T.))
-        case (cConn == "HBBRIDGE_TCP" .or. cConn == "HBBRIDGE")
-            return(::CanDBStudio("connectors.hbBridgeTcp", .T.))
-        case (cConn == "HBBRIDGE_HTTP")
-            return(::CanDBStudio("connectors.hbBridgeHttp", .T.))
-        case (cConn == "SQLITE")
-            return(::CanDBStudio("connectors.sqlite", .T.))
-        case (cConn == "SQLITE_SYS")
-            return(::CanDBStudio("connectors.sqliteSys", .T.))
-    endcase
-return(.T.)
+return(::oController:GetModel():IsConnectorAllowed(::GetPermissions(), cConnector))
 
 method IsDmlSql(cSql) class WebExDBStudio
-    local cNorm := "" as character
-    local cWord := "" as character
-    local nPos  := 0 as numeric
-
     paramtype 1 var cSql as character
-    cNorm := Upper(AllTrim(cSql))
-    while (Left(cNorm, 2) == "--" .or. Left(cNorm, 2) == "/*")
-        if (Left(cNorm, 2) == "--")
-            nPos := At(Chr(10), cNorm)
-            cNorm := if(nPos > 0, AllTrim(SubStr(cNorm, nPos + 1)), "")
-        else
-            nPos := At("*/", cNorm)
-            cNorm := if(nPos > 0, AllTrim(SubStr(cNorm, nPos + 2)), "")
-        endif
-    enddo
-    nPos  := At(" ", StrTran(StrTran(StrTran(cNorm, Chr(9), " "), Chr(13), " "), Chr(10), " "))
-    cWord := if(nPos > 0, Left(cNorm, nPos - 1), cNorm)
-return(cWord $ "INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|MERGE|EXEC|EXECUTE|GRANT|REVOKE")
+return(::oController:GetModel():IsDmlSql(cSql))
 
 method GetRequiredResources() class WebExDBStudio
-    local aRes := {} as array
-    aAdd(aRes,"fw.webex.form.view.js")
-    aAdd(aRes,"fw.webex.modal.js")
-    aAdd(aRes,"fw.webex.modal.css")
-    aAdd(aRes,"fw.webex.file.browser.js")
-    aAdd(aRes,"fw.webex.file.browser.css")
-    aAdd(aRes,"fw.webex.report.js")
-    aAdd(aRes,"fw.webex.report.css")
-    aAdd(aRes,"fw.webex.dashboard.js")
-    aAdd(aRes,"fw.webex.dashboard.css")
-    aAdd(aRes,"fw.webex.data.studio.js")
-    aAdd(aRes,"fw.webex.data.studio.css")
-    aAdd(aRes,"fw.webex.group.grid.js")
-    aAdd(aRes,"fw.webex.group.grid.css")
-    aAdd(aRes,"fw.webex.pivot.js")
-    aAdd(aRes,"fw.webex.import.parsers.js")
-    aAdd(aRes,"fw.webex.db.studio.etl.js")
-    aAdd(aRes,"fw.webex.db.studio.etl.css")
-    aAdd(aRes,"fw.webex.db.studio.js")
-    aAdd(aRes,"fw.webex.db.studio.css")
-    aAdd(aRes,"fwwebex_loading_lockup.svg")
-return(aRes)
+return(::oController:GetView():GetRequiredResources())
 
 method RegisterDispatcher() class WebExDBStudio
     if (FindClass("FWWebEx.WebExBrowseDispatcher"))
@@ -231,416 +140,18 @@ method Activate() class WebExDBStudio
 return(self)
 
 method HandleDBStudioRequest(jRequest) class WebExDBStudio
-    local aFiltered := {} as array
-    local aTables   := {} as array
-    local cAction   := "" as character
-    local cConnReq  := "" as character
-    local cHistKey  := "fwwebex.dbstudio.sql.history" as character
-    local cPrevConn := "" as character
-    local cPrevFile := "" as character
-    local cSqlReq   := "" as character
-    local cTableReq := "" as character
-    local jRes      := JSONObject():New() as json
-    local jTblItem  as json
-    local lIsDel    := .F. as logical
-    local lIsSqlite := .F. as logical
-    local lScoped   := .F. as logical
-    local nI        := 0 as numeric
-    local nRecno    := 0 as numeric
-
     paramtype 1 var jRequest as json
-
-    if (ValType(::oEngine) != "O")
-        ::oEngine := WebExDBEngine():New("TOPCONN")
-    endif
-    if (ValType(::oStore) != "O")
-        ::oStore := WebExStateStore():New("PROFILE")
-    endif
-
-    if (jRequest:HasProperty("action") .and. ValType(jRequest["action"]) == "C")
-        cAction := Upper(AllTrim(jRequest["action"]))
-    endif
-    if (jRequest:HasProperty("table") .and. ValType(jRequest["table"]) == "C")
-        cTableReq := Upper(AllTrim(jRequest["table"]))
-    endif
-    if (jRequest:HasProperty("connector") .and. ValType(jRequest["connector"]) == "C")
-        cConnReq := Upper(AllTrim(jRequest["connector"]))
-    endif
-
-    if (!Empty(cConnReq) .and. !::IsConnectorAllowed(cConnReq))
-        return(WebExPermissions():DenyResponse("dbStudio.connectors." + Lower(cConnReq), "Conector nao permitido pela politica de permissoes: " + cConnReq))
-    endif
-
-    lIsSqlite := (if(!Empty(cConnReq), cConnReq, Upper(AllTrim(::oEngine:cConnector))) $ "SQLITE|SQLITE_SYS")
-
-    if (cAction $ "TABLE_META|QUERY_PAGE|EXEC_SQL|SAVE_ROW|TOGGLE_DELETE|BATCH_REPLACE|BATCH_IMPORT|BATCH_DELETE|BATCH_RECALL|PACK_TABLE|ZAP_TABLE|COUNT_SUM|EXPORT_SQLITE|EXPORT_TOPCONN")
-        if (!Empty(cConnReq))
-            cPrevConn := ::oEngine:cConnector
-            cPrevFile := ::oEngine:cSqliteFile
-            lScoped   := .T.
-            ::oEngine:SetConnector(cConnReq)
-            if (jRequest:HasProperty("sqliteFile") .and. ValType(jRequest["sqliteFile"]) == "C")
-                ::oEngine:SetSqliteFile(jRequest["sqliteFile"])
-            endif
-        endif
-        if (jRequest:HasProperty("hbBridgeTimeoutMs") .and. ValType(jRequest["hbBridgeTimeoutMs"]) == "N" .and. jRequest["hbBridgeTimeoutMs"] > 0)
-            ::oEngine:SetHbTimeoutMs(jRequest["hbBridgeTimeoutMs"])
-        endif
-    endif
-
-    do case
-        case (cAction == "STATUS")
-            jRes := ::oEngine:GetStatus()
-            jRes["permissions"] := ::GetDBStudioPermissions()
-            return(jRes)
-
-        case (cAction == "SET_CONNECTOR")
-            if (!Empty(cConnReq))
-                ::oEngine:SetConnector(cConnReq)
-            endif
-            if (jRequest:HasProperty("sqliteFile") .and. ValType(jRequest["sqliteFile"]) == "C")
-                ::oEngine:SetSqliteFile(jRequest["sqliteFile"])
-            endif
-            jRes := ::oEngine:GetStatus()
-            jRes["permissions"] := ::GetDBStudioPermissions()
-            return(jRes)
-
-        case (cAction == "SET_SQLITE_FILE")
-            if (!::CanDBStudio("files.enabled", .T.))
-                return(WebExPermissions():DenyResponse("dbStudio.files.enabled", "Acesso a aba Files nao permitido."))
-            endif
-            ::oEngine:SetSqliteFile(if(jRequest:HasProperty("sqliteFile"), cValToChar(jRequest["sqliteFile"]), ""))
-            jRes := ::oEngine:GetStatus()
-            jRes["permissions"] := ::GetDBStudioPermissions()
-            return(jRes)
-
-        case (cAction == "SET_HB_TIMEOUT")
-            if (jRequest:HasProperty("hbBridgeTimeoutMs") .and. ValType(jRequest["hbBridgeTimeoutMs"]) == "N")
-                ::oEngine:SetHbTimeoutMs(jRequest["hbBridgeTimeoutMs"])
-            elseif (jRequest:HasProperty("timeoutMs") .and. ValType(jRequest["timeoutMs"]) == "N")
-                ::oEngine:SetHbTimeoutMs(jRequest["timeoutMs"])
-            endif
-            return(::oEngine:GetStatus())
-
-        case (cAction == "LIST_SERVER_FILES")
-            if (!::CanDBStudio("files.enabled", .T.) .or. !::CanDBStudio("files.browseServer", .T.))
-                return(WebExPermissions():DenyResponse("dbStudio.files.browseServer", "Navegacao de arquivos do servidor nao permitida."))
-            endif
-            return(::oEngine:ListServerFiles(;
-                if(jRequest:HasProperty("dir"), cValToChar(jRequest["dir"]), Chr(92)),;
-                if(jRequest:HasProperty("filter"), cValToChar(jRequest["filter"]), "DATABASE");
-            ))
-
-        case (cAction == "SET_ALLOW_WRITE")
-            if (jRequest:HasProperty("allowWrite") .and. ValType(jRequest["allowWrite"]) == "L")
-                if (jRequest["allowWrite"] .and.;
-                    !::CanDBStudio("topFiles.allowWrite", .T.) .and.;
-                    !::CanDBStudio("files.allowWrite", .T.) .and.;
-                    !::CanDBStudio("sqlConsole.allowDml", .T.))
-                    ::oEngine:SetAllowWrite(.F.)
-                    return(WebExPermissions():DenyResponse("dbStudio.allowWrite", "Modo de manutencao/escrita nao permitido pela politica de permissoes."))
-                endif
-                ::oEngine:SetAllowWrite(jRequest["allowWrite"])
-            endif
-            jRes := ::oEngine:GetStatus()
-            jRes["permissions"] := ::GetDBStudioPermissions()
-            return(jRes)
-
-        case (cAction == "LIST_TABLES")
-            if (!lIsSqlite .and. !::CanDBStudio("topFiles.enabled", .T.))
-                return(WebExPermissions():DenyResponse("dbStudio.topFiles.enabled", "Consulta de tabelas TOP_FILES nao permitida."))
-            endif
-            if (lIsSqlite .and. !::CanDBStudio("files.enabled", .T.))
-                return(WebExPermissions():DenyResponse("dbStudio.files.enabled", "Consulta de arquivos Files nao permitida."))
-            endif
-            jRes := ::oEngine:ListTables(;
-                if(jRequest:HasProperty("search"), cValToChar(jRequest["search"]), ""),;
-                if(jRequest:HasProperty("limit") .and. ValType(jRequest["limit"]) == "N", jRequest["limit"], 150),;
-                if(jRequest:HasProperty("offset") .and. ValType(jRequest["offset"]) == "N", jRequest["offset"], 0),;
-                if(jRequest:HasProperty("loadAll") .and. ValType(jRequest["loadAll"]) == "L", jRequest["loadAll"], .F.);
-            )
-            if (!lIsSqlite .and. ValType(jRes) == "J" .and. jRes:HasProperty("tables") .and. ValType(jRes["tables"]) == "A")
-                aTables   := jRes["tables"]
-                aFiltered := {}
-                for nI := 1 to Len(aTables)
-                    jTblItem := aTables[nI]
-                    if (ValType(jTblItem) == "J" .and. jTblItem:HasProperty("table"))
-                        if (::IsTableAllowed(cValToChar(jTblItem["table"])))
-                            aAdd(aFiltered, jTblItem)
-                        endif
-                    elseif (ValType(jTblItem) == "C")
-                        if (::IsTableAllowed(jTblItem))
-                            aAdd(aFiltered, jTblItem)
-                        endif
-                    endif
-                next nI
-                jRes["tables"] := aFiltered
-                jRes["total"]  := Len(aFiltered)
-            endif
-            return(jRes)
-
-        case (cAction == "TABLE_META")
-            if (!lIsSqlite .and. !::CanDBStudio("topFiles.enabled", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.enabled", "Acesso a TOP_FILES nao permitido.")
-            elseif (lIsSqlite .and. !::CanDBStudio("files.enabled", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.files.enabled", "Acesso a Files nao permitido.")
-            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
-                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida pela politica de acesso: " + cTableReq)
-            else
-                jRes := ::oEngine:GetTableMeta(cTableReq)
-            endif
-
-        case (cAction == "QUERY_PAGE")
-            if (!lIsSqlite .and. (!::CanDBStudio("topFiles.enabled", .T.) .or. !::CanDBStudio("topFiles.viewData", .T.)))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.viewData", "Consulta de dados nao permitida.")
-            elseif (lIsSqlite .and. !::CanDBStudio("files.enabled", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.files.enabled", "Consulta de arquivos nao permitida.")
-            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
-                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida pela politica de acesso: " + cTableReq)
-            else
-                jRes := ::oEngine:QueryPage(jRequest)
-            endif
-
-        case (cAction == "EXEC_SQL")
-            cSqlReq := if(jRequest:HasProperty("sql"), cValToChar(jRequest["sql"]), "")
-            if (!::CanDBStudio("sqlConsole.enabled", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.sqlConsole.enabled", "Console SQL desabilitado pela politica de permissoes.")
-            elseif (::IsDmlSql(cSqlReq) .and. !::CanDBStudio("sqlConsole.allowDml", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.sqlConsole.allowDml", "Execucao de comandos DML/DDL no Console SQL nao permitida.")
-            elseif (!::IsDmlSql(cSqlReq) .and. !::CanDBStudio("sqlConsole.select", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.sqlConsole.select", "Consultas SELECT no Console SQL nao permitidas.")
-            elseif (jRequest:HasProperty("exportAll") .and. ValType(jRequest["exportAll"]) == "L" .and. jRequest["exportAll"])
-                if (!::CanDBStudio("tools.export", .T.))
-                    jRes := WebExPermissions():DenyResponse("dbStudio.tools.export", "Exportacao de dados nao permitida.")
-                else
-                    jRes := ::oEngine:ExecSQL(;
-                        cSqlReq,;
-                        if(jRequest:HasProperty("exportLimit") .and. ValType(jRequest["exportLimit"]) == "N" .and. jRequest["exportLimit"] > 0, Min(50000, Int(jRequest["exportLimit"])), 10000),;
-                        1,;
-                        if(jRequest:HasProperty("exportLimit") .and. ValType(jRequest["exportLimit"]) == "N" .and. jRequest["exportLimit"] > 0, Min(50000, Int(jRequest["exportLimit"])), 10000);
-                    )
-                endif
-            else
-                jRes := ::oEngine:ExecSQL(;
-                    cSqlReq,;
-                    if(jRequest:HasProperty("limit") .and. ValType(jRequest["limit"]) == "N", jRequest["limit"], ::oEngine:nMaxRows),;
-                    if(jRequest:HasProperty("page") .and. ValType(jRequest["page"]) == "N", jRequest["page"], 1),;
-                    if(jRequest:HasProperty("pageSize") .and. ValType(jRequest["pageSize"]) == "N", jRequest["pageSize"], 50);
-                )
-            endif
-
-        case (cAction == "SAVE_ROW")
-            nRecno := if(jRequest:HasProperty("recno") .and. ValType(jRequest["recno"]) == "N", jRequest["recno"], 0)
-            if (lIsSqlite .and. !::CanDBStudio("files.allowWrite", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.files.allowWrite", "Escrita em arquivos nao permitida.")
-            elseif (!lIsSqlite .and. !::CanDBStudio("topFiles.allowWrite", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.allowWrite", "Escrita em tabelas TOP_FILES nao permitida.")
-            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
-                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida: " + cTableReq)
-            elseif (nRecno <= 0 .and. !::CanDBStudio("topFiles.insert", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.insert", "Inclusao de registros nao permitida.")
-            elseif (nRecno > 0 .and. !::CanDBStudio("topFiles.edit", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.edit", "Alteracao de registros nao permitida.")
-            else
-                jRes := ::oEngine:SaveRow(jRequest)
-            endif
-
-        case (cAction == "TOGGLE_DELETE")
-            lIsDel := (jRequest:HasProperty("deleted") .and. ValType(jRequest["deleted"]) == "L" .and. jRequest["deleted"])
-            if (lIsSqlite .and. !::CanDBStudio("files.allowWrite", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.files.allowWrite", "Escrita em arquivos nao permitida.")
-            elseif (!lIsSqlite .and. !::CanDBStudio("topFiles.allowWrite", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.allowWrite", "Escrita em tabelas TOP_FILES nao permitida.")
-            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
-                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida: " + cTableReq)
-            elseif (lIsDel .and. !::CanDBStudio("topFiles.recall", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.recall", "Recall de registros nao permitido.")
-            elseif (!lIsDel .and. !::CanDBStudio("topFiles.delete", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.delete", "Exclusao de registros nao permitida.")
-            else
-                jRes := ::oEngine:DeleteOrRecallRow(jRequest)
-            endif
-
-        case (cAction == "BATCH_IMPORT")
-            if (lIsSqlite .and. !::CanDBStudio("files.allowWrite", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.files.allowWrite", "Importacao em arquivos nao permitida.")
-            elseif (!lIsSqlite .and. (!::CanDBStudio("topFiles.allowWrite", .T.) .or. (!::CanDBStudio("topFiles.insert", .T.) .and. !::CanDBStudio("topFiles.edit", .T.))))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.allowWrite", "Importacao em lote nao permitida pela politica de permissoes.")
-            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
-                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida: " + cTableReq)
-            else
-                jRes := ::oEngine:BatchImport(jRequest)
-            endif
-
-        case (cAction == "SAVE_SERVER_FILE")
-            if (!::CanDBStudio("tools.export", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.tools.export", "Exportacao para o servidor nao permitida pela politica de permissoes.")
-            else
-                jRes := ::oEngine:SaveServerFile(jRequest)
-            endif
-
-        case (cAction == "READ_SERVER_FILE")
-            if (!::CanDBStudio("files.browseServer", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.files.browseServer", "Leitura de arquivos no servidor nao permitida pela politica de permissoes.")
-            else
-                jRes := ::oEngine:ReadServerFile(jRequest)
-            endif
-
-        case (cAction == "EXPORT_SQLITE")
-            if (!::CanDBStudio("tools.export", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.tools.export", "Exportacao para SQLite desabilitada pela politica de permissoes.")
-            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
-                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida para exportacao: " + cTableReq)
-            else
-                jRes := ::oEngine:ExportToSqlite(jRequest)
-            endif
-
-        case (cAction == "EXPORT_TOPCONN")
-            if (!::CanDBStudio("tools.export", .T.) .or. !::CanDBStudio("topFiles.allowWrite", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.allowWrite", "Exportacao para nova tabela TOPCONN desabilitada pela politica de permissoes.")
-            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
-                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida para exportacao: " + cTableReq)
-            else
-                jRes := ::oEngine:ExportToTopconn(jRequest)
-            endif
-
-        case (cAction == "BATCH_REPLACE")
-            if (!::CanDBStudio("topFiles.allowWrite", .T.) .or. !::CanDBStudio("topFiles.replace", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.replace", "Replace em lote nao permitido.")
-            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
-                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida: " + cTableReq)
-            else
-                jRes := ::oEngine:BatchReplace(jRequest)
-            endif
-
-        case (cAction == "BATCH_DELETE")
-            if (!::CanDBStudio("topFiles.allowWrite", .T.) .or. !::CanDBStudio("topFiles.delete", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.delete", "Delete em lote nao permitido.")
-            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
-                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida: " + cTableReq)
-            else
-                jRes := ::oEngine:DeleteWhere(jRequest)
-            endif
-
-        case (cAction == "BATCH_RECALL")
-            if (!::CanDBStudio("topFiles.allowWrite", .T.) .or. !::CanDBStudio("topFiles.recall", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.recall", "Recall em lote nao permitido.")
-            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
-                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida: " + cTableReq)
-            else
-                jRes := ::oEngine:RecallWhere(jRequest)
-            endif
-
-        case (cAction == "PACK_TABLE")
-            if (!::CanDBStudio("topFiles.allowWrite", .T.) .or. !::CanDBStudio("topFiles.pack", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.pack", "Operacao PACK nao permitida.")
-            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
-                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida: " + cTableReq)
-            else
-                jRes := ::oEngine:PackTable(jRequest)
-            endif
-
-        case (cAction == "ZAP_TABLE")
-            if (!::CanDBStudio("topFiles.allowWrite", .T.) .or. !::CanDBStudio("topFiles.zap", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.zap", "Operacao ZAP nao permitida.")
-            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
-                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida: " + cTableReq)
-            else
-                jRes := ::oEngine:ZapTable(jRequest)
-            endif
-
-        case (cAction == "COUNT_SUM")
-            if (!::CanDBStudio("tools.countSum", .T.))
-                jRes := WebExPermissions():DenyResponse("dbStudio.tools.countSum", "Operacao Count/Sum nao permitida.")
-            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::IsTableAllowed(cTableReq))
-                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida: " + cTableReq)
-            else
-                jRes := ::oEngine:CountOrSum(jRequest)
-            endif
-
-        case (cAction == "FORMAT_SQL")
-            jRes["ok"]  := .T.
-            jRes["sql"] := WebExDBEngine():FormatSQL(if(jRequest:HasProperty("sql"), cValToChar(jRequest["sql"]), ""))
-            return(jRes)
-
-        case (cAction == "STRIP_HTML")
-            jRes["ok"]   := .T.
-            jRes["text"] := WebExDBEngine():StripHTML(if(jRequest:HasProperty("text"), cValToChar(jRequest["text"]), ""))
-            return(jRes)
-
-        case (cAction == "SAVE_HISTORY")
-            if (jRequest:HasProperty("state") .and. ValType(jRequest["state"]) == "J")
-                return(::oStore:Save(cHistKey,jRequest["state"],"USER",""))
-            endif
-            jRes["ok"]    := .F.
-            jRes["error"] := "Payload de historico invalido."
-            return(jRes)
-
-        case (cAction == "LOAD_HISTORY")
-            return(::oStore:Resolve(cHistKey,""))
-
-        otherwise
-            jRes["ok"]    := .F.
-            jRes["error"] := "Acao WebExDBStudio desconhecida: " + cAction
-    endcase
-    if (lScoped)
-        ::oEngine:SetConnector(cPrevConn)
-        ::oEngine:SetSqliteFile(cPrevFile)
-    endif
-return(jRes)
+return(::oController:HandleRequest(jRequest, ::GetPermissions()))
 
 method RenderHTML() class WebExDBStudio
-    local aScripts := {"fw.webex.modal.js","fw.webex.form.view.js","fw.webex.file.browser.js","fw.webex.report.js","fw.webex.dashboard.js","fw.webex.data.studio.js","fw.webex.group.grid.js","fw.webex.pivot.js","fw.webex.import.parsers.js","fw.webex.db.studio.etl.js","fw.webex.db.studio.js"} as array
-    local aStyles  := {"fw.webex.modal.css","fw.webex.file.browser.css","fw.webex.report.css","fw.webex.dashboard.css","fw.webex.data.studio.css","fw.webex.group.grid.css","fw.webex.db.studio.etl.css","fw.webex.db.studio.css"} as array
-    local cContent    := "" as character
-    local cHTML       := "" as character
-    local cLoadingSvg := "" as character
-    local cID      := ::GetFixedID() as character
-    local jCfg     := JSONObject():New() as json
-    local nI       := 0 as numeric
-
-    jCfg["id"]                := cID
-    jCfg["title"]             := ::cTitle
-    jCfg["subtitle"]          := ::cSubtitle
-    jCfg["connector"]         := ::oEngine:cConnector
-    jCfg["allowWrite"]        := ::oEngine:lAllowWrite
-    jCfg["defaultTable"]      := ::cDefTable
-    jCfg["maxRows"]           := ::oEngine:nMaxRows
-    jCfg["permissions"]       := ::GetDBStudioPermissions()
-    jCfg["globalPermissions"] := ::GetPermissions()
-    cLoadingSvg := ::GetResourceContent("fwwebex_loading_lockup.svg")
-    if (!Empty(cLoadingSvg))
-        jCfg["loadingLogoDataUri"] := "data:image/svg+xml;base64," + Encode64(cLoadingSvg)
-    endif
-
-    for nI := 1 to Len(aStyles)
-        cContent := ::GetResourceContent(aStyles[nI])
-        if (!Empty(cContent))
-            cHTML += '<style id="' + cID + '_css_' + AllTrim(Str(nI)) + '">' + cContent + '</style>'
-        endif
-    next nI
-
-    cHTML += '<div id="' + cID + '" class="fwwebex-dbsdu-host"></div>'
-    cHTML += '<script type="application/json" data-fwwebex-dbstudio-for="' + cID + '">' + jCfg:ToJSON() + '</script>'
-
-    for nI := 1 to Len(aScripts)
-        cContent := ::GetResourceContent(aScripts[nI])
-        if (!Empty(cContent))
-            cHTML += '<script>' + cContent + '</script>'
-        endif
-    next nI
-
-    FreeObj(@jCfg)
-return(cHTML)
+return(::oController:RenderHTML(::GetFixedID(), ::GetPermissions()))
 
 method Clean() class WebExDBStudio
     if (FindClass("FWWebEx.WebExBrowseDispatcher") .and. !Empty(::GetFixedID()))
         WebExBrowseDispatcher():Unregister(::GetFixedID())
     endif
-    if (ValType(::oEngine) == "O")
-        FreeObj(@::oEngine)
-    endif
-    if (ValType(::oStore) == "O")
-        FreeObj(@::oStore)
+    if (ValType(::oController) == "O")
+        ::oController:Clean()
+        FreeObj(@::oController)
     endif
 return(_Super:Clean())

@@ -8,6 +8,17 @@ import vm from "node:vm";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "../../../../..");
 
+async function readDBStudioMvcBundle() {
+    const parts = await Promise.all([
+        readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8"),
+        readFile(resolve(repoRoot, "src/fw.webex/core/component/dbstudio/fw.webex.db.studio.model.tlpp"), "utf8"),
+        readFile(resolve(repoRoot, "src/fw.webex/core/component/dbstudio/fw.webex.db.studio.controller.tlpp"), "utf8"),
+        readFile(resolve(repoRoot, "src/fw.webex/core/component/dbstudio/fw.webex.db.studio.view.tlpp"), "utf8"),
+        readFile(resolve(repoRoot, "include/fw.webex.db.studio.th"), "utf8")
+    ]);
+    return parts.join("\n");
+}
+
 const groupGridTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.group.grid.tlpp"), "utf8");
 const groupGridJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.group.grid.js"), "utf8");
 const groupGridCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.group.grid.css"), "utf8");
@@ -1366,7 +1377,7 @@ test("Fase 20 WebExDBStudio JS Runtime: SQL helpers, trava Read-Only e exportado
 
 test("Fase 20 WebExDBStudio & WebExDBEngine TL++/RPO: TOPCONN, hb.Bridge, GetRequiredResources e limite <= 4096 bytes", async () => {
     const engSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
-    const stuSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+    const stuSrc = await readDBStudioMvcBundle();
     const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
     assert.ok(engSrc.includes("TOPCONN") && engSrc.includes("HBBRIDGE"), "WebExDBEngine deve suportar conectores TOPCONN e HBBRIDGE");
     assert.ok(engSrc.includes("HBBRIDGE_TCP") && engSrc.includes("HBBRIDGE_HTTP") && engSrc.includes("TSocketClient") && engSrc.includes("HBBRIDGE/1|JSON|") && engSrc.includes("RPCRDD.Query"), "WebExDBEngine deve suportar hb.Bridge via TCP (classe e TSocketClient) e HTTP");
@@ -1387,7 +1398,7 @@ test("Fase 20.1 FileBrowser & Modais Moveis/Expansiveis: split/list, filtros (*.
     const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
     const dbStudioCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.db.studio.css"), "utf8");
     const engSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
-    const stuSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+    const stuSrc = await readDBStudioMvcBundle();
 
     const ctx = { window: {}, globalThis: {} };
     ctx.window = ctx;
@@ -1464,7 +1475,7 @@ test("Fase 20.2 WebExDBStudio DOM mount: render() e bindEvents() executam sem Re
 
 test("Fase 20.3 WebExDBEngine DeleteWhere & RecallWhere: trava WHERE, dryRun, R_E_C_D_E_L_, _SET_DELETED e BATCH_DELETE/BATCH_RECALL", async () => {
     const engSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
-    const stuSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+    const stuSrc = await readDBStudioMvcBundle();
     const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
 
     assert.ok(engSrc.includes("public method DeleteWhere(jParams as json) as json"), "WebExDBEngine deve declarar DeleteWhere");
@@ -1474,7 +1485,7 @@ test("Fase 20.3 WebExDBEngine DeleteWhere & RecallWhere: trava WHERE, dryRun, R_
     assert.ok(engSrc.includes("hardDelete=.T."), "Tabela sem D_E_L_E_T_ deve exigir hardDelete=.T. para DELETE fisico");
     assert.ok(engSrc.includes("R_E_C_D_E_L_ = "), "TOPCONN deve manter R_E_C_D_E_L_ sincronizado no Delete/Recall em lote");
     assert.ok(engSrc.includes('Set(_SET_DELETED, (cOp == "DELETE"))') && engSrc.includes("Set(_SET_DELETED, lOldDel)"), "BatchDeleteOrRecall deve controlar _SET_DELETED e restaurar em finally");
-    assert.ok(stuSrc.includes("BATCH_DELETE") && stuSrc.includes("BATCH_RECALL") && stuSrc.includes("::oEngine:DeleteWhere(jRequest)") && stuSrc.includes("::oEngine:RecallWhere(jRequest)"), "WebExDBStudio deve rotear BATCH_DELETE e BATCH_RECALL");
+    assert.ok(stuSrc.includes("BATCH_DELETE") && stuSrc.includes("BATCH_RECALL") && (stuSrc.includes("oEngine:DeleteWhere(jRequest)") && stuSrc.includes("oEngine:RecallWhere(jRequest)")), "WebExDBStudio deve rotear BATCH_DELETE e BATCH_RECALL");
     assert.ok(dbStudioJS.includes("data-sdu-batch-del") && dbStudioJS.includes("data-sdu-batch-rec") && dbStudioJS.includes("data-sdu-bdel-preview") && dbStudioJS.includes("data-sdu-bdel-apply"), "DBStudio JS deve expor botoes e modal de Delete/Recall condicional");
     assert.ok(dbStudioJS.includes("data-sdu-row-view") && dbStudioJS.includes("Visualizar Registro - ") && dbStudioJS.includes("edReadOnly"), "DBStudio JS deve exibir botao View em modo Somente Leitura e abrir formulario read-only");
     assert.ok(engSrc.includes("__jDBTableCatalog") && dbStudioJS.includes("searchingTables") && dbStudioJS.includes("tableCatalogCache") && dbStudioJS.includes("renderTableListOnly"), "DBEngine deve cachear catalogo SX2 e DBStudio JS deve filtrar localmente e exibir spinner na busca");
@@ -1497,7 +1508,7 @@ test("Fase 20.5 FWWebEx.Modal unificado: renderHeaderControls, renderWindow e bi
     const modalJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.modal.js"), "utf8");
     const modalCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.modal.css"), "utf8");
     const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
-    const dbStudioTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+    const dbStudioTlpp = await readDBStudioMvcBundle();
     const fbJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.file.browser.js"), "utf8");
 
     assert.ok(modalJS.includes("renderHeaderControls") && modalJS.includes("renderWindow") && modalJS.includes("bindDrag"), "fw.webex.modal.js deve exportar renderHeaderControls, renderWindow e bindDrag");
@@ -1850,7 +1861,7 @@ test("Fase 20.7 Temas Light/SUNSET, edicao segura de data no WebExBrowse e filtr
 
 test("Fase 20.8 WebExDBStudio UX: sem auto-open, selecao 1 clique vs duplo clique/drag-drop e paginacao incremental (ArrowDown, PageDown, End/Ctrl+End/Ctrl+PageDown)", async () => {
     const engSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
-    const stuSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+    const stuSrc = await readDBStudioMvcBundle();
     const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
     const dbStudioCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.db.studio.css"), "utf8");
 
@@ -2054,7 +2065,7 @@ test("Fase 20.8 WebExDBStudio UX: sem auto-open, selecao 1 clique vs duplo cliqu
 
 test("Fase 21.1 (NX-031) WebExDBStudio BI Instantaneo: Auto-Dashboard, GroupGrid, Pivot, Kanban/Timeline e resources RPO", async () => {
     const dbStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
-    const dbStudioTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+    const dbStudioTlpp = await readDBStudioMvcBundle();
     const dbStudioCss = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.db.studio.css"), "utf8");
     const dataStudioJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.data.studio.js"), "utf8");
 
@@ -2265,7 +2276,7 @@ test('Fase 21.1+ BI Wizard 3 passos, heuristica Protheus (SRA990), biConfig comp
 });
 test('Fase 21.1+ FWWebEx.Loading global, SVG lockup e integracao no carregamento de tabelas do DBStudio', async () => {
     const dbJs = await readFile(resolve(repoRoot, 'src/resource/js/fw.webex.db.studio.js'), 'utf8');
-    const dbTlpp = await readFile(resolve(repoRoot, 'src/fw.webex/core/component/fw.webex.db.studio.tlpp'), 'utf8');
+    const dbTlpp = await readDBStudioMvcBundle();
     const svgPath = resolve(repoRoot, 'src/resource/img/fwwebex_loading_lockup.svg');
     const svg = await readFile(svgPath, 'utf8');
 
@@ -2278,7 +2289,7 @@ test('Fase 21.1+ FWWebEx.Loading global, SVG lockup e integracao no carregamento
 
 test('Fase 21.1+ Timeout personalizavel do hb.Bridge (GetHbTimeoutMs/SetHbTimeoutMs, SET_HB_TIMEOUT e seletor UI)', async () => {
     const engTlpp = await readFile(resolve(repoRoot, 'src/fw.webex/core/tools/fw.webex.db.engine.tlpp'), 'utf8');
-    const dbTlpp = await readFile(resolve(repoRoot, 'src/fw.webex/core/component/fw.webex.db.studio.tlpp'), 'utf8');
+    const dbTlpp = await readDBStudioMvcBundle();
     const dbJs = await readFile(resolve(repoRoot, 'src/resource/js/fw.webex.db.studio.js'), 'utf8');
 
     assert.ok(engTlpp.includes('GetHbTimeoutMs') && engTlpp.includes('SetHbTimeoutMs'), 'WebExDBEngine deve expor GetHbTimeoutMs e SetHbTimeoutMs');
@@ -2356,7 +2367,7 @@ test('Fase 21.1+ Modo Somente Leitura / Manutencao isolado por tabela (e Console
 test('Fase 21.1+ Motor global WebExPermissions (TL++ core + WebExControl + FWWebEx.Permissions JS + WebExDBStudio dual-layer)', async () => {
     const permTlpp = await readFile(resolve(repoRoot, 'src/fw.webex/core/tools/fw.webex.permissions.tlpp'), 'utf8');
     const ctrlTlpp = await readFile(resolve(repoRoot, 'src/fw.webex/core/control/fw.webex.control.tlpp'), 'utf8');
-    const studioTlpp = await readFile(resolve(repoRoot, 'src/fw.webex/core/component/fw.webex.db.studio.tlpp'), 'utf8');
+    const studioTlpp = await readDBStudioMvcBundle();
     const appTlpp = await readFile(resolve(repoRoot, 'src/fw.webex/apps/fw.webex.dbstudio.app.tlpp'), 'utf8');
     const pageJs = await readFile(resolve(repoRoot, 'src/resource/js/fw.webex.page.js'), 'utf8');
     const dbJs = await readFile(resolve(repoRoot, 'src/resource/js/fw.webex.db.studio.js'), 'utf8');
@@ -2502,7 +2513,7 @@ test("58. Hardening Apps & Release Patch (NX-029 / NX-016): apps desacoplados de
     for (const rel of appFiles) {
         const src = await readFile(resolve(repoRoot, rel), "utf8");
         assert.ok(!src.includes("FWExampleTools"), `${rel} nao deve referenciar FWExampleTools (usar WebExAppRunner)`);
-        assert.ok(src.includes("WebExAppRunner():Execute(") && src.includes("WebExAppRunner():ShowHtml("), `${rel} deve usar WebExAppRunner():Execute e WebExAppRunner():ShowHtml`);
+        assert.ok((src.includes("WebExAppRunner():Run(") || (src.includes("WebExAppRunner():Execute(") && src.includes("WebExAppRunner():ShowHtml("))), `${rel} deve usar WebExAppRunner():Execute e WebExAppRunner():ShowHtml`);
     }
 
     const extTxt = await readFile(resolve(repoRoot, "bin/patches/ext.txt"), "utf8");
@@ -2919,7 +2930,7 @@ test("62. Core Tab Lifecycle & Focus Mode (NX-035): FWWebEx.Lifecycle, FWWebEx.F
 // ---------------------------------------------------------------------------
 test("63. Fase 21.3 (NX-032): WebExDBStudio ETL (Auto-Match, Diff, Sync SQL, Batch .ZIP) e BatchImport TL++", async () => {
     const engineSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
-    const studioSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+    const studioSrc = await readDBStudioMvcBundle();
     const studioJs = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
     const etlJs = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.etl.js"), "utf8");
     const etlCss = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.db.studio.etl.css"), "utf8");
@@ -2930,7 +2941,7 @@ test("63. Fase 21.3 (NX-032): WebExDBStudio ETL (Auto-Match, Diff, Sync SQL, Bat
     assert.match(studioSrc, /"fw\.webex\.import\.parsers\.js"/);
     assert.match(studioSrc, /"fw\.webex\.db\.studio\.etl\.js"/);
     assert.match(studioSrc, /"fw\.webex\.db\.studio\.etl\.css"/);
-    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*"BATCH_IMPORT"\s*\)/);
+    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*(?:"BATCH_IMPORT"|FWWEBEX_DBSTUDIO_ACT_BATCH_IMPORT)\s*\)/);
     assert.match(studioJs, /data-sdu-etl-import/);
     assert.match(studioJs, /data-sdu-etl-diff/);
     assert.match(studioJs, /data-sdu-etl-zip/);
@@ -3025,8 +3036,8 @@ test("63. Fase 21.3 (NX-032): WebExDBStudio ETL (Auto-Match, Diff, Sync SQL, Bat
     assert.match(engineSrc, /public method ReadServerFile\s*\(\s*jParams as json\s*\)\s*as json/i);
     assert.match(engineSrc, /::__LogAudit\s*\(\s*"SAVE_SERVER_FILE"/);
     assert.match(engineSrc, /::__LogAudit\s*\(\s*"READ_SERVER_FILE"/);
-    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*"SAVE_SERVER_FILE"\s*\)/);
-    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*"READ_SERVER_FILE"\s*\)/);
+    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*(?:"SAVE_SERVER_FILE"|FWWEBEX_DBSTUDIO_ACT_SAVE_SRV_FILE)\s*\)/);
+    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*(?:"READ_SERVER_FILE"|FWWEBEX_DBSTUDIO_ACT_READ_SRV_FILE)\s*\)/);
     assert.match(studioJs, /data-sdu-export-target/);
     assert.match(etlJs, /data-zip-target/);
     assert.match(etlJs, /data-etl-srv-load/);
@@ -3070,7 +3081,7 @@ test("63. Fase 21.3 (NX-032): WebExDBStudio ETL (Auto-Match, Diff, Sync SQL, Bat
     assert.match(engineSrc, /DBTblCopy\s*\(\s*cAliasOri\s*,\s*cAliasDst\s*\)/);
     assert.match(engineSrc, /TCSetField\s*\(/);
     assert.match(engineSrc, /::__LogAudit\s*\(\s*"EXPORT_SQLITE"/);
-    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*"EXPORT_SQLITE"\s*\)/);
+    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*(?:"EXPORT_SQLITE"|FWWEBEX_DBSTUDIO_ACT_EXPORT_SQLITE)\s*\)/);
     assert.match(studioJs, /function renderContextActionBar/);
     assert.match(studioJs, /function exportToSqliteActive/);
     assert.match(studioJs, /data-sdu-menu-act="export-sqlite"/);
@@ -3083,7 +3094,7 @@ test("63. Fase 21.3 (NX-032): WebExDBStudio ETL (Auto-Match, Diff, Sync SQL, Bat
     assert.match(engineSrc, /public method ExportToTopconn\s*\(\s*jParams as json\s*\)\s*as json/i);
     assert.match(engineSrc, /DBCreate\s*\(\s*cDestTbl\s*,\s*aStruct\s*,\s*"TOPCONN"\s*\)/);
     assert.match(engineSrc, /::__LogAudit\s*\(\s*"EXPORT_TOPCONN"/);
-    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*"EXPORT_TOPCONN"\s*\)/);
+    assert.match(studioSrc, /case\s*\(\s*cAction\s*==\s*(?:"EXPORT_TOPCONN"|FWWEBEX_DBSTUDIO_ACT_EXPORT_TOP)\s*\)/);
     assert.match(studioJs, /function exportToTopconnActive/);
     assert.match(studioJs, /data-sdu-menu-act="export-topconn"/);
     assert.match(studioJs, /data-sdu-menu-act="export-xlsx"/);
@@ -3095,4 +3106,42 @@ test("63. Fase 21.3 (NX-032): WebExDBStudio ETL (Auto-Match, Diff, Sync SQL, Bat
     assert.match(engineSrc, /BLOCKED_SYSTEM_FILE/);
     assert.match(engineSrc, /BLOCKED_SELF_EXPORT/);
     assert.match(studioSrc, /dbStudio\.files\.browseServer/);
+});
+
+test("64. [ARCHITECTURE][MVC] WebExDBStudio MVC estrito (Model/Controller/View/Facade) e WebExDBStudioApp declarativo", async () => {
+    const facadeSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
+    const modelSrc  = await readFile(resolve(repoRoot, "src/fw.webex/core/component/dbstudio/fw.webex.db.studio.model.tlpp"), "utf8");
+    const ctrlSrc   = await readFile(resolve(repoRoot, "src/fw.webex/core/component/dbstudio/fw.webex.db.studio.controller.tlpp"), "utf8");
+    const viewSrc   = await readFile(resolve(repoRoot, "src/fw.webex/core/component/dbstudio/fw.webex.db.studio.view.tlpp"), "utf8");
+    const appSrc    = await readFile(resolve(repoRoot, "src/fw.webex/apps/fw.webex.dbstudio.app.tlpp"), "utf8");
+
+    assert.ok(facadeSrc.includes("class WebExDBStudio from WebExControl") && facadeSrc.includes("WebExDBStudioController():New"), "Fachada WebExDBStudio deve delegar ao WebExDBStudioController");
+    assert.ok(modelSrc.includes("class WebExDBStudioModel") && modelSrc.includes("WebExDBEngine():New"), "Model deve encapsular WebExDBEngine e politicas");
+    assert.ok(ctrlSrc.includes("class WebExDBStudioController") && ctrlSrc.includes("HandleRequest("), "Controller deve orquestrar HandleRequest");
+    assert.ok(viewSrc.includes("class WebExDBStudioView from WebExControl") && viewSrc.includes("RenderStudioHTML("), "View deve herdar WebExControl e expor RenderStudioHTML");
+    assert.ok(appSrc.includes("WebExAppRunner():Run(") && appSrc.includes("static method BuildPage("), "WebExDBStudioApp deve usar bootstrap declarativo WebExAppRunner():Run");
+
+    // Fronteira arquitetural MVC: View NAO pode acessar tabelas ou engine diretamente (ignora comentarios)
+    const viewCode = viewSrc.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*/g, "");
+    assert.equal(/\bdbSeek\s*\(/i.test(viewCode), false, "WebExDBStudioView nao deve chamar dbSeek()");
+    assert.equal(/\bdbSelectArea\s*\(/i.test(viewCode), false, "WebExDBStudioView nao deve chamar dbSelectArea()");
+    assert.equal(/\bTCSQLToArr\s*\(/i.test(viewCode), false, "WebExDBStudioView nao deve chamar TCSQLToArr()");
+    assert.equal(/\bWebExDBEngine\b/.test(viewCode), false, "WebExDBStudioView nao deve referenciar WebExDBEngine diretamente");
+});
+
+test("65. [CONTRACT] Constantes de acoes DBStudio sincronizadas entre include/fw.webex.db.studio.th, Controller e JS", async () => {
+    const thSrc   = await readFile(resolve(repoRoot, "include/fw.webex.db.studio.th"), "utf8");
+    const ctrlSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/dbstudio/fw.webex.db.studio.controller.tlpp"), "utf8");
+    const jsSrc   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+    const etlJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.etl.js"), "utf8");
+    const allJs   = jsSrc + "\n" + etlJs;
+
+    const defs = [...thSrc.matchAll(/#define\s+(FWWEBEX_DBSTUDIO_ACT_\w+)\s+"([A-Z0-9_]+)"/g)];
+    assert.ok(defs.length >= 25, "fw.webex.db.studio.th deve declarar todas as acoes do protocolo DBStudio");
+    for (const [, macroName, actionVal] of defs) {
+        assert.ok(ctrlSrc.includes(macroName), `Controller deve rotear a constante ${macroName}`);
+        if (!["FORMAT_SQL", "STRIP_HTML"].includes(actionVal)) {
+            assert.ok(allJs.includes(`"${actionVal}"`) || allJs.includes(`'${actionVal}'`), `JS/ETL deve referenciar a acao ${actionVal}`);
+        }
+    }
 });

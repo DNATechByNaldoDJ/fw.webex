@@ -1,0 +1,244 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExDBStudioModel (Camada Model - MVC):
+  Gerencia estado de sessao do DBStudio, instancia do WebExDBEngine, historico SQL
+  no WebExStateStore e avaliacao de politicas WebExPermissions (allowedTables,
+  blockedTables, connectors e DML guard).
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+#include "fw.webex.db.studio.th"
+
+class WebExDBStudioModel
+
+    public data cTitle    as character
+    public data cSubtitle as character
+    public data cDefTable as character
+    public data oEngine   as object
+    public data oStore    as object
+
+    public method New(cTitle as character) as object
+    public method EnsureEngine() as object
+    public method EnsureStore() as object
+    public method SetTitle(cTitle as character) as object
+    public method SetSubtitle(cSubtitle as character) as object
+    public method SetConnector(cConnector as character) as object
+    public method SetAllowWrite(lAllow as logical) as object
+    public method SetDefaultTable(cTable as character) as object
+    public method SetMaxRows(nMax as numeric) as object
+
+    public method WrapLocalPermissions(xPolicy as variant) as json
+    public method GetDBStudioPermissions(jEffective as json) as json
+    public method CanDBStudio(jEffective as json, cPath as character, lDefault as logical) as logical
+    public method IsTableAllowed(jEffective as json, cTable as character) as logical
+    public method IsConnectorAllowed(jEffective as json, cConnector as character) as logical
+    public method IsDmlSql(cSql as character) as logical
+    public method BuildViewConfig(cID as character, jEffective as json) as json
+
+    public method SaveHistory(jState as json) as json
+    public method LoadHistory() as json
+    public method Clean() as variant
+
+endclass
+
+method New(cTitle) class WebExDBStudioModel
+    paramtype 1 var cTitle as character optional default "FWWebEx DBStudio (WebExDBEngine / SGBD)"
+    ::cTitle    := cTitle
+    ::cSubtitle := "Consulta, Dicionario SX2/SX3/SIX, Console SQL e Manutencao SGBD (TOPCONN / hb.Bridge)"
+    ::cDefTable := ""
+    ::oEngine   := WebExDBEngine():New("TOPCONN")
+    ::oStore    := WebExStateStore():New("PROFILE")
+return(self)
+
+method EnsureEngine() class WebExDBStudioModel
+    if (ValType(::oEngine) != "O")
+        ::oEngine := WebExDBEngine():New("TOPCONN")
+    endif
+return(::oEngine)
+
+method EnsureStore() class WebExDBStudioModel
+    if (ValType(::oStore) != "O")
+        ::oStore := WebExStateStore():New("PROFILE")
+    endif
+return(::oStore)
+
+method SetTitle(cTitle) class WebExDBStudioModel
+    paramtype 1 var cTitle as character
+    ::cTitle := cTitle
+return(self)
+
+method SetSubtitle(cSubtitle) class WebExDBStudioModel
+    paramtype 1 var cSubtitle as character
+    ::cSubtitle := cSubtitle
+return(self)
+
+method SetConnector(cConnector) class WebExDBStudioModel
+    paramtype 1 var cConnector as character
+    ::EnsureEngine():SetConnector(cConnector)
+return(self)
+
+method SetAllowWrite(lAllow) class WebExDBStudioModel
+    paramtype 1 var lAllow as logical
+    ::EnsureEngine():SetAllowWrite(lAllow)
+return(self)
+
+method SetDefaultTable(cTable) class WebExDBStudioModel
+    paramtype 1 var cTable as character
+    ::cDefTable := Upper(AllTrim(cTable))
+return(self)
+
+method SetMaxRows(nMax) class WebExDBStudioModel
+    paramtype 1 var nMax as numeric
+    ::EnsureEngine():SetMaxRows(nMax)
+return(self)
+
+method WrapLocalPermissions(xPolicy) class WebExDBStudioModel
+    local jResolved as json
+    local jWrapped  as json
+    local lHasLocal := .F. as logical
+
+    paramtype 1 var xPolicy as character,json optional
+
+    if (ValType(xPolicy) == "U")
+        return(nil)
+    endif
+
+    jResolved := WebExPermissions():Resolve(xPolicy)
+    if (ValType(jResolved) == "J" .and. !jResolved:HasProperty("dbStudio"))
+        lHasLocal := (jResolved:HasProperty("topFiles") .or.;
+                      jResolved:HasProperty("files") .or.;
+                      jResolved:HasProperty("sqlConsole") .or.;
+                      jResolved:HasProperty("connectors") .or.;
+                      jResolved:HasProperty("tools") .or.;
+                      jResolved:HasProperty("allowedTables") .or.;
+                      jResolved:HasProperty("blockedTables"))
+        if (lHasLocal)
+            jWrapped := JSONObject():New()
+            jWrapped["dbStudio"] := jResolved
+            return(jWrapped)
+        endif
+    endif
+return(jResolved)
+
+method GetDBStudioPermissions(jEffective) class WebExDBStudioModel
+    local jBase     as json
+    local jDef      as json
+    local jOverride as json
+
+    paramtype 1 var jEffective as json optional
+
+    jDef  := WebExPermissions():Preset("DBA")
+    jBase := if(ValType(jDef) == "J" .and. jDef:HasProperty("dbStudio"), jDef["dbStudio"], JSONObject():New())
+
+    if (ValType(jEffective) == "J" .and. jEffective:HasProperty("dbStudio") .and. ValType(jEffective["dbStudio"]) == "J")
+        jOverride := jEffective["dbStudio"]
+        return(WebExPermissions():DeepMerge(jBase, jOverride))
+    endif
+return(WebExPermissions():DeepClone(jBase))
+
+method CanDBStudio(jEffective, cPath, lDefault) class WebExDBStudioModel
+    local jPerms as json
+    paramtype 1 var jEffective as json      optional
+    paramtype 2 var cPath      as character
+    paramtype 3 var lDefault   as logical   optional default .T.
+    jPerms := ::GetDBStudioPermissions(jEffective)
+return(WebExPermissions():Can(jPerms, cPath, lDefault))
+
+method IsTableAllowed(jEffective, cTable) class WebExDBStudioModel
+    local aAllowed := {} as array
+    local aBlocked := {} as array
+    local jPerms   as json
+    paramtype 1 var jEffective as json      optional
+    paramtype 2 var cTable     as character
+    jPerms := ::GetDBStudioPermissions(jEffective)
+    if (jPerms:HasProperty("allowedTables") .and. ValType(jPerms["allowedTables"]) == "A")
+        aAllowed := jPerms["allowedTables"]
+    endif
+    if (jPerms:HasProperty("blockedTables") .and. ValType(jPerms["blockedTables"]) == "A")
+        aBlocked := jPerms["blockedTables"]
+    endif
+return(WebExPermissions():IsResourceAllowed(cTable, aAllowed, aBlocked))
+
+method IsConnectorAllowed(jEffective, cConnector) class WebExDBStudioModel
+    local cConn := "" as character
+    paramtype 1 var jEffective as json      optional
+    paramtype 2 var cConnector as character
+    cConn := Upper(AllTrim(cConnector))
+    do case
+        case (cConn == "TOPCONN")
+            return(::CanDBStudio(jEffective, "connectors.topconn", .T.))
+        case (cConn == "HBBRIDGE_TCP" .or. cConn == "HBBRIDGE")
+            return(::CanDBStudio(jEffective, "connectors.hbBridgeTcp", .T.))
+        case (cConn == "HBBRIDGE_HTTP")
+            return(::CanDBStudio(jEffective, "connectors.hbBridgeHttp", .T.))
+        case (cConn == "SQLITE")
+            return(::CanDBStudio(jEffective, "connectors.sqlite", .T.))
+        case (cConn == "SQLITE_SYS")
+            return(::CanDBStudio(jEffective, "connectors.sqliteSys", .T.))
+    endcase
+return(.T.)
+
+method IsDmlSql(cSql) class WebExDBStudioModel
+    local cNorm := "" as character
+    local cWord := "" as character
+    local nPos  := 0 as numeric
+
+    paramtype 1 var cSql as character
+    cNorm := Upper(AllTrim(cSql))
+    while (Left(cNorm, 2) == "--" .or. Left(cNorm, 2) == "/*")
+        if (Left(cNorm, 2) == "--")
+            nPos := At(Chr(10), cNorm)
+            cNorm := if(nPos > 0, AllTrim(SubStr(cNorm, nPos + 1)), "")
+        else
+            nPos := At("*/", cNorm)
+            cNorm := if(nPos > 0, AllTrim(SubStr(cNorm, nPos + 2)), "")
+        endif
+    enddo
+    nPos  := At(" ", StrTran(StrTran(StrTran(cNorm, Chr(9), " "), Chr(13), " "), Chr(10), " "))
+    cWord := if(nPos > 0, Left(cNorm, nPos - 1), cNorm)
+return(cWord $ "INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|MERGE|EXEC|EXECUTE|GRANT|REVOKE")
+
+method BuildViewConfig(cID, jEffective) class WebExDBStudioModel
+    local jCfg as json
+    local oEng as object
+
+    paramtype 1 var cID        as character
+    paramtype 2 var jEffective as json optional
+
+    oEng := ::EnsureEngine()
+    jCfg := JSONObject():New()
+    jCfg["id"]                := cID
+    jCfg["title"]             := ::cTitle
+    jCfg["subtitle"]          := ::cSubtitle
+    jCfg["connector"]         := oEng:cConnector
+    jCfg["allowWrite"]        := oEng:lAllowWrite
+    jCfg["defaultTable"]      := ::cDefTable
+    jCfg["maxRows"]           := oEng:nMaxRows
+    jCfg["permissions"]       := ::GetDBStudioPermissions(jEffective)
+    jCfg["globalPermissions"] := jEffective
+return(jCfg)
+
+method SaveHistory(jState) class WebExDBStudioModel
+    paramtype 1 var jState as json
+return(::EnsureStore():Save(FWWEBEX_DBSTUDIO_HIST_KEY, jState, "USER", ""))
+
+method LoadHistory() class WebExDBStudioModel
+return(::EnsureStore():Resolve(FWWEBEX_DBSTUDIO_HIST_KEY, ""))
+
+method Clean() class WebExDBStudioModel
+    if (ValType(::oEngine) == "O")
+        FreeObj(@::oEngine)
+    endif
+    if (ValType(::oStore) == "O")
+        FreeObj(@::oStore)
+    endif
+return(nil)
