@@ -2,8 +2,32 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.14-21.3.1.7.9)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.16-22.0.1.8.0)"
  */
+
+2026-12-16 22:10 UTC naldodj (Fase 22.0: Arquitetura MVC de Primeira Classe em src/fw.webex/mvc/ & Release fw.webex-v2026.12.16-22.0.1.8.0)
+  Release fw.webex-v2026.12.16-22.0.1.8.0 (FWWEBEX_VERSION 2026.12.16-fase22.0 / TestSuite 1.8.0)
+
+  - Mudanca de Paradigma — Camada Oficial MVC (src/fw.webex/mvc/):
+    + Added include/fw.webex.db.studio.th:
+      * 27 constantes oficiais FWWEBEX_DBSTUDIO_ACT_* e FWWEBEX_DBSTUDIO_HIST_KEY centralizadas
+    + Added src/fw.webex/mvc/dbstudio/model/fw.webex.db.studio.model.tlpp (WebExDBStudioModel):
+      * Encapsulamento do WebExDBEngine, politicas/permissoes, historico e estado de sessao
+    + Added src/fw.webex/mvc/dbstudio/controller/fw.webex.db.studio.controller.tlpp (WebExDBStudioController):
+      * Orquestracao de HandleRequest() usando constantes oficiais de fw.webex.db.studio.th
+    + Added src/fw.webex/mvc/dbstudio/view/fw.webex.db.studio.view.tlpp (WebExDBStudioView):
+      * Camada 100% visual (from WebExControl), sem chamadas diretas a banco ou engine
+    * Refactored src/fw.webex/core/component/fw.webex.db.studio.tlpp:
+      * Fachada MVC enxuta (155 linhas) mantendo 100% de retrocompatibilidade da API publica
+    * Refactored src/fw.webex/apps/fw.webex.dbstudio.app.tlpp:
+      * Bootstrap declarativo sobre WebExAppRunner():Run(bBuilder, cWinTit, lPrepEnv) + static method BuildPage()
+
+  - Versao, Testes & Patch:
+    * Updated include/fw.webex.th, run-testsuite.ps1, validate_html.py e README.md para
+      FWWEBEX_VERSION 2026.12.16-fase22.0 / TestSuite 1.8.0 / fw.webex-v2026.12.16-22.0.1.8.0
+    * Updated src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs:
+      + Testes 64 ([ARCHITECTURE][MVC]) e 65 ([CONTRACT]) — 205/205 testes Node.js PASSED
+    * Updated bin/patches/makepatch.lst e bin/patches/makepatch.txt (453 arquivos sincronizados)
 
 2026-12-14 22:00 UTC naldodj (Fase 21.3 NX-032: WebExDBStudio ETL, Diff Multi-Conector, Lote .ZIP Offline & Release fw.webex-v2026.12.14-21.3.1.7.9)
   Release fw.webex-v2026.12.14-21.3.1.7.9 (FWWEBEX_VERSION 2026.12.14-fase21.3 / TestSuite 1.7.9)

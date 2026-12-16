@@ -11,9 +11,9 @@ const repoRoot = resolve(__dirname, "../../../../..");
 async function readDBStudioMvcBundle() {
     const parts = await Promise.all([
         readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8"),
-        readFile(resolve(repoRoot, "src/fw.webex/core/component/dbstudio/fw.webex.db.studio.model.tlpp"), "utf8"),
-        readFile(resolve(repoRoot, "src/fw.webex/core/component/dbstudio/fw.webex.db.studio.controller.tlpp"), "utf8"),
-        readFile(resolve(repoRoot, "src/fw.webex/core/component/dbstudio/fw.webex.db.studio.view.tlpp"), "utf8"),
+        readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/model/fw.webex.db.studio.model.tlpp"), "utf8"),
+        readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/controller/fw.webex.db.studio.controller.tlpp"), "utf8"),
+        readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/view/fw.webex.db.studio.view.tlpp"), "utf8"),
         readFile(resolve(repoRoot, "include/fw.webex.db.studio.th"), "utf8")
     ]);
     return parts.join("\n");
@@ -1556,8 +1556,8 @@ test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1
     const pyVer = (pySrc.match(/FWWEBEX_VERSION\s*=\s*"([^"]+)"/) || [])[1];
     const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
 
-    assert.equal(thVer, "2026.12.14-fase21.3", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.14-fase21.3");
-    assert.equal(thTs, "1.7.9", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.7.9");
+    assert.equal(thVer, "2026.12.16-fase22.0", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.16-fase22.0");
+    assert.equal(thTs, "1.8.0", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.8.0");
     assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
     assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
     assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");
@@ -3110,9 +3110,9 @@ test("63. Fase 21.3 (NX-032): WebExDBStudio ETL (Auto-Match, Diff, Sync SQL, Bat
 
 test("64. [ARCHITECTURE][MVC] WebExDBStudio MVC estrito (Model/Controller/View/Facade) e WebExDBStudioApp declarativo", async () => {
     const facadeSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.db.studio.tlpp"), "utf8");
-    const modelSrc  = await readFile(resolve(repoRoot, "src/fw.webex/core/component/dbstudio/fw.webex.db.studio.model.tlpp"), "utf8");
-    const ctrlSrc   = await readFile(resolve(repoRoot, "src/fw.webex/core/component/dbstudio/fw.webex.db.studio.controller.tlpp"), "utf8");
-    const viewSrc   = await readFile(resolve(repoRoot, "src/fw.webex/core/component/dbstudio/fw.webex.db.studio.view.tlpp"), "utf8");
+    const modelSrc  = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/model/fw.webex.db.studio.model.tlpp"), "utf8");
+    const ctrlSrc   = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/controller/fw.webex.db.studio.controller.tlpp"), "utf8");
+    const viewSrc   = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/view/fw.webex.db.studio.view.tlpp"), "utf8");
     const appSrc    = await readFile(resolve(repoRoot, "src/fw.webex/apps/fw.webex.dbstudio.app.tlpp"), "utf8");
 
     assert.ok(facadeSrc.includes("class WebExDBStudio from WebExControl") && facadeSrc.includes("WebExDBStudioController():New"), "Fachada WebExDBStudio deve delegar ao WebExDBStudioController");
@@ -3131,7 +3131,7 @@ test("64. [ARCHITECTURE][MVC] WebExDBStudio MVC estrito (Model/Controller/View/F
 
 test("65. [CONTRACT] Constantes de acoes DBStudio sincronizadas entre include/fw.webex.db.studio.th, Controller e JS", async () => {
     const thSrc   = await readFile(resolve(repoRoot, "include/fw.webex.db.studio.th"), "utf8");
-    const ctrlSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/dbstudio/fw.webex.db.studio.controller.tlpp"), "utf8");
+    const ctrlSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/controller/fw.webex.db.studio.controller.tlpp"), "utf8");
     const jsSrc   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
     const etlJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.etl.js"), "utf8");
     const allJs   = jsSrc + "\n" + etlJs;
