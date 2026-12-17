@@ -4,7 +4,7 @@
 >
 > **Linha evolutiva ativa:** `main` única permanente, branches temporárias e releases por tags (`CONTRIBUTING.md`).
 >
-> **Última conciliação:** `2026-12-14` (`FWWEBEX_VERSION = 2026.12.14-fase21.3` | `FWWEBEX_TESTSUITE_VERSION = 1.7.9` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.14-21.3.1.7.9`).
+> **Última conciliação:** `2026-12-17` (`FWWEBEX_VERSION = 2026.12.17-fase22.1` | `FWWEBEX_TESTSUITE_VERSION = 1.8.1` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.17-22.1.1.8.1`).
 >
 > **Qualidade atual:** `203/203` testes Node.js aprovados (`22` bridge + `118` browse/features + `63` enterprise — incluindo **FWWebEx Games Arcade MVC** com Game 15, SapuReCa, Sudoku e **Pac-Man**) + **TestSuite Headless Protheus v1.7.9 ALL GREEN** (`73` casos CLI, `53` HTMLs validados, `0` avisos A11y), `0 W0003`, `0 W0004`, `0 non-ASCII`, `0 RemoveClass`, `0` erros JS/CSS, limite `<= 4096 bytes/linha` validado, todos os bridges operando sobre `FWWebEx.TWebChannel`.
 
@@ -24,7 +24,7 @@ Esta geração consolida o **FWWebEx** como plataforma completa de interface web
 - exemplos reais de aplicações ERP ponta a ponta além dos exemplos isolados por componente (`000` a `081`);
 - qualidade operacional contínua (CI, catálogo automático de exemplos e geração reproduzível de patches).
 
-## 2) Entregas Consolidadas (Fases 1 a 21.3)
+## 2) Entregas Consolidadas (Fases 1 a 22.1)
 
 ### 2.1) Fases 1 a 13 — Base ERP, Dicionário SX3, MVC, ExecAuto e Mensageria
 
@@ -104,7 +104,13 @@ Esta geração consolida o **FWWebEx** como plataforma completa de interface web
 - **Diff Visual Multi-Conector (`TOPCONN` x `SQLite` x `hb.Bridge`):** modal `Comparar` comparando duas abas/conectores por estrutura (`ONLY_LEFT`, `ONLY_RIGHT`, `CHANGED`, `SAME`) e registros por chave composta (`NEW`, `UPDATE`, `ONLY_RIGHT`, `UNCHANGED`), com gerador de script SQL (`INSERT`/`UPDATE`) dialeto-seguro enviado em 1 clique ao SQL Console.
 - **Exportacao em Lote `.ZIP` 100% Offline & Destino Opcional Local/Servidor:** modal `Lote .ZIP` (e exportacoes simples `CSV`/`JSON`/`XML`/`SDF`) com destino opcional **Local (Download)**, **Servidor (RootPath Protheus via `SAVE_SERVER_FILE`)** ou **Ambos**, alem de carregamento opcional de arquivos do servidor (`READ_SERVER_FILE`) no modal `Importar`, com `MANIFEST.txt` e CRC32 Stored ZIP puro em JavaScript (`FWWebEx.DBStudioETL`).
 
-## 3) Próximas Entregas de Produto — Fases 21.4+ (`NX-033` a `NX-034`) & Cockpit ERP (`NX-014`)
+### 2.14) Fase 22.0 & 22.1 — Arquitetura MVC de Primeira Classe (`mvc/dbstudio/`), `SetSubmitTimeout` & Carrossel Autossuficiente
+
+- **Camada MVC de Primeira Classe (`src/fw.webex/mvc/` — Fase 22.0):** reorganização do `WebExDBStudio` em `src/fw.webex/mvc/dbstudio/{model,view,controller}/`, constantes dedicadas em `include/fw.webex.db.studio.th`, fachada compatível `fw.webex.db.studio.tlpp` e `fw.webex.dbstudio.app.tlpp` declarativo sobre `WebExAppRunner():Run()`.
+- **Timeout Configurável no `WebExFormView` (`Fase 22.1`):** novo método `SetSubmitTimeout(nTimeoutMs)` (`5s`..`600s`, padrão `20s`) emitindo `data-fwwebex-submit-timeout` em `fw.webex.totvs.feature.form.view.tlpp` e consumido por `fw.webex.form.view.js` para operações longas (ex.: dry-run fiscal `MATXFIS` no `WebExTaxStudio`).
+- **Carrossel `WebExReport` Autossuficiente (`Fase 22.1`):** estilos `.fwwebex-rpt-carousel-overlay` incorporados em `src/resource/css/fw.webex.report.css` (KPIs, tabelas com `thead th` sticky e correção de corte vertical), eliminando dependência de `fw.webex.dashboard.css`. Validado com **88/88** testes enterprise + bridge aprovados (`TestSuite 1.8.1`).
+
+## 3) Próximas Entregas de Produto — Fases 21.4+ (`NX-033` a `NX-034`), MVC 22.2+ (`NX-007`) & Cockpit ERP (`NX-014`)
 
 - **Objetivo:** construir a primeira aplicação ERP real ponta a ponta demonstrando a orquestração completa do framework em um único fluxo operacional — **Cockpit de Pedidos & Faturamento** integrando `SetBranchTree`, `WebExBrowse`, `MATA410` (`WebExExecAutoAdapter`), `WebExGroupGrid`, `WebExDashboard`, `WebExImportWizard`, `WebExReport` e `FWWebEx.MessageCenter`.
 - **Ritmo adotado:** cadência equilibrada **2 por 1** — alternar entregas de produto de alto valor com etapas focadas do Plano de Hardening abaixo, mantendo o projeto produtivo e sustentável.
@@ -152,12 +158,13 @@ Pilares estruturais para consolidar o **FWWebEx** como plataforma pronta para es
 
 | Etapa | Item | Objetivo Principal | Impacto |
 | :--- | :--- | :--- | :--- |
-| **1** | `NX-033` (Fase 21.4 — DBStudio Dev AdvPL/TL++) | Gerador de código (`BeginSql`/`FWPreparedStatement`, esqueletos `WebEx*`), queries favoritas com `:PARAM` e Command Palette `Ctrl+K` | Próximo ciclo de produto (após Fase 21.3 `NX-032`) |
-| **2** | `NX-014` (Fase 20 — Cockpit ERP) | App ponta a ponta unindo Browse, ExecAuto, GroupGrid, Dashboard, ImportWizard e Report | Showcase definitivo de produção ERP |
-| **3** | `NX-017` (Offline-First & Manifesto) | Eliminar dependência silenciosa de CDN nas features legadas | Confiabilidade em 100% dos ambientes ERP |
-| **4** | `NX-013` / `NX-015` | Catálogo automático (`000`) e consolidação de CI (`NX-016` e `NX-029` concluídos) | Governança e release sem atrito |
+| **1** | `NX-033` (Fase 21.4 — DBStudio Dev AdvPL/TL++) | Gerador de código (`BeginSql`/`FWPreparedStatement`, esqueletos `WebEx*`), queries favoritas com `:PARAM` e Command Palette `Ctrl+K` | Próximo ciclo de produto (após Fase 22.1) |
+| **2** | `NX-007` (Fase 22.2 — Expansão MVC dos Apps) | Migrar `DataStudio`, `FileConverter`, `ImportWizard`, `LabelStudio` e `PictureLab` para `src/fw.webex/mvc/<modulo>/{model,view,controller}/` | Padronização arquitetural da suíte de produção |
+| **3** | `NX-014` (Fase 20 — Cockpit ERP) | App ponta a ponta unindo Browse, ExecAuto, GroupGrid, Dashboard, ImportWizard e Report | Showcase definitivo de produção ERP |
+| **4** | `NX-017` (Offline-First & Manifesto) | Eliminar dependência silenciosa de CDN nas features legadas | Confiabilidade em 100% dos ambientes ERP |
+| **5** | `NX-013` / `NX-015` | Catálogo automático (`000`) e consolidação de CI (`NX-016` e `NX-029` concluídos) | Governança e release sem atrito |
 
-## 5) Backlog Priorizado (Conciliado — Fases 1 a 21.3)
+## 5) Backlog Priorizado (Conciliado — Fases 1 a 22.1)
 
 Legenda: **Prioridade** `P0` (crítico), `P1` (alto), `P2` (médio) · **Status** `TODO` | `IN_PROGRESS` | `DONE`.
 
@@ -173,7 +180,7 @@ Legenda: **Prioridade** `P0` (crítico), `P1` (alto), `P2` (médio) · **Status*
 | NX-026 | P1 | core/state | `WebExStateStore` persistência de estado/templates no Protheus via `TWebChannel` (Fase 18) | Não | DONE |
 | NX-027 | P1 | core/import | `WebExImportWizard` & `WebExReconciler` multi-formato + edição inline + progresso + auditoria (Fase 19 — Ex. `076`–`078`) | Sim | DONE |
 | NX-028 | P1 | core/converter | `WebExFileConverter` conversor universal Tabular N×N + Documentos (`.md`/`.html`/`.txt`/`.pdf`) + Lote `.ZIP` + SQLite Protheus (Fase 19.5 — Ex. `079`) | Sim | DONE |
-| NX-007 | P1 | architecture/mvc | Modelo MVC para WebEx (base entregue em `WebExFormView`/`WebExFormBrowse`; formalizar contrato) | Sim | IN_PROGRESS |
+| NX-007 | P1 | architecture/mvc | Arquitetura MVC de 1a classe (`mvc/dbstudio/` entregue na Fase 22.0; migrar `DataStudio`, `FileConverter`, `ImportWizard`, `LabelStudio` e `PictureLab` na Fase 22.2) | Sim | IN_PROGRESS |
 | NX-008 | P1 | integrations/protheus-mvc | Suporte a MVC padrão Protheus (`WebExMVCAdapter` + Exemplos `065`–`069` validados; consolidar docs) | Sim | IN_PROGRESS |
 | NX-015 | P1 | quality/ci | Consolidar esteira de CI (validação de roadmap/catálogo, checagem estática e testes Node) | Não | IN_PROGRESS |
 | NX-022 | P1 | features/pdf | Feature genérica `WebExFeatureJsPDF` e `WebExFeaturePDFJS` desacopladas de Labels/Markdown | Sim | IN_PROGRESS |
