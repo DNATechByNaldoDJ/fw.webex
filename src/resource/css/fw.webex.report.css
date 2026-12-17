@@ -68,15 +68,31 @@
 #fwwebex_quick_report_modal { z-index: 2120 !important; }
 .modal-backdrop.fwwebex-qrep-backdrop { z-index: 2115 !important; }
 .fwwebex-rpt-carousel-overlay { position: fixed; inset: 0; z-index: 2170; background: rgba(10, 14, 22, .94); backdrop-filter: blur(8px); display: flex; flex-direction: column; color: #f1f5f9; }
-.fwwebex-rpt-carousel-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem 1.5rem; border-bottom: 1px solid rgba(255, 255, 255, .1); background: rgba(15, 23, 42, .85); }
-.fwwebex-rpt-carousel-stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 1.5rem 4.25rem; position: relative; overflow: auto; }
-.fwwebex-rpt-carousel-slide { width: 100%; max-width: 1180px; background: var(--bs-body-bg, #1e293b); color: var(--bs-body-color, #f1f5f9); border: 1px solid var(--bs-border-color, rgba(148,163,184,.25)); border-radius: 1rem; padding: 1.75rem 2rem; box-shadow: 0 24px 60px rgba(0, 0, 0, .45); }
-.fwwebex-rpt-carousel-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .2); background: rgba(30, 41, 59, .85); color: #fff; font-size: 1.2rem; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.fwwebex-rpt-carousel-top { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem 1.5rem; border-bottom: 1px solid rgba(255, 255, 255, .1); background: rgba(15, 23, 42, .92); }
+.fwwebex-rpt-carousel-stage { flex: 1 1 auto; min-height: 0; display: flex; align-items: flex-start; justify-content: center; padding: 1.5rem 4.5rem; position: relative; overflow: auto; }
+.fwwebex-rpt-carousel-slide { margin: auto; width: 100%; max-width: 1220px; max-height: calc(100vh - 150px); display: flex; flex-direction: column; overflow: hidden; background: var(--bs-body-bg, #1e293b); color: var(--bs-body-color, #f1f5f9); border: 1px solid var(--bs-border-color, rgba(148,163,184,.25)); border-radius: 1rem; padding: 1.5rem 1.85rem; box-shadow: 0 24px 60px rgba(0, 0, 0, .45); }
+.fwwebex-rpt-carousel-slide .table-responsive { flex: 1 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--bs-border-color, rgba(148,163,184,.25)); border-radius: .6rem; }
+.fwwebex-rpt-carousel-nav { position: fixed; top: 50%; transform: translateY(-50%); z-index: 2175; width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .2); background: rgba(30, 41, 59, .88); color: #fff; font-size: 1.2rem; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background .15s, border-color .15s; }
 .fwwebex-rpt-carousel-nav:hover { background: var(--bs-primary, #3b82f6); border-color: var(--bs-primary, #3b82f6); }
 .fwwebex-rpt-carousel-nav.prev { left: 1rem; }
 .fwwebex-rpt-carousel-nav.next { right: 1rem; }
-.fwwebex-rpt-carousel-foot { display: flex; align-items: center; justify-content: center; gap: .5rem; padding: .85rem 1.5rem; border-top: 1px solid rgba(255, 255, 255, .08); }
+.fwwebex-rpt-carousel-foot { flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: .5rem; padding: .85rem 1.5rem; border-top: 1px solid rgba(255, 255, 255, .08); background: rgba(15, 23, 42, .65); }
 .fwwebex-rpt-carousel-dot { width: 10px; height: 10px; border-radius: 999px; border: 0; background: rgba(255, 255, 255, .28); cursor: pointer; padding: 0; transition: width .18s, background .18s; }
 .fwwebex-rpt-carousel-dot.active { width: 28px; background: var(--bs-primary, #3b82f6); }
 .fwwebex-rpt-carousel-overlay .btn-close { width: 0.65rem; height: 0.65rem; padding: 0.42rem; background-size: 0.65rem 0.65rem; opacity: 0.7; }
 .fwwebex-rpt-carousel-overlay .btn-close:hover { opacity: 1; }
+.fwwebex-rpt-carousel-overlay .fwwebex-dash-carousel-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; margin-top: 1.25rem; }
+.fwwebex-rpt-carousel-overlay .fwwebex-dash-carousel-kpi { background: var(--bs-tertiary-bg, #0f172a); border: 1px solid var(--bs-border-color, rgba(148,163,184,.25)); border-radius: .75rem; overflow: hidden; }
+.fwwebex-rpt-carousel-overlay .fwwebex-dash-kpi-accent { height: 3px; width: 100%; flex-shrink: 0; }
+.fwwebex-rpt-carousel-overlay .fwwebex-dash-carousel-kpi-body { padding: 1.1rem 1.25rem; }
+.fwwebex-rpt-carousel-overlay .fwwebex-dash-w-title-kpi { text-transform: uppercase; font-size: .75rem; letter-spacing: .05em; color: var(--bs-secondary-color, #94a3b8); font-weight: 600; }
+.fwwebex-rpt-carousel-overlay .fwwebex-dash-kpi-val { font-weight: 700; line-height: 1.2; letter-spacing: -.015em; font-variant-numeric: tabular-nums; }
+.fwwebex-rpt-carousel-overlay .fwwebex-dash-kpi-sub { font-size: .76rem; color: var(--bs-secondary-color, #94a3b8); margin-top: .3rem; }
+.fwwebex-rpt-carousel-overlay .fwwebex-dash-tbl { width: 100%; font-size: .84rem; border-collapse: collapse; margin: 0; }
+.fwwebex-rpt-carousel-overlay .fwwebex-dash-tbl thead th { position: sticky; top: 0; z-index: 2; font-weight: 600; font-size: .74rem; text-transform: uppercase; letter-spacing: .04em; color: var(--bs-secondary-color, #94a3b8); background: var(--bs-tertiary-bg, #0f172a); border-bottom: 1px solid var(--bs-border-color, rgba(148,163,184,.28)); padding: .6rem .85rem; white-space: nowrap; }
+.fwwebex-rpt-carousel-overlay .fwwebex-dash-tbl td { border-bottom: 1px solid var(--bs-border-color, rgba(148,163,184,.18)); padding: .52rem .85rem; vertical-align: middle; line-height: 1.35; }
+.fwwebex-rpt-carousel-overlay .fwwebex-dash-tbl td.text-end, .fwwebex-rpt-carousel-overlay .fwwebex-dash-tbl th.text-end { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fwwebex-rpt-carousel-overlay .fwwebex-dash-tbl tbody tr:nth-child(even) { background: rgba(148, 163, 184, .05); }
+.fwwebex-rpt-carousel-overlay .fwwebex-dash-tbl tbody tr:hover { background: rgba(59, 130, 246, .12); }
+.fwwebex-rpt-carousel-overlay .fwwebex-dash-tbl tr.fwwebex-report-totals td { font-weight: 700; border-top: 2px solid var(--bs-border-color, rgba(148,163,184,.35)); border-bottom: 0; background: var(--bs-tertiary-bg, #0f172a); padding: .6rem .85rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) { .fwwebex-rpt-carousel-stage { padding: 1rem 3.25rem; } .fwwebex-rpt-carousel-slide { padding: 1.15rem 1.25rem; } }

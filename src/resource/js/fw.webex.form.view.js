@@ -13,8 +13,9 @@
         return (prefix || 'fv_') + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
     }
 
-    function sendEvent(eventName, replyEventName, payload) {
-        const timeout = 20000;
+    function sendEvent(eventName, replyEventName, payload, timeoutMs) {
+        const rawTimeout = Number(timeoutMs);
+        const timeout = (Number.isFinite(rawTimeout) && rawTimeout >= 1000) ? Math.min(600000, Math.round(rawTimeout)) : 20000;
         const reqId = payload.id || nextReqId('fv_');
         const body = Object.assign({}, payload, { id: reqId });
         const bridge = root.FWWebEx && root.FWWebEx.TWebChannel;
@@ -1354,10 +1355,11 @@
                 submitBtn.__fwwebexOrigHtml = submitBtn.innerHTML;
                 submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Gravando...';
                 const values = collectValues(host);
+                const submitTimeout = Number(host.getAttribute('data-fwwebex-submit-timeout')) || 20000;
                 sendEvent('FWWEBEX_FORMVIEW_SUBMIT', 'FWWEBEX_FORMVIEW_SUBMIT_RESULT', {
                     targetId: formId,
                     values: values
-                }).then(function (res) {
+                }, submitTimeout).then(function (res) {
                     host.__fwwebexFvSubmitting = false;
                     const msg = res && (res.message || res.error);
                     let keepLocked = false;
@@ -1446,11 +1448,12 @@
             btn.addEventListener('click', function () {
                 const btnId = btn.getAttribute('data-fwwebex-fv-userbtn');
                 const values = collectValues(host);
+                const submitTimeout = Number(host.getAttribute('data-fwwebex-submit-timeout')) || 20000;
                 sendEvent('FWWEBEX_FORMVIEW_SUBMIT', 'FWWEBEX_FORMVIEW_SUBMIT_RESULT', {
                     targetId: formId,
                     userButton: btnId,
                     values: values
-                }).then(function (res) {
+                }, submitTimeout).then(function (res) {
                     const msg = res && (res.message || res.error);
                     if (msg) {
                         showFeedback(formId, msg, res.feedbackType || (res.ok ? 'info' : (res.error ? 'danger' : 'warning')), {

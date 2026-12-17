@@ -1556,8 +1556,8 @@ test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1
     const pyVer = (pySrc.match(/FWWEBEX_VERSION\s*=\s*"([^"]+)"/) || [])[1];
     const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
 
-    assert.equal(thVer, "2026.12.16-fase22.0", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.16-fase22.0");
-    assert.equal(thTs, "1.8.0", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.8.0");
+    assert.equal(thVer, "2026.12.17-fase22.1", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.17-fase22.1");
+    assert.equal(thTs, "1.8.1", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.8.1");
     assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
     assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
     assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");
@@ -3144,4 +3144,16 @@ test("65. [CONTRACT] Constantes de acoes DBStudio sincronizadas entre include/fw
             assert.ok(allJs.includes(`"${actionVal}"`) || allJs.includes(`'${actionVal}'`), `JS/ETL deve referenciar a acao ${actionVal}`);
         }
     }
+});
+
+test("66. [FASE 22.1][FORMVIEW/REPORT] SetSubmitTimeout configuravel no WebExFormView e CSS autossuficiente no Carrossel WebExReport", async () => {
+    const fvTlpp = await readFile(resolve(repoRoot, "src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.form.view.tlpp"), "utf8");
+    const fvJs = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.form.view.js"), "utf8");
+    const rptCss = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.report.css"), "utf8");
+
+    assert.ok(fvTlpp.includes("SetSubmitTimeout") && fvTlpp.includes("data-fwwebex-submit-timeout"), "WebExFormView deve expor SetSubmitTimeout e emitir data-fwwebex-submit-timeout");
+    assert.ok(fvJs.includes("data-fwwebex-submit-timeout"), "fw.webex.form.view.js deve respeitar data-fwwebex-submit-timeout");
+    assert.ok(rptCss.includes(".fwwebex-rpt-carousel-overlay .fwwebex-dash-carousel-kpis"), "fw.webex.report.css deve incluir grid de KPIs do carrossel");
+    assert.ok(rptCss.includes(".fwwebex-rpt-carousel-overlay .fwwebex-dash-tbl"), "fw.webex.report.css deve incluir estilo de tabela autossuficiente para o carrossel");
+    assert.ok(rptCss.includes("max-height: calc(100vh - 150px)"), "Slide do carrossel deve limitar altura com rolagem interna na tabela");
 });

@@ -343,6 +343,7 @@ class WebExFormView from WebExControl
     public method GetOperation() as numeric
     public method SetFeedbackMode(cMode as character) as object
     public method SetToastOptions(cPosition as character,nDurationMs as numeric,lEnabled as logical) as object
+    public method SetSubmitTimeout(nTimeoutMs as numeric) as object
     public method SetModalDismiss(lDismiss as logical) as object
     public method SetCollapsible(lCollapsible as logical) as object
     public method IsCollapsible() as logical
@@ -625,6 +626,13 @@ method SetToastOptions(cPosition,nDurationMs,lEnabled) class WebExFormView
     ::SetAttr("data-fwwebex-toast-pos",cPos)
     ::SetAttr("data-fwwebex-toast-duration",AllTrim(Str(Max(0,nDurationMs))))
     ::SetAttr("data-fwwebex-toast-enabled",if(lEnabled,"true","false"))
+return(self)
+
+method SetSubmitTimeout(nTimeoutMs) class WebExFormView
+    local nVal as numeric
+    paramtype 1 var nTimeoutMs as numeric optional default 20000
+    nVal := Min(600000,Max(5000,Int(nTimeoutMs)))
+    ::SetAttr("data-fwwebex-submit-timeout",AllTrim(Str(nVal)))
 return(self)
 
 method AddField(cViewID,oStruct,cLinkID,bValid) class WebExFormView

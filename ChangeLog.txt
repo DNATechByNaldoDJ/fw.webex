@@ -2,8 +2,29 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.16-22.0.1.8.0)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.17-22.1.1.8.1)"
  */
+
+2026-12-17 11:10 UTC naldodj (Fase 22.1: WebExFormView SetSubmitTimeout & WebExReport Carrossel CSS Autossuficiente — Release fw.webex-v2026.12.17-22.1.1.8.1)
+  Release fw.webex-v2026.12.17-22.1.1.8.1 (FWWEBEX_VERSION 2026.12.17-fase22.1 / TestSuite 1.8.1)
+
+  - WebExFormView — Timeout Configuravel de Submit:
+    * Updated src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.form.view.tlpp:
+      + Added SetSubmitTimeout(nTimeoutMs) (faixa 5.000ms..600.000ms, default 20.000ms)
+      + Emissao do atributo data-fwwebex-submit-timeout para operacoes pesadas (ex.: simulacoes fiscais MATXFIS)
+    * Updated src/resource/js/fw.webex.form.view.js:
+      + Leitura de data-fwwebex-submit-timeout e repasse do timeout efetivo ao TWebChannel
+
+  - WebExReport — Carrossel Executivo em Tela (Paridade com Exportacao .html):
+    ! Fixed src/resource/css/fw.webex.report.css:
+      + Estilos autossuficientes com escopo .fwwebex-rpt-carousel-overlay para KPIs (.fwwebex-dash-carousel-kpis/.fwwebex-dash-carousel-kpi)
+        e tabelas (.fwwebex-dash-tbl) sem depender do carregamento de fw.webex.dashboard.css
+      + Corrigido corte vertical de slides longos (margin: auto + max-height + scroll interno na tabela com thead sticky)
+
+  - Versao & Testes:
+    * Updated include/fw.webex.th, README.md, run-testsuite.ps1, validate_html.py e enterprise-runtime.test.mjs
+      para FWWEBEX_VERSION 2026.12.17-fase22.1 / TestSuite 1.8.1 / fw.webex-v2026.12.17-22.1.1.8.1
+    + Teste 66 ([FASE 22.1][FORMVIEW/REPORT]) adicionado
 
 2026-12-16 22:10 UTC naldodj (Fase 22.0: Arquitetura MVC de Primeira Classe em src/fw.webex/mvc/ & Release fw.webex-v2026.12.16-22.0.1.8.0)
   Release fw.webex-v2026.12.16-22.0.1.8.0 (FWWEBEX_VERSION 2026.12.16-fase22.0 / TestSuite 1.8.0)
