@@ -1557,7 +1557,7 @@ test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1
     const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
 
     assert.equal(thVer, "2026.12.17-fase22.1", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.17-fase22.1");
-    assert.equal(thTs, "1.8.2", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.8.2");
+    assert.equal(thTs, "1.8.3", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.8.3");
     assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
     assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
     assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");
@@ -3163,4 +3163,60 @@ test("67. [FASE 22.1][EXAMPLES] ExternalTaxStudioTlpp registrado sob FindFunctio
     assert.ok(ex000.includes("ExternalTaxStudioTlpp(@jFWWebExExamples)"), "FWWebExExample_000 deve invocar ExternalTaxStudioTlpp");
     assert.ok(ex000.includes('if (FindFunction("U_WebExTaxStudio"))'), "ExternalTaxStudioTlpp deve ser protegido por FindFunction(U_WebExTaxStudio)");
     assert.ok(ex000.includes('&("{||U_WebExTaxStudio()}")'), "Chamada deve usar macro codeblock para zero acoplamento no RPO");
+});
+
+test("68. [FASE 22.1][REPORT] exportPdf gera Blob %PDF-1.4 vetorial offline sem jsPDF/html2canvas e sem acionar window.print()", async () => {
+    const rptJs = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.report.js"), "utf8");
+    let printCalled = false;
+    let downloadedName = "";
+    const hostEl = { id: "rpt_off_host", innerHTML: "", style: {} };
+    const fbEl = { id: "rpt_off_feedback", innerHTML: "" };
+    const ctx = {
+        window: {},
+        document: {
+            getElementById: (id) => (id === "rpt_off_host" ? hostEl : (id === "rpt_off_feedback" ? fbEl : null)),
+            createElement: (tag) => ({ tagName: tag.toUpperCase(), style: {}, click: function () { downloadedName = this.download || ""; }, setAttribute: () => {} }),
+            body: { appendChild: () => {}, removeChild: () => {} },
+            head: { appendChild: () => {} }
+        },
+        URL: { createObjectURL: () => "blob:mock-pdf", revokeObjectURL: () => {} },
+        Blob, Uint8Array, Array, Object, String, Number, Math, JSON, Date, RegExp, Promise,
+        setTimeout, clearTimeout,
+        requestAnimationFrame: (fn) => setTimeout(fn, 0),
+        print: () => { printCalled = true; }
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInNewContext(rptJs, ctx);
+
+    const R = ctx.FWWebEx.Report;
+    R.mount({
+        id: "rpt_off",
+        company: "WebExTaxStudio (Filial 01)",
+        title: "Relatorio Tributario Consolidado",
+        subtitle: "Dry-Run Read-Only",
+        orientation: "LANDSCAPE",
+        reportFileName: "TaxStudio_Offline",
+        summary: [
+            { label: "Mercadoria", value: "R$ 4.000,00" },
+            { label: "Legado (TES)", value: "R$ 285,00" }
+        ],
+        sections: [{
+            title: "Tributos Calculados",
+            columns: ["Origem", "Item", "Tributo", "Valor (R$)"],
+            rows: [
+                ["Legado (TES)", "01", "PIS", "R$ 16,50"],
+                ["Configurador (F2B)", "01", "CBS FEDERAL CALCULADO ANO 2026 - SIGAPFS - DOC ENTRADA", "R$ 5,40"]
+            ]
+        }]
+    });
+
+    const blob = await R.exportPdf("rpt_off");
+    assert.equal(printCalled, false, "Exportar PDF offline NAO deve acionar window.print()");
+    assert.ok(blob instanceof Blob && blob.type === "application/pdf", "exportPdf deve retornar Blob application/pdf");
+    assert.equal(downloadedName, "TaxStudio_Offline.pdf", "Deve disparar download com nome .pdf");
+    const pdfBytes = await blob.arrayBuffer();
+    const pdfTxt = Buffer.from(pdfBytes).toString("latin1");
+    assert.ok(pdfTxt.startsWith("%PDF-1.4") && pdfTxt.includes("%%EOF"), "Blob gerado deve ser um PDF 1.4 valido");
+    assert.ok(pdfTxt.includes("Relatorio Tributario Consolidado") && pdfTxt.includes("Configurador") && pdfTxt.includes("SIGAPFS") && pdfTxt.includes("ENTRADA"), "PDF offline deve conter titulo, dados e preservar descricao longa em MAIUSCULAS via word-wrap");
 });

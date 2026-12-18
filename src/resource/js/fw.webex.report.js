@@ -1259,6 +1259,373 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
         showFeedback(id, true, 'PDF gerado: ' + fileName);
         return blob;
     }
+
+    function pdfWinAnsiBytes(str){
+        const map = { 8364: 128, 8218: 130, 402: 131, 8222: 132, 8230: 133, 8224: 134, 8225: 135, 710: 136, 8240: 137, 352: 138, 8249: 139, 338: 140, 381: 142, 8216: 145, 8217: 146, 8220: 147, 8221: 148, 8226: 149, 8211: 150, 8212: 151, 732: 152, 8482: 153, 353: 154, 8250: 155, 339: 156, 382: 158, 376: 159 };
+        const out = new Uint8Array(str.length);
+        for (let i = 0; i < str.length; i++) {
+            const c = str.charCodeAt(i);
+            if (c < 256) out[i] = c;
+            else if (map[c]) out[i] = map[c];
+            else out[i] = 63;
+        }
+        return out;
+    }
+    function pdfEscText(val){
+        return decodeEntities(val == null ? '' : String(val))
+            .replace(/\r?\n/g, ' ')
+            .replace(/\u2192/g, '->')
+            .replace(/\u2190/g, '<-')
+            .replace(/\u2022/g, '-')
+            .replace(/\u2014/g, '-')
+            .replace(/\u2013/g, '-')
+            .replace(/\\/g, '\\\\')
+            .replace(/\(/g, '\\(')
+            .replace(/\)/g, '\\)');
+    }
+    function pdfMeasureWidth(str, fontSize, bold){
+        const s = decodeEntities(str == null ? '' : String(str));
+        const bFactor = bold ? 1.07 : 1.0;
+        let units = 0;
+        for (let i = 0; i < s.length; i++) {
+            const ch = s.charAt(i);
+            if (ch === ' ') units += 0.28;
+            else if ('ilI1|!.,:;\'`'.indexOf(ch) >= 0) units += 0.28;
+            else if ('ftjr()[]/\\-'.indexOf(ch) >= 0) units += 0.34;
+            else if ('WMmw@%'.indexOf(ch) >= 0) units += 0.88;
+            else if ('GOQDCHNRUV'.indexOf(ch) >= 0) units += 0.74;
+            else if (ch >= 'A' && ch <= 'Z') units += 0.68;
+            else if (ch >= '0' && ch <= '9') units += 0.56;
+            else units += 0.52;
+        }
+        return units * fontSize * bFactor;
+    }
+    function pdfClipStr(txt, maxPt, fontSize, bold){
+        const s = decodeEntities(txt == null ? '' : String(txt)).replace(/\r?\n/g, ' ').trim();
+        if (pdfMeasureWidth(s, fontSize, bold) <= maxPt) return s;
+        let out = s;
+        while (out.length > 1 && pdfMeasureWidth(out + '..', fontSize, bold) > maxPt) {
+            out = out.slice(0, -1);
+        }
+        return out + '..';
+    }
+    function pdfWrapLines(txt, maxPt, fontSize, bold, maxLines){
+        const clean = decodeEntities(txt == null ? '' : String(txt)).replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!clean) return [''];
+        const limitW = Math.max(12, maxPt);
+        if (pdfMeasureWidth(clean, fontSize, bold) <= limitW) return [clean];
+        const words = clean.split(' ');
+        const lines = [];
+        let cur = '';
+        const pushToken = function(tok){
+            if (!tok) return;
+            if (pdfMeasureWidth(tok, fontSize, bold) <= limitW) {
+                if (!cur) {
+                    cur = tok;
+                } else if (pdfMeasureWidth(cur + ' ' + tok, fontSize, bold) <= limitW) {
+                    cur += ' ' + tok;
+                } else {
+                    lines.push(cur);
+                    cur = tok;
+                }
+                return;
+            }
+            if (cur) { lines.push(cur); cur = ''; }
+            let part = '';
+            for (let i = 0; i < tok.length; i++) {
+                const ch = tok.charAt(i);
+                if (part && pdfMeasureWidth(part + ch, fontSize, bold) > limitW) {
+                    lines.push(part);
+                    part = ch;
+                } else {
+                    part += ch;
+                }
+            }
+            cur = part;
+        };
+        for (let w = 0; w < words.length; w++) pushToken(words[w]);
+        if (cur) lines.push(cur);
+        const cap = maxLines && maxLines > 0 ? maxLines : 6;
+        if (lines.length > cap) {
+            const kept = lines.slice(0, cap);
+            kept[cap - 1] = pdfClipStr(kept[cap - 1], limitW, fontSize, bold);
+            return kept;
+        }
+        return lines;
+    }
+    function buildOfflinePdfBytes(cfg, filterText){
+        const isPortrait = String((cfg && cfg.orientation) || '').toUpperCase() === 'PORTRAIT';
+        const pageW = isPortrait ? 595.28 : 841.89;
+        const pageH = isPortrait ? 841.89 : 595.28;
+        const margin = 28;
+        const usableW = pageW - margin * 2;
+        const fontKey = mapPdfFont(cfg && cfg.fontFamily);
+        const fontBase = fontKey === 'times' ? 'Times-Roman' : (fontKey === 'courier' ? 'Courier' : 'Helvetica');
+        const fontBold = fontKey === 'times' ? 'Times-Bold' : (fontKey === 'courier' ? 'Courier-Bold' : 'Helvetica-Bold');
+        const basePt = Math.max(7.5, Math.min(11, parseFloat(String((cfg && cfg.fontSize) || '9.5').replace(/[^0-9.]/g, '')) || 9.5));
+
+        const pageStreams = [];
+        let ops = [];
+        let y = pageH - margin;
+
+        const fmt = function(n){ return Number(n).toFixed(2); };
+        const pushText = function(txt, xPt, yPt, sz, bold, rgb, align, colW){
+            const clean = pdfEscText(txt);
+            let drawX = xPt;
+            if ((align === 'right' || align === 'center') && colW > 0) {
+                const estW = Math.min(colW - 2, pdfMeasureWidth(txt, sz, bold));
+                drawX = align === 'right'
+                    ? Math.max(xPt, xPt + colW - estW - 2)
+                    : Math.max(xPt, xPt + (colW - estW) / 2);
+            }
+            const c = rgb || [0.10, 0.12, 0.16];
+            ops.push(fmt(c[0]) + ' ' + fmt(c[1]) + ' ' + fmt(c[2]) + ' rg');
+            ops.push('BT ' + (bold ? '/F2 ' : '/F1 ') + fmt(sz) + ' Tf ' + fmt(drawX) + ' ' + fmt(yPt) + ' Td (' + clean + ') Tj ET');
+        };
+        const pushRect = function(xPt, yPt, wPt, hPt, fillRgb, strokeRgb){
+            ops.push('q');
+            if (fillRgb) ops.push(fmt(fillRgb[0]) + ' ' + fmt(fillRgb[1]) + ' ' + fmt(fillRgb[2]) + ' rg');
+            if (strokeRgb) ops.push('0.5 w ' + fmt(strokeRgb[0]) + ' ' + fmt(strokeRgb[1]) + ' ' + fmt(strokeRgb[2]) + ' RG');
+            ops.push(fmt(xPt) + ' ' + fmt(yPt) + ' ' + fmt(wPt) + ' ' + fmt(hPt) + ' re ' + (fillRgb && strokeRgb ? 'B' : (fillRgb ? 'f' : 'S')));
+            ops.push('Q');
+        };
+        const pushLine = function(x1, y1, x2, y2, rgb){
+            const c = rgb || [0.75, 0.79, 0.85];
+            ops.push('q 0.6 w ' + fmt(c[0]) + ' ' + fmt(c[1]) + ' ' + fmt(c[2]) + ' RG ' + fmt(x1) + ' ' + fmt(y1) + ' m ' + fmt(x2) + ' ' + fmt(y2) + ' l S Q');
+        };
+
+        const startPage = function(){
+            if (ops.length > 0) pageStreams.push(ops);
+            ops = [];
+            y = pageH - margin;
+            const compLine = [cfg && cfg.company, cfg && cfg.branch ? ('(' + cfg.branch + ')') : ''].filter(Boolean).join(' ');
+            const title = (cfg && cfg.title) || 'Relatorio FWWebEx';
+            const subtitle = (cfg && cfg.subtitle) || '';
+            pushText(pdfClipStr(compLine || title, usableW * 0.66, basePt + 2.5, true), margin, y - 12, basePt + 2.5, true, [0.08, 0.14, 0.24]);
+            let leftY = y - 24;
+            if (compLine) {
+                pushText(pdfClipStr(title, usableW * 0.66, basePt, false), margin, leftY, basePt, false, [0.25, 0.30, 0.38]);
+                leftY -= 12;
+            }
+            if (subtitle) {
+                pushText(pdfClipStr(subtitle, usableW * 0.66, basePt - 1, false), margin, leftY, basePt - 1, false, [0.38, 0.43, 0.50]);
+                leftY -= 11;
+            }
+            const metaRight = [];
+            if (cfg && cfg.reportCode) metaRight.push('Codigo: ' + cfg.reportCode);
+            if (cfg && cfg.user) metaRight.push('Usuario: ' + cfg.user);
+            metaRight.push('Orientacao: ' + (isPortrait ? 'Retrato' : 'Paisagem'));
+            let my = y - 11;
+            for (let m = 0; m < metaRight.length; m++) {
+                pushText(pdfClipStr(metaRight[m], usableW * 0.33, 7.5, false), margin + usableW * 0.67, my, 7.5, false, [0.35, 0.40, 0.48], 'right', usableW * 0.33);
+                my -= 10;
+            }
+            y = Math.min(leftY, my) - 4;
+            pushLine(margin, y, pageW - margin, y, [0.22, 0.46, 0.78]);
+            y -= 10;
+        };
+
+        startPage();
+
+        // KPI / Summary cards
+        const kpis = Array.isArray(cfg && cfg.summary) && cfg.summary.length > 0
+            ? cfg.summary
+            : (Array.isArray(cfg && cfg.kpis) ? cfg.kpis : []);
+        if (kpis.length > 0) {
+            const perRow = Math.min(4, kpis.length);
+            const gap = 8;
+            const cardW = (usableW - gap * (perRow - 1)) / perRow;
+            const cardH = 34;
+            for (let k = 0; k < kpis.length; k += perRow) {
+                if (y - cardH < margin + 24) startPage();
+                const slice = kpis.slice(k, k + perRow);
+                for (let j = 0; j < slice.length; j++) {
+                    const item = slice[j] || {};
+                    const cx = margin + j * (cardW + gap);
+                    const cy = y - cardH;
+                    pushRect(cx, cy, cardW, cardH, [0.96, 0.975, 0.995], [0.80, 0.85, 0.92]);
+                    pushText(pdfClipStr(item.label || item.title || '', cardW - 12, 7.5, false), cx + 6, cy + cardH - 11, 7.5, false, [0.36, 0.42, 0.50]);
+                    pushText(pdfClipStr(item.value != null ? String(item.value) : '', cardW - 12, basePt + 1, true), cx + 6, cy + 9, basePt + 1, true, [0.08, 0.14, 0.24]);
+                }
+                y -= (cardH + 8);
+            }
+        }
+
+        // Sections / Tables with dynamic word-wrap & uppercase-aware column width measurement
+        const sections = Array.isArray(cfg && cfg.sections) ? cfg.sections : [];
+        const fTxt = String(filterText || '').trim();
+        for (let s = 0; s < sections.length; s++) {
+            const sec = sections[s] || {};
+            const cols = Array.isArray(sec.columns) ? sec.columns : [];
+            const rawRows = Array.isArray(sec.rows) ? sec.rows : [];
+            const rows = fTxt ? filterSectionRows(rawRows, fTxt) : rawRows;
+            if (cols.length === 0 && rows.length === 0) continue;
+
+            const secTitle = (sec.title || ('Secao ' + (s + 1))) + ' (' + rows.length + ')';
+            const cellFont = Math.max(6.8, Math.min(8.5, basePt - 1));
+            const lineH = cellFont + 2.8;
+            const baseRowH = Math.max(14, lineH + 4.5);
+            const headerH = Math.max(16, cellFont + 8);
+
+            if (y - (headerH + baseRowH + 18) < margin + 20) startPage();
+            pushText(pdfClipStr(secTitle, usableW, basePt, true), margin, y - 10, basePt, true, [0.10, 0.24, 0.46]);
+            y -= 15;
+
+            const colDefs = cols.map(function(c, idx){
+                if (typeof c === 'string') return { label: c, key: idx, align: 'left' };
+                return {
+                    label: (c && (c.label || c.title || c.key)) || ('Col ' + (idx + 1)),
+                    key: (c && c.key !== undefined) ? c.key : idx,
+                    align: String((c && c.align) || 'left').toLowerCase()
+                };
+            });
+
+            // Compute proportional column widths using uppercase-aware measurement
+            const weights = colDefs.map(function(cd, ci){
+                let w = Math.max(26, pdfMeasureWidth(cd.label, cellFont, true) + 10);
+                const sampleMax = Math.min(rows.length, 30);
+                for (let r = 0; r < sampleMax; r++) {
+                    const row = rows[r];
+                    const v = Array.isArray(row) ? row[ci] : (row && typeof row === 'object' ? row[cd.key] : '');
+                    const measured = pdfMeasureWidth(v == null ? '' : String(v), cellFont, false) + 10;
+                    w = Math.max(w, Math.min(220, measured));
+                }
+                return w;
+            });
+            const sumW = weights.reduce(function(a, b){ return a + b; }, 0) || 1;
+            const colWidths = weights.map(function(w){ return (w / sumW) * usableW; });
+
+            const drawTableHeader = function(){
+                pushRect(margin, y - headerH, usableW, headerH, [0.90, 0.935, 0.98], [0.76, 0.82, 0.90]);
+                let x = margin;
+                for (let c = 0; c < colDefs.length; c++) {
+                    const cw = colWidths[c];
+                    pushText(pdfClipStr(colDefs[c].label, cw - 6, cellFont, true), x + 3, y - headerH + 4.5, cellFont, true, [0.12, 0.18, 0.28], colDefs[c].align, cw - 4);
+                    x += cw;
+                }
+                y -= headerH;
+            };
+
+            drawTableHeader();
+
+            for (let r = 0; r < rows.length; r++) {
+                const row = rows[r];
+                const wrappedCells = [];
+                const cellAligns = [];
+                let maxLinesInRow = 1;
+                for (let c = 0; c < colDefs.length; c++) {
+                    const cw = colWidths[c];
+                    const rawVal = Array.isArray(row) ? row[c] : (row && typeof row === 'object' ? row[colDefs[c].key] : '');
+                    const txtVal = decodeEntities(rawVal == null ? '' : String(rawVal)).replace(/\r?\n/g, ' ').trim();
+                    let align = colDefs[c].align;
+                    if (align === 'left' && (/^R\$\s*-?[\d.,]+$/.test(txtVal) || /^-?[\d.,]+\s*%$/.test(txtVal))) {
+                        align = 'right';
+                    }
+                    const lines = pdfWrapLines(txtVal, cw - 6, cellFont, false, 5);
+                    wrappedCells.push(lines);
+                    cellAligns.push(align);
+                    if (lines.length > maxLinesInRow) maxLinesInRow = lines.length;
+                }
+                const dynRowH = Math.max(baseRowH, maxLinesInRow * lineH + 4.5);
+
+                if (y - dynRowH < margin + 18) {
+                    startPage();
+                    pushText(pdfClipStr(secTitle + ' (cont.)', usableW, basePt - 0.5, true), margin, y - 9, basePt - 0.5, true, [0.10, 0.24, 0.46]);
+                    y -= 13;
+                    drawTableHeader();
+                }
+
+                if (r % 2 === 1) {
+                    pushRect(margin, y - dynRowH, usableW, dynRowH, [0.975, 0.982, 0.992], null);
+                }
+                pushLine(margin, y - dynRowH, pageW - margin, y - dynRowH, [0.90, 0.92, 0.95]);
+                let x = margin;
+                for (let c = 0; c < colDefs.length; c++) {
+                    const cw = colWidths[c];
+                    const lines = wrappedCells[c];
+                    const align = cellAligns[c];
+                    for (let li = 0; li < lines.length; li++) {
+                        const lineY = y - 2.5 - cellFont - (li * lineH);
+                        pushText(lines[li], x + 3, lineY, cellFont, false, [0.12, 0.14, 0.18], align, cw - 4);
+                    }
+                    x += cw;
+                }
+                y -= dynRowH;
+            }
+            y -= 10;
+        }
+
+        if (ops.length > 0) pageStreams.push(ops);
+        const totalPages = pageStreams.length;
+
+        // Add footer to each page
+        for (let p = 0; p < totalPages; p++) {
+            const pOps = pageStreams[p];
+            pOps.push('q 0.4 w 0.82 0.85 0.90 RG ' + fmt(margin) + ' ' + fmt(margin - 6) + ' m ' + fmt(pageW - margin) + ' ' + fmt(margin - 6) + ' l S Q');
+            pOps.push('0.40 0.45 0.52 rg BT /F1 7.50 Tf ' + fmt(margin) + ' ' + fmt(margin - 16) + ' Td (' + pdfEscText('FWWebEx Report') + ') Tj ET');
+            const pLbl = 'Pag. ' + (p + 1) + ' / ' + totalPages;
+            const pLblW = pdfMeasureWidth(pLbl, 7.5, false);
+            pOps.push('0.40 0.45 0.52 rg BT /F1 7.50 Tf ' + fmt(pageW - margin - pLblW) + ' ' + fmt(margin - 16) + ' Td (' + pLbl + ') Tj ET');
+        }
+
+        // Assemble PDF 1.4 objects
+        const objects = [];
+        const pageObjNums = [];
+        objects.push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+        objects.push('');
+        objects.push('3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /' + fontBase + ' /Encoding /WinAnsiEncoding >>\nendobj\n');
+        objects.push('4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /' + fontBold + ' /Encoding /WinAnsiEncoding >>\nendobj\n');
+
+        for (let p = 0; p < totalPages; p++) {
+            const pageNum = objects.length + 1;
+            const contentNum = pageNum + 1;
+            pageObjNums.push(pageNum + ' 0 R');
+            const stream = pageStreams[p].join('\n');
+            objects.push(pageNum + ' 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + fmt(pageW) + ' ' + fmt(pageH) + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + contentNum + ' 0 R >>\nendobj\n');
+            objects.push(contentNum + ' 0 obj\n<< /Length ' + stream.length + ' >>\nstream\n' + stream + '\nendstream\nendobj\n');
+        }
+        objects[1] = '2 0 obj\n<< /Type /Pages /Kids [' + pageObjNums.join(' ') + '] /Count ' + totalPages + ' >>\nendobj\n';
+
+        let body = '%PDF-1.4\n';
+        const offsets = [0];
+        for (let oi = 0; oi < objects.length; oi++) {
+            offsets.push(body.length);
+            body += objects[oi];
+        }
+        const xrefPos = body.length;
+        body += 'xref\n0 ' + (objects.length + 1) + '\n';
+        body += '0000000000 65535 f \n';
+        for (let xi = 1; xi < offsets.length; xi++) {
+            let off = String(offsets[xi]);
+            while (off.length < 10) off = '0' + off;
+            body += off + ' 00000 n \n';
+        }
+        body += 'trailer\n<< /Size ' + (objects.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xrefPos + '\n%%EOF';
+        return pdfWinAnsiBytes(body);
+    }
+    function exportPdfOffline(id, cfg){
+        const searchEl = document.getElementById(id + '_search');
+        const filterText = searchEl ? searchEl.value : '';
+        const fileName = ((cfg && cfg.reportFileName) || ('FWWebExReport_' + Date.now())) + '.pdf';
+        const bytes = buildOfflinePdfBytes(cfg, filterText);
+        const blob = new Blob([bytes], { type: 'application/pdf' });
+        if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && document && document.createElement) {
+            const url = URL.createObjectURL(blob);
+            objectURLs.push(url);
+            setTimeout(function(){ try { URL.revokeObjectURL(url); } catch(_) {} }, 60000);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            if (document.body) {
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            }
+        }
+        showFeedback(id, true, 'PDF gerado: ' + fileName);
+        return blob;
+    }
+
     async function exportPdf(id){
         const inst = instances[id];
         const host = document.getElementById(id + '_host');
@@ -1271,10 +1638,9 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
         try {
             const libsReady = await ensurePdfLibs(!useVector);
             if (!libsReady) {
+                const offlineBlob = exportPdfOffline(id, cfg);
                 setActionBusy(id, 'pdf', false);
-            const fb = document.getElementById(id + '_feedback');
-            if (fb) fb.innerHTML = '';
-                return printReport(id);
+                return offlineBlob;
             }
             if (useVector) {
                 const blob = await exportPdfVector(id, cfg);
@@ -1282,9 +1648,15 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
                 return blob;
             }
         } catch (err) {
-            setActionBusy(id, 'pdf', false);
-            showFeedback(id, false, 'Falha ao gerar PDF Blob; abrindo impress\u00e3o padr\u00e3o.');
-            return printReport(id);
+            try {
+                const offlineBlob = exportPdfOffline(id, cfg);
+                setActionBusy(id, 'pdf', false);
+                return offlineBlob;
+            } catch (_) {
+                setActionBusy(id, 'pdf', false);
+                showFeedback(id, false, 'Falha ao gerar PDF Blob; abrindo impress\u00e3o padr\u00e3o.');
+                return printReport(id);
+            }
         }
         const isPortrait = String(cfg.orientation || '').toUpperCase() === 'PORTRAIT';
         const pageW = isPortrait ? 210 : 297;
@@ -1649,5 +2021,5 @@ function exportDirect(cfg, mode){
         }
         return ok;
     }
-    return { mount, render, filterSectionRows, buildReportMarkup, sendAction, printReport, exportPdf, exportPdfVector, shouldUseVectorPdf, exportCsv, buildXlsxBytes, exportXlsx, buildMarkdown, exportMarkdown, openQuickReport, exportDirect, buildCarouselSlides, buildCarouselHtml, exportCarouselHtml, openCarousel, applyZoom, decodeEntities, applyTypography, buildPrintDocumentHtml, setPdfAssetUrls, ensurePdfLibs };
+    return { mount, render, filterSectionRows, buildReportMarkup, sendAction, printReport, exportPdf, exportPdfVector, buildOfflinePdfBytes, exportPdfOffline, shouldUseVectorPdf, exportCsv, buildXlsxBytes, exportXlsx, buildMarkdown, exportMarkdown, openQuickReport, exportDirect, buildCarouselSlides, buildCarouselHtml, exportCarouselHtml, openCarousel, applyZoom, decodeEntities, applyTypography, buildPrintDocumentHtml, setPdfAssetUrls, ensurePdfLibs };
 })();

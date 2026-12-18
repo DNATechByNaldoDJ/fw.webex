@@ -2,8 +2,22 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.17-22.1.1.8.2)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.17-22.1.1.8.3)"
  */
+
+2026-12-18 01:02 UTC naldodj (Fase 22.1: WebExReport Exportar PDF Vetorial Offline via Blob — Release fw.webex-v2026.12.17-22.1.1.8.3)
+  Release fw.webex-v2026.12.17-22.1.1.8.3 (FWWEBEX_VERSION 2026.12.17-fase22.1 / TestSuite 1.8.3)
+
+  - WebExReport — Exportacao PDF 100% Offline via Blob (%PDF-1.4 Vetorial):
+    ! Fixed src/resource/js/fw.webex.report.js:
+      + Added buildOfflinePdfBytes(cfg, filterText) e exportPdfOffline(id, cfg) em pure-JS (zero CDN/jsPDF/html2canvas)
+      + Suporte a A4 Retrato/Paisagem, WinAnsi PT-BR, cabecalho com metadados, KPIs, word-wrap dinamico com medicao ajustada para MAIUSCULAS, tabelas paginadas zebradas e rodape Pag. X / Y
+      ! Corrigido exportPdf(): quando jsPDF/html2canvas nao estao disponiveis (ex.: openQuickReport() ou modo offline), gera e baixa Blob .pdf ao inves de abrir window.print()
+
+  - Versao & Testes:
+    * Updated include/fw.webex.th, README.md, ROADMAP.md, run-testsuite.ps1, validate_html.py e enterprise-runtime.test.mjs
+      para FWWEBEX_VERSION 2026.12.17-fase22.1 / TestSuite 1.8.3 / fw.webex-v2026.12.17-22.1.1.8.3
+    + Teste 68 ([FASE 22.1][REPORT]) adicionado (68/68 testes em enterprise-runtime.test.mjs)
 
 2026-12-17 23:45 UTC naldodj (Fase 22.1: Integracao condicional de U_WebExTaxStudio no Menu de Exemplos — Release fw.webex-v2026.12.17-22.1.1.8.2)
   Release fw.webex-v2026.12.17-22.1.1.8.2 (FWWEBEX_VERSION 2026.12.17-fase22.1 / TestSuite 1.8.2)
