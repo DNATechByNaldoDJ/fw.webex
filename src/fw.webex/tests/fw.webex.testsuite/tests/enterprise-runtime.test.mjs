@@ -1556,8 +1556,8 @@ test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1
     const pyVer = (pySrc.match(/FWWEBEX_VERSION\s*=\s*"([^"]+)"/) || [])[1];
     const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
 
-    assert.equal(thVer, "2026.12.17-fase22.1", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.17-fase22.1");
-    assert.equal(thTs, "1.8.3", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.8.3");
+    assert.equal(thVer, "2026.12.18-fase22.1", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.18-fase22.1");
+    assert.equal(thTs, "1.8.4", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.8.4");
     assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
     assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
     assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");
@@ -3219,4 +3219,13 @@ test("68. [FASE 22.1][REPORT] exportPdf gera Blob %PDF-1.4 vetorial offline sem 
     const pdfTxt = Buffer.from(pdfBytes).toString("latin1");
     assert.ok(pdfTxt.startsWith("%PDF-1.4") && pdfTxt.includes("%%EOF"), "Blob gerado deve ser um PDF 1.4 valido");
     assert.ok(pdfTxt.includes("Relatorio Tributario Consolidado") && pdfTxt.includes("Configurador") && pdfTxt.includes("SIGAPFS") && pdfTxt.includes("ENTRADA"), "PDF offline deve conter titulo, dados e preservar descricao longa em MAIUSCULAS via word-wrap");
+});
+
+test("69. [FASE 22.1][BROWSE] WebExBrowse preserva Exportar offline com EnableReportPrint(.F.) e evita clipping do dropdown em grids curtos", async () => {
+    const browseTlpp = await readFile(resolve(repoRoot, "src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.browse.tlpp"), "utf8");
+    const browseCss = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.browse.css"), "utf8");
+
+    assert.ok(browseCss.includes(".table-responsive:has(div.dt-button-collection)"), "fw.webex.browse.css deve liberar overflow de .table-responsive quando div.dt-button-collection estiver aberto");
+    assert.ok(browseTlpp.includes("FWWebEx.Browse.triggerReport"), "fw.webex.totvs.feature.browse.tlpp deve manter acao offline FWWebEx.Browse.triggerReport no menu Exportar");
+    assert.ok(browseTlpp.includes('if (Lower(AllTrim(cValToChar(::GetAttr("data-fwwebex-browse-report")))) != "false")'), "fw.webex.totvs.feature.browse.tlpp deve condicionar apenas o item Imprimir a data-fwwebex-browse-report");
 });

@@ -1343,66 +1343,66 @@ method __ConfigureDataTable() class WebExBrowse
         jBtn["text"]   := "Imprimir"
         jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','preview','all'); }")
         aAdd(aExpBtns,jBtn)
+    endif
 
-        jBtn := JSONObject():New()
-        jBtn["text"]   := "Excel (.xlsx)"
-        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','xlsx','all'); }")
-        aAdd(aExpXls,jBtn)
+    jBtn := JSONObject():New()
+    jBtn["text"]   := "Excel (.xlsx)"
+    jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','xlsx','all'); }")
+    aAdd(aExpXls,jBtn)
 
-        jBtn := JSONObject():New()
-        jBtn["text"]   := "CSV (.csv)"
-        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','csv','all'); }")
-        aAdd(aExpXls,jBtn)
+    jBtn := JSONObject():New()
+    jBtn["text"]   := "CSV (.csv)"
+    jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','csv','all'); }")
+    aAdd(aExpXls,jBtn)
 
-        jXlsSub := JSONObject():New()
-        jXlsSub["extend"]  := "collection"
-        jXlsSub["text"]    := "Excel"
-        jXlsSub["buttons"] := aExpXls
-        aAdd(aExpBtns,jXlsSub)
+    jXlsSub := JSONObject():New()
+    jXlsSub["extend"]  := "collection"
+    jXlsSub["text"]    := "Excel"
+    jXlsSub["buttons"] := aExpXls
+    aAdd(aExpBtns,jXlsSub)
 
-        jBtn := JSONObject():New()
-        jBtn["text"]   := "Markdown"
-        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','md','all'); }")
-        aAdd(aExpBtns,jBtn)
+    jBtn := JSONObject():New()
+    jBtn["text"]   := "Markdown"
+    jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','md','all'); }")
+    aAdd(aExpBtns,jBtn)
 
-        aAdd(aExpBtns,"copy")
+    aAdd(aExpBtns,"copy")
 
+    if (Lower(AllTrim(cValToChar(::GetAttr("data-fwwebex-browse-report")))) != "false")
         jBtn := JSONObject():New()
         jBtn["text"]   := "Imprimir"
         jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','preview','current'); }")
         aAdd(aCurBtns,jBtn)
-
-        jBtn := JSONObject():New()
-        jBtn["text"]   := "Excel (.xlsx)"
-        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','xlsx','current'); }")
-        aAdd(aCurXls,jBtn)
-
-        jBtn := JSONObject():New()
-        jBtn["text"]   := "CSV (.csv)"
-        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','csv','current'); }")
-        aAdd(aCurXls,jBtn)
-
-        jXlsSub := JSONObject():New()
-        jXlsSub["extend"]  := "collection"
-        jXlsSub["text"]    := "Excel"
-        jXlsSub["buttons"] := aCurXls
-        aAdd(aCurBtns,jXlsSub)
-
-        jBtn := JSONObject():New()
-        jBtn["text"]   := "Markdown"
-        jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','md','current'); }")
-        aAdd(aCurBtns,jBtn)
-
-        jCurSub := JSONObject():New()
-        jCurSub["extend"]  := "collection"
-        jCurSub["text"]    := "P&aacute;gina atual"
-        jCurSub["buttons"] := aCurBtns
-        aAdd(aExpBtns,jCurSub)
-
-        jExport["buttons"] := aExpBtns
-    else
-        jExport["buttons"] := {"copy","excel","csv","pdf","print"}
     endif
+
+    jBtn := JSONObject():New()
+    jBtn["text"]   := "Excel (.xlsx)"
+    jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','xlsx','current'); }")
+    aAdd(aCurXls,jBtn)
+
+    jBtn := JSONObject():New()
+    jBtn["text"]   := "CSV (.csv)"
+    jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','csv','current'); }")
+    aAdd(aCurXls,jBtn)
+
+    jXlsSub := JSONObject():New()
+    jXlsSub["extend"]  := "collection"
+    jXlsSub["text"]    := "Excel"
+    jXlsSub["buttons"] := aCurXls
+    aAdd(aCurBtns,jXlsSub)
+
+    jBtn := JSONObject():New()
+    jBtn["text"]   := "Markdown"
+    jBtn["action"] := JSONObjectTools():ToJSFunctionToken("function(){ window.FWWebEx.Browse.triggerReport('" + cBrowseID + "','md','current'); }")
+    aAdd(aCurBtns,jBtn)
+
+    jCurSub := JSONObject():New()
+    jCurSub["extend"]  := "collection"
+    jCurSub["text"]    := "P&aacute;gina atual"
+    jCurSub["buttons"] := aCurBtns
+    aAdd(aExpBtns,jCurSub)
+
+    jExport["buttons"] := aExpBtns
     jOptions["buttons"]    := {jExport}
     jOptions["dom"]        := "<'d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2 fwwebex-dt-topbar'<'d-flex flex-wrap align-items-center gap-2'lB>f>rt<'d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2'ip>"
     ::oDataTable:SetDataTableOptions(jOptions)

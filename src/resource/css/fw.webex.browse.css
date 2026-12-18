@@ -245,12 +245,18 @@
             border-color: color-mix(in srgb, var(--fwwebex-browse-accent) 55%, var(--bs-border-color, rgba(255,255,255,0.22))) !important;
             color: var(--fwwebex-browse-accent) !important;
         }
+        .fwwebex-browse:has(div.dt-button-collection),
+        .fwwebex-browse .card-body:has(div.dt-button-collection),
+        .fwwebex-browse .table-responsive:has(div.dt-button-collection),
+        .fwwebex-browse .dt-container:has(div.dt-button-collection) {
+            overflow: visible !important;
+        }
         div.dt-button-collection {
             background: transparent !important;
             border: 0 !important;
             padding: 0 !important;
             box-shadow: none !important;
-            z-index: 1040 !important;
+            z-index: 1060 !important;
         }
         div.dt-button-collection > .dropdown-menu {
             background-color: var(--bs-body-bg, #212529) !important;
