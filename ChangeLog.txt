@@ -2,8 +2,22 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.17-22.1.1.8.1)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.17-22.1.1.8.2)"
  */
+
+2026-12-17 23:45 UTC naldodj (Fase 22.1: Integracao condicional de U_WebExTaxStudio no Menu de Exemplos — Release fw.webex-v2026.12.17-22.1.1.8.2)
+  Release fw.webex-v2026.12.17-22.1.1.8.2 (FWWEBEX_VERSION 2026.12.17-fase22.1 / TestSuite 1.8.2)
+
+  - Menu de Exemplos (FWWebExExample_000) — Satelite WebExTaxStudio:
+    * Updated src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp:
+      + Added ExternalTaxStudioTlpp(@jFWWebExExamples) seguindo o padrao de ExternalHBBridgeTlpp
+      + Registro condicional de TaxStudio -> WebExTaxStudio -> U_WebExTaxStudio apenas quando FindFunction("U_WebExTaxStudio")
+      + Disparo via macro &("{||U_WebExTaxStudio()}") garantindo zero dependencia ou warning no RPO quando o satelite nao estiver compilado
+
+  - Versao & Testes:
+    * Updated include/fw.webex.th, README.md, ROADMAP.md, run-testsuite.ps1, validate_html.py e enterprise-runtime.test.mjs
+      para FWWEBEX_VERSION 2026.12.17-fase22.1 / TestSuite 1.8.2 / fw.webex-v2026.12.17-22.1.1.8.2
+    + Teste 67 ([FASE 22.1][EXAMPLES]) adicionado
 
 2026-12-17 11:10 UTC naldodj (Fase 22.1: WebExFormView SetSubmitTimeout & WebExReport Carrossel CSS Autossuficiente — Release fw.webex-v2026.12.17-22.1.1.8.1)
   Release fw.webex-v2026.12.17-22.1.1.8.1 (FWWEBEX_VERSION 2026.12.17-fase22.1 / TestSuite 1.8.1)

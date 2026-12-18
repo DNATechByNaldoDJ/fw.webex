@@ -1557,7 +1557,7 @@ test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1
     const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
 
     assert.equal(thVer, "2026.12.17-fase22.1", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.17-fase22.1");
-    assert.equal(thTs, "1.8.1", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.8.1");
+    assert.equal(thTs, "1.8.2", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.8.2");
     assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
     assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
     assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");
@@ -3156,4 +3156,11 @@ test("66. [FASE 22.1][FORMVIEW/REPORT] SetSubmitTimeout configuravel no WebExFor
     assert.ok(rptCss.includes(".fwwebex-rpt-carousel-overlay .fwwebex-dash-carousel-kpis"), "fw.webex.report.css deve incluir grid de KPIs do carrossel");
     assert.ok(rptCss.includes(".fwwebex-rpt-carousel-overlay .fwwebex-dash-tbl"), "fw.webex.report.css deve incluir estilo de tabela autossuficiente para o carrossel");
     assert.ok(rptCss.includes("max-height: calc(100vh - 150px)"), "Slide do carrossel deve limitar altura com rolagem interna na tabela");
+});
+
+test("67. [FASE 22.1][EXAMPLES] ExternalTaxStudioTlpp registrado sob FindFunction(U_WebExTaxStudio) no Example 000", async () => {
+    const ex000 = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp"), "utf8");
+    assert.ok(ex000.includes("ExternalTaxStudioTlpp(@jFWWebExExamples)"), "FWWebExExample_000 deve invocar ExternalTaxStudioTlpp");
+    assert.ok(ex000.includes('if (FindFunction("U_WebExTaxStudio"))'), "ExternalTaxStudioTlpp deve ser protegido por FindFunction(U_WebExTaxStudio)");
+    assert.ok(ex000.includes('&("{||U_WebExTaxStudio()}")'), "Chamada deve usar macro codeblock para zero acoplamento no RPO");
 });

@@ -174,6 +174,9 @@ static procedure FWWebExExample_000()
     //https://github.com/naldodj/hb.bridge
     ExternalHBBridgeTlpp(@jFWWebExExamples)
 
+    //https://github.com/DNATechByNaldoDJ/fw.webex.tax.studio
+    ExternalTaxStudioTlpp(@jFWWebExExamples)
+
     oWNDDefault:=GetWNDDefault()
     if ((Empty(oWNDDefault)).and.(Type("oMainWnd")=="O"))
         oWNDDefault:=oMainWnd
@@ -639,6 +642,18 @@ static procedure ExternalHBBridgeTlpp(jFWWebExExamples as json)
             jFWWebExExamples["HBBridge"]["HBBridgeTurnover"]:=JSONObject():New()
         endif
         jFWWebExExamples["HBBridge"]["HBBridgeTurnover"]["HBBridgeTurnoverRealHTTP"]:={||HBBridge.Examples.U_HBBridgeTurnoverRealHTTP()}
+    endif
+return
+
+static procedure ExternalTaxStudioTlpp(jFWWebExExamples as json)
+    if (FindFunction("U_WebExTaxStudio"))
+        if (!jFWWebExExamples:HasProperty("TaxStudio"))
+            jFWWebExExamples["TaxStudio"]:=JSONObject():New()
+        endif
+        if (!jFWWebExExamples["TaxStudio"]:HasProperty("WebExTaxStudio"))
+            jFWWebExExamples["TaxStudio"]["WebExTaxStudio"]:=JSONObject():New()
+        endif
+        jFWWebExExamples["TaxStudio"]["WebExTaxStudio"]["U_WebExTaxStudio"]:=&("{||U_WebExTaxStudio()}")
     endif
 return
 
