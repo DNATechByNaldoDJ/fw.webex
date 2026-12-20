@@ -1557,7 +1557,7 @@ test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1
     const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
 
     assert.equal(thVer, "2026.12.20-fase21.4", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.20-fase21.4");
-    assert.equal(thTs, "1.8.6", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.8.6");
+    assert.equal(thTs, "1.8.7", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.8.7");
     assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
     assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
     assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");

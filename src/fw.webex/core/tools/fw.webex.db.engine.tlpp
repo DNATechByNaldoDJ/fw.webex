@@ -202,6 +202,7 @@ method GetStatus() class WebExDBEngine
             cDBType := AllTrim(TCGetDB())
             lTopOk  := !Empty(cDBType)
         catch oErr1
+            WebExMessaging():PublishError("WebExDBEngine", oErr1, ProcName(0))
             cDBType := ""
             FreeObj(@oErr1)
         endtry
@@ -214,6 +215,7 @@ method GetStatus() class WebExDBEngine
             endif
             FWFreeArray(@aTopInfo)
         catch oErr2
+            WebExMessaging():PublishError("WebExDBEngine", oErr2, ProcName(0))
             FreeObj(@oErr2)
         endtry
     endif
@@ -230,6 +232,7 @@ method GetStatus() class WebExDBEngine
             lHbHtpOk := !Empty(cHbUrl) .or. WebExHelper():HasFunction("HBBridge.Examples.U_HBBridgeHTTPTable")
             lHbOk    := lHbTcpOk .or. lHbHtpOk
         catch oErr3
+            WebExMessaging():PublishError("WebExDBEngine", oErr3, ProcName(0))
             lHbOk := .F.
             FreeObj(@oErr3)
         endtry
@@ -315,6 +318,7 @@ method ListTables(cSearch,nLimit,nOffset,lLoadAll) class WebExDBEngine
                 try
                     DBUseArea(.T., ::__SqliteDriver(), ::cSqliteFile, cTmpAlias, .T., .T.)
                 catch oErr1
+                    WebExMessaging():PublishError("WebExDBEngine", oErr1, ProcName(0))
                     if (Select(cTmpAlias) == 0 .and. (Left(::cSqliteFile, 1) == Chr(92) .or. Left(::cSqliteFile, 1) == "/"))
                         FreeObj(@oErr1)
                         DBUseArea(.T., ::__SqliteDriver(), SubStr(::cSqliteFile, 2), cTmpAlias, .T., .T.)
@@ -350,6 +354,7 @@ method ListTables(cSearch,nLimit,nOffset,lLoadAll) class WebExDBEngine
                     return(jRes)
                 endif
             catch oErr1
+                WebExMessaging():PublishError("WebExDBEngine", oErr1, ProcName(0))
                 if (Select(cTmpAlias) > 0)
                     (cTmpAlias)->(DbCloseArea())
                 endif
@@ -429,6 +434,7 @@ method ListTables(cSearch,nLimit,nOffset,lLoadAll) class WebExDBEngine
                 endif
                 FWFreeArray(@aRows)
             catch oErr1
+                WebExMessaging():PublishError("WebExDBEngine", oErr1, ProcName(0))
                 FreeObj(@oErr1)
             endtry
         endif
@@ -454,6 +460,7 @@ method ListTables(cSearch,nLimit,nOffset,lLoadAll) class WebExDBEngine
                     enddo
                 endif
             catch oErr1
+                WebExMessaging():PublishError("WebExDBEngine", oErr1, ProcName(0))
                 FreeObj(@oErr1)
             finally
                 if (!Empty(cTmpAlias) .and. Select(cTmpAlias) > 0)
@@ -517,6 +524,7 @@ method ListTables(cSearch,nLimit,nOffset,lLoadAll) class WebExDBEngine
                 endif
             endif
         catch oErr2
+            WebExMessaging():PublishError("WebExDBEngine", oErr2, ProcName(0))
             FreeObj(@oErr2)
         endtry
     endif
@@ -577,6 +585,7 @@ method GetTableMeta(cTable) class WebExDBEngine
             try
                 DBUseArea(.T., ::__SqliteDriver(), cTarget, cTmpAlias, .T., .T.)
             catch oErr1
+                WebExMessaging():PublishError("WebExDBEngine", oErr1, ProcName(0))
                 if (Select(cTmpAlias) == 0 .and. (Left(cTarget, 1) == Chr(92) .or. Left(cTarget, 1) == "/"))
                     FreeObj(@oErr1)
                     DBUseArea(.T., ::__SqliteDriver(), SubStr(cTarget, 2), cTmpAlias, .T., .T.)
@@ -614,6 +623,7 @@ method GetTableMeta(cTable) class WebExDBEngine
                 FWFreeArray(@aStruct)
             endif
         catch oErr1
+            WebExMessaging():PublishError("WebExDBEngine", oErr1, ProcName(0))
             if (Select(cTmpAlias) > 0)
                 (cTmpAlias)->(DbCloseArea())
             endif
@@ -655,6 +665,7 @@ method GetTableMeta(cTable) class WebExDBEngine
                 enddo
             endif
         catch oErr1
+            WebExMessaging():PublishError("WebExDBEngine", oErr1, ProcName(0))
             FreeObj(@oErr1)
         endtry
     endif
@@ -680,6 +691,7 @@ method GetTableMeta(cTable) class WebExDBEngine
             next nIdx
             FWFreeArray(@aStruct)
         catch oErr2
+            WebExMessaging():PublishError("WebExDBEngine", oErr2, ProcName(0))
             if (Select(cTmpAlias) > 0)
                 (cTmpAlias)->(DbCloseArea())
             endif
@@ -702,6 +714,7 @@ method GetTableMeta(cTable) class WebExDBEngine
                 enddo
             endif
         catch oErr3
+            WebExMessaging():PublishError("WebExDBEngine", oErr3, ProcName(0))
             FreeObj(@oErr3)
         endtry
     endif
@@ -935,6 +948,7 @@ method QueryPage(jParams) class WebExDBEngine
         try
             DbUseArea(.T.,"TOPCONN",TCGenQry(,,cSQL),cTmpAlias,.F.,.T.)
         catch oErr1
+            WebExMessaging():PublishError("WebExDBEngine", oErr1, ProcName(0))
             FreeObj(@oErr1)
             cSQL := cSQLNoDel
             DbUseArea(.T.,"TOPCONN",TCGenQry(,,cSQL),cTmpAlias,.F.,.T.)
@@ -982,6 +996,7 @@ method QueryPage(jParams) class WebExDBEngine
         (cTmpAlias)->(DbCloseArea())
         FWFreeArray(@aStruct)
     catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
         if (Select(cTmpAlias) > 0)
             (cTmpAlias)->(DbCloseArea())
         endif
@@ -1062,6 +1077,9 @@ method ExecSQL(cSQL,nLimit,nPage,nPageSize) class WebExDBEngine
         if (!lReadOnly)
             ::__LogAudit("EXEC_SQL_" + ::cConnector,"SQL",cClean,jRes["ok"])
         endif
+        if (jRes:HasProperty("ok") .and. ValType(jRes["ok"]) == "L" .and. !jRes["ok"])
+            WebExMessaging():SendMessage("WebExDBEngine", "ERROR", "[" + ::cConnector + "] " + AllTrim(cValToChar(jRes["error"])) + " | SQL: " + Left(StrTran(StrTran(cClean, Chr(13), " "), Chr(10), " "), 500), .T.)
+        endif
         return(jRes)
     endif
 
@@ -1069,6 +1087,9 @@ method ExecSQL(cSQL,nLimit,nPage,nPageSize) class WebExDBEngine
         jRes := ::__ExecSqliteSQL(cClean, lReadOnly, nPage, nTake)
         if (!lReadOnly)
             ::__LogAudit("EXEC_SQL_" + ::__SqliteDriver(), if(Empty(::cSqliteFile), "SYSTEM", ::cSqliteFile), cClean, jRes["ok"])
+        endif
+        if (jRes:HasProperty("ok") .and. ValType(jRes["ok"]) == "L" .and. !jRes["ok"])
+            WebExMessaging():SendMessage("WebExDBEngine", "ERROR", "[" + ::__SqliteDriver() + "] " + AllTrim(cValToChar(jRes["error"])) + " | SQL: " + Left(StrTran(StrTran(cClean, Chr(13), " "), Chr(10), " "), 500), .T.)
         endif
         return(jRes)
     endif
@@ -1079,6 +1100,7 @@ method ExecSQL(cSQL,nLimit,nPage,nPageSize) class WebExDBEngine
             jRes["ok"] := (nRet == 0)
             if (!jRes["ok"] .and. WebExHelper():HasFunction("TCSqlError"))
                 jRes["error"] := AllTrim(TCSqlError())
+                WebExMessaging():SendMessage("WebExDBEngine", "ERROR", "[TOPCONN] " + jRes["error"] + " | SQL: " + Left(StrTran(StrTran(cClean, Chr(13), " "), Chr(10), " "), 500), .T.)
             endif
             ::__LogAudit("EXEC_SQL","TOPCONN",cClean,jRes["ok"])
             return(jRes)
@@ -1124,6 +1146,7 @@ method ExecSQL(cSQL,nLimit,nPage,nPageSize) class WebExDBEngine
         jRes["hasNext"]  := lHasNext
         jRes["total"]    := nSkip + Len(aRows) + if(lHasNext, 1, 0)
     catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
         if (Select(cTmpAlias) > 0)
             (cTmpAlias)->(DbCloseArea())
         endif
@@ -1202,6 +1225,7 @@ method SaveRow(jParams) class WebExDBEngine
             try
                 dbUseArea(.T., ::__SqliteDriver(), cSQL, cAlias, .T., .F.)
             catch oErr
+                WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
                 if (Select(cAlias) == 0 .and. (Left(cSQL, 1) == Chr(92) .or. Left(cSQL, 1) == "/"))
                     FreeObj(@oErr)
                     dbUseArea(.T., ::__SqliteDriver(), SubStr(cSQL, 2), cAlias, .T., .F.)
@@ -1250,6 +1274,7 @@ method SaveRow(jParams) class WebExDBEngine
                 (cAlias)->(dbCloseArea())
             endif
         catch oErr
+            WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
             if (lOpened .and. !Empty(cAlias) .and. Select(cAlias) > 0)
                 (cAlias)->(dbCloseArea())
             endif
@@ -1302,6 +1327,7 @@ method SaveRow(jParams) class WebExDBEngine
                 (cAlias)->(dbCloseArea())
             endif
         catch oErr
+            WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
             if (lOpened .and. !Empty(cAlias) .and. Select(cAlias) > 0)
                 (cAlias)->(dbCloseArea())
             endif
@@ -1397,6 +1423,7 @@ method DeleteOrRecallRow(jParams) class WebExDBEngine
             try
                 dbUseArea(.T., ::__SqliteDriver(), cSQL, cAlias, .T., .F.)
             catch oErr
+                WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
                 if (Select(cAlias) == 0 .and. (Left(cSQL, 1) == Chr(92) .or. Left(cSQL, 1) == "/"))
                     FreeObj(@oErr)
                     dbUseArea(.T., ::__SqliteDriver(), SubStr(cSQL, 2), cAlias, .T., .F.)
@@ -1426,6 +1453,7 @@ method DeleteOrRecallRow(jParams) class WebExDBEngine
                 (cAlias)->(dbCloseArea())
             endif
         catch oErr
+            WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
             if (lOpened .and. !Empty(cAlias) .and. Select(cAlias) > 0)
                 (cAlias)->(dbCloseArea())
             endif
@@ -1499,6 +1527,7 @@ method PackTable(jParams) class WebExDBEngine
             try
                 dbUseArea(.T., ::__SqliteDriver(), cSQL, cAlias, .F., .F.)
             catch oErr
+                WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
                 if (Select(cAlias) == 0 .and. (Left(cSQL, 1) == Chr(92) .or. Left(cSQL, 1) == "/"))
                     FreeObj(@oErr)
                     dbUseArea(.T., ::__SqliteDriver(), SubStr(cSQL, 2), cAlias, .F., .F.)
@@ -1514,6 +1543,7 @@ method PackTable(jParams) class WebExDBEngine
                 (cAlias)->(dbCloseArea())
             endif
         catch oErr
+            WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
             if (lOpened .and. !Empty(cAlias) .and. Select(cAlias) > 0)
                 (cAlias)->(dbCloseArea())
             endif
@@ -1585,6 +1615,7 @@ method ZapTable(jParams) class WebExDBEngine
             try
                 dbUseArea(.T., ::__SqliteDriver(), cSQL, cAlias, .F., .F.)
             catch oErr
+                WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
                 if (Select(cAlias) == 0 .and. (Left(cSQL, 1) == Chr(92) .or. Left(cSQL, 1) == "/"))
                     FreeObj(@oErr)
                     dbUseArea(.T., ::__SqliteDriver(), SubStr(cSQL, 2), cAlias, .F., .F.)
@@ -1600,6 +1631,7 @@ method ZapTable(jParams) class WebExDBEngine
                 (cAlias)->(dbCloseArea())
             endif
         catch oErr
+            WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
             if (lOpened .and. !Empty(cAlias) .and. Select(cAlias) > 0)
                 (cAlias)->(dbCloseArea())
             endif
@@ -1758,6 +1790,7 @@ method BatchReplace(jParams) class WebExDBEngine
             try
                 dbUseArea(.T., cDrv, cTarget, cAlias, .T., lPreview)
             catch oErr
+                WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
                 if (Select(cAlias) == 0 .and. (Left(cTarget, 1) == Chr(92) .or. Left(cTarget, 1) == "/"))
                     FreeObj(@oErr)
                     dbUseArea(.T., cDrv, SubStr(cTarget, 2), cAlias, .T., lPreview)
@@ -1833,6 +1866,7 @@ method BatchReplace(jParams) class WebExDBEngine
             jRes["fieldsCount"] := Len(aAssign)
             jRes["message"]     := AllTrim(Str(nAff)) + " registro(s) " + if(lPreview, "encontrado(s) para Replace", "atualizado(s) via Replace") + " (" + AllTrim(Str(Len(aAssign))) + " campo(s))."
         catch oErr
+            WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
             jRes["ok"]      := .F.
             jRes["error"]   := oErr:Description
             jRes["details"] := ::__BuildErrorDetails("BATCH_REPLACE", oErr:Description, cWhere, cRealTbl, "")
@@ -2022,6 +2056,7 @@ method __BatchDeleteOrRecall(jParams, cOperation) class WebExDBEngine
             try
                 dbUseArea(.T., cDrv, cTarget, cAlias, .T., lDryRun)
             catch oErr
+                WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
                 if (Select(cAlias) == 0 .and. (Left(cTarget, 1) == Chr(92) .or. Left(cTarget, 1) == "/"))
                     FreeObj(@oErr)
                     dbUseArea(.T., cDrv, SubStr(cTarget, 2), cAlias, .T., lDryRun)
@@ -2128,6 +2163,7 @@ method __BatchDeleteOrRecall(jParams, cOperation) class WebExDBEngine
             jRes["success"] := .T.
             jRes["mode"]    := "ISAM_" + cDrv
         catch oErr
+            WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
             jRes["ok"]      := .F.
             jRes["success"] := .F.
             jRes["error"]   := oErr:Description
@@ -2241,6 +2277,7 @@ method __BatchDeleteOrRecall(jParams, cOperation) class WebExDBEngine
             endif
         endif
     catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
         jRes["ok"]      := .F.
         jRes["success"] := .F.
         jRes["error"]   := oErr:Description
@@ -2314,6 +2351,7 @@ method CountOrSum(jParams) class WebExDBEngine
             try
                 dbUseArea(.T., cDrv, cTarget, cAlias, .T., .T.)
             catch oErr
+                WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
                 if (Select(cAlias) == 0 .and. (Left(cTarget, 1) == Chr(92) .or. Left(cTarget, 1) == "/"))
                     FreeObj(@oErr)
                     dbUseArea(.T., cDrv, SubStr(cTarget, 2), cAlias, .T., .T.)
@@ -2355,6 +2393,7 @@ method CountOrSum(jParams) class WebExDBEngine
             jRes["count"] := nCount
             jRes["sum"]   := nSum
         catch oErr
+            WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
             jRes["ok"]      := .F.
             jRes["error"]   := oErr:Description
             jRes["details"] := ::__BuildErrorDetails("COUNT_SUM", oErr:Description, cWhere, cRealTbl, "")
@@ -2586,6 +2625,7 @@ method __ResolveRealTable(cTable) class WebExDBEngine
         try
             return(AllTrim(RetSqlName(cClean)))
         catch oErr
+            WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
             FreeObj(@oErr)
         endtry
     endif
@@ -2675,6 +2715,7 @@ method __ExecBridgeTCP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngine
             endif
             FWFreeArray(@aTopInfo)
         catch oErrTop
+            WebExMessaging():PublishError("WebExDBEngine", oErrTop, ProcName(0))
             FreeObj(@oErrTop)
         endtry
     endif
@@ -2783,6 +2824,7 @@ method __ExecBridgeTCP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngine
             endif
             return(jRes)
         catch oErrCls
+            WebExMessaging():PublishError("WebExDBEngine", oErrCls, ProcName(0))
             jRes["ok"]    := .F.
             jRes["error"] := "Erro hb.Bridge TCP: " + oErrCls:Description
             FreeObj(@oErrCls)
@@ -2918,6 +2960,7 @@ method __CallHBBridgeTCP(cHost,nPort,nTimeout,cService,jParams) class WebExDBEng
             jResp["error"]   := "JSON invalido retornado pelo hb.Bridge TCP."
         endif
     catch oErrSock
+        WebExMessaging():PublishError("WebExDBEngine", oErrSock, ProcName(0))
         jResp["success"] := .F.
         jResp["error"]   := "Excecao socket hb.Bridge TCP: " + oErrSock:Description
         FreeObj(@oErrSock)
@@ -3046,6 +3089,7 @@ method __ExecBridgeHTTP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngin
             endif
             FWFreeArray(@aTopInfo)
         catch oErrTop
+            WebExMessaging():PublishError("WebExDBEngine", oErrTop, ProcName(0))
             FreeObj(@oErrTop)
         endtry
     endif
@@ -3153,6 +3197,7 @@ method __ExecBridgeHTTP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngin
             FreeObj(@jParams)
             return(jRes)
         catch oErrHttp
+            WebExMessaging():PublishError("WebExDBEngine", oErrHttp, ProcName(0))
             jRes["ok"]    := .F.
             jRes["error"] := "Erro hb.Bridge HTTP: " + oErrHttp:Description
             FreeObj(@oErrHttp)
@@ -3212,6 +3257,7 @@ method __ExecBridgeHTTP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngin
         jRes["ok"]    := .F.
         jRes["error"] := "Resposta invalida do endpoint hb.Bridge HTTP (/api/v1/rpc)."
     catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
         jRes["ok"]    := .F.
         jRes["error"] := oErr:Description
         FreeObj(@oErr)
@@ -3242,6 +3288,7 @@ method __LogAudit(cAction,cTarget,cDetail,lOk) class WebExDBEngine
             WebExSafeIO():MemoWrite(cPath, cPrev + cLine) ;
         }, "AUDIT", "__LogAudit")
     catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
         FreeObj(@oErr)
         return(.F.)
     endtry
@@ -3401,6 +3448,7 @@ method ListServerFiles(cDir,cFilter) class WebExDBEngine
         jRes["dirs"]       := aDirs
         jRes["files"]      := aFiles
     catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
         FWFreeArray(@aMasks)
         jRes["ok"]    := .F.
         jRes["error"] := "Erro ao listar diretorios do servidor: " + oErr:Description
@@ -3517,6 +3565,7 @@ method __ExecSqliteSQL(cSQL,lReadOnly,nPage,nPageSize) class WebExDBEngine
             jRes["message"] := "Comando SQLite (" + cDrv + ") executado."
         endif
     catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
         if (Select(cTmpAlias) > 0)
             (cTmpAlias)->(DbCloseArea())
         endif
@@ -3671,6 +3720,7 @@ method __QuerySqlitePage(cTable,cWhere,cOrderBy,cDelMode,nPage,nPageSize,nGoRec,
         try
             DBUseArea(.T., cDrv, cTarget, cTmpAlias, .T., .T.)
         catch oErr
+            WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
             if (Select(cTmpAlias) == 0 .and. (Left(cTarget, 1) == Chr(92) .or. Left(cTarget, 1) == "/"))
                 FreeObj(@oErr)
                 DBUseArea(.T., cDrv, SubStr(cTarget, 2), cTmpAlias, .T., .T.)
@@ -3730,6 +3780,7 @@ method __QuerySqlitePage(cTable,cWhere,cOrderBy,cDelMode,nPage,nPageSize,nGoRec,
                     try
                         (cTmpAlias)->(DbSetOrder(nIndexOrd))
                     catch oErrOrd
+                        WebExMessaging():PublishError("WebExDBEngine", oErrOrd, ProcName(0))
                         FreeObj(@oErrOrd)
                     endtry
                 endif
@@ -3804,6 +3855,7 @@ method __QuerySqlitePage(cTable,cWhere,cOrderBy,cDelMode,nPage,nPageSize,nGoRec,
         (cTmpAlias)->(DbCloseArea())
         FWFreeArray(@aStruct)
     catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
         if (Select(cTmpAlias) > 0)
             (cTmpAlias)->(DbCloseArea())
         endif
@@ -3902,6 +3954,7 @@ method __ResolveSqliteSqlTable(cRealTbl) class WebExDBEngine
                 endif
             endif
         catch oErr
+            WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
             if (Select(cTmp) > 0)
                 (cTmp)->(DbCloseArea())
             endif
@@ -4005,6 +4058,7 @@ method __CompileAliasWhere(cAlias,cWhere,cErrMsg) class WebExDBEngine
             endif
         endif
     catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
         cErrMsg := oErr:Description
         bFilter := nil
         FreeObj(@oErr)
@@ -4154,6 +4208,7 @@ method BatchImport(jParams) class WebExDBEngine
         jRes["errors"]   := aErrors
         ::__LogAudit("BATCH_IMPORT", cTable, if(lDryRun, "DRYRUN ", "") + if(lBulkDone, "FWBULK ", "") + "INS=" + AllTrim(Str(nInserted)) + " UPD=" + AllTrim(Str(nUpdated)) + " ERR=" + AllTrim(Str(nFailed)), jRes["ok"])
     catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
         jRes["ok"]    := .F.
         jRes["error"] := "Erro no BATCH_IMPORT: " + oErr:Description
         FreeObj(@oErr)
@@ -4272,6 +4327,7 @@ method SaveServerFile(jParams) class WebExDBEngine
         jRes["bytes"]    := nWritten
         ::__LogAudit("SAVE_SERVER_FILE", cFullPath, "BYTES=" + AllTrim(Str(nWritten)), .T.)
     catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
         if (nHandle >= 0)
             FClose(nHandle)
         endif
@@ -4375,6 +4431,7 @@ method ReadServerFile(jParams) class WebExDBEngine
         jRes["contentBase64"] := Encode64(cBytes)
         ::__LogAudit("READ_SERVER_FILE", cPath, "BYTES=" + AllTrim(Str(Len(cBytes))), .T.)
     catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
         if (nHandle >= 0)
             FClose(nHandle)
         endif
@@ -4762,6 +4819,7 @@ method ExportToSqlite(jParams) class WebExDBEngine
         jRes["bytes"]     := nSize
         ::__LogAudit("EXPORT_SQLITE", cFullPath, "MODE=" + cMode + ";ROWS=" + AllTrim(Str(nRowCount)), .T.)
     catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
         cErrMsg := if(ValType(oErr) == "O" .and. !Empty(oErr:Description), oErr:Description, "Falha ao exportar para SQLite.")
         jRes["ok"]    := .F.
         jRes["error"] := cErrMsg
@@ -4823,6 +4881,7 @@ method IsProtectedSystemTable(cTableName) class WebExDBEngine
                 endif
             endif
         catch oErr
+            WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
             FreeObj(@oErr)
         endtry
     endif
@@ -5193,6 +5252,7 @@ method ExportToTopconn(jParams) class WebExDBEngine
         jRes["rowCount"] := nRowCount
         ::__LogAudit("EXPORT_TOPCONN", cDestTbl, "MODE=" + cMode + ";ROWS=" + AllTrim(Str(nRowCount)), .T.)
     catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
         cErrMsg := if(ValType(oErr) == "O" .and. !Empty(oErr:Description), oErr:Description, "Falha ao exportar para TOPCONN.")
         jRes["ok"]    := .F.
         jRes["error"] := cErrMsg
@@ -5479,6 +5539,7 @@ method GetTableRelations(cTable, cSearch, cDirection, nLimit, nOffset) class Web
                 try
                     cDomTbl := AllTrim(RetSqlName(cDom))
                 catch oError
+                    WebExMessaging():PublishError("WebExDBEngine", oError, ProcName(0))
                     cDomTbl := cDom
                     if (ValType(oError) == "O")
                         FreeObj(@oError)
@@ -5493,6 +5554,7 @@ method GetTableRelations(cTable, cSearch, cDirection, nLimit, nOffset) class Web
                 try
                     cCDomTbl := AllTrim(RetSqlName(cCDom))
                 catch oError
+                    WebExMessaging():PublishError("WebExDBEngine", oError, ProcName(0))
                     cCDomTbl := cCDom
                     if (ValType(oError) == "O")
                         FreeObj(@oError)
@@ -5511,6 +5573,7 @@ method GetTableRelations(cTable, cSearch, cDirection, nLimit, nOffset) class Web
                     try
                         cDesc := AllTrim(cValToChar(FWX2Nome(cTarget)))
                     catch oError
+                        WebExMessaging():PublishError("WebExDBEngine", oError, ProcName(0))
                         cDesc := ""
                         if (ValType(oError) == "O")
                             FreeObj(@oError)
@@ -5543,6 +5606,7 @@ method GetTableRelations(cTable, cSearch, cDirection, nLimit, nOffset) class Web
         jRes["hasMore"]   := (nEnd < nTotal)
         jRes["relations"] := aRels
     catch oError
+        WebExMessaging():PublishError("WebExDBEngine", oError, ProcName(0))
         jRes["ok"]    := .F.
         jRes["error"] := "Falha ao consultar relacionamentos SX9: " + if(ValType(oError) == "O", oError:Description, "erro desconhecido")
         if (ValType(oError) == "O")

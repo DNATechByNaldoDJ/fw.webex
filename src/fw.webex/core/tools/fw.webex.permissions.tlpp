@@ -664,6 +664,7 @@ static method GetCurrentUserId() class WebExPermissions
             cUid := AllTrim(cValToChar(RetCodUsr()))
         endif
     catch oError
+        WebExMessaging():PublishError("WebExPermissions", oError, ProcName(0))
         cUid := ""
         if (ValType(oError) == "O")
             FreeObj(@oError)
@@ -699,6 +700,7 @@ static method GetCurrentUserGroups(cUserId) class WebExPermissions
             endif
         endif
     catch oError
+        WebExMessaging():PublishError("WebExPermissions", oError, ProcName(0))
         aGroups := {}
         if (ValType(oError) == "O")
             FreeObj(@oError)
@@ -715,6 +717,7 @@ static method GetCurrentUserGroups(cUserId) class WebExPermissions
                 endif
             endif
         catch oError
+            WebExMessaging():PublishError("WebExPermissions", oError, ProcName(0))
             aGroups := {}
             if (ValType(oError) == "O")
                 FreeObj(@oError)
@@ -743,6 +746,7 @@ static method IsSuperAdmin(cUserId, aUserGroups) class WebExPermissions
         try
             lAdmin := FWIsAdmin(cUid)
         catch oError
+            WebExMessaging():PublishError("WebExPermissions", oError, ProcName(0))
             lAdmin := .F.
             if (ValType(oError) == "O")
                 FreeObj(@oError)
@@ -784,6 +788,7 @@ static method GetAccessPolicyPath(cEmp) class WebExPermissions
             if(!WebExSafeIO():ExistDir("\fwwebex\security"), WebExSafeIO():MakeDir("\fwwebex\security"), 0) ;
         }, "SECURITY", "GetAccessPolicyPath")
     catch oError
+        WebExMessaging():PublishError("WebExPermissions", oError, ProcName(0))
         if (ValType(oError) == "O")
             FreeObj(@oError)
         endif
@@ -852,6 +857,7 @@ static method LoadAccessConfig(cEmp) class WebExPermissions
             endif
         endif
     catch oError
+        WebExMessaging():PublishError("WebExPermissions", oError, ProcName(0))
         if (ValType(oError) == "O")
             FreeObj(@oError)
         endif
@@ -924,6 +930,7 @@ static method SaveAccessConfig(jConfig, cEmp, cActorId) class WebExPermissions
             ), nil) ;
         }, 10, 100)
     catch oError
+        WebExMessaging():PublishError("WebExPermissions", oError, ProcName(0))
         lWrote := .F.
         jRes["error"] := "Falha ao persistir politica de acesso: " + cValToChar(oError:Description)
         if (ValType(oError) == "O")
@@ -998,6 +1005,7 @@ static method ListProtheusDirectory(cSearch) class WebExPermissions
             next nI
         endif
     catch oError
+        WebExMessaging():PublishError("WebExPermissions", oError, ProcName(0))
         if (ValType(oError) == "O")
             FreeObj(@oError)
         endif
@@ -1039,6 +1047,7 @@ static method ListProtheusDirectory(cSearch) class WebExPermissions
             next nI
         endif
     catch oError
+        WebExMessaging():PublishError("WebExPermissions", oError, ProcName(0))
         if (ValType(oError) == "O")
             FreeObj(@oError)
         endif

@@ -123,6 +123,7 @@ static method ReadLinesPage(cPath, nStartLine, nMaxLines) class WebExFileStream
         jRes["nextLine"]  := nStartLine + Len(aLines)
         jRes["lines"]     := aLines
     catch oError
+        WebExMessaging():PublishError("WebExFileStream", oError, ProcName(0))
         jRes["ok"]    := .F.
         jRes["error"] := if(ValType(oError) == "O", cValToChar(oError:Description), "Erro ao ler arquivo em stream")
         if (ValType(oError) == "O")
@@ -222,6 +223,7 @@ static method ReadTailLines(cPath, nMaxLines) class WebExFileStream
         jRes["fileBytes"] := nSize
         jRes["lines"]     := aRing
     catch oError
+        WebExMessaging():PublishError("WebExFileStream", oError, ProcName(0))
         jRes["ok"]    := .F.
         jRes["error"] := if(ValType(oError) == "O", cValToChar(oError:Description), "Erro em ReadTailLines")
         if (ValType(oError) == "O")
@@ -271,6 +273,7 @@ static method CountLines(cPath) class WebExFileStream
             nCount := 1
         endif
     catch oError
+        WebExMessaging():PublishError("WebExFileStream", oError, ProcName(0))
         if (ValType(oError) == "O")
             FreeObj(@oError)
         endif
@@ -373,6 +376,7 @@ static method AppendLine(cPath, cLine) class WebExFileStream
         FSeek(nHandle, 0, FS_END)
         lOk := (FWrite(nHandle, cData, Len(cData)) == Len(cData))
     catch oError
+        WebExMessaging():PublishError("WebExFileStream", oError, ProcName(0))
         lOk := .F.
         if (ValType(oError) == "O")
             FreeObj(@oError)

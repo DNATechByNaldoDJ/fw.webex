@@ -2,8 +2,16 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.20-21.4.1.8.6)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.20-21.4.1.8.7)"
  */
+
+2026-12-20 15:05 UTC naldodj (Fase 21.4+: Logger & Messaging Padrao FWWebEx, Pilha de Contexto Reentrante & Example 085)
+  Release fw.webex-v2026.12.20-21.4.1.8.7 (FWWEBEX_VERSION=2026.12.20-fase21.4 | FWWEBEX_TESTSUITE_VERSION=1.8.7)
+  + [Core / Messaging] Evolucao de `WebExMessaging` (`fw.webex.messaging.tlpp`) com helpers O(1) `PublishError(cSender, oError, cContext)`, `PublishWarn` e `PublishDiag`, consumo unico `ReceiveMessage(..., lConsume)` e pilha de contexto reentrante por thread (`PushContext`, `PeekContext`, `PopContext`) operando 100% com variaveis `local` (zero `private`/`public`).
+  + [Core / FileLogger] `WebExFileLogger` (`fw.webex.file.logger.tlpp`) com `SetMinLevel`, auto-limpeza diaria `PurgeOldLogs(15, "")` na sessao raiz, flush imediato em `ERROR`/`FATAL` e cursor incremental `__nFlushedIdx` preservando `GetSessionEvents()` mesmo apos flush parcial.
+  * [Core / Ciclo de Vida & Catch Audit] `WebExAppRunner:Execute` envolvido em `BeginSession` + `try/catch/finally EndSession()`; `WebExBrowseDispatcher:LogError` simplificado para reusar `PublishError`; instrumentados **105 blocos `catch` silenciosos** em `WebExDBEngine` (57), `WebExTableTools` (23), `WebExStateStore` (11), `WebExPermissions` (9), `WebExFileStream` (4) e `WebExSafeIO` (1); erros logicos/SQL em `WebExDBEngine:ExecSQL` (`HBBRIDGE*`, `SQLITE*`, `TOPCONN`) publicados em `WebExMessaging`.
+  + [Examples] Novo **`Example 085`** (`src/fw.webex/tests/fw.webex.examples/085/fw.webex.example.085.tlpp` + `README.md`, registrado em `fw.webex.example.000.tlpp` e `bin/patches/makepatch.lst`) demonstrando Push/wildcard, Pull `lConsume`, Pilha de Contexto reentrante, `PublishWarn`/`Diag`/`Error` com viewer do buffer em memoria e Fast-Path O(1).
+  * [Auditoria & QA] 0 inconsistencias nos 65 arquivos alterados (`0 non-ASCII`, `0 >4096 bytes/line`, `0 as block`, `0 paramtype as variant`, `0 W9910`, `0 silent catch` nos modulos instrumentados); `scripts/check-fwwebex.mjs` EXIT 0 (`118/118 browse-runtime`, `75/75 enterprise-runtime`).
 
 2026-12-20 11:45 UTC naldodj (Fase 21.4+: WebExOptionPicker, Core Tools Suite, RBAC Admin, Observabilidade Nativa & DBStudio Dev SX9)
   Release fw.webex-v2026.12.20-21.4.1.8.6 (FWWEBEX_VERSION=2026.12.20-fase21.4 | FWWEBEX_TESTSUITE_VERSION=1.8.6)

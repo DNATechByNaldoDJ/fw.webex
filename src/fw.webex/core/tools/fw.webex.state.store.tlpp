@@ -103,6 +103,7 @@ method New(cDriver,cBaseDir) class WebExStateStore
         try
             cDefUser := AllTrim(RetCodUsr())
         catch oErr
+            WebExMessaging():PublishError("WebExStateStore", oErr, ProcName(0))
             cDefUser := "000000"
             FreeObj(@oErr)
         finally
@@ -264,6 +265,7 @@ method ComputeHash(cRawKey) class WebExStateStore
         try
             cHash := Upper(AllTrim(SHA256(cNorm)))
         catch oErr1
+            WebExMessaging():PublishError("WebExStateStore", oErr1, ProcName(0))
             cHash := ""
             FreeObj(@oErr1)
         endtry
@@ -272,6 +274,7 @@ method ComputeHash(cRawKey) class WebExStateStore
         try
             cHash := Upper(AllTrim(MD5(cNorm,2)))
         catch oErr2
+            WebExMessaging():PublishError("WebExStateStore", oErr2, ProcName(0))
             cHash := ""
             FreeObj(@oErr2)
         endtry
@@ -318,6 +321,7 @@ method __EncodeProfilePayload(cJson) class WebExStateStore
         try
             cOut := "B64:" + Encode64(cJson)
         catch oErr
+            WebExMessaging():PublishError("WebExStateStore", oErr, ProcName(0))
             cOut := cJson
             FreeObj(@oErr)
         endtry
@@ -330,6 +334,7 @@ method __DecodeProfilePayload(cRaw) class WebExStateStore
         try
             cOut := Decode64(SubStr(cOut,5))
         catch oErr
+            WebExMessaging():PublishError("WebExStateStore", oErr, ProcName(0))
             cOut := cRaw
             FreeObj(@oErr)
         endtry
@@ -865,6 +870,7 @@ method __ProfileReadBucket(cRawKey,cScope,cOwner) class WebExStateStore
                 endif
             endif
         catch oErr1
+            WebExMessaging():PublishError("WebExStateStore", oErr1, ProcName(0))
             jRaw := nil
             FreeObj(@oErr1)
         endtry
@@ -891,6 +897,7 @@ method __ProfileReadBucket(cRawKey,cScope,cOwner) class WebExStateStore
                 endif
             endif
         catch oErr2
+            WebExMessaging():PublishError("WebExStateStore", oErr2, ProcName(0))
             jRaw := nil
             FreeObj(@oErr2)
         endtry
@@ -917,6 +924,7 @@ method __ProfileWriteBucket(cRawKey,cScope,cOwner,jBucket) class WebExStateStore
                 lSaved := WriteNewProf(cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"],cPayload)
             endif
         catch oErr1
+            WebExMessaging():PublishError("WebExStateStore", oErr1, ProcName(0))
             lSaved := .F.
             FreeObj(@oErr1)
         endtry
@@ -937,6 +945,7 @@ method __ProfileWriteBucket(cRawKey,cScope,cOwner,jBucket) class WebExStateStore
             FreeObj(@oProf)
             lSaved := .T.
         catch oErr2
+            WebExMessaging():PublishError("WebExStateStore", oErr2, ProcName(0))
             lSaved := .F.
             FreeObj(@oErr2)
         endtry
@@ -956,6 +965,7 @@ method __ProfileRemoveBucket(cRawKey,cScope,cOwner) class WebExStateStore
         try
             lRemoved := EraseProfDef(cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"])
         catch oErr1
+            WebExMessaging():PublishError("WebExStateStore", oErr1, ProcName(0))
             lRemoved := .F.
             FreeObj(@oErr1)
         endtry
@@ -973,6 +983,7 @@ method __ProfileRemoveBucket(cRawKey,cScope,cOwner) class WebExStateStore
             FreeObj(@oProf)
             lRemoved := .T.
         catch oErr2
+            WebExMessaging():PublishError("WebExStateStore", oErr2, ProcName(0))
             FreeObj(@oErr2)
         endtry
     endif

@@ -43,6 +43,7 @@ static method Execute(bExecute,cTitle,lPrepareEnvironment,bBeforeExecute,jOption
     local lSetCentury := __SetCentury("ON") as logical
     local lWebAgent as logical
 
+    local oError as object
     local oMainBmp as object
     local oMainPanel as object
 
@@ -78,6 +79,8 @@ static method Execute(bExecute,cTitle,lPrepareEnvironment,bBeforeExecute,jOption
         lContinue := .T.
     endif
 
+    WebExFileLogger():BeginSession(cTitle, "", "WARN")
+    try
     if (!lMainWnd)
         if (lPrepareEnvironment)
             OpenSM0()
@@ -134,6 +137,14 @@ static method Execute(bExecute,cTitle,lPrepareEnvironment,bBeforeExecute,jOption
     if (!lSetCentury)
         __SetCentury("OFF")
     endif
+    catch oError
+        WebExMessaging():PublishError("WebExAppRunner", oError, cTitle)
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    finally
+        WebExFileLogger():EndSession()
+    endtry
 
 return(NIL)
 

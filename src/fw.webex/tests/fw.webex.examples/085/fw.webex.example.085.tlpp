@@ -1,0 +1,296 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 085 - WebExMessaging + WebExFileLogger (Pub/Sub, Pull, Context Stack & Lazy Log)
+Demonstra na pratica todos os recursos de observabilidade e comunicacao desacoplada
+do core do FWWebEx usando apenas variaveis de escopo local (zero private/public):
+  1) Push (Subscribe / wildcard "*" / SendMessage)
+  2) Pull com consumo unico (ReceiveMessage com lConsume := .T.)
+  3) Pilha de contexto reentrante (PushContext / PeekContext / PopContext)
+  4) PublishWarn / PublishDiag / PublishError + sessao lazy-flush WebExFileLogger
+  5) Fast-path O(1) quando nao ha assinantes ativos
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_085()
+    local bExecute := {|| FWMsgRun(nil,{|| Ex085Run() },"WebExMessaging (085)","Executando cenarios WebExMessaging + WebExFileLogger...") } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 085 - WebExMessaging + WebExFileLogger",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure Ex085Run()
+    local aPushLog   := Array(0) as array
+    local aSessEvts  := Array(0) as array
+    local bPrevious  as codeblock
+    local cBodyHTM   := "" as character
+    local cCtxAfter  := "" as character
+    local cCtxInner  := "" as character
+    local cCtxOuter  := "" as character
+    local cEventsHTM := "" as character
+    local cFile      := "" as character
+    local cHTML      := "" as character
+    local cLogFile   := "" as character
+    local cPull1Txt  := "" as character
+    local cPull2Txt  := "" as character
+    local cStyleCSS  := "" as character
+    local cTitle     := "FWWebEx :: Example 085 - WebExMessaging + WebExFileLogger" as character
+    local jContrato  as json
+    local jErrDemo   as json
+    local jPull1     as json
+    local jPull2     as json
+    local nDelivered := 0 as numeric
+    local nFastPath  := 0 as numeric
+    local nIdx       := 0 as numeric
+    local oChannel   as object
+    local oContent   as object
+    local oError     as object
+    local oPage      as object
+    local oStyle     as object
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (ValType(oChannel) != "O" .or. !oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    // Abre sessao de log dedicada (lazy-flush: so grava arquivo se houver eventos >= DIAG)
+    WebExFileLogger():BeginSession("example085", "", "DIAG")
+
+    try
+        // ------------------------------------------------------------------
+        // Cenario 1: Push (Pub/Sub especifico + wildcard "*")
+        // ------------------------------------------------------------------
+        WebExMessaging():Subscribe("PedidoService", "APROVADO", "Auditoria", {|jEnv| aAdd(aPushLog, "Auditoria recebeu " + cValToChar(jEnv["event"]) + " de " + cValToChar(jEnv["sender"])) })
+        WebExMessaging():Subscribe("PedidoService", "*", "Painel", {|jEnv| aAdd(aPushLog, "Painel(wildcard) recebeu " + cValToChar(jEnv["event"])) })
+
+        jContrato := JSONObject():New()
+        jContrato["pedido"] := "000123"
+        jContrato["valor"]  := 1450.75
+        nDelivered += WebExMessaging():SendMessage("PedidoService", "APROVADO", jContrato, .F.)
+        FreeObj(@jContrato)
+
+        // ------------------------------------------------------------------
+        // Cenario 2: Pull com consumo unico (ReceiveMessage + lConsume=.T.)
+        // ------------------------------------------------------------------
+        WebExMessaging():Subscribe("RemessaJob", "TOKEN_REMESSA", "Auditoria")
+        nDelivered += WebExMessaging():SendMessage("RemessaJob", "TOKEN_REMESSA", "REM-2026-0099", .F.)
+        jPull1    := WebExMessaging():ReceiveMessage("RemessaJob", "TOKEN_REMESSA", "Auditoria", .T.)
+        jPull2    := WebExMessaging():ReceiveMessage("RemessaJob", "TOKEN_REMESSA", "Auditoria", .T.)
+        cPull1Txt := if(jPull1["message"] != nil, AllTrim(cValToChar(jPull1["message"])), "(vazio)")
+        cPull2Txt := if(jPull2["message"] != nil, AllTrim(cValToChar(jPull2["message"])), "(vazio - consumido!)")
+        FreeObj(@jPull1)
+        FreeObj(@jPull2)
+
+        // ------------------------------------------------------------------
+        // Cenario 3: Pilha de Contexto Reentrante (100% local, zero private)
+        // ------------------------------------------------------------------
+        jContrato := JSONObject():New()
+        jContrato["etapa"]  := "PRINCIPAL"
+        jContrato["filial"] := "01"
+        WebExMessaging():PushContext("Ex085.Contrato", jContrato)
+        cCtxOuter := Ex085PeekLabel("Ex085.Contrato")
+        cCtxInner := Ex085NestedCall("Ex085.Contrato")
+        cCtxAfter := Ex085PeekLabel("Ex085.Contrato")
+        WebExMessaging():PopContext("Ex085.Contrato")
+        FreeObj(@jContrato)
+
+        // ------------------------------------------------------------------
+        // Cenario 4: PublishWarn / PublishDiag / PublishError + CallStack
+        // ------------------------------------------------------------------
+        nDelivered += WebExMessaging():PublishWarn("Ex085.Validacao", "Aviso demonstrativo antes da excecao controlada.")
+        nDelivered += WebExMessaging():PublishDiag("Ex085.Diagnostico", "Iniciando teste de captura automatica de stack.")
+
+        try
+            jErrDemo := nil
+            jErrDemo["chave"] := "boom" // Excecao controlada para demonstrar PublishError
+        catch oError
+            nDelivered += WebExMessaging():PublishError("Ex085.DemoErro", oError, ProcName(0))
+            if (ValType(oError) == "O")
+                FreeObj(@oError)
+            endif
+        endtry
+
+        // Coleta o buffer em memoria antes do EndSession para exibir na propria tela
+        aSessEvts := WebExFileLogger():GetSessionEvents()
+
+        // ------------------------------------------------------------------
+        // Cenario 5: Fast-path O(1) sem assinantes
+        // ------------------------------------------------------------------
+        WebExMessaging():UnsubscribeAll("Auditoria")
+        WebExMessaging():UnsubscribeAll("Painel")
+        nFastPath := WebExMessaging():SendMessage("PedidoService", "APROVADO", "ignorada", .F.)
+
+        // Fecha a sessao para gravar o arquivo unico em \fwwebex\logs\ antes de renderizar
+        cLogFile := WebExFileLogger():FlushSession()
+        if (Empty(cLogFile))
+            cLogFile := WebExFileLogger():GetSessionFile()
+        endif
+        WebExFileLogger():EndSession()
+
+        for nIdx := 1 to Len(aSessEvts)
+            cEventsHTM += Ex085Esc(aSessEvts[nIdx][3]) + CRLF
+        next nIdx
+        if (Empty(cEventsHTM))
+            cEventsHTM := "(nenhum evento capturado na sessao)"
+        endif
+
+        beginContent var cStyleCSS
+.ex085-hero {
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(59, 130, 246, 0.08));
+    padding: 1rem 1.25rem;
+    margin-bottom: 1rem;
+}
+.ex085-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+.ex085-kpi {
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 10px;
+    padding: 0.75rem 1rem;
+    background: var(--bs-body-bg, #0f172a);
+}
+.ex085-kpi small { display: block; opacity: 0.72; text-transform: uppercase; font-size: 0.72rem; }
+.ex085-kpi strong { font-size: 1.2rem; }
+.ex085-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 0.85rem;
+    margin-bottom: 1rem;
+}
+.ex085-card {
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 10px;
+    padding: 0.9rem 1rem;
+    background: var(--bs-tertiary-bg, rgba(30, 41, 59, 0.35));
+}
+.ex085-card h6 { margin: 0 0 0.45rem 0; font-weight: 700; }
+.ex085-log {
+    margin: 0;
+    padding: 0.9rem 1rem;
+    border-radius: 8px;
+    border: 1px solid var(--bs-border-color, #334155);
+    background: #0b1220;
+    color: #e2e8f0;
+    font-size: 0.8rem;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+        endContent
+
+        oStyle := WebExControl():New("style")
+        oStyle:SetFixedID("ex085_custom_style")
+        oStyle:SetContent(cStyleCSS)
+
+        cBodyHTM := '<div class="ex085-hero">'
+        cBodyHTM += '<h4 class="mb-1">Example 085 &mdash; WebExMessaging + WebExFileLogger</h4>'
+        cBodyHTM += '<div class="text-body-secondary">Comunicacao desacoplada com variaveis 100% <code>local</code>, pilha de contexto reentrante e log lazy-flush por sessao.</div>'
+        cBodyHTM += '</div>'
+        cBodyHTM += '<div class="ex085-kpis">'
+        cBodyHTM += '<div class="ex085-kpi"><small>Entregas Totais</small><strong>' + AllTrim(Str(nDelivered)) + '</strong></div>'
+        cBodyHTM += '<div class="ex085-kpi"><small>Eventos na Sessao</small><strong>' + AllTrim(Str(Len(aSessEvts))) + '</strong></div>'
+        cBodyHTM += '<div class="ex085-kpi"><small>Fast-Path Sem Assinante</small><strong>' + AllTrim(Str(nFastPath)) + '</strong></div>'
+        cBodyHTM += '<div class="ex085-kpi"><small>Arquivo de Log</small><strong style="font-size:0.78rem;word-break:break-all">' + Ex085Esc(if(Empty(cLogFile), "(nenhum)", cLogFile)) + '</strong></div>'
+        cBodyHTM += '</div>'
+        cBodyHTM += '<div class="ex085-grid">'
+        cBodyHTM += '<div class="ex085-card"><h6>1. Push (Pub/Sub + Wildcard)</h6><div class="small">' + Ex085Esc(if(Len(aPushLog) > 0, aPushLog[1], "")) + '<br>' + Ex085Esc(if(Len(aPushLog) > 1, aPushLog[2], "")) + '</div></div>'
+        cBodyHTM += '<div class="ex085-card"><h6>2. Pull com Consumo Unico</h6><div class="small">1a leitura: <code>' + Ex085Esc(cPull1Txt) + '</code><br>2a leitura: <code>' + Ex085Esc(cPull2Txt) + '</code></div></div>'
+        cBodyHTM += '<div class="ex085-card"><h6>3. Pilha de Contexto (100% local)</h6><div class="small">Antes: <code>' + Ex085Esc(cCtxOuter) + '</code><br>Interna: <code>' + Ex085Esc(cCtxInner) + '</code><br>Apos Pop: <code>' + Ex085Esc(cCtxAfter) + '</code></div></div>'
+        cBodyHTM += '<div class="ex085-card"><h6>4. PublishWarn / Diag / Error</h6><div class="small">Excecao controlada capturada com <code>ErrorStack</code> e <code>WebExStackTools</code> e enviada ao buffer da sessao.</div></div>'
+        cBodyHTM += '<div class="ex085-card"><h6>5. Fast-Path O(1)</h6><div class="small">Apos remover <code>Auditoria</code>/<code>Painel</code>, <code>SendMessage</code> entregou apenas <code>' + AllTrim(Str(nFastPath)) + '</code> (para <code>FWWebEx.SessionLogger</code> ativo). Sem sessao aberta, retorna <code>0</code> em O(1).</div></div>'
+        cBodyHTM += '</div>'
+        cBodyHTM += '<div class="ex085-card"><h6>Log em Memoria da Sessao (<code>WebExFileLogger():GetSessionEvents()</code>)</h6><pre class="ex085-log">' + cEventsHTM + '</pre></div>'
+
+        oContent := WebExDiv():New()
+        oContent:SetFixedID("ex085_body_wrap")
+        oContent:SetContent(cBodyHTM)
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oStyle)
+                        .:AddChild(oContent)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage, oPage:GetFWWebExTmpPath(), @cFile, @cHTML, .T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML, cTitle, cFile, oChannel, oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0), oError)
+        MsgStop("Erro no Example 085: " + oError:Description, cTitle)
+        FreeObj(@oError)
+    finally
+        WebExFileLogger():EndSession()
+        oChannel:bJSToAdvPL := bPrevious
+        if (ValType(oPage) == "O")
+            oPage:Clean()
+            FreeObj(@oPage)
+        endif
+    endtry
+
+return
+
+static function Ex085NestedCall(cScope as character) as character
+    local cLabel  := "" as character
+    local jInner  := JSONObject():New() as json
+    local oError  as object
+
+    jInner["etapa"]  := "SUB_ROTINA"
+    jInner["filial"] := "02"
+    WebExMessaging():PushContext(cScope, jInner)
+    try
+        cLabel := Ex085PeekLabel(cScope)
+    catch oError
+        WebExMessaging():PublishError("Ex085.Nested", oError, ProcName(0))
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    finally
+        WebExMessaging():PopContext(cScope)
+        FreeObj(@jInner)
+    endtry
+return(cLabel)
+
+static function Ex085PeekLabel(cScope as character) as character
+    local jCtx as json
+    jCtx := WebExMessaging():PeekContext(cScope)
+    if (ValType(jCtx) == "J")
+        return(AllTrim(cValToChar(jCtx["etapa"])) + " (filial=" + AllTrim(cValToChar(jCtx["filial"])) + ")")
+    endif
+return("(vazio)")
+
+static function Ex085Esc(cText as character) as character
+    local cOut := AllTrim(cValToChar(cText)) as character
+    cOut := StrTran(cOut, "&", "&amp;")
+    cOut := StrTran(cOut, "<", "&lt;")
+    cOut := StrTran(cOut, ">", "&gt;")
+    cOut := StrTran(cOut, '"', "&quot;")
+return(cOut)

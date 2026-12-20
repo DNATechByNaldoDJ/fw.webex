@@ -22,6 +22,7 @@
 namespace FWWebEx
 
 static __aMsgSubs   := Array(0) as array
+static __jMsgCtx    := nil as json
 static __jMsgInbox  := nil as json
 static __nTotalSubs := 0 as numeric
 
@@ -31,7 +32,13 @@ class WebExMessaging
     static method Unsubscribe(cSender as character, cEvent as character, cObserver as character) as numeric
     static method UnsubscribeAll(cObserver as character) as numeric
     static method SendMessage(cSender as character, cEvent as character, xMessage as variant, lIncludeStack as logical) as numeric
-    static method ReceiveMessage(cSender as character, cEvent as character, cObserver as character) as json
+    static method PublishError(cSender as character, oError as object, cContext as character) as numeric
+    static method PublishWarn(cSender as character, cMessage as character) as numeric
+    static method PublishDiag(cSender as character, cMessage as character) as numeric
+    static method ReceiveMessage(cSender as character, cEvent as character, cObserver as character, lConsume as logical) as json
+    static method PushContext(cScope as character, xContext as variant) as numeric
+    static method PeekContext(cScope as character, xDefault as variant) as variant
+    static method PopContext(cScope as character, xDefault as variant) as variant
     static method HasSubscribers(cSender as character, cEvent as character) as logical
     static method FormatEnvelope(jEnvelope as json) as character
     static method Clear() as logical
@@ -250,18 +257,78 @@ static method SendMessage(cSender, cEvent, xMessage, lIncludeStack) class WebExM
     aSize(aMatched, 0)
 return(nDelivered)
 
-static method ReceiveMessage(cSender, cEvent, cObserver) class WebExMessaging
+static method PublishError(cSender, oError, cContext) class WebExMessaging
+    local cDesc  := "" as character
+    local cEnv   := "" as character
+    local cStack := "" as character
+    local jErr   as json
+    local nSent  := 0 as numeric
+
+    paramtype 1 var cSender  as character
+    paramtype 2 var oError   as object    optional
+    paramtype 3 var cContext as character optional default ""
+
+    // Fast-path O(1): custo zero quando nao ha assinantes ativos
+    if (__nTotalSubs == 0)
+        return(0)
+    endif
+
+    if (ValType(oError) == "O")
+        cDesc  := AllTrim(cValToChar(oError:Description))
+        cStack := StrTran(StrTran(AllTrim(cValToChar(oError:ErrorStack)), Chr(13), " "), Chr(10), " | ")
+        cEnv   := AllTrim(cValToChar(oError:ErrorEnv))
+    else
+        cDesc := "Erro nao especificado"
+    endif
+
+    jErr := JSONObject():New()
+    if (!Empty(AllTrim(cContext)))
+        jErr["context"] := AllTrim(cContext)
+    endif
+    jErr["description"] := cDesc
+    if (!Empty(cStack))
+        jErr["errorStack"] := cStack
+    endif
+    if (!Empty(cEnv))
+        jErr["errorEnv"] := cEnv
+    endif
+    nSent := WebExMessaging():SendMessage(cSender, "EXCEPTION", jErr, .T.)
+    FreeObj(@jErr)
+return(nSent)
+
+static method PublishWarn(cSender, cMessage) class WebExMessaging
+    paramtype 1 var cSender  as character
+    paramtype 2 var cMessage as character
+    if (__nTotalSubs == 0)
+        return(0)
+    endif
+return(WebExMessaging():SendMessage(cSender, "WARN", cMessage, .F.))
+
+static method PublishDiag(cSender, cMessage) class WebExMessaging
+    paramtype 1 var cSender  as character
+    paramtype 2 var cMessage as character
+    if (__nTotalSubs == 0)
+        return(0)
+    endif
+return(WebExMessaging():SendMessage(cSender, "DIAG", cMessage, .T.))
+
+static method ReceiveMessage(cSender, cEvent, cObserver, lConsume) class WebExMessaging
     local cInbKey   := "" as character
     local jEnvelope as json
 
     paramtype 1 var cSender   as character optional default "*"
     paramtype 2 var cEvent    as character optional default "*"
     paramtype 3 var cObserver as character
+    paramtype 4 var lConsume  as logical   optional default .F.
 
     if (ValType(__jMsgInbox) == "J")
         cInbKey := MsgInboxKey(cObserver, cEvent)
         if (__jMsgInbox:HasProperty(cInbKey) .and. ValType(__jMsgInbox[cInbKey]) == "J")
-            return(__jMsgInbox[cInbKey])
+            jEnvelope := __jMsgInbox[cInbKey]
+            if (lConsume)
+                __jMsgInbox:DelName(cInbKey)
+            endif
+            return(jEnvelope)
         endif
     endif
 
@@ -271,6 +338,70 @@ static method ReceiveMessage(cSender, cEvent, cObserver) class WebExMessaging
     jEnvelope["message"]   := nil
     jEnvelope["timestamp"] := ""
 return(jEnvelope)
+
+static method PushContext(cScope, xContext) class WebExMessaging
+    local aStack   := Array(0) as array
+    local cKey     := "" as character
+    local nDepth   := 0 as numeric
+
+    paramtype 1 var cScope   as character
+    paramtype 2 var xContext as array,block,character,date,json,logical,numeric,object optional
+
+    cKey := MsgNormKey(cScope)
+    if (ValType(__jMsgCtx) != "J")
+        __jMsgCtx := JSONObject():New()
+    endif
+    if (__jMsgCtx:HasProperty(cKey) .and. ValType(__jMsgCtx[cKey]) == "A")
+        aStack := __jMsgCtx[cKey]
+    else
+        aStack := Array(0)
+    endif
+    aAdd(aStack, xContext)
+    __jMsgCtx[cKey] := aStack
+    nDepth := Len(aStack)
+return(nDepth)
+
+static method PeekContext(cScope, xDefault) class WebExMessaging
+    local aStack := Array(0) as array
+    local cKey   := "" as character
+
+    paramtype 1 var cScope   as character
+    paramtype 2 var xDefault as array,block,character,date,json,logical,numeric,object optional
+
+    cKey := MsgNormKey(cScope)
+    if (ValType(__jMsgCtx) == "J" .and. __jMsgCtx:HasProperty(cKey) .and. ValType(__jMsgCtx[cKey]) == "A")
+        aStack := __jMsgCtx[cKey]
+        if (Len(aStack) > 0)
+            return(aStack[Len(aStack)])
+        endif
+    endif
+return(xDefault)
+
+static method PopContext(cScope, xDefault) class WebExMessaging
+    local aStack := Array(0) as array
+    local cKey   := "" as character
+    local nLen   := 0 as numeric
+    local xVal   as variant
+
+    paramtype 1 var cScope   as character
+    paramtype 2 var xDefault as array,block,character,date,json,logical,numeric,object optional
+
+    xVal := xDefault
+    cKey := MsgNormKey(cScope)
+    if (ValType(__jMsgCtx) == "J" .and. __jMsgCtx:HasProperty(cKey) .and. ValType(__jMsgCtx[cKey]) == "A")
+        aStack := __jMsgCtx[cKey]
+        nLen   := Len(aStack)
+        if (nLen > 0)
+            xVal := aStack[nLen]
+            aSize(aStack, nLen - 1)
+            if (Len(aStack) == 0)
+                __jMsgCtx:DelName(cKey)
+            else
+                __jMsgCtx[cKey] := aStack
+            endif
+        endif
+    endif
+return(xVal)
 
 static method FormatEnvelope(jEnvelope) class WebExMessaging
     local aStack   := Array(0) as array
@@ -313,5 +444,9 @@ static method Clear() class WebExMessaging
     if (ValType(__jMsgInbox) == "J")
         FreeObj(@__jMsgInbox)
         __jMsgInbox := nil
+    endif
+    if (ValType(__jMsgCtx) == "J")
+        FreeObj(@__jMsgCtx)
+        __jMsgCtx := nil
     endif
 return(.T.)

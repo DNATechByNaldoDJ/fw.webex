@@ -160,6 +160,7 @@ static method RunElevated(bAction, cScope, cReason) class WebExSafeIO
     try
         xRet := Eval(bAction)
     catch oError
+        WebExMessaging():PublishError("WebExSafeIO", oError, ProcName(0))
         __cLastError := if(ValType(oError) == "O", oError:Description, "Erro interno em RunElevated")
         if (ValType(oError) == "O")
             FreeObj(@oError)

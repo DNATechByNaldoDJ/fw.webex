@@ -293,7 +293,6 @@ static method LogError(cContext,oError) class WebExBrowseDispatcher
     local cEnv   := "" as character
     local cOut   := "" as character
     local cStack := "" as character
-    local jErr   as json
 
     paramtype 1 var cContext as character optional default "FWWebEx.Browse"
     paramtype 2 var oError   as object    optional
@@ -315,19 +314,7 @@ static method LogError(cContext,oError) class WebExBrowseDispatcher
     endif
     cOut += Replicate("=",78)
 
-    if (WebExMessaging():HasSubscribers(cContext, "EXCEPTION"))
-        jErr := JSONObject():New()
-        jErr["context"]     := AllTrim(cContext)
-        jErr["description"] := cDesc
-        if (!Empty(cStack))
-            jErr["errorStack"] := cStack
-        endif
-        if (!Empty(cEnv))
-            jErr["errorEnv"] := cEnv
-        endif
-        WebExMessaging():SendMessage(cContext, "EXCEPTION", jErr, .T.)
-        FreeObj(@jErr)
-    endif
+    WebExMessaging():PublishError(cContext, oError, cContext)
 
     ConOut(cOut)
 return(.T.)

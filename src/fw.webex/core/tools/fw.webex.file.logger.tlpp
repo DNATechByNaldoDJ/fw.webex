@@ -28,8 +28,10 @@ static __cSessionFile  := "" as character
 static __cSessionMin   := "WARN" as character
 static __cSessionTag   := "fwwebex" as character
 static __cLastFlushed  := "" as character
+static __dLastPurge    := CToD("") as date
 static __lHasRetCodUsr := FindFunction("RetCodUsr") as logical
 static __lHasThreadID  := FindFunction("ThreadID") as logical
+static __nFlushedIdx   := 0 as numeric
 static __nSessionDepth := 0 as numeric
 
 class WebExFileLogger from ClassBase
@@ -58,6 +60,7 @@ class WebExFileLogger from ClassBase
     static method FlushSession() as character
     static method RecordSessionEvent(cLevel as character, cTag as character, cMessage as character) as logical
     static method GetSessionEvents() as array
+    static method SetMinLevel(cMinLevel as character) as character
     static method GetSessionFile() as character
     static method PurgeOldLogs(nMaxDays as numeric, cPrefix as character) as numeric
 
@@ -151,7 +154,7 @@ static function FileLoggerOnMsg(jEnv as json) as logical
     endif
 
     WebExFileLogger():RecordSessionEvent(cLevel, cTag, WebExMessaging():FormatEnvelope(jEnv))
-    if (cLevel == "FATAL" .or. Len(__aSessionBuf) >= FWWEBEX_LOG_FLUSH_MAX)
+    if (cLevel $ "ERROR|FATAL" .or. Len(__aSessionBuf) >= FWWEBEX_LOG_FLUSH_MAX)
         WebExFileLogger():FlushSession()
     endif
 return(.T.)
@@ -342,6 +345,11 @@ static method BeginSession(cTag, cLogFile, cMinLevel) class WebExFileLogger
         __cSessionMin  := Upper(AllTrim(cMinLevel))
         __cSessionFile := AllTrim(cLogFile)
         __cLastFlushed := ""
+        __nFlushedIdx  := 0
+        if (__dLastPurge != Date())
+            __dLastPurge := Date()
+            WebExFileLogger():PurgeOldLogs(15, "")
+        endif
         WebExMessaging():Subscribe("*", "*", FWWEBEX_LOG_OBS_ID, {|jEnv| FileLoggerOnMsg(jEnv) })
     elseif (FileLoggerSeverity(cMinLevel) < FileLoggerSeverity(__cSessionMin))
         // Permite aprofundar verbosidade (ex.: TestSuite pedindo DIAG dentro de sessao WARN)
@@ -372,7 +380,7 @@ static method FlushSession() class WebExFileLogger
     local oLogger   as object
 
     nTotal := Len(__aSessionBuf)
-    if (nTotal == 0)
+    if (nTotal == 0 .or. __nFlushedIdx >= nTotal)
         FreeObj(@jBySrc)
         return(__cLastFlushed)
     endif
@@ -388,8 +396,10 @@ static method FlushSession() class WebExFileLogger
 
     oLogger := WebExFileLogger():New(__cSessionFile)
     if (oLogger:IsOpen(__cSessionFile))
-        oLogger:WriteLine(cHeader)
-        for nIdx := 1 to nTotal
+        if (__nFlushedIdx == 0)
+            oLogger:WriteLine(cHeader)
+        endif
+        for nIdx := (__nFlushedIdx + 1) to nTotal
             if (__aSessionBuf[nIdx][1] $ "ERROR|FATAL")
                 nErrs++
             endif
@@ -406,16 +416,15 @@ static method FlushSession() class WebExFileLogger
         for nIdx := 1 to Len(aSrcNames)
             cSummary += if(nIdx > 1, ", ", "") + aSrcNames[nIdx] + "(" + AllTrim(Str(jBySrc[aSrcNames[nIdx]])) + ")"
         next nIdx
-        oLogger:WriteLine("--- Resumo: " + AllTrim(Str(nTotal)) + " evento(s) | ERROR/FATAL=" + AllTrim(Str(nErrs)) + " | Origens: " + cSummary + " ---")
+        oLogger:WriteLine("--- Resumo: " + AllTrim(Str(nTotal - __nFlushedIdx)) + " evento(s) | ERROR/FATAL=" + AllTrim(Str(nErrs)) + " | Origens: " + cSummary + " ---")
         oLogger:Close()
         __cLastFlushed := __cSessionFile
+        __nFlushedIdx  := nTotal
     endif
 
     FreeObj(@oLogger)
     FreeObj(@jBySrc)
     FWFreeArray(@aSrcNames)
-    FWFreeArray(@__aSessionBuf)
-    __aSessionBuf := Array(0)
 return(__cLastFlushed)
 
 static method EndSession(lForceFlush) class WebExFileLogger
@@ -434,11 +443,22 @@ static method EndSession(lForceFlush) class WebExFileLogger
         else
             cWritten := __cLastFlushed
         endif
+        FWFreeArray(@__aSessionBuf)
+        __aSessionBuf  := Array(0)
+        __nFlushedIdx  := 0
         __cSessionFile := ""
         __cSessionTag  := "fwwebex"
         __cSessionMin  := "WARN"
     endif
 return(cWritten)
+
+static method SetMinLevel(cMinLevel) class WebExFileLogger
+    local cLvl := Upper(AllTrim(cMinLevel)) as character
+    paramtype 1 var cMinLevel as character
+    if (cLvl $ "DIAG|DEBUG|INFO|WARN|WARNING|ERROR|FATAL")
+        __cSessionMin := cLvl
+    endif
+return(__cSessionMin)
 
 static method GetSessionEvents() class WebExFileLogger
 return(aClone(__aSessionBuf))

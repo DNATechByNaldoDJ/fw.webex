@@ -111,6 +111,7 @@ static method GetTableName(cAlias) class WebExTableTools
             endif
         endif
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         cTableName := ""
         if (ValType(oError) == "O")
             FreeObj(@oError)
@@ -145,6 +146,7 @@ static method GetDictionaryTableName(cDicAlias) class WebExTableTools
             endif
         endif
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         cPhys := ""
         if (ValType(oError) == "O")
             FreeObj(@oError)
@@ -173,6 +175,7 @@ static method IsTemporaryTable(cTableName) class WebExTableTools
             lIsTmp := (Upper(AllTrim(cType)) == "TEMPORARY TABLE")
         endif
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         lIsTmp := .F.
         if (ValType(oError) == "O")
             FreeObj(@oError)
@@ -213,6 +216,7 @@ static method SQLRecCount(cTable, cWhere, cSQLCount, lChangeQuery) class WebExTa
             nCount := Val(cValToChar(aRows[1][1]))
         endif
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         nCount := 0
         if (ValType(oError) == "O")
             FreeObj(@oError)
@@ -243,6 +247,7 @@ static method GetMinMaxRecNo(cAlias, cTable, cWhere, nMinRecNo, nMaxRecNo) class
             try
                 cTbl := AllTrim(RetSqlName(cAlias))
             catch oError
+                WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
                 cTbl := ""
                 if (ValType(oError) == "O")
                     FreeObj(@oError)
@@ -271,6 +276,7 @@ static method GetMinMaxRecNo(cAlias, cTable, cWhere, nMinRecNo, nMaxRecNo) class
             nMaxRecNo := Val(cValToChar(aRows[1][2]))
         endif
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         if (!Empty(cAlias) .and. Select(cAlias) > 0)
             nMinRecNo := 1
             nMaxRecNo := (cAlias)->(RecCount())
@@ -339,6 +345,7 @@ static method CanBulk() class WebExTableTools
             lCan := FWBulk():CanBulk()
         endif
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         lCan := .F.
         if (ValType(oError) == "O")
             FreeObj(@oError)
@@ -464,6 +471,7 @@ static method BulkInsertRows(cTableName, aStruct, aRows, nFlushSize) class WebEx
             TCRefresh(AllTrim(cTableName))
         endif
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         lOk  := .F.
         cErr := "Erro FWBulk: " + cValToChar(oError:Description)
         if (ValType(oFWBulk) == "O")
@@ -471,6 +479,7 @@ static method BulkInsertRows(cTableName, aStruct, aRows, nFlushSize) class WebEx
                 oFWBulk:Close()
                 oFWBulk:Destroy()
             catch oError
+                WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
             endtry
             FreeObj(@oFWBulk)
         endif
@@ -532,6 +541,7 @@ static method BulkFromAlias(cTargetAlias, cSourceAlias, lSourceKeepRegs, bSetReg
         try
             cTableName := FWSX2Util():GetFile(cTargetAlias)
         catch oError
+            WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
             cTableName := ""
             if (ValType(oError) == "O")
                 FreeObj(@oError)
@@ -628,6 +638,7 @@ static method BulkFromAlias(cTargetAlias, cSourceAlias, lSourceKeepRegs, bSetReg
             TCRefresh(cTableName)
         endif
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         lOk  := .F.
         cErr := "Erro BulkFromAlias: " + cValToChar(oError:Description)
         if (ValType(oFWBulk) == "O")
@@ -635,6 +646,7 @@ static method BulkFromAlias(cTargetAlias, cSourceAlias, lSourceKeepRegs, bSetReg
                 oFWBulk:Close()
                 oFWBulk:Destroy()
             catch oError
+                WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
             endtry
             FreeObj(@oFWBulk)
         endif
@@ -717,6 +729,7 @@ static method SQLDeleteChunked(cTable, cWhere, nChunkSize) class WebExTableTools
         jRes["chunks"]   := nChunks
         jRes["error"]    := cErr
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         jRes["ok"]    := .F.
         jRes["error"] := "Erro SQLDeleteChunked: " + cValToChar(oError:Description)
         if (ValType(oError) == "O")
@@ -792,6 +805,7 @@ static method SQLSetDeletedChunked(cTable, cWhere, nChunkSize, lHasRecDel) class
         jRes["chunks"]   := nChunks
         jRes["error"]    := cErr
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         jRes["ok"]    := .F.
         jRes["error"] := "Erro SQLSetDeletedChunked: " + cValToChar(oError:Description)
         if (ValType(oError) == "O")
@@ -867,6 +881,7 @@ static method SQLRecallChunked(cTable, cWhere, nChunkSize, lHasRecDel) class Web
         jRes["chunks"]   := nChunks
         jRes["error"]    := cErr
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         jRes["ok"]    := .F.
         jRes["error"] := "Erro SQLRecallChunked: " + cValToChar(oError:Description)
         if (ValType(oError) == "O")
@@ -1038,6 +1053,7 @@ static method SQLUpdateFromTable(;
         jRes["chunks"] := nChunks
         jRes["error"]  := cErr
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         jRes["ok"]    := .F.
         jRes["error"] := "Erro SQLUpdateFromTable: " + cValToChar(oError:Description)
         if (ValType(oError) == "O")
@@ -1125,6 +1141,7 @@ static method GetNextFieldNum(cAlias, cField, nOrder, cMyIUseCode, lUseFilial, l
         try
             cTable := AllTrim(RetSqlName(cAlias))
         catch oError
+            WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
             cTable := ""
             if (ValType(oError) == "O")
                 FreeObj(@oError)
@@ -1153,6 +1170,7 @@ static method GetNextFieldNum(cAlias, cField, nOrder, cMyIUseCode, lUseFilial, l
             cNextNum := AllTrim(cValToChar(aRows[1][1]))
         endif
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         cNextNum := ""
         if (ValType(oError) == "O")
             FreeObj(@oError)
@@ -1657,6 +1675,7 @@ static method LookupPage(jOptions) class WebExTableTools
         jRes["sql"]        := cQuery
         jRes["rows"]       := aRows
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         jRes["ok"]    := .F.
         jRes["error"] := if(ValType(oError) == "O", oError:Description, "Erro em LookupPage")
         if (ValType(oError) == "O")
@@ -1728,6 +1747,7 @@ static method RecToJson(cAlias, nRecNo, aFields) class WebExTableTools
             endif
         endif
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         if (ValType(oError) == "O")
             FreeObj(@oError)
         endif
@@ -1863,6 +1883,7 @@ static method TmpTableDrop(cTableName, cAlias) class WebExTableTools
             lDropped := TCDelFile(cCleanTbl)
         endif
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         lDropped := .F.
         if (ValType(oError) == "O")
             FreeObj(@oError)
@@ -1939,6 +1960,7 @@ static method QueryToTmpTable(cSQL, cAlias, aIndexKeys, lChangeQuery) class WebE
             jRes["tmpTable"] := oTmp
         endif
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         jRes["ok"]    := .F.
         jRes["error"] := if(ValType(oError) == "O", oError:Description, "Erro ao materializar tabela temporaria.")
         if (ValType(oError) == "O")
@@ -2043,6 +2065,7 @@ static function __WXBuildSX9Tree(cAlias as character, nDepth as numeric, nMaxDep
             next nI
         endif
     catch oError
+        WebExMessaging():PublishError("WebExTableTools", oError, ProcName(0))
         if (ValType(oError) == "O")
             FreeObj(@oError)
         endif
