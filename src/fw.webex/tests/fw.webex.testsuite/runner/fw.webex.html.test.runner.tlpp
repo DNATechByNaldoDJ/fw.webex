@@ -204,7 +204,8 @@ method Run() class WebExHtmlTestRunner
     local jEntry  as json
     local lDirOk  := .F. as logical
     local lOk     := .F. as logical
-    local nI      := 0 as numeric
+    local nI              := 0 as numeric
+    local nRunnerLogDepth := 0 as numeric
     local oAssert as object
     local oError  as object
 
@@ -218,7 +219,8 @@ method Run() class WebExHtmlTestRunner
     ::jResults := JSONObject():New()
 
     ::cLogFile := ""
-    WebExFileLogger():BeginSession("testsuite", "", "DIAG")
+    nRunnerLogDepth := WebExFileLogger():BeginSession("testsuite", "", "DIAG")
+    ConOut("FWWebEx [Lifecycle] Runner BeginSession depth=" + AllTrim(Str(nRunnerLogDepth)) + " min=DIAG")
     ConOut("FWWebEx U_FWWebExHtmlTestCli Start: " + DToS(Date()) + "/" + Time() + " | Version=" + FWWEBEX_VERSION + " | TestSuite=" + FWWEBEX_TESTSUITE_VERSION)
     if (::lSaveAll)
         lDirOk := ::EnsureOutDir()
@@ -294,7 +296,11 @@ method Run() class WebExHtmlTestRunner
         FreeObj(@oAssert)
     next nI
 
-    ::cLogFile := WebExFileLogger():EndSession()
+    if (nRunnerLogDepth > 0)
+        ::cLogFile := WebExFileLogger():EndSessionTo(.F., nRunnerLogDepth)
+        ConOut("FWWebEx [Lifecycle] Runner EndSessionTo depth=" + AllTrim(Str(nRunnerLogDepth)))
+        nRunnerLogDepth := 0
+    endif
 
     if (::lSaveAll)
         ::WriteManifest()

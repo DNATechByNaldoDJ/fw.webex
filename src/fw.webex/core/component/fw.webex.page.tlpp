@@ -40,6 +40,8 @@ class WebExPage from WebExHtml
     public data oPageBody as object
     public data oPageHeader as object
 
+    protected data nLogSessionDepth as numeric
+
     public method New(cPageTitle as character) as object
 
     public method Clean() as variant
@@ -72,7 +74,7 @@ method New(cPageTitle) class WebExPage
 
     _Super:New()
 
-    WebExFileLogger():BeginSession("webexpage", "", "WARN")
+    ::nLogSessionDepth:=WebExFileLogger():BeginSession("webexpage", "", "WARN")
 
     ::oPage:=self
 
@@ -279,7 +281,10 @@ method Clean() class WebExPage
 
     _Super:Clean()
 
-    WebExFileLogger():EndSession()
+    if (::nLogSessionDepth > 0)
+        WebExFileLogger():EndSession(.F., ::nLogSessionDepth)
+        ::nLogSessionDepth:=0
+    endif
 
 return(nil)
 

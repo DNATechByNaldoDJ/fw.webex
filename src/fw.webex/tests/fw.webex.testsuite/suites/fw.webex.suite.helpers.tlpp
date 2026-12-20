@@ -28,6 +28,7 @@ class WebExSuiteHelpers
     static method TestBranchHelper(oAssert as object) as character
     static method TestDictHelper(oAssert as object) as character
     static method TestStateStore(oAssert as object) as character
+    static method TestMessagingLoggerLifecycle(oAssert as object) as character
 endclass
 
 method Register(oRunner) class WebExSuiteHelpers
@@ -41,6 +42,7 @@ method Register(oRunner) class WebExSuiteHelpers
     oRunner:AddCase("Helpers","WebExBranchHelper",{|oA| WebExSuiteHelpers():TestBranchHelper(oA) })
     oRunner:AddCase("Helpers","WebExDictHelper",{|oA| WebExSuiteHelpers():TestDictHelper(oA) })
     oRunner:AddCase("Helpers","WebExStateStore",{|oA| WebExSuiteHelpers():TestStateStore(oA) })
+    oRunner:AddCase("Helpers","MessagingLoggerLifecycle",{|oA| WebExSuiteHelpers():TestMessagingLoggerLifecycle(oA) })
 return(oRunner)
 
 method TestJSONTools(oAssert) class WebExSuiteHelpers
@@ -336,4 +338,58 @@ method TestStateStore(oAssert) class WebExSuiteHelpers
     oCtrl:Clean()
     FreeObj(@oCtrl)
     FreeObj(@oStore)
+return("")
+
+method TestMessagingLoggerLifecycle(oAssert) class WebExSuiteHelpers
+    local cOtherKey := "Suite.LifecycleOther" as character
+    local cScope    := "Suite.LifecycleScope" as character
+    local cPopVal   := "" as character
+    local cLogRet   := "" as character
+    local nCtxD1    := 0 as numeric
+    local nCtxD2    := 0 as numeric
+    local nCtxD3    := 0 as numeric
+    local nLogD1    := 0 as numeric
+    local nLogD2    := 0 as numeric
+    local nOtherD1  := 0 as numeric
+    local nRemoved  := 0 as numeric
+
+    // 1. Pilha de contexto: ownership por profundidade + double-pop guard
+    nCtxD1 := WebExMessaging():PushContext(cScope, "OUTER")
+    nCtxD2 := WebExMessaging():PushContext(cScope, "INNER")
+    oAssert:AssertTrue(nCtxD1 == 1 .and. nCtxD2 == 2, "PushContext deve retornar profundidades 1 e 2")
+
+    // Pop com nivel errado (pai tentando remover enquanto filho esta no topo) -> ignora
+    cPopVal := AllTrim(cValToChar(WebExMessaging():PopContext(cScope, "IGNORED", nCtxD1)))
+    oAssert:AssertTrue(cPopVal == "IGNORED" .and. WebExMessaging():PeekContext(cScope, "") == "INNER", "PopContext com nivel divergente deve ser ignorado")
+
+    // Pop com nivel correto do filho
+    cPopVal := AllTrim(cValToChar(WebExMessaging():PopContext(cScope, "IGNORED", nCtxD2)))
+    oAssert:AssertTrue(cPopVal == "INNER" .and. WebExMessaging():PeekContext(cScope, "") == "OUTER", "PopContext com nivel correto deve restaurar OUTER")
+
+    // Double-pop do filho -> ignora e preserva OUTER
+    cPopVal := AllTrim(cValToChar(WebExMessaging():PopContext(cScope, "DOUBLE", nCtxD2)))
+    oAssert:AssertTrue(cPopVal == "DOUBLE" .and. WebExMessaging():PeekContext(cScope, "") == "OUTER", "Double-pop do filho nao deve remover OUTER")
+
+    // 2. PopContextTo unwind seguro sem afetar outra chave
+    nOtherD1 := WebExMessaging():PushContext(cOtherKey, "KEEP_ME")
+    WebExMessaging():PushContext(cScope, "LEAK_2")
+    nCtxD3   := WebExMessaging():PushContext(cScope, "LEAK_3")
+    nRemoved := WebExMessaging():PopContextTo(cScope, nCtxD1)
+    oAssert:AssertTrue(nCtxD3 == 3 .and. nRemoved == 3, "PopContextTo deve desfazer os 3 niveis vazados da chave alvo")
+    oAssert:AssertTrue(WebExMessaging():PeekContext(cScope, "EMPTY") == "EMPTY", "Chave alvo deve ficar vazia apos PopContextTo")
+    oAssert:AssertTrue(WebExMessaging():PeekContext(cOtherKey, "") == "KEEP_ME", "PopContextTo nao deve afetar outra chave")
+    WebExMessaging():PopContext(cOtherKey, "", nOtherD1)
+
+    // 3. WebExFileLogger: ownership por profundidade + restauracao de nivel minimo + unwind
+    nLogD1 := WebExFileLogger():BeginSession("lifecycle_parent", "", "WARN")
+    nLogD2 := WebExFileLogger():BeginSession("lifecycle_child", "", "DIAG")
+    oAssert:AssertTrue(nLogD2 == (nLogD1 + 1), "BeginSession aninhado deve incrementar profundidade em +1")
+
+    // EndSession fora de ordem (nivel do pai enquanto filho esta ativo) -> ignora
+    cLogRet := WebExFileLogger():EndSession(.F., nLogD1)
+    oAssert:AssertTrue(cLogRet == "", "EndSession fora de ordem deve ser ignorado")
+
+    // Encerra filho e faz unwind de seguranca ate o nivel do pai do teste
+    WebExFileLogger():EndSession(.F., nLogD2)
+    WebExFileLogger():EndSessionTo(.F., nLogD1)
 return("")

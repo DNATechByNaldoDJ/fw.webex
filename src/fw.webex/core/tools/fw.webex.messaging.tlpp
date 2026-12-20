@@ -38,7 +38,8 @@ class WebExMessaging
     static method ReceiveMessage(cSender as character, cEvent as character, cObserver as character, lConsume as logical) as json
     static method PushContext(cScope as character, xContext as variant) as numeric
     static method PeekContext(cScope as character, xDefault as variant) as variant
-    static method PopContext(cScope as character, xDefault as variant) as variant
+    static method PopContext(cScope as character, xDefault as variant, nExpectedDepth as numeric) as variant
+    static method PopContextTo(cScope as character, nExpectedDepth as numeric) as numeric
     static method HasSubscribers(cSender as character, cEvent as character) as logical
     static method FormatEnvelope(jEnvelope as json) as character
     static method Clear() as logical
@@ -377,14 +378,15 @@ static method PeekContext(cScope, xDefault) class WebExMessaging
     endif
 return(xDefault)
 
-static method PopContext(cScope, xDefault) class WebExMessaging
+static method PopContext(cScope, xDefault, nExpectedDepth) class WebExMessaging
     local aStack := Array(0) as array
     local cKey   := "" as character
     local nLen   := 0 as numeric
     local xVal   as variant
 
-    paramtype 1 var cScope   as character
-    paramtype 2 var xDefault as array,block,character,date,json,logical,numeric,object optional
+    paramtype 1 var cScope         as character
+    paramtype 2 var xDefault       as array,block,character,date,json,logical,numeric,object optional
+    paramtype 3 var nExpectedDepth as numeric optional default 0
 
     xVal := xDefault
     cKey := MsgNormKey(cScope)
@@ -392,6 +394,9 @@ static method PopContext(cScope, xDefault) class WebExMessaging
         aStack := __jMsgCtx[cKey]
         nLen   := Len(aStack)
         if (nLen > 0)
+            if (nExpectedDepth > 0 .and. nLen != nExpectedDepth)
+                return(xDefault)
+            endif
             xVal := aStack[nLen]
             aSize(aStack, nLen - 1)
             if (Len(aStack) == 0)
@@ -402,6 +407,38 @@ static method PopContext(cScope, xDefault) class WebExMessaging
         endif
     endif
 return(xVal)
+
+static method PopContextTo(cScope, nExpectedDepth) class WebExMessaging
+    local aStack   := Array(0) as array
+    local cKey     := "" as character
+    local nLen     := 0 as numeric
+    local nRemoved := 0 as numeric
+    local nTarget  := 0 as numeric
+
+    paramtype 1 var cScope         as character
+    paramtype 2 var nExpectedDepth as numeric optional default 1
+
+    cKey := MsgNormKey(cScope)
+    if (ValType(__jMsgCtx) == "J" .and. __jMsgCtx:HasProperty(cKey) .and. ValType(__jMsgCtx[cKey]) == "A")
+        aStack := __jMsgCtx[cKey]
+        nLen   := Len(aStack)
+        if (nExpectedDepth <= 1)
+            nTarget := 0
+        else
+            nTarget := nExpectedDepth - 1
+        endif
+        if (nLen > nTarget)
+            nRemoved := nLen - nTarget
+            if (nTarget == 0)
+                aSize(aStack, 0)
+                __jMsgCtx:DelName(cKey)
+            else
+                aSize(aStack, nTarget)
+                __jMsgCtx[cKey] := aStack
+            endif
+        endif
+    endif
+return(nRemoved)
 
 static method FormatEnvelope(jEnvelope) class WebExMessaging
     local aStack   := Array(0) as array

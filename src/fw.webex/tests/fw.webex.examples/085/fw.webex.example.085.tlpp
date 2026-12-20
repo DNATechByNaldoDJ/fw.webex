@@ -54,7 +54,9 @@ static procedure Ex085Run()
     local jPull2     as json
     local nDelivered := 0 as numeric
     local nFastPath  := 0 as numeric
+    local nCtxDepth  := 0 as numeric
     local nIdx       := 0 as numeric
+    local nLogDepth  := 0 as numeric
     local oChannel   as object
     local oContent   as object
     local oError     as object
@@ -70,7 +72,7 @@ static procedure Ex085Run()
     bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
 
     // Abre sessao de log dedicada (lazy-flush: so grava arquivo se houver eventos >= DIAG)
-    WebExFileLogger():BeginSession("example085", "", "DIAG")
+    nLogDepth := WebExFileLogger():BeginSession("example085", "", "DIAG")
 
     try
         // ------------------------------------------------------------------
@@ -103,11 +105,11 @@ static procedure Ex085Run()
         jContrato := JSONObject():New()
         jContrato["etapa"]  := "PRINCIPAL"
         jContrato["filial"] := "01"
-        WebExMessaging():PushContext("Ex085.Contrato", jContrato)
+        nCtxDepth := WebExMessaging():PushContext("Ex085.Contrato", jContrato)
         cCtxOuter := Ex085PeekLabel("Ex085.Contrato")
         cCtxInner := Ex085NestedCall("Ex085.Contrato")
         cCtxAfter := Ex085PeekLabel("Ex085.Contrato")
-        WebExMessaging():PopContext("Ex085.Contrato")
+        WebExMessaging():PopContext("Ex085.Contrato", nil, nCtxDepth)
         FreeObj(@jContrato)
 
         // ------------------------------------------------------------------
@@ -141,7 +143,10 @@ static procedure Ex085Run()
         if (Empty(cLogFile))
             cLogFile := WebExFileLogger():GetSessionFile()
         endif
-        WebExFileLogger():EndSession()
+        if (nLogDepth > 0)
+            WebExFileLogger():EndSession(.F., nLogDepth)
+            nLogDepth := 0
+        endif
 
         for nIdx := 1 to Len(aSessEvts)
             cEventsHTM += Ex085Esc(aSessEvts[nIdx][3]) + CRLF
@@ -248,7 +253,10 @@ static procedure Ex085Run()
         MsgStop("Erro no Example 085: " + oError:Description, cTitle)
         FreeObj(@oError)
     finally
-        WebExFileLogger():EndSession()
+        if (nLogDepth > 0)
+            WebExFileLogger():EndSessionTo(.F., nLogDepth)
+            nLogDepth := 0
+        endif
         oChannel:bJSToAdvPL := bPrevious
         if (ValType(oPage) == "O")
             oPage:Clean()
@@ -260,12 +268,13 @@ return
 
 static function Ex085NestedCall(cScope as character) as character
     local cLabel  := "" as character
-    local jInner  := JSONObject():New() as json
-    local oError  as object
+    local jInner    := JSONObject():New() as json
+    local nCtxDepth := 0 as numeric
+    local oError    as object
 
     jInner["etapa"]  := "SUB_ROTINA"
     jInner["filial"] := "02"
-    WebExMessaging():PushContext(cScope, jInner)
+    nCtxDepth := WebExMessaging():PushContext(cScope, jInner)
     try
         cLabel := Ex085PeekLabel(cScope)
     catch oError
@@ -274,7 +283,7 @@ static function Ex085NestedCall(cScope as character) as character
             FreeObj(@oError)
         endif
     finally
-        WebExMessaging():PopContext(cScope)
+        WebExMessaging():PopContext(cScope, nil, nCtxDepth)
         FreeObj(@jInner)
     endtry
 return(cLabel)

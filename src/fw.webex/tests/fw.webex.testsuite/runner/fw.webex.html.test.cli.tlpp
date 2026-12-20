@@ -22,6 +22,7 @@ U_FWWebExHtmlTestCli
       .\appserver.exe -env=PROTHEUS -run=U_FWWebExHtmlTestCli --out=\fwwebex\testsuite\ --suite=Enterprise
 */
 
+using namespace FWWebEx
 using namespace FWWebEx.Testing
 
 #include "fw.webex.th"
@@ -40,6 +41,7 @@ procedure U_FWWebExHtmlTestCli(oArguments as variadic)
     local lEnvOpen    := .F. as logical
     local lSaveAll    := .T. as logical
     local lUseEnv     := .T. as logical
+    local nCliLogDepth := 0 as numeric
     local nDefault    := 0 as numeric
     local nDefaults   := 0 as numeric
     local nFlagLength := 0 as numeric
@@ -118,23 +120,39 @@ procedure U_FWWebExHtmlTestCli(oArguments as variadic)
         endtry
     endif
 
-    oRunner := WebExHtmlTestRunner():New()
-    oRunner:SetSuiteFilter(cSuite)
-    oRunner:SetThemeFilter(cTheme)
-    oRunner:SetOutDir(cOutDir)
-    oRunner:SetSaveAll(lSaveAll)
+    nCliLogDepth := WebExFileLogger():BeginSession("testsuite_cli", "", "WARN")
+    ConOut("FWWebEx [Lifecycle] CLI BeginSession depth=" + AllTrim(Str(nCliLogDepth)) + " min=WARN")
 
-    WebExSuiteCore():Register(oRunner)
-    WebExSuiteForms():Register(oRunner)
-    WebExSuiteNav():Register(oRunner)
-    WebExSuiteEnterprise():Register(oRunner)
-    WebExSuiteTotvs():Register(oRunner)
-    WebExSuiteThemes():Register(oRunner)
-    WebExSuiteHelpers():Register(oRunner)
+    try
+        oRunner := WebExHtmlTestRunner():New()
+        oRunner:SetSuiteFilter(cSuite)
+        oRunner:SetThemeFilter(cTheme)
+        oRunner:SetOutDir(cOutDir)
+        oRunner:SetSaveAll(lSaveAll)
 
-    oRunner:Run()
-    oRunner:Clean()
-    FreeObj(@oRunner)
+        WebExSuiteCore():Register(oRunner)
+        WebExSuiteForms():Register(oRunner)
+        WebExSuiteNav():Register(oRunner)
+        WebExSuiteEnterprise():Register(oRunner)
+        WebExSuiteTotvs():Register(oRunner)
+        WebExSuiteThemes():Register(oRunner)
+        WebExSuiteHelpers():Register(oRunner)
+
+        oRunner:Run()
+        oRunner:Clean()
+        FreeObj(@oRunner)
+    catch oError
+        WebExMessaging():PublishError("FWWebExHtmlTestCli", oError, ProcName(0))
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    finally
+        if (nCliLogDepth > 0)
+            WebExFileLogger():EndSessionTo(.F., nCliLogDepth)
+            ConOut("FWWebEx [Lifecycle] CLI EndSessionTo depth=" + AllTrim(Str(nCliLogDepth)))
+            nCliLogDepth := 0
+        endif
+    endtry
 
     if (lEnvOpen .and. FindFunction("RpcClearEnv"))
         RpcClearEnv()

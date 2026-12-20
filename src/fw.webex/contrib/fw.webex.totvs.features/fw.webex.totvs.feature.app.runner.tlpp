@@ -43,6 +43,8 @@ static method Execute(bExecute,cTitle,lPrepareEnvironment,bBeforeExecute,jOption
     local lSetCentury := __SetCentury("ON") as logical
     local lWebAgent as logical
 
+    local nLogSessionDepth := 0 as numeric
+
     local oError as object
     local oMainBmp as object
     local oMainPanel as object
@@ -79,7 +81,7 @@ static method Execute(bExecute,cTitle,lPrepareEnvironment,bBeforeExecute,jOption
         lContinue := .T.
     endif
 
-    WebExFileLogger():BeginSession(cTitle, "", "WARN")
+    nLogSessionDepth := WebExFileLogger():BeginSession(cTitle, "", "WARN")
     try
     if (!lMainWnd)
         if (lPrepareEnvironment)
@@ -143,7 +145,9 @@ static method Execute(bExecute,cTitle,lPrepareEnvironment,bBeforeExecute,jOption
             FreeObj(@oError)
         endif
     finally
-        WebExFileLogger():EndSession()
+        if (nLogSessionDepth > 0)
+            WebExFileLogger():EndSessionTo(.F., nLogSessionDepth)
+        endif
     endtry
 
 return(NIL)
