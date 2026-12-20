@@ -1,0 +1,281 @@
+/*
+  FWWebEx OptionPicker (Selecao Unica, Multipla e Reversivel de Elementos)
+  100% offline, theme-aware (Light / Dark / Sunset), keyboard & cell navigation.
+  Released to Public Domain.
+*/
+
+.fwwebex-optp {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 10px;
+    background: var(--bs-body-bg, #0f172a);
+    color: var(--bs-body-color, #e2e8f0);
+    padding: 0.85rem;
+}
+
+.fwwebex-optp-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.fwwebex-optp-title {
+    margin: 0;
+    font-size: 0.96rem;
+    font-weight: 700;
+}
+
+.fwwebex-optp-sub {
+    font-size: 0.78rem;
+    color: var(--bs-secondary-color, #94a3b8);
+}
+
+.fwwebex-optp-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.fwwebex-optp-search {
+    flex: 1 1 200px;
+    min-width: 160px;
+}
+
+.fwwebex-optp-cat {
+    width: auto;
+    min-width: 170px;
+}
+
+.fwwebex-optp-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.fwwebex-optp-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+    color: var(--bs-secondary-color, #94a3b8);
+}
+
+.fwwebex-optp-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.42rem;
+    max-height: 44vh;
+    overflow: auto;
+    padding: 0.1rem;
+}
+
+.fwwebex-optp-item {
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 8px;
+    padding: 0.5rem 0.65rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    font-size: 0.82rem;
+    background: transparent;
+    transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.fwwebex-optp-item:hover {
+    border-color: rgba(59, 130, 246, 0.55);
+}
+
+.fwwebex-optp-item.is-selected {
+    border-color: var(--bs-primary, #2563eb);
+    background: rgba(37, 99, 235, 0.12);
+}
+
+.fwwebex-optp-item:focus,
+.fwwebex-optp-item.is-focused {
+    outline: 2px solid var(--bs-primary, #3b82f6);
+    outline-offset: -1px;
+    background: rgba(59, 130, 246, 0.15);
+}
+
+.fwwebex-optp-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.fwwebex-optp-cell {
+    border-radius: 5px;
+    padding: 0.1rem 0.22rem;
+}
+
+.fwwebex-optp-cell-main {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+    margin: 0;
+}
+
+.fwwebex-optp-cell.is-cell-active {
+    outline: 2px solid #38bdf8;
+    outline-offset: 1px;
+    background: rgba(56, 189, 248, 0.14);
+}
+
+.fwwebex-optp-badge {
+    display: inline-block;
+    padding: 0.08rem 0.42rem;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: #38bdf8;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    background: rgba(56, 189, 248, 0.12);
+    white-space: nowrap;
+}
+
+.fwwebex-optp-desc {
+    color: var(--bs-secondary-color, #94a3b8);
+    font-size: 0.78rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fwwebex-optp-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.74rem;
+    color: #f472b6;
+    background: rgba(148, 163, 184, 0.1);
+    border-radius: 4px;
+    padding: 0.12rem 0.35rem;
+    display: inline-block;
+    width: fit-content;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fwwebex-optp-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    padding-top: 0.35rem;
+    border-top: 1px solid var(--bs-border-color, #334155);
+}
+
+.fwwebex-optp-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.15rem 0.45rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    background: rgba(37, 99, 235, 0.16);
+    border: 1px solid rgba(59, 130, 246, 0.45);
+    color: var(--bs-body-color, #e2e8f0);
+}
+
+.fwwebex-optp-chip button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    line-height: 1;
+    cursor: pointer;
+    font-weight: 700;
+}
+
+.fwwebex-optp-more {
+    display: flex;
+    justify-content: center;
+    padding: 0.35rem 0 0.15rem;
+}
+
+.fwwebex-optp-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1090;
+    background: rgba(2, 6, 23, 0.64);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+
+.fwwebex-optp-modal {
+    width: min(760px, 95vw);
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bs-body-bg, #0f172a);
+    color: var(--bs-body-color, #e2e8f0);
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 12px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+}
+
+.fwwebex-optp-modal .fwwebex-optp {
+    border: 0;
+    border-radius: 0;
+    flex: 1;
+    min-height: 0;
+}
+
+.fwwebex-optp-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.65rem 0.9rem;
+    border-top: 1px solid var(--bs-border-color, #334155);
+}
+
+[data-bs-theme="light"] .fwwebex-optp,
+[data-bs-theme="light"] .fwwebex-optp-modal {
+    background: #ffffff;
+    color: #0f172a;
+}
+
+[data-bs-theme="light"] .fwwebex-optp-code {
+    color: #be185d;
+    background: #f1f5f9;
+}
+
+[data-bs-theme="light"] .fwwebex-optp-badge {
+    color: #0369a1;
+    background: rgba(3, 105, 161, 0.1);
+}
+
+.fwwebex-optp.fwwebex-optp-borderless {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 0;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.fwwebex-optp.fwwebex-optp-fill {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.fwwebex-optp.fwwebex-optp-borderless .fwwebex-optp-list,
+.fwwebex-optp.fwwebex-optp-fill .fwwebex-optp-list,
+.fwwebex-optp-modal .fwwebex-optp-list {
+    flex: 1 1 auto;
+    min-height: 0;
+}

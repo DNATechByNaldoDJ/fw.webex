@@ -72,6 +72,8 @@ method New(cPageTitle) class WebExPage
 
     _Super:New()
 
+    WebExFileLogger():BeginSession("webexpage", "", "WARN")
+
     ::oPage:=self
 
     //JQuery First
@@ -276,6 +278,8 @@ method Clean() class WebExPage
     endif
 
     _Super:Clean()
+
+    WebExFileLogger():EndSession()
 
 return(nil)
 

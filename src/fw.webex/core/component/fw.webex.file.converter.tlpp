@@ -81,7 +81,7 @@ method GetWorkDir() class WebExFileConverter
 return(cDir)
 
 method RegisterDispatcher() class WebExFileConverter
-    if (FindClass("FWWebEx.WebExBrowseDispatcher"))
+    if (WebExHelper():HasClass("FWWebEx.WebExBrowseDispatcher"))
         WebExBrowseDispatcher():Register(self)
     endif
 return(self)
@@ -154,7 +154,7 @@ method __HandleSqliteTables(jRequest) class WebExFileConverter
         if (Select(cAliasTmp) > 0)
             (cAliasTmp)->(DBCloseArea())
         endif
-        if (FindFunction("DBSqlExec"))
+        if (WebExHelper():HasFunction("DBSqlExec"))
             if (DBSqlExec(cAliasTmp,cQuery,"SQLITE_SYS"))
                 while (!(cAliasTmp)->(Eof()))
                     aAdd(aTables,AllTrim((cAliasTmp)->name))
@@ -514,7 +514,7 @@ method RenderHTML() class WebExFileConverter
 return(cHTML)
 
 method Clean() class WebExFileConverter
-    if (FindClass("FWWebEx.WebExBrowseDispatcher") .and. !Empty(::GetFixedID()))
+    if (WebExHelper():HasClass("FWWebEx.WebExBrowseDispatcher") .and. !Empty(::GetFixedID()))
         WebExBrowseDispatcher():Unregister(::GetFixedID())
     endif
     FreeObj(@::jUploadSessions)

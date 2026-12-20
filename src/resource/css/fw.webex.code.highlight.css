@@ -1,0 +1,99 @@
+/*
+  FWWebEx CodeHighlight - Colorizacao de Sintaxe Reutilizavel (SQL + AdvPL/TL++)
+  100% offline, theme-aware (Light / Dark / Sunset).
+  Consumido pelo Console SQL, DBStudio Dev e qualquer componente de codigo do FWWebEx.
+  Released to Public Domain.
+*/
+
+.fwwebex-codehl-wrap {
+    position: relative;
+    width: 100%;
+    min-height: 280px;
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 8px;
+    background: var(--bs-tertiary-bg, #0b1220);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.fwwebex-codehl-wrap.fwwebex-codehl-wrap-sm {
+    min-height: 96px;
+}
+
+.fwwebex-codehl-pre,
+.fwwebex-codehl-wrap textarea {
+    margin: 0;
+    padding: 0.75rem 0.9rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Cascadia Code", monospace;
+    font-size: 0.82rem;
+    line-height: 1.48;
+    tab-size: 4;
+    white-space: pre;
+    word-wrap: normal;
+    border: 0;
+    border-radius: 0;
+    width: 100%;
+    min-height: inherit;
+    max-height: 52vh;
+    box-sizing: border-box;
+}
+
+.fwwebex-codehl-pre {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    pointer-events: none;
+    overflow: auto;
+    color: var(--totvs-text, var(--bs-body-color, #e2e8f0));
+    background: transparent;
+}
+
+.fwwebex-codehl-wrap textarea {
+    position: relative;
+    z-index: 1;
+    background: transparent !important;
+    color: transparent !important;
+    caret-color: var(--totvs-text, var(--bs-body-color, #f8fafc));
+    resize: vertical;
+    overflow: auto;
+}
+
+.fwwebex-codehl-wrap textarea::selection {
+    background: rgba(56, 189, 248, 0.28);
+}
+
+/* Tokens de sintaxe (Dark / Sunset default) */
+.fwwebex-sql-kw      { color: #60a5fa; font-weight: 600; }
+.fwwebex-sql-str     { color: #34d399; }
+.fwwebex-sql-num     { color: #fbbf24; }
+.fwwebex-sql-cmt     { color: #94a3b8; font-style: italic; }
+.fwwebex-sql-param   { color: #f472b6; font-weight: 700; }
+.fwwebex-advpl-pre   { color: #c084fc; font-weight: 600; }
+.fwwebex-advpl-macro { color: #fb923c; font-weight: 600; }
+.fwwebex-advpl-type  { color: #38bdf8; }
+
+/* Tema Light */
+[data-bs-theme="light"] .fwwebex-codehl-wrap { background: #f8fafc; }
+[data-bs-theme="light"] .fwwebex-codehl-pre  { color: #0f172a; }
+[data-bs-theme="light"] .fwwebex-sql-kw      { color: #1d4ed8; }
+[data-bs-theme="light"] .fwwebex-sql-str     { color: #047857; }
+[data-bs-theme="light"] .fwwebex-sql-num     { color: #b45309; }
+[data-bs-theme="light"] .fwwebex-sql-cmt     { color: #64748b; }
+[data-bs-theme="light"] .fwwebex-sql-param   { color: #be185d; }
+[data-bs-theme="light"] .fwwebex-advpl-pre   { color: #7e22ce; }
+[data-bs-theme="light"] .fwwebex-advpl-macro { color: #c2410c; }
+[data-bs-theme="light"] .fwwebex-advpl-type  { color: #0369a1; }
+
+/* Auto-ajuste em containers flex/maximizados */
+.fwwebex-codehl-wrap.fwwebex-codehl-fill {
+    flex: 1 1 auto;
+    min-height: 220px;
+}
+.fwwebex-codehl-wrap.fwwebex-codehl-fill .fwwebex-codehl-pre,
+.fwwebex-codehl-wrap.fwwebex-codehl-fill textarea {
+    flex: 1 1 auto;
+    height: 100%;
+    max-height: none;
+    resize: none;
+}

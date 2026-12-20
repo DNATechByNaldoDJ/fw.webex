@@ -17,6 +17,8 @@ namespace FWWebEx
 
 #include "fw.webex.th"
 
+static __lHasBrowseDispatcher := FindClass("FWWebEx.WebExBrowseDispatcher") as logical
+
 class WebExDataStudio from WebExControl
 
     protected data cMode     as character
@@ -129,7 +131,7 @@ method GetRequiredResources() class WebExDataStudio
 return(aRes)
 
 method RegisterDispatcher() class WebExDataStudio
-    if (FindClass("FWWebEx.WebExBrowseDispatcher"))
+    if (__lHasBrowseDispatcher)
         WebExBrowseDispatcher():Register(self)
     endif
 return(self)
@@ -188,7 +190,7 @@ method RenderHTML() class WebExDataStudio
 return(cHTML)
 
 method Clean() class WebExDataStudio
-    if (FindClass("FWWebEx.WebExBrowseDispatcher") .and. !Empty(::GetFixedID()))
+    if (__lHasBrowseDispatcher .and. !Empty(::GetFixedID()))
         WebExBrowseDispatcher():Unregister(::GetFixedID())
     endif
     if (ValType(::oConv) == "O")

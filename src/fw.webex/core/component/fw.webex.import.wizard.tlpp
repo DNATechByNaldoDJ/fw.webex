@@ -19,6 +19,9 @@ namespace FWWebEx
 
 #include "fw.webex.th"
 
+static __lHasGetSX3Cache      := FindFunction("GetSX3Cache") as logical
+static __lHasBrowseDispatcher := FindClass("FWWebEx.WebExBrowseDispatcher") as logical
+
 class WebExImportWizard from WebExControl
 
     public data aKeyFields      as array
@@ -100,6 +103,7 @@ method LoadFieldsFromSX3(cAlias,aFields) class WebExImportWizard
     local nIdx   := 0 as numeric
     local nSiz   := 40 as numeric
     local oErr   as object
+    local xVal   as variant
 
     paramtype 1 var cAlias  as character
     paramtype 2 var aFields as array
@@ -111,16 +115,19 @@ method LoadFieldsFromSX3(cAlias,aFields) class WebExImportWizard
         cTyp   := "C"
         nSiz   := 40
         lReq   := .F.
-        if (FindFunction("GetSX3Cache"))
+        if (__lHasGetSX3Cache)
             try
-                if (!Empty(GetSX3Cache(cField,"X3_TITULO")))
-                    cTit := AllTrim(GetSX3Cache(cField,"X3_TITULO"))
+                xVal := GetSX3Cache(cField,"X3_TITULO")
+                if (!Empty(xVal))
+                    cTit := AllTrim(xVal)
                 endif
-                if (!Empty(GetSX3Cache(cField,"X3_TIPO")))
-                    cTyp := Upper(AllTrim(GetSX3Cache(cField,"X3_TIPO")))
+                xVal := GetSX3Cache(cField,"X3_TIPO")
+                if (!Empty(xVal))
+                    cTyp := Upper(AllTrim(xVal))
                 endif
-                if (ValType(GetSX3Cache(cField,"X3_TAMANHO")) == "N" .and. GetSX3Cache(cField,"X3_TAMANHO") > 0)
-                    nSiz := GetSX3Cache(cField,"X3_TAMANHO")
+                xVal := GetSX3Cache(cField,"X3_TAMANHO")
+                if (ValType(xVal) == "N" .and. xVal > 0)
+                    nSiz := xVal
                 endif
             catch oErr
                 FreeObj(@oErr)
@@ -151,7 +158,7 @@ method SetCommitBlock(bBlock) class WebExImportWizard
 return(self)
 
 method RegisterDispatcher() class WebExImportWizard
-    if (FindClass("FWWebEx.WebExBrowseDispatcher"))
+    if (__lHasBrowseDispatcher)
         WebExBrowseDispatcher():Register(self)
     endif
 return(self)
@@ -504,7 +511,7 @@ method __HandleExecute(jRequest,lDryRun) class WebExImportWizard
                 FWMakeDir(cAuditDir,.F.)
             endif
             cFileName  := if(jRequest:HasProperty("fileName") .and. ValType(jRequest["fileName"]) == "C",AllTrim(jRequest["fileName"]),"")
-            cUserId    := if(Type("cUserName") == "C",AllTrim(cUserName),if(FindFunction("RetCodUsr"),AllTrim(RetCodUsr()),""))
+            cUserId    := if(Type("cUserName") == "C",AllTrim(cUserName),if(WebExHelper():HasFunction("RetCodUsr"),AllTrim(RetCodUsr()),""))
             cAuditFile := cAuditDir + "audit_" + Lower(AllTrim(::cTargetAlias)) + "_" + DtoS(Date()) + ".jsonl"
             jAuditLog  := JSONObject():New()
             jAuditLog["timestamp"] := Transform(DtoS(Date()),"@R 9999-99-99") + " " + Time()
@@ -626,7 +633,7 @@ method RenderHTML() class WebExImportWizard
 return(cHTML)
 
 method Clean() class WebExImportWizard
-    if (FindClass("FWWebEx.WebExBrowseDispatcher") .and. !Empty(::GetFixedID()))
+    if (__lHasBrowseDispatcher .and. !Empty(::GetFixedID()))
         WebExBrowseDispatcher():Unregister(::GetFixedID())
     endif
     FWFreeArray(@::aKeyFields)

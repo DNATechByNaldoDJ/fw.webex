@@ -1,0 +1,373 @@
+/*
+  FWWebEx Access Control / RBAC Admin CSS (Fase 21.4+ / Core Reusable)
+  100% offline, theme-aware (Light / Dark / Sunset), aligned with fw.webex.db.studio.css & dev.css.
+  Released to Public Domain.
+*/
+
+.fwwebex-acl-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1090;
+    background: rgba(2, 6, 23, 0.66);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+
+.fwwebex-acl-modal {
+    width: min(1180px, 96vw);
+    max-height: 92vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bs-body-bg, #0f172a);
+    color: var(--bs-body-color, #e2e8f0);
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 12px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+    font-family: var(--bs-body-font-family, system-ui, -apple-system, sans-serif);
+}
+
+.fwwebex-acl-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.85rem 1.15rem;
+    border-bottom: 1px solid var(--bs-border-color, #334155);
+}
+
+.fwwebex-acl-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.fwwebex-acl-sub {
+    font-size: 0.78rem;
+    color: var(--bs-secondary-color, #94a3b8);
+    margin-top: 0.15rem;
+}
+
+.fwwebex-acl-policy-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.65rem 1.15rem;
+    background: rgba(148, 163, 184, 0.08);
+    border-bottom: 1px solid var(--bs-border-color, #334155);
+    font-size: 0.82rem;
+}
+
+.fwwebex-acl-policy-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.fwwebex-acl-tabs {
+    display: flex;
+    gap: 0.35rem;
+    padding: 0.55rem 1.15rem 0;
+    border-bottom: 1px solid var(--bs-border-color, #334155);
+}
+
+.fwwebex-acl-tab {
+    border: 1px solid transparent;
+    border-bottom: none;
+    background: transparent;
+    color: var(--bs-secondary-color, #94a3b8);
+    padding: 0.45rem 0.85rem;
+    border-radius: 8px 8px 0 0;
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.fwwebex-acl-tab:hover {
+    color: var(--bs-body-color, #e2e8f0);
+    background: rgba(148, 163, 184, 0.08);
+}
+
+.fwwebex-acl-tab.is-active {
+    color: var(--bs-primary, #3b82f6);
+    background: var(--bs-body-bg, #0f172a);
+    border-color: var(--bs-border-color, #334155);
+    margin-bottom: -1px;
+}
+
+.fwwebex-acl-body {
+    padding: 0.95rem 1.15rem;
+    overflow: auto;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+.fwwebex-acl-split {
+    display: grid;
+    grid-template-columns: minmax(290px, 340px) 1fr;
+    gap: 1rem;
+    min-height: 410px;
+}
+
+@media (max-width: 860px) {
+    .fwwebex-acl-split {
+        grid-template-columns: 1fr;
+    }
+}
+
+.fwwebex-acl-panel {
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 10px;
+    padding: 0.8rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    background: rgba(148, 163, 184, 0.04);
+}
+
+.fwwebex-acl-section-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--bs-secondary-color, #94a3b8);
+    margin: 0;
+}
+
+.fwwebex-acl-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    max-height: 230px;
+    overflow: auto;
+}
+
+.fwwebex-acl-list-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    font-size: 0.82rem;
+}
+
+.fwwebex-acl-list-item:hover {
+    background: rgba(59, 130, 246, 0.1);
+}
+
+.fwwebex-acl-list-item.is-selected {
+    border-color: var(--bs-primary, #3b82f6);
+    background: rgba(59, 130, 246, 0.16);
+}
+
+.fwwebex-acl-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.14rem 0.48rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    border: 1px solid transparent;
+    white-space: nowrap;
+}
+
+.fwwebex-acl-badge-allow {
+    background: rgba(34, 197, 94, 0.15);
+    color: #22c55e;
+    border-color: rgba(34, 197, 94, 0.35);
+}
+
+.fwwebex-acl-badge-deny {
+    background: rgba(239, 68, 68, 0.15);
+    color: #ef4444;
+    border-color: rgba(239, 68, 68, 0.35);
+}
+
+.fwwebex-acl-badge-info {
+    background: rgba(59, 130, 246, 0.15);
+    color: #60a5fa;
+    border-color: rgba(59, 130, 246, 0.35);
+}
+
+.fwwebex-acl-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 0.7rem;
+}
+
+.fwwebex-acl-card {
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 8px;
+    padding: 0.65rem 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.fwwebex-acl-switch {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.81rem;
+    cursor: pointer;
+    user-select: none;
+}
+
+.fwwebex-acl-switch input[type="checkbox"] {
+    cursor: pointer;
+}
+
+.fwwebex-acl-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.fwwebex-acl-input {
+    background: var(--bs-body-bg, #0f172a);
+    color: var(--bs-body-color, #e2e8f0);
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 6px;
+    padding: 0.34rem 0.55rem;
+    font-size: 0.82rem;
+}
+
+.fwwebex-acl-pre {
+    margin: 0;
+    padding: 0.75rem;
+    border-radius: 8px;
+    border: 1px solid var(--bs-border-color, #334155);
+    background: rgba(2, 6, 23, 0.35);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.76rem;
+    max-height: 240px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.fwwebex-acl-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 1.15rem;
+    border-top: 1px solid var(--bs-border-color, #334155);
+}
+
+.fwwebex-acl-denied-wrap {
+    min-height: 62vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem 1rem;
+}
+
+.fwwebex-acl-denied-card {
+    max-width: 520px;
+    width: 100%;
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 14px;
+    padding: 1.75rem 1.5rem;
+    background: var(--bs-body-bg, #0f172a);
+    color: var(--bs-body-color, #e2e8f0);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.25);
+    text-align: center;
+}
+
+.fwwebex-acl-denied-icon {
+    font-size: 2rem;
+    font-weight: 800;
+    color: #ef4444;
+    margin-bottom: 0.5rem;
+}
+
+.fwwebex-acl-denied-meta {
+    margin-top: 0.9rem;
+    padding: 0.65rem 0.8rem;
+    border-radius: 8px;
+    background: rgba(148, 163, 184, 0.1);
+    font-size: 0.78rem;
+    color: var(--bs-secondary-color, #94a3b8);
+}
+
+/* Movable, resizable & expandable modal windows + F3 table lookup */
+.fwwebex-dev-modal,
+.fwwebex-acl-modal {
+    resize: both;
+    min-width: 560px;
+    min-height: 360px;
+    position: relative;
+}
+
+.fwwebex-dev-header.is-draggable,
+.fwwebex-acl-header.is-draggable {
+    cursor: move;
+    user-select: none;
+}
+
+.fwwebex-modal-hdr-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+}
+
+.fwwebex-modal-maximized {
+    width: 98vw !important;
+    height: 95vh !important;
+    max-width: 98vw !important;
+    max-height: 95vh !important;
+    position: fixed !important;
+    top: 2.5vh !important;
+    left: 1vw !important;
+    margin: 0 !important;
+    border-radius: 8px !important;
+}
+
+.fwwebex-f3-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    max-height: 380px;
+    overflow: auto;
+}
+
+.fwwebex-f3-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.48rem 0.7rem;
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    font-size: 0.84rem;
+}
+
+.fwwebex-f3-item:hover,
+.fwwebex-f3-item.is-active {
+    border-color: var(--bs-primary, #3b82f6);
+    background: rgba(59, 130, 246, 0.14);
+}

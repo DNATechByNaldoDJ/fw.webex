@@ -1,0 +1,265 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+    FWWebEx StackTools (Core CallStack Inspection)
+    Utilitarios para inspecao de pilha de chamadas (ProcName / ProcSource),
+    baseado em dna.tech.StackTools (dna.tech.stacktools.tlpp).
+    Released to Public Domain.
+*/
+
+#include "fw.webex.th"
+
+namespace FWWebEx
+
+static __lHasSource          := FindFunction("ProcSource") as logical
+static __lHasFWIsInCallStack := FindFunction("FWIsInCallStack") as logical
+
+class WebExStackTools
+
+    static method StackCount(cStack as character, nMaxCount as numeric) as numeric
+    static method GetCallStack(nStart as numeric, lIgnoreCodeBlock as logical, aIgnoreStack as array, cNameSpace as character) as array
+    static method GetCallStackSources(nStart as numeric, lIgnoreCodeBlock as logical) as array
+    static method IsInCallStack(cStack as character) as logical
+    static method IsInStackCall(aStack as array, nReCheck as numeric) as logical
+    static method IsInSourceStack(aSources as array) as logical
+    static method GetProcName(nStack as numeric, lNameSpace as logical) as character
+
+end class
+
+static method StackCount(cStack, nMaxCount) class WebExStackTools
+    local cPName      := "" as character
+    local lCount      := .F. as logical
+    local lStack      := .T. as logical
+    local nStack      := -1 as numeric
+    local nStackCount := 0 as numeric
+
+    paramtype 1 var cStack    as character
+    paramtype 2 var nMaxCount as numeric optional default 0
+
+    cStack := Upper(AllTrim(cStack))
+    lCount := (nMaxCount > 0)
+    while (lStack)
+        cPName := Upper(AllTrim(ProcName(++nStack)))
+        lStack := (!Empty(cPName))
+        if (!lStack)
+            exit
+        endif
+        if (cStack == cPName)
+            nStackCount++
+            if (lCount .and. nStackCount >= nMaxCount)
+                lStack := .F.
+                exit
+            endif
+        endif
+    end while
+return(nStackCount)
+
+static method IsInCallStack(cStack) class WebExStackTools
+    local aCallStack     := Array(0) as array
+    local cTarget        := "" as character
+    local lIsInCallStack := .F. as logical
+
+    paramtype 1 var cStack as character
+
+    cTarget := Upper(AllTrim(cStack))
+    if (Empty(cTarget))
+        return(.F.)
+    endif
+    if (__lHasFWIsInCallStack .and. FWIsInCallStack(cTarget))
+        return(.T.)
+    endif
+    aCallStack     := WebExStackTools():GetCallStack(1, .T.)
+    lIsInCallStack := (aScan(aCallStack, {|cFrame| Upper(AllTrim(cFrame)) == cTarget }) > 0)
+    FWFreeArray(@aCallStack)
+return(lIsInCallStack)
+
+static method IsInStackCall(aStack, nReCheck) class WebExStackTools
+    local aCallStack     := Array(0) as array
+    local cTarget        := "" as character
+    local lHasStack      := .F. as logical
+    local lIsInStackCall := .F. as logical
+    local nStack         := 0 as numeric
+    local nStacks        := 0 as numeric
+
+    paramtype 1 var aStack   as array
+    paramtype 2 var nReCheck as numeric optional default 0
+
+    nStacks := Len(aStack)
+    for nStack := 1 to nStacks
+        if (ValType(aStack[nStack]) != "C" .or. Empty(aStack[nStack]))
+            loop
+        endif
+        cTarget := Upper(AllTrim(aStack[nStack]))
+        if (Empty(cTarget))
+            loop
+        endif
+        if (__lHasFWIsInCallStack .and. FWIsInCallStack(cTarget))
+            lIsInStackCall := .T.
+        else
+            if (!lHasStack)
+                aCallStack := WebExStackTools():GetCallStack(1, .T.)
+                lHasStack  := .T.
+            endif
+            lIsInStackCall := (aScan(aCallStack, cTarget) > 0)
+        endif
+        if (!lIsInStackCall)
+            if (nReCheck == 1)
+                loop
+            else
+                exit
+            endif
+        elseif (nReCheck == 1)
+            exit
+        endif
+    next nStack
+    if (lHasStack)
+        FWFreeArray(@aCallStack)
+    endif
+return(lIsInStackCall)
+
+static method GetCallStack(nStart, lIgnoreCodeBlock, aIgnoreStack, cNameSpace) class WebExStackTools
+    local aCallStack := Array(0) as array
+
+    paramtype 1 var nStart           as numeric   optional default 2
+    paramtype 2 var lIgnoreCodeBlock as logical   optional default .F.
+    paramtype 3 var aIgnoreStack     as array     optional default Array(0)
+    paramtype 4 var cNameSpace       as character optional default ""
+
+    aCallStack := StackToolsCollect(@nStart, @lIgnoreCodeBlock, @aIgnoreStack, @cNameSpace)
+return(aCallStack)
+
+static function StackToolsCollect(nStart as numeric, lIgnoreCodeBlock as logical, aIgnoreStack as array, cNameSpace as character) as array
+    local aCallStack  := Array(0) as array
+    local aNormIgnore := Array(0) as array
+    local cCallStack  := "" as character
+    local cIgnoreItem := "" as character
+    local lHasIgnore  := .F. as logical
+    local lNameSpace  := .F. as logical
+    local nCallStack  := 0 as numeric
+    local nIgnore     := 0 as numeric
+
+    lNameSpace := !Empty(cNameSpace)
+    if (lNameSpace)
+        cNameSpace := Upper(AllTrim(cNameSpace))
+        if (Right(cNameSpace, 1) != ".")
+            cNameSpace += "."
+        endif
+    endif
+
+    for nIgnore := 1 to Len(aIgnoreStack)
+        if (ValType(aIgnoreStack[nIgnore]) == "C")
+            cIgnoreItem := Upper(AllTrim(aIgnoreStack[nIgnore]))
+            if (!Empty(cIgnoreItem))
+                aAdd(aNormIgnore, cIgnoreItem)
+            endif
+        endif
+    next nIgnore
+    lHasIgnore := (Len(aNormIgnore) > 0)
+
+    nCallStack := nStart
+    while (!Empty(cCallStack := Upper(AllTrim(ProcName(++nCallStack)))))
+        if (lIgnoreCodeBlock .and. Left(cCallStack, 1) == "{")
+            loop
+        endif
+        if (lNameSpace .and. WebExHelper():HasFunction(cNameSpace + cCallStack))
+            cCallStack := cNameSpace + cCallStack
+        endif
+        if (lHasIgnore .and. aScan(aNormIgnore, cCallStack) > 0)
+            loop
+        endif
+        aAdd(aCallStack, cCallStack)
+    end while
+    if (lHasIgnore)
+        FWFreeArray(@aNormIgnore)
+    endif
+return(aCallStack)
+
+static method GetCallStackSources(nStart, lIgnoreCodeBlock) class WebExStackTools
+    local aSources   := Array(0) as array
+    local cProc      := "" as character
+    local cSrc       := "" as character
+    local nCallStack := 0 as numeric
+
+    paramtype 1 var nStart           as numeric optional default 2
+    paramtype 2 var lIgnoreCodeBlock as logical optional default .T.
+
+    if (!__lHasSource)
+        return(aSources)
+    endif
+
+    nCallStack := nStart
+    while (!Empty(cProc := Upper(AllTrim(ProcName(++nCallStack)))))
+        if (lIgnoreCodeBlock .and. Left(cProc, 1) == "{")
+            loop
+        endif
+        cSrc := Upper(AllTrim(ProcSource(nCallStack)))
+        if (!Empty(cSrc) .and. aScan(aSources, cSrc) == 0)
+            aAdd(aSources, cSrc)
+        endif
+    end while
+return(aSources)
+
+static method IsInSourceStack(aSources) class WebExStackTools
+    local aNormTarget := Array(0) as array
+    local aStackSrc   := Array(0) as array
+    local cItem       := "" as character
+    local cTarget     := "" as character
+    local lFound      := .F. as logical
+    local nI          := 0 as numeric
+    local nSlash      := 0 as numeric
+
+    paramtype 1 var aSources as array
+
+    for nI := 1 to Len(aSources)
+        if (ValType(aSources[nI]) == "C")
+            cTarget := Upper(AllTrim(aSources[nI]))
+            if (!Empty(cTarget))
+                aAdd(aNormTarget, cTarget)
+            endif
+        endif
+    next nI
+    if (Empty(aNormTarget))
+        return(.F.)
+    endif
+
+    aStackSrc := WebExStackTools():GetCallStackSources(1, .T.)
+    for nI := 1 to Len(aStackSrc)
+        cItem  := StrTran(Upper(AllTrim(aStackSrc[nI])), "/", Chr(92))
+        nSlash := RAt(Chr(92), cItem)
+        if (nSlash > 0)
+            cItem := SubStr(cItem, nSlash + 1)
+        endif
+        if (aScan(aNormTarget, cItem) > 0)
+            lFound := .T.
+            exit
+        endif
+    next nI
+    FWFreeArray(@aStackSrc)
+    FWFreeArray(@aNormTarget)
+return(lFound)
+
+static method GetProcName(nStack, lNameSpace) class WebExStackTools
+    local aProcName := Array(0) as array
+    local aStack    := Array(0) as array
+    local cProcName := "" as character
+
+    paramtype 1 var nStack     as numeric optional default 2
+    paramtype 2 var lNameSpace as logical optional default .F.
+
+    aStack := WebExStackTools():GetCallStack(nStack, .T.)
+    if (!Empty(aStack))
+        cProcName := aStack[1]
+        if (!lNameSpace)
+            aProcName := StrTokArr2(cProcName, ".", .T.)
+            if (!Empty(aProcName))
+                cProcName := aTail(aProcName)
+            endif
+            FWFreeArray(@aProcName)
+        endif
+    endif
+    FWFreeArray(@aStack)
+return(cProcName)

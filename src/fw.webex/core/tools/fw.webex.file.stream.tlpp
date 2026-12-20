@@ -1,0 +1,383 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+    FWWebEx File Stream (Leitura paginada, Tail e Busca Recursiva Segura)
+    Opera exclusivamente sobre WebExSafeIO para ler logs gigantes (error.log,
+    auditoria .jsonl, CSV) linha a linha sem estourar memoria e buscar arquivos
+    recursivamente sem expor pastas protegidas.
+    Inspirado e aprimorado de dna.tech.filenavigator.tlpp, dna.tech.tfileread.tlpp
+    e dna.tech.file.finder.tlpp.
+    Released to Public Domain.
+*/
+
+#include "fw.webex.th"
+#include "fileio.ch"
+
+#define FWWEBEX_STREAM_CHUNK 8192
+
+namespace FWWebEx
+
+class WebExFileStream
+
+    static method ReadLinesPage(cPath as character, nStartLine as numeric, nMaxLines as numeric) as json
+    static method ReadTailLines(cPath as character, nMaxLines as numeric) as json
+    static method CountLines(cPath as character) as numeric
+    static method FindFiles(cRootDir as character, cMask as character, nMaxDepth as numeric, nMaxFiles as numeric) as array
+    static method AppendLine(cPath as character, cLine as character) as logical
+
+end class
+
+static method ReadLinesPage(cPath, nStartLine, nMaxLines) class WebExFileStream
+    local aLines   := {} as array
+    local cBuf     := "" as character
+    local cChunk   := "" as character
+    local cLine    := "" as character
+    local jRes     := JSONObject():New() as json
+    local lHasMore := .F. as logical
+    local nCurLine := 0 as numeric
+    local nEndLine := 0 as numeric
+    local nHandle  := -1 as numeric
+    local nPosLF   := 0 as numeric
+    local nRead    := 0 as numeric
+    local oError   as object
+
+    paramtype 1 var cPath      as character
+    paramtype 2 var nStartLine as numeric optional default 1
+    paramtype 3 var nMaxLines  as numeric optional default 200
+
+    nStartLine := Max(1, Int(nStartLine))
+    nMaxLines  := Min(5000, Max(1, Int(nMaxLines)))
+    nEndLine   := nStartLine + nMaxLines - 1
+
+    jRes["ok"]        := .F.
+    jRes["path"]      := AllTrim(cPath)
+    jRes["startLine"] := nStartLine
+    jRes["maxLines"]  := nMaxLines
+    jRes["linesRead"] := 0
+    jRes["hasMore"]   := .F.
+    jRes["nextLine"]  := nStartLine
+    jRes["lines"]     := aLines
+    jRes["error"]     := ""
+
+    if (!WebExSafeIO():ValidatePath(cPath, "STREAM_READ", .F.))
+        jRes["error"] := WebExSafeIO():GetLastError()
+        return(jRes)
+    endif
+    if (!WebExSafeIO():File(cPath))
+        jRes["error"] := "Arquivo nao encontrado: " + AllTrim(cPath)
+        return(jRes)
+    endif
+
+    nHandle := WebExSafeIO():FOpen(cPath, FO_READ)
+    if (nHandle < 0)
+        jRes["error"] := if(!Empty(WebExSafeIO():GetLastError()), WebExSafeIO():GetLastError(), "Falha ao abrir arquivo (FError=" + AllTrim(Str(FError())) + ")")
+        return(jRes)
+    endif
+
+    try
+        while (.T.)
+            cChunk := Space(FWWEBEX_STREAM_CHUNK)
+            nRead  := FRead(nHandle, @cChunk, FWWEBEX_STREAM_CHUNK)
+            if (nRead <= 0)
+                exit
+            endif
+            cBuf += Left(cChunk, nRead)
+            while ((nPosLF := At(Chr(10), cBuf)) > 0)
+                cLine := Left(cBuf, nPosLF - 1)
+                if (Right(cLine, 1) == Chr(13))
+                    cLine := Left(cLine, Len(cLine) - 1)
+                endif
+                cBuf := SubStr(cBuf, nPosLF + 1)
+                nCurLine++
+                if (nCurLine >= nStartLine .and. nCurLine <= nEndLine)
+                    aAdd(aLines, cLine)
+                elseif (nCurLine > nEndLine)
+                    lHasMore := .T.
+                    exit
+                endif
+            enddo
+            if (lHasMore)
+                exit
+            endif
+        enddo
+
+        if (!lHasMore .and. !Empty(cBuf))
+            if (Right(cBuf, 1) == Chr(13))
+                cBuf := Left(cBuf, Len(cBuf) - 1)
+            endif
+            nCurLine++
+            if (nCurLine >= nStartLine .and. nCurLine <= nEndLine)
+                aAdd(aLines, cBuf)
+            elseif (nCurLine > nEndLine)
+                lHasMore := .T.
+            endif
+        endif
+
+        jRes["ok"]        := .T.
+        jRes["linesRead"] := Len(aLines)
+        jRes["hasMore"]   := lHasMore
+        jRes["nextLine"]  := nStartLine + Len(aLines)
+        jRes["lines"]     := aLines
+    catch oError
+        jRes["ok"]    := .F.
+        jRes["error"] := if(ValType(oError) == "O", cValToChar(oError:Description), "Erro ao ler arquivo em stream")
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    finally
+        if (nHandle >= 0)
+            FClose(nHandle)
+        endif
+    endtry
+return(jRes)
+
+static method ReadTailLines(cPath, nMaxLines) class WebExFileStream
+    local aRing    := {} as array
+    local cBuf     := "" as character
+    local cChunk   := "" as character
+    local cLine    := "" as character
+    local jRes     := JSONObject():New() as json
+    local nHandle  := -1 as numeric
+    local nPosLF   := 0 as numeric
+    local nRead    := 0 as numeric
+    local nSize    := 0 as numeric
+    local nStartAt := 0 as numeric
+    local nWindow  := 0 as numeric
+    local oError   as object
+
+    paramtype 1 var cPath     as character
+    paramtype 2 var nMaxLines as numeric optional default 100
+
+    nMaxLines := Min(2000, Max(1, Int(nMaxLines)))
+    jRes["ok"]       := .F.
+    jRes["path"]     := AllTrim(cPath)
+    jRes["maxLines"] := nMaxLines
+    jRes["lines"]    := aRing
+    jRes["error"]    := ""
+
+    if (!WebExSafeIO():ValidatePath(cPath, "STREAM_TAIL", .F.))
+        jRes["error"] := WebExSafeIO():GetLastError()
+        return(jRes)
+    endif
+    if (!WebExSafeIO():File(cPath))
+        jRes["error"] := "Arquivo nao encontrado: " + AllTrim(cPath)
+        return(jRes)
+    endif
+
+    nHandle := WebExSafeIO():FOpen(cPath, FO_READ)
+    if (nHandle < 0)
+        jRes["error"] := "Falha ao abrir arquivo para tail."
+        return(jRes)
+    endif
+
+    try
+        nSize    := FSeek(nHandle, 0, FS_END)
+        nWindow  := Min(nSize, nMaxLines * 512)
+        nStartAt := Max(0, nSize - nWindow)
+        FSeek(nHandle, nStartAt, FS_SET)
+
+        while (.T.)
+            cChunk := Space(FWWEBEX_STREAM_CHUNK)
+            nRead  := FRead(nHandle, @cChunk, FWWEBEX_STREAM_CHUNK)
+            if (nRead <= 0)
+                exit
+            endif
+            cBuf += Left(cChunk, nRead)
+        enddo
+
+        // Se comecou no meio do arquivo, descarta primeira linha parcial
+        if (nStartAt > 0 .and. (nPosLF := At(Chr(10), cBuf)) > 0)
+            cBuf := SubStr(cBuf, nPosLF + 1)
+        endif
+
+        while ((nPosLF := At(Chr(10), cBuf)) > 0)
+            cLine := Left(cBuf, nPosLF - 1)
+            if (Right(cLine, 1) == Chr(13))
+                cLine := Left(cLine, Len(cLine) - 1)
+            endif
+            cBuf := SubStr(cBuf, nPosLF + 1)
+            aAdd(aRing, cLine)
+            if (Len(aRing) > nMaxLines)
+                aDel(aRing, 1)
+                aSize(aRing, Len(aRing) - 1)
+            endif
+        enddo
+        if (!Empty(cBuf))
+            if (Right(cBuf, 1) == Chr(13))
+                cBuf := Left(cBuf, Len(cBuf) - 1)
+            endif
+            aAdd(aRing, cBuf)
+            if (Len(aRing) > nMaxLines)
+                aDel(aRing, 1)
+                aSize(aRing, Len(aRing) - 1)
+            endif
+        endif
+
+        jRes["ok"]        := .T.
+        jRes["linesRead"] := Len(aRing)
+        jRes["fileBytes"] := nSize
+        jRes["lines"]     := aRing
+    catch oError
+        jRes["ok"]    := .F.
+        jRes["error"] := if(ValType(oError) == "O", cValToChar(oError:Description), "Erro em ReadTailLines")
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    finally
+        if (nHandle >= 0)
+            FClose(nHandle)
+        endif
+    endtry
+return(jRes)
+
+static method CountLines(cPath) class WebExFileStream
+    local cChunk  := "" as character
+    local nCount  := 0 as numeric
+    local nHandle := -1 as numeric
+    local nI      := 0 as numeric
+    local nRead   := 0 as numeric
+    local lHasAny := .F. as logical
+    local oError  as object
+
+    paramtype 1 var cPath as character
+
+    if (!WebExSafeIO():File(cPath))
+        return(0)
+    endif
+    nHandle := WebExSafeIO():FOpen(cPath, FO_READ)
+    if (nHandle < 0)
+        return(0)
+    endif
+
+    try
+        while (.T.)
+            cChunk := Space(FWWEBEX_STREAM_CHUNK)
+            nRead  := FRead(nHandle, @cChunk, FWWEBEX_STREAM_CHUNK)
+            if (nRead <= 0)
+                exit
+            endif
+            lHasAny := .T.
+            for nI := 1 to nRead
+                if (SubStr(cChunk, nI, 1) == Chr(10))
+                    nCount++
+                endif
+            next nI
+        enddo
+        if (lHasAny .and. nCount == 0)
+            nCount := 1
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    finally
+        if (nHandle >= 0)
+            FClose(nHandle)
+        endif
+    endtry
+return(nCount)
+
+static function __FindWalk(cDir, cMask, nDepth, nMaxDepth, nMaxFiles, aOut)
+    local aEntries := {} as array
+    local cAttr    := "" as character
+    local cFull    := "" as character
+    local cName    := "" as character
+    local nI       := 0 as numeric
+
+    if (nDepth > nMaxDepth .or. Len(aOut) >= nMaxFiles)
+        return(nil)
+    endif
+    if (Right(cDir, 1) != Chr(92))
+        cDir += Chr(92)
+    endif
+
+    // Arquivos que atendem a mascara
+    aEntries := WebExSafeIO():Directory(cDir + cMask)
+    for nI := 1 to Len(aEntries)
+        if (Len(aOut) >= nMaxFiles)
+            exit
+        endif
+        cName := AllTrim(aEntries[nI][1])
+        cAttr := Upper(AllTrim(cValToChar(aEntries[nI][5])))
+        if (cName == "." .or. cName == ".." .or. "D" $ cAttr)
+            loop
+        endif
+        aAdd(aOut, cDir + cName)
+    next nI
+    FWFreeArray(@aEntries)
+
+    // Subdiretorios (WebExSafeIO ja oculta diretorios protegidos)
+    if (nDepth < nMaxDepth .and. Len(aOut) < nMaxFiles)
+        aEntries := WebExSafeIO():Directory(cDir + "*", "D")
+        for nI := 1 to Len(aEntries)
+            if (Len(aOut) >= nMaxFiles)
+                exit
+            endif
+            cName := AllTrim(aEntries[nI][1])
+            cAttr := Upper(AllTrim(cValToChar(aEntries[nI][5])))
+            if (cName == "." .or. cName == ".." .or. !("D" $ cAttr))
+                loop
+            endif
+            cFull := cDir + cName + Chr(92)
+            __FindWalk(cFull, cMask, nDepth + 1, nMaxDepth, nMaxFiles, @aOut)
+        next nI
+        FWFreeArray(@aEntries)
+    endif
+return(nil)
+
+static method FindFiles(cRootDir, cMask, nMaxDepth, nMaxFiles) class WebExFileStream
+    local aOut  := {} as array
+    local cBase := "" as character
+
+    paramtype 1 var cRootDir  as character optional default "\"
+    paramtype 2 var cMask     as character optional default "*.*"
+    paramtype 3 var nMaxDepth as numeric   optional default 4
+    paramtype 4 var nMaxFiles as numeric   optional default 500
+
+    cBase := WebExSafeIO():NormalizePath(cRootDir)
+    if (!WebExSafeIO():ValidatePath(cBase, "FIND_FILES", .F.))
+        return(aOut)
+    endif
+
+    __FindWalk(cBase, AllTrim(cMask), 0, Max(0, Int(nMaxDepth)), Max(1, Int(nMaxFiles)), @aOut)
+return(aOut)
+
+static method AppendLine(cPath, cLine) class WebExFileStream
+    local cData   := "" as character
+    local nHandle := -1 as numeric
+    local lOk     := .F. as logical
+    local oError  as object
+
+    paramtype 1 var cPath as character
+    paramtype 2 var cLine as character optional default ""
+
+    if (!WebExSafeIO():ValidatePath(cPath, "APPEND_LINE", .F.))
+        return(.F.)
+    endif
+
+    cData := cLine + Chr(13) + Chr(10)
+    if (WebExSafeIO():File(cPath))
+        nHandle := WebExSafeIO():FOpen(cPath, FO_READWRITE + FO_SHARED)
+    else
+        nHandle := WebExSafeIO():FCreate(cPath)
+    endif
+    if (nHandle < 0)
+        return(.F.)
+    endif
+
+    try
+        FSeek(nHandle, 0, FS_END)
+        lOk := (FWrite(nHandle, cData, Len(cData)) == Len(cData))
+    catch oError
+        lOk := .F.
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    finally
+        FClose(nHandle)
+    endtry
+return(lOk)

@@ -269,6 +269,9 @@
     var SQL_KW_RE = /^\b(SELECT|FROM|WHERE|AND|OR|NOT|IN|IS|NULL|LIKE|BETWEEN|INNER|LEFT|RIGHT|FULL|OUTER|CROSS|JOIN|ON|GROUP|BY|HAVING|ORDER|ASC|DESC|UNION|ALL|DISTINCT|TOP|LIMIT|OFFSET|AS|CASE|WHEN|THEN|ELSE|END|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|ALTER|DROP|TABLE|INDEX|VIEW|COUNT|SUM|AVG|MIN|MAX|COALESCE|CAST|CONVERT)\b/i;
 
     function highlightSqlLocal(sql) {
+        if (root.CodeHighlight && typeof root.CodeHighlight.highlightSql === 'function') {
+            return root.CodeHighlight.highlightSql(sql);
+        }
         var s = String(sql || '');
         var out = '';
         var i = 0;
@@ -1222,6 +1225,19 @@
         }
         if (cfg && cfg.globalPermissions && root.Permissions && typeof root.Permissions.setPolicy === 'function') {
             root.Permissions.setPolicy(cfg.globalPermissions);
+        }
+
+        if (cfg && cfg.accessAllowed === false && !cfg.isSuperAdmin) {
+            if (root.AccessAdmin && typeof root.AccessAdmin.renderAccessDenied === 'function') {
+                root.AccessAdmin.renderAccessDenied(host, {
+                    currentUserId: cfg.currentUserId,
+                    accessSource: cfg.accessSource || 'DEFAULT_DENY',
+                    appTitle: 'WebExDBStudio'
+                });
+            } else {
+                host.innerHTML = '<div class="alert alert-danger m-4">Acesso ao WebExDBStudio nao autorizado para este usuario/grupo. Solicite liberacao ao Administrador (000000).</div>';
+            }
+            return;
         }
 
         function defaultDbStudioPerms() {
@@ -2949,6 +2965,27 @@
                 html += '</div></div>';
             }
 
+            // 4.5. Dev AdvPL/TL++ (Fase 21.4 / NX-033: Gerador de Codigo, JOINs SX9, Favoritas :PARAM, Ctrl+K)
+            if (root.DBStudioDev) {
+                html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="dev">';
+                html += '<button type="button" class="btn btn-sm btn-outline-primary fwwebex-dbsdu-ctx-btn" data-sdu-menu-toggle="dev">Dev &#x25BE;</button>';
+                html += '<div class="fwwebex-dbsdu-menu-drop fwwebex-dbsdu-menu-drop-end">';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-dev-codegen><span>Gerador de Codigo (AdvPL / TL++)</span></button>';
+                if (isTable) {
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-dev-sx9><span>Gerador de JOINs (SX9)</span></button>';
+                }
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-dev-dml' + (hasRows ? '' : ' disabled') + '><span>Scripts INSERT / UPDATE (Linhas)</span></button>';
+                html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-dev-favs><span>Queries Favoritas (:PARAM)</span></button>';
+                html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-dev-cmd><span>Command Palette</span><span class="fwwebex-dbsdu-menu-kbd">Ctrl+K</span></button>';
+                if (cfg && cfg.isSuperAdmin === true && root.AccessAdmin && typeof root.AccessAdmin.openAccessAdminModal === 'function') {
+                    html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-acl-admin><span>Controle de Acesso (Admin)</span></button>';
+                }
+                html += '</div></div>';
+            }
+
             // 5. Mais / Navegar (somente em tabelas)
             if (isTable) {
                 html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="mais">';
@@ -4496,6 +4533,219 @@
                     });
                 });
             });
+            function buildDevContext() {
+                var tab = activeTabObj();
+                var isSqlWs = (state.activeWorkspace === 'sql');
+                var sqlRes = (isSqlWs && state.sqlResults && state.sqlResults[state.activeSqlResultIdx || 0]) || null;
+                if (isSqlWs) {
+                    return {
+                        table: 'SQL_RESULT',
+                        alias: 'QRY',
+                        sqlText: state.sqlText || '',
+                        columns: sqlRes && Array.isArray(sqlRes.columns) ? sqlRes.columns : [],
+                        rows: sqlRes && Array.isArray(sqlRes.rows) ? sqlRes.rows : []
+                    };
+                }
+                return {
+                    table: tab ? (tab.table || tab.name || '') : '',
+                    alias: tab ? (tab.alias || tab.table || tab.name || '') : '',
+                    connector: tab ? (tab.connector || state.connector) : state.connector,
+                    metaFields: tab && Array.isArray(tab.metaFields) ? tab.metaFields : [],
+                    columns: tab && Array.isArray(tab.columns) ? tab.columns : [],
+                    rows: tab && Array.isArray(tab.rows) ? tab.rows : []
+                };
+            }
+
+            function openDevCommandPalette() {
+                if (!root.DBStudioDev) return;
+                var cmds = [];
+                var tab = activeTabObj();
+                cmds.push({
+                    category: 'Dev',
+                    label: 'Gerador de Codigo AdvPL / TL++',
+                    detail: tab ? tab.name : 'Console SQL',
+                    keywords: 'beginsql preparedstatement tcgenqry browse formview report codigo',
+                    action: function () { root.DBStudioDev.openCodeGenModal(buildDevContext()); }
+                });
+                if (tab) {
+                    cmds.push({
+                        category: 'Dev',
+                        label: 'Gerador de JOINs (SX9)',
+                        detail: tab.name,
+                        keywords: 'sx9 join relacionamento inner left sql',
+                        action: function () {
+                            var ctx = buildDevContext();
+                            root.DBStudioDev.openJoinBuilderModal({
+                                table: ctx.table,
+                                alias: ctx.alias,
+                                connector: ctx.connector,
+                                metaFields: ctx.metaFields,
+                                tables: (state.tableCatalogCache && state.tableCatalogCache.length) ? state.tableCatalogCache : (state.tables || []),
+                                sendAction: sendAction,
+                                onOpenSql: function (sqlText) {
+                                    state.sqlText = sqlText;
+                                    state.activeWorkspace = 'sql';
+                                    state.activeMainTab = 'sql';
+                                    render();
+                                }
+                            });
+                        }
+                    });
+                }
+                cmds.push({
+                    category: 'Dev',
+                    label: 'Queries Favoritas (:PARAM)',
+                    detail: 'WebExStateStore',
+                    keywords: 'favoritas query param sql salvar executar',
+                    action: function () {
+                        root.DBStudioDev.openFavoritesModal({
+                            currentSql: state.sqlText || '',
+                            sendAction: sendAction,
+                            onLoadSql: function (sqlText) {
+                                state.sqlText = sqlText;
+                                state.activeWorkspace = 'sql';
+                                state.activeMainTab = 'sql';
+                                render();
+                            },
+                            onRunSql: function (resolvedSql) {
+                                state.sqlText = resolvedSql;
+                                state.activeWorkspace = 'sql';
+                                state.activeMainTab = 'sql';
+                                render();
+                                runSql();
+                            }
+                        });
+                    }
+                });
+                cmds.push({
+                    category: 'Workspace',
+                    label: 'Abrir Console SQL',
+                    keywords: 'sql console query',
+                    action: function () { state.activeWorkspace = 'sql'; state.activeMainTab = 'sql'; render(); }
+                });
+                if (canPerm('tools.bi', true)) {
+                    cmds.push({
+                        category: 'BI',
+                        label: 'Abrir Auto-Dashboard (BI)',
+                        keywords: 'dashboard bi grafico kpi',
+                        action: function () { openBiModal('dashboard'); }
+                    });
+                }
+                (state.openTabs || []).forEach(function (t) {
+                    if (!t) return;
+                    cmds.push({
+                        category: 'Aba Aberta',
+                        label: t.name || t.table,
+                        detail: t.connector || '',
+                        keywords: 'aba tab ' + (t.table || ''),
+                        action: function () {
+                            state.activeWorkspace = isFileTab(t) ? 'files' : 'topfiles';
+                            state.activeTabId = t.id;
+                            render();
+                        }
+                    });
+                });
+                var cat = (state.tableCatalogCache && state.tableCatalogCache.length) ? state.tableCatalogCache : (state.tables || []);
+                cat.slice(0, 80).forEach(function (tb) {
+                    var nm = typeof tb === 'string' ? tb : (tb && (tb.table || tb.alias));
+                    if (!nm) return;
+                    cmds.push({
+                        category: 'Tabela',
+                        label: nm,
+                        detail: (tb && tb.description) || '',
+                        keywords: 'tabela sx2 ' + nm,
+                        action: function () { openTableFromSidebar(nm); }
+                    });
+                });
+                if (cfg && cfg.isSuperAdmin === true && root.AccessAdmin && typeof root.AccessAdmin.openAccessAdminModal === 'function') {
+                    cmds.push({
+                        category: 'Admin',
+                        label: 'Controle de Acesso & Permissoes (Admin)',
+                        detail: 'Usuarios, Grupos Protheus e Simulador RBAC',
+                        keywords: 'admin acesso rbac permissoes usuarios grupos 000000',
+                        action: openAccessAdminModal
+                    });
+                }
+                root.DBStudioDev.openCommandPalette({ commands: cmds });
+            }
+
+            function openAccessAdminModal() {
+                if (!(cfg && cfg.isSuperAdmin === true && root.AccessAdmin && typeof root.AccessAdmin.openAccessAdminModal === 'function')) return;
+                root.AccessAdmin.openAccessAdminModal({
+                    sendAction: sendAction,
+                    rawSendAction: sendAction,
+                    tables: (state.tableCatalogCache && state.tableCatalogCache.length) ? state.tableCatalogCache : (state.tables || []),
+                    appKey: 'dbStudio',
+                    currentUserId: cfg.currentUserId || '000000',
+                    title: 'Controle de Acesso & Permissoes - WebExDBStudio'
+                });
+            }
+
+            host.querySelectorAll('[data-sdu-acl-admin]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    openAccessAdminModal();
+                });
+            });
+
+            host.querySelectorAll('[data-sdu-dev-codegen]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    if (!root.DBStudioDev) return;
+                    root.DBStudioDev.openCodeGenModal(buildDevContext());
+                });
+            });
+            host.querySelectorAll('[data-sdu-dev-dml]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    if (!root.DBStudioDev) return;
+                    var ctx = buildDevContext();
+                    ctx.initialTemplate = 'insert';
+                    root.DBStudioDev.openCodeGenModal(ctx);
+                });
+            });
+            host.querySelectorAll('[data-sdu-dev-sx9]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    if (!root.DBStudioDev) return;
+                    var ctx = buildDevContext();
+                    root.DBStudioDev.openJoinBuilderModal({
+                        table: ctx.table,
+                        alias: ctx.alias,
+                        connector: ctx.connector,
+                        metaFields: ctx.metaFields,
+                        tables: (state.tableCatalogCache && state.tableCatalogCache.length) ? state.tableCatalogCache : (state.tables || []),
+                        sendAction: sendAction,
+                        onOpenSql: function (sqlText) {
+                            state.sqlText = sqlText;
+                            state.activeWorkspace = 'sql';
+                            state.activeMainTab = 'sql';
+                            render();
+                        }
+                    });
+                });
+            });
+            host.querySelectorAll('[data-sdu-dev-favs]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    if (!root.DBStudioDev) return;
+                    root.DBStudioDev.openFavoritesModal({
+                        currentSql: state.sqlText || '',
+                        sendAction: sendAction,
+                        onLoadSql: function (sqlText) {
+                            state.sqlText = sqlText;
+                            state.activeWorkspace = 'sql';
+                            state.activeMainTab = 'sql';
+                            render();
+                        },
+                        onRunSql: function (resolvedSql) {
+                            state.sqlText = resolvedSql;
+                            state.activeWorkspace = 'sql';
+                            state.activeMainTab = 'sql';
+                            render();
+                            runSql();
+                        }
+                    });
+                });
+            });
+            host.querySelectorAll('[data-sdu-dev-cmd]').forEach(function (btn) {
+                btn.addEventListener('click', function () { openDevCommandPalette(); });
+            });
             if (state.biModal) {
                 var btnBiClose = host.querySelectorAll('[data-sdu-bi-close]');
                 btnBiClose.forEach(function (b) {
@@ -4919,7 +5169,8 @@
                 host.addEventListener('keydown', function (ev) {
                     if (!ev.ctrlKey || ev.altKey || ev.metaKey) return;
                     var k = String(ev.key || '').toLowerCase();
-                    if (k === 'b') { ev.preventDefault(); execMenuAction('open'); }
+                    if (k === 'k') { ev.preventDefault(); openDevCommandPalette(); }
+                    else if (k === 'b') { ev.preventDefault(); execMenuAction('open'); }
                     else if (k === 'f') { ev.preventDefault(); execMenuAction('filter'); }
                     else if (k === 'r') { ev.preventDefault(); execMenuAction('replace'); }
                     else if (k === 'p') { ev.preventDefault(); execMenuAction('pack'); }
@@ -5843,6 +6094,27 @@
                         if (ev.ctrlKey) tRow = rows.length - 1;
                         var endCells = Array.prototype.slice.call((rows[tRow] && rows[tRow].children) || []);
                         tCol = Math.max(0, endCells.length - 1);
+                    } else if (ev.key === 'PageDown') {
+                        tRow = Math.min(rows.length - 1, rowIdx + 10);
+                    } else if (ev.key === 'PageUp') {
+                        tRow = Math.max(0, rowIdx - 10);
+                    } else if (ev.key === 'Tab') {
+                        if (ev.shiftKey) {
+                            if (colIdx > 0) {
+                                tCol = colIdx - 1;
+                            } else if (rowIdx > 0) {
+                                tRow = rowIdx - 1;
+                                var prevCells = Array.prototype.slice.call((rows[tRow] && rows[tRow].children) || []);
+                                tCol = Math.max(0, prevCells.length - 1);
+                            }
+                        } else {
+                            if (colIdx + 1 < cells.length) {
+                                tCol = colIdx + 1;
+                            } else if (rowIdx + 1 < rows.length) {
+                                tRow = rowIdx + 1;
+                                tCol = 0;
+                            }
+                        }
                     } else {
                         return;
                     }

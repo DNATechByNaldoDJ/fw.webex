@@ -63,6 +63,7 @@ method Record(lOk,cMessage) class WebExHtmlAssert
         ::nPassed++
     else
         aAdd(::aFailures,cMessage)
+        WebExMessaging():SendMessage("WebExHtmlAssert", "ASSERT_FAIL", cMessage, .T.)
     endif
 return(lOk)
 

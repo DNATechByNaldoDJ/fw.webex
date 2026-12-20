@@ -1,0 +1,218 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+    FWWebEx Cache (Core In-Memory Section/Key Cache com TTL opcional)
+    Cache leve em memoria organizado por secao e chave com expiracao por TTL,
+    para metadados SX2/SX3/SX9, politicas RBAC, FieldPos e sessoes.
+    Inspirado e aprimorado de dna.tech.cachedata.tlpp.
+    Released to Public Domain.
+*/
+
+#include "fw.webex.th"
+
+namespace FWWebEx
+
+static __jCacheStore := nil as json
+
+class WebExCache
+
+    static method Set(cSection as character, cKey as character, xValue as variant, nTTLSecs as numeric) as variant
+    static method Get(cSection as character, cKey as character, xDefault as variant) as variant
+    static method Has(cSection as character, cKey as character) as logical
+    static method GetOrSet(cSection as character, cKey as character, bLoader as codeblock, nTTLSecs as numeric) as variant
+    static method GetSection(cSection as character) as json
+    static method DelProperty(cSection as character, cKey as character) as logical
+    static method DelSection(cSection as character) as logical
+    static method ListSections() as array
+    static method Clean() as logical
+
+end class
+
+static function __CacheInit()
+    if (ValType(__jCacheStore) != "J")
+        __jCacheStore := JSONObject():New()
+    endif
+return(__jCacheStore)
+
+static function __NowEpoch()
+    local nDays := 0 as numeric
+    local nSecs := 0 as numeric
+    nDays := Date() - SToD("19700101")
+    nSecs := Seconds()
+return((nDays * 86400) + nSecs)
+
+static method Set(cSection, cKey, xValue, nTTLSecs) class WebExCache
+    local cKeyNorm := "" as character
+    local cSecNorm := "" as character
+    local jEntry   := JSONObject():New() as json
+    local jSec     as json
+    local jStore   as json
+
+    paramtype 1 var cSection as character
+    paramtype 2 var cKey     as character
+    paramtype 4 var nTTLSecs as numeric optional default 0
+
+    jStore   := __CacheInit()
+    cSecNorm := Upper(AllTrim(cSection))
+    cKeyNorm := Upper(AllTrim(cKey))
+    if (Empty(cSecNorm) .or. Empty(cKeyNorm))
+        FreeObj(@jEntry)
+        return(xValue)
+    endif
+
+    if (!jStore:HasProperty(cSecNorm) .or. ValType(jStore[cSecNorm]) != "J")
+        jStore[cSecNorm] := JSONObject():New()
+    endif
+    jSec := jStore[cSecNorm]
+
+    jEntry["value"]     := xValue
+    jEntry["expiresAt"] := if(nTTLSecs > 0, __NowEpoch() + nTTLSecs, 0)
+    jSec[cKeyNorm]      := jEntry
+return(xValue)
+
+static method Has(cSection, cKey) class WebExCache
+    local cKeyNorm := "" as character
+    local cSecNorm := "" as character
+    local jEntry   as json
+    local jSec     as json
+    local jStore   as json
+
+    paramtype 1 var cSection as character
+    paramtype 2 var cKey     as character
+
+    jStore   := __CacheInit()
+    cSecNorm := Upper(AllTrim(cSection))
+    cKeyNorm := Upper(AllTrim(cKey))
+    if (Empty(cSecNorm) .or. Empty(cKeyNorm))
+        return(.F.)
+    endif
+    if (!jStore:HasProperty(cSecNorm) .or. ValType(jStore[cSecNorm]) != "J")
+        return(.F.)
+    endif
+    jSec := jStore[cSecNorm]
+    if (!jSec:HasProperty(cKeyNorm) .or. ValType(jSec[cKeyNorm]) != "J")
+        return(.F.)
+    endif
+    jEntry := jSec[cKeyNorm]
+    if (jEntry:HasProperty("expiresAt") .and. ValType(jEntry["expiresAt"]) == "N" .and. jEntry["expiresAt"] > 0)
+        if (__NowEpoch() > jEntry["expiresAt"])
+            jSec:DelName(cKeyNorm)
+            return(.F.)
+        endif
+    endif
+return(.T.)
+
+static method Get(cSection, cKey, xDefault) class WebExCache
+    local cKeyNorm := "" as character
+    local cSecNorm := "" as character
+    local jEntry   as json
+    local jSec     as json
+    local jStore   as json
+
+    paramtype 1 var cSection as character
+    paramtype 2 var cKey     as character
+
+    if (!WebExCache():Has(cSection, cKey))
+        return(xDefault)
+    endif
+
+    jStore   := __CacheInit()
+    cSecNorm := Upper(AllTrim(cSection))
+    cKeyNorm := Upper(AllTrim(cKey))
+    jSec     := jStore[cSecNorm]
+    jEntry   := jSec[cKeyNorm]
+return(jEntry["value"])
+
+static method GetOrSet(cSection, cKey, bLoader, nTTLSecs) class WebExCache
+    local xVal as variant
+
+    paramtype 1 var cSection as character
+    paramtype 2 var cKey     as character
+    paramtype 3 var bLoader  as block
+    paramtype 4 var nTTLSecs as numeric optional default 0
+
+    if (WebExCache():Has(cSection, cKey))
+        return(WebExCache():Get(cSection, cKey))
+    endif
+    xVal := Eval(bLoader)
+    WebExCache():Set(cSection, cKey, xVal, nTTLSecs)
+return(xVal)
+
+static method GetSection(cSection) class WebExCache
+    local aKeys    := {} as array
+    local cSecNorm := "" as character
+    local jOut     := JSONObject():New() as json
+    local jSec     as json
+    local jStore   as json
+    local nI       := 0 as numeric
+
+    paramtype 1 var cSection as character
+
+    jStore   := __CacheInit()
+    cSecNorm := Upper(AllTrim(cSection))
+    if (Empty(cSecNorm) .or. !jStore:HasProperty(cSecNorm) .or. ValType(jStore[cSecNorm]) != "J")
+        return(jOut)
+    endif
+
+    jSec  := jStore[cSecNorm]
+    aKeys := jSec:GetNames()
+    for nI := 1 to Len(aKeys)
+        if (WebExCache():Has(cSecNorm, aKeys[nI]))
+            jOut[aKeys[nI]] := WebExCache():Get(cSecNorm, aKeys[nI])
+        endif
+    next nI
+    FWFreeArray(@aKeys)
+return(jOut)
+
+static method DelProperty(cSection, cKey) class WebExCache
+    local cKeyNorm := "" as character
+    local cSecNorm := "" as character
+    local jSec     as json
+    local jStore   as json
+
+    paramtype 1 var cSection as character
+    paramtype 2 var cKey     as character
+
+    jStore   := __CacheInit()
+    cSecNorm := Upper(AllTrim(cSection))
+    cKeyNorm := Upper(AllTrim(cKey))
+    if (Empty(cSecNorm) .or. Empty(cKeyNorm) .or. !jStore:HasProperty(cSecNorm) .or. ValType(jStore[cSecNorm]) != "J")
+        return(.F.)
+    endif
+    jSec := jStore[cSecNorm]
+    if (!jSec:HasProperty(cKeyNorm))
+        return(.F.)
+    endif
+    jSec:DelName(cKeyNorm)
+return(.T.)
+
+static method DelSection(cSection) class WebExCache
+    local cSecNorm := "" as character
+    local jStore   as json
+
+    paramtype 1 var cSection as character
+
+    jStore   := __CacheInit()
+    cSecNorm := Upper(AllTrim(cSection))
+    if (Empty(cSecNorm) .or. !jStore:HasProperty(cSecNorm))
+        return(.F.)
+    endif
+    jStore:DelName(cSecNorm)
+return(.T.)
+
+static method ListSections() class WebExCache
+    local jStore as json
+
+    jStore := __CacheInit()
+return(jStore:GetNames())
+
+static method Clean() class WebExCache
+    if (ValType(__jCacheStore) == "J")
+        FreeObj(@__jCacheStore)
+    endif
+    __jCacheStore := JSONObject():New()
+return(.T.)

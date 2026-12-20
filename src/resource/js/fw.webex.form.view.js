@@ -1355,7 +1355,7 @@
                 submitBtn.__fwwebexOrigHtml = submitBtn.innerHTML;
                 submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Gravando...';
                 const values = collectValues(host);
-                const submitTimeout = Number(host.getAttribute('data-fwwebex-submit-timeout')) || 20000;
+                const submitTimeout = Number(host && typeof host.getAttribute === 'function' ? host.getAttribute('data-fwwebex-submit-timeout') : 0) || 20000;
                 sendEvent('FWWEBEX_FORMVIEW_SUBMIT', 'FWWEBEX_FORMVIEW_SUBMIT_RESULT', {
                     targetId: formId,
                     values: values
@@ -1448,7 +1448,7 @@
             btn.addEventListener('click', function () {
                 const btnId = btn.getAttribute('data-fwwebex-fv-userbtn');
                 const values = collectValues(host);
-                const submitTimeout = Number(host.getAttribute('data-fwwebex-submit-timeout')) || 20000;
+                const submitTimeout = Number(host && typeof host.getAttribute === 'function' ? host.getAttribute('data-fwwebex-submit-timeout') : 0) || 20000;
                 sendEvent('FWWEBEX_FORMVIEW_SUBMIT', 'FWWEBEX_FORMVIEW_SUBMIT_RESULT', {
                     targetId: formId,
                     userButton: btnId,

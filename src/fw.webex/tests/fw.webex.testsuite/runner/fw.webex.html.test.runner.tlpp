@@ -24,6 +24,7 @@ class WebExHtmlTestRunner from ClassBase
 
     public data aCases       as array
     public data aManifest    as array
+    public data cLogFile     as character
     public data cOutDir      as character
     public data cSuiteFilter as character
     public data cThemeFilter as character
@@ -33,6 +34,7 @@ class WebExHtmlTestRunner from ClassBase
     public data nPassed      as numeric
     public data nSavedFiles  as numeric
     public data nTotalChecks as numeric
+    public data oLogger      as object
 
     public method New() as object
     public method SetSuiteFilter(cFilter as character) as object
@@ -53,6 +55,7 @@ method New() class WebExHtmlTestRunner
     _Super:New()
     ::aCases       := Array(0)
     ::aManifest    := Array(0)
+    ::cLogFile     := ""
     ::cOutDir      := "\fwwebex\testsuite\"
     ::cSuiteFilter := ""
     ::cThemeFilter := ""
@@ -177,6 +180,7 @@ method WriteManifest() class WebExHtmlTestRunner
     jMan["testSuiteVersion"] := FWWEBEX_TESTSUITE_VERSION
     jMan["generatedAt"]      := DToS(Date()) + "T" + Time()
     jMan["outDir"]      := ::cOutDir
+    jMan["logFile"]     := ::cLogFile
     jMan["suiteFilter"] := ::cSuiteFilter
     jMan["themeFilter"] := ::cThemeFilter
     jMan["passed"]      := ::nPassed
@@ -213,6 +217,8 @@ method Run() class WebExHtmlTestRunner
     FreeObj(@::jResults)
     ::jResults := JSONObject():New()
 
+    ::cLogFile := ""
+    WebExFileLogger():BeginSession("testsuite", "", "DIAG")
     ConOut("FWWebEx U_FWWebExHtmlTestCli Start: " + DToS(Date()) + "/" + Time() + " | Version=" + FWWEBEX_VERSION + " | TestSuite=" + FWWEBEX_TESTSUITE_VERSION)
     if (::lSaveAll)
         lDirOk := ::EnsureOutDir()
@@ -250,6 +256,10 @@ method Run() class WebExHtmlTestRunner
             lOk := (!oAssert:HasFailures())
         catch oError
             oAssert:Record(.F.,"EXCEPTION: " + oError:Description)
+            WebExFileLogger():RecordSessionEvent("ERROR", cKey, "EXCEPTION: " + AllTrim(cValToChar(oError:Description)))
+            if (!Empty(oError:ErrorStack))
+                WebExFileLogger():RecordSessionEvent("ERROR", cKey, "STACK: " + StrTran(StrTran(AllTrim(oError:ErrorStack), Chr(13), " "), Chr(10), " | "))
+            endif
             lOk := .F.
             FreeObj(@oError)
         endtry
@@ -276,6 +286,7 @@ method Run() class WebExHtmlTestRunner
             ConOut("FWWebEx HTML check " + cKey + ": PASS (" + AllTrim(Str(oAssert:nPassed)) + " asserts)")
         else
             ::nFailed++
+            WebExFileLogger():RecordSessionEvent("ERROR", cKey, "FAIL (" + AllTrim(Str(Len(oAssert:aFailures))) + " falha(s)): " + oAssert:GetSummary())
             ConOut("FWWebEx HTML check " + cKey + ": FAIL -> " + oAssert:GetSummary())
         endif
 
@@ -283,19 +294,25 @@ method Run() class WebExHtmlTestRunner
         FreeObj(@oAssert)
     next nI
 
+    ::cLogFile := WebExFileLogger():EndSession()
+
     if (::lSaveAll)
         ::WriteManifest()
     endif
 
     ConOut("FWWebEx HTML checks: " + ::jResults:ToJSON())
     if (::nFailed == 0)
-        ConOut("FWWebEx HTML Protheus OK; cases=" + AllTrim(Str(::nPassed)) + "; assertions=" + AllTrim(Str(::nTotalChecks)) + "; savedHtml=" + AllTrim(Str(::nSavedFiles)) + "; outDir=" + ::cOutDir + "; failures=0")
+        ConOut("FWWebEx HTML Protheus OK; cases=" + AllTrim(Str(::nPassed)) + "; assertions=" + AllTrim(Str(::nTotalChecks)) + "; savedHtml=" + AllTrim(Str(::nSavedFiles)) + "; outDir=" + ::cOutDir + "; failures=0" + if(!Empty(::cLogFile), "; log=" + ::cLogFile, ""))
     else
-        ConOut("FWWebEx HTML Protheus FAIL; passed=" + AllTrim(Str(::nPassed)) + "; failed=" + AllTrim(Str(::nFailed)) + "; assertions=" + AllTrim(Str(::nTotalChecks)) + "; savedHtml=" + AllTrim(Str(::nSavedFiles)) + "; outDir=" + ::cOutDir)
+        ConOut("FWWebEx HTML Protheus FAIL; passed=" + AllTrim(Str(::nPassed)) + "; failed=" + AllTrim(Str(::nFailed)) + "; assertions=" + AllTrim(Str(::nTotalChecks)) + "; savedHtml=" + AllTrim(Str(::nSavedFiles)) + "; outDir=" + ::cOutDir + if(!Empty(::cLogFile), "; log=" + ::cLogFile, ""))
     endif
 return(::nFailed == 0)
 
 method Clean() class WebExHtmlTestRunner
+    if (ValType(::oLogger) == "O")
+        ::oLogger:Clean()
+        FreeObj(@::oLogger)
+    endif
     FWFreeArray(@::aCases)
     FWFreeArray(@::aManifest)
     FreeObj(@::jResults)

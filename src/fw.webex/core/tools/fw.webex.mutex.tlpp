@@ -1,0 +1,185 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+    FWWebEx Mutex (Core Concurrency Control)
+    Lock distribuido por nome (LockByName/UnLockByName) e por arquivo seguro
+    via WebExSafeIO, com execucao protegida WithLock (try/catch/finally).
+    Inspirado e aprimorado de dna.tech.mutex.tlpp.
+    Released to Public Domain.
+*/
+
+#include "fw.webex.th"
+
+namespace FWWebEx
+
+class WebExMutex
+
+    static method NormalizeKey(cKey as character) as character
+    static method Lock(cKey as character, nAttempts as numeric, nSleepMs as numeric) as logical
+    static method UnLock(cKey as character) as logical
+    static method WithLock(cKey as character, bAction as codeblock, nAttempts as numeric, nSleepMs as numeric) as variant
+    static method GetLockFile(cKey as character) as character
+    static method LockByFile(cKey as character, nHandle as numeric) as logical
+    static method UnLockByFile(cKey as character, nHandle as numeric) as logical
+
+end class
+
+static method NormalizeKey(cKey) class WebExMutex
+    local cClean := "" as character
+    local cEmp   := "" as character
+
+    paramtype 1 var cKey as character
+
+    cEmp   := if(Type("cEmpAnt") == "C" .and. !Empty(cEmpAnt), Upper(AllTrim(cEmpAnt)), "00")
+    cClean := Upper(AllTrim(cKey))
+    cClean := StrTran(cClean, " ", "_")
+    cClean := StrTran(cClean, Chr(92), "_")
+    cClean := StrTran(cClean, "/", "_")
+    cClean := StrTran(cClean, ":", "_")
+    cClean := StrTran(cClean, ".", "_")
+    if (Empty(cClean))
+        cClean := "DEFAULT"
+    endif
+return("FWWEBEX_MTX_" + cEmp + "_" + Left(cClean, 48))
+
+static method Lock(cKey, nAttempts, nSleepMs) class WebExMutex
+    local cLockKey := "" as character
+    local lByEmp   := .F. as logical
+    local lLocked  := .F. as logical
+    local lTryOk   := .F. as logical
+    local nI       := 0 as numeric
+    local nMaxTry  := 10 as numeric
+    local nWaitMs  := 50 as numeric
+    local oError   as object
+
+    paramtype 1 var cKey      as character
+    paramtype 2 var nAttempts as numeric optional default 10
+    paramtype 3 var nSleepMs  as numeric optional default 50
+
+    cLockKey := WebExMutex():NormalizeKey(cKey)
+    lByEmp   := (Type("cEmpAnt") == "C" .and. !Empty(cEmpAnt))
+    nMaxTry  := Max(1, Int(nAttempts))
+    nWaitMs  := Max(0, Int(nSleepMs))
+
+    for nI := 1 to nMaxTry
+        lTryOk := .F.
+        try
+            lTryOk := LockByName(cLockKey, lByEmp, .F.)
+        catch oError
+            if (ValType(oError) == "O")
+                FreeObj(@oError)
+            endif
+            lTryOk := .F.
+            exit
+        endtry
+        if (lTryOk)
+            lLocked := .T.
+            exit
+        endif
+        if (nI < nMaxTry .and. nWaitMs > 0)
+            Sleep(nWaitMs)
+        endif
+    next nI
+return(lLocked)
+
+static method UnLock(cKey) class WebExMutex
+    local cLockKey := "" as character
+    local lByEmp   := .F. as logical
+    local oError   as object
+
+    paramtype 1 var cKey as character
+
+    cLockKey := WebExMutex():NormalizeKey(cKey)
+    lByEmp   := (Type("cEmpAnt") == "C" .and. !Empty(cEmpAnt))
+    try
+        UnLockByName(cLockKey, lByEmp, .F.)
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+return(.T.)
+
+static method WithLock(cKey, bAction, nAttempts, nSleepMs) class WebExMutex
+    local lFileLock := .F. as logical
+    local lLocked   := .F. as logical
+    local nFileHdl  := -1 as numeric
+    local oError    as object
+    local xRet      as variant
+
+    paramtype 1 var cKey      as character
+    paramtype 2 var bAction   as block
+    paramtype 3 var nAttempts as numeric optional default 10
+    paramtype 4 var nSleepMs  as numeric optional default 50
+
+    lLocked := WebExMutex():Lock(cKey, nAttempts, nSleepMs)
+    if (!lLocked)
+        lFileLock := WebExMutex():LockByFile(cKey, @nFileHdl)
+        if (!lFileLock .and. !IsBlind())
+            return(nil)
+        endif
+    endif
+
+    try
+        xRet := Eval(bAction)
+    catch oError
+        if (ValType(oError) == "O")
+            ConOut("[FWWebEx][Mutex] Erro em WithLock(" + AllTrim(cKey) + "): " + cValToChar(oError:Description))
+            FreeObj(@oError)
+        endif
+        xRet := nil
+    finally
+        if (lLocked)
+            WebExMutex():UnLock(cKey)
+        elseif (lFileLock)
+            WebExMutex():UnLockByFile(cKey, @nFileHdl)
+        endif
+    endtry
+return(xRet)
+
+static method GetLockFile(cKey) class WebExMutex
+    local cLockKey := "" as character
+
+    paramtype 1 var cKey as character
+
+    cLockKey := Lower(WebExMutex():NormalizeKey(cKey))
+return("\fwwebex\locks\" + cLockKey + ".lck")
+
+static method LockByFile(cKey, nHandle) class WebExMutex
+    local cFile := "" as character
+    local nHdl  := -1 as numeric
+
+    paramtype 1 var cKey    as character
+    paramtype 2 var nHandle as numeric optional default -1
+
+    cFile := WebExMutex():GetLockFile(cKey)
+    nHdl  := WebExSafeIO():RunElevated({|| ;
+        if(!WebExSafeIO():ExistDir("\fwwebex"), WebExSafeIO():MakeDir("\fwwebex"), 0), ;
+        if(!WebExSafeIO():ExistDir("\fwwebex\locks"), WebExSafeIO():MakeDir("\fwwebex\locks"), 0), ;
+        WebExSafeIO():FCreate(cFile) ;
+    }, "LOCK", "LockByFile")
+
+    if (ValType(nHdl) == "N" .and. nHdl >= 0)
+        nHandle := nHdl
+        return(.T.)
+    endif
+    nHandle := -1
+return(.F.)
+
+static method UnLockByFile(cKey, nHandle) class WebExMutex
+    local cFile := "" as character
+
+    paramtype 1 var cKey    as character
+    paramtype 2 var nHandle as numeric optional default -1
+
+    if (nHandle >= 0)
+        FClose(nHandle)
+        nHandle := -1
+    endif
+    cFile := WebExMutex():GetLockFile(cKey)
+    WebExSafeIO():RunElevated({|| if(WebExSafeIO():File(cFile), WebExSafeIO():FErase(cFile), 0) }, "LOCK", "UnLockByFile")
+return(.T.)

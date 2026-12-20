@@ -43,6 +43,18 @@ class WebExPermissions
     static method FromProtheusUser(jGroupPolicyMap as json, aUserGroups as array, cDefaultPreset as character) as json
     static method DenyResponse(cPermission as character, cDetail as character) as json
 
+    // Gestao e Persistencia de Direitos de Acesso (Super Admin: 000000 / Grupo Administrador)
+    static method IsSuperAdmin(cUserId as character, aUserGroups as array) as logical
+    static method GetCurrentUserId() as character
+    static method GetCurrentUserGroups(cUserId as character) as array
+    static method GetAccessPolicyPath(cEmp as character) as character
+    static method GetAccessAuditPath(cEmp as character) as character
+    static method DefaultAccessConfig() as json
+    static method LoadAccessConfig(cEmp as character) as json
+    static method SaveAccessConfig(jConfig as json, cEmp as character, cActorId as character) as json
+    static method ListProtheusDirectory(cSearch as character) as json
+    static method ResolveUserAccess(cUserId as character, aUserGroups as array, jConfig as json, cAppKey as character) as json
+
 end class
 
 static method SetGlobal(xPolicy) class WebExPermissions
@@ -636,4 +648,530 @@ static method DenyResponse(cPermission, cDetail) class WebExPermissions
     jRes["denied"]     := .T.
     jRes["permission"] := cPermission
     jRes["error"]      := cMsg
+return(jRes)
+
+// ---------------------------------------------------------------------------
+// Gestao e Persistencia de Direitos de Acesso (RBAC Admin)
+// Habilitado exclusivamente para ID 000000 (admin) ou Grupo Administrador
+// ---------------------------------------------------------------------------
+
+static method GetCurrentUserId() class WebExPermissions
+    local cUid   := "" as character
+    local oError as object
+
+    try
+        if (WebExHelper():HasFunction("RetCodUsr"))
+            cUid := AllTrim(cValToChar(RetCodUsr()))
+        endif
+    catch oError
+        cUid := ""
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    if (Empty(cUid) .and. Type("__cUserID") == "C")
+        cUid := AllTrim(__cUserID)
+    endif
+    if (Empty(cUid) .and. WebExStackTools():IsInCallStack("FWWEBEXEXAMPLE_000"))
+        cUid := "000000"
+    endif
+return(cUid)
+
+static method GetCurrentUserGroups(cUserId) class WebExPermissions
+    local aGroups := {} as array
+    local aPsw    := {} as array
+    local cUid    := "" as character
+    local oError  as object
+
+    paramtype 1 var cUserId as character optional default ""
+
+    cUid := AllTrim(if(!Empty(cUserId), cUserId, if(WebExStackTools():IsInCallStack("FWWEBEXEXAMPLE_000"),"000000",WebExPermissions():GetCurrentUserId())))
+    if (Empty(cUid))
+        return(aGroups)
+    endif
+
+    try
+        if (WebExHelper():HasFunction("UsrRetGrp"))
+            aGroups := UsrRetGrp(nil, cUid)
+            if (ValType(aGroups) != "A")
+                aGroups := {}
+            endif
+        endif
+    catch oError
+        aGroups := {}
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    if (Len(aGroups) == 0)
+        try
+            PswOrder(1)
+            if (PswSeek(cUid, .T.))
+                aPsw := PswRet(1)
+                if (ValType(aPsw) == "A" .and. Len(aPsw) >= 1 .and. ValType(aPsw[1]) == "A" .and. Len(aPsw[1]) >= 10 .and. ValType(aPsw[1][10]) == "A")
+                    aGroups := aClone(aPsw[1][10])
+                endif
+            endif
+        catch oError
+            aGroups := {}
+            if (ValType(oError) == "O")
+                FreeObj(@oError)
+            endif
+        endtry
+    endif
+return(aGroups)
+
+static method IsSuperAdmin(cUserId, aUserGroups) class WebExPermissions
+    local aGroups := {} as array
+    local cGrp    := "" as character
+    local cUid    := "" as character
+    local lAdmin  := .F. as logical
+    local nI      := 0 as numeric
+    local oError  as object
+
+    paramtype 1 var cUserId     as character optional default ""
+    paramtype 2 var aUserGroups as array     optional
+
+    cUid := AllTrim(if(!Empty(cUserId), cUserId, WebExPermissions():GetCurrentUserId()))
+    if (cUid == "000000")
+        return(.T.)
+    endif
+
+    if (!Empty(cUid) .and. WebExHelper():HasFunction("FWIsAdmin"))
+        try
+            lAdmin := FWIsAdmin(cUid)
+        catch oError
+            lAdmin := .F.
+            if (ValType(oError) == "O")
+                FreeObj(@oError)
+            endif
+        endtry
+        if (lAdmin)
+            return(.T.)
+        endif
+    endif
+
+    if (ValType(aUserGroups) == "A" .and. Len(aUserGroups) > 0)
+        aGroups := aUserGroups
+    else
+        aGroups := WebExPermissions():GetCurrentUserGroups(cUid)
+    endif
+
+    for nI := 1 to Len(aGroups)
+        cGrp := AllTrim(cValToChar(aGroups[nI]))
+        if (cGrp == "000000")
+            return(.T.)
+        endif
+    next nI
+return(.F.)
+
+static method GetAccessPolicyPath(cEmp) class WebExPermissions
+    local cDir     := "\fwwebex\security\" as character
+    local cEmpNorm := "" as character
+    local oError   as object
+
+    paramtype 1 var cEmp as character optional default ""
+
+    cEmpNorm := Upper(AllTrim(if(!Empty(cEmp), cEmp, if(Type("cEmpAnt") == "C", cEmpAnt, "00"))))
+    if (Empty(cEmpNorm))
+        cEmpNorm := "00"
+    endif
+    try
+        WebExSafeIO():RunElevated({|| ;
+            if(!WebExSafeIO():ExistDir("\fwwebex"), WebExSafeIO():MakeDir("\fwwebex"), 0), ;
+            if(!WebExSafeIO():ExistDir("\fwwebex\security"), WebExSafeIO():MakeDir("\fwwebex\security"), 0) ;
+        }, "SECURITY", "GetAccessPolicyPath")
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+return(cDir + "access_policy_" + cEmpNorm + ".json")
+
+static method GetAccessAuditPath(cEmp) class WebExPermissions
+    local cPath := WebExPermissions():GetAccessPolicyPath(cEmp) as character
+    paramtype 1 var cEmp as character optional default ""
+return(StrTran(cPath, "access_policy_", "audit_access_"))
+
+static method DefaultAccessConfig() class WebExPermissions
+    local jCfg := JSONObject():New() as json
+    jCfg["version"]       := 1
+    jCfg["defaultMode"]   := "DENY"
+    jCfg["defaultPreset"] := "READONLY"
+    jCfg["users"]         := JSONObject():New()
+    jCfg["groups"]        := JSONObject():New()
+    jCfg["updatedAt"]     := ""
+    jCfg["updatedBy"]     := ""
+return(jCfg)
+
+static method LoadAccessConfig(cEmp) class WebExPermissions
+    local cCacheKey := "" as character
+    local cFile     := "" as character
+    local cJson     := "" as character
+    local jCached   as json
+    local jCfg      as json
+    local jParse    := JSONObject():New() as json
+    local oError    as object
+
+    paramtype 1 var cEmp as character optional default ""
+
+    cFile     := WebExPermissions():GetAccessPolicyPath(cEmp)
+    cCacheKey := Upper(AllTrim(cFile))
+    jCached   := WebExCache():Get("ACL_CONFIG", cCacheKey)
+    if (ValType(jCached) == "J")
+        FreeObj(@jParse)
+        return(WebExPermissions():DeepClone(jCached))
+    endif
+
+    jCfg  := WebExPermissions():DefaultAccessConfig()
+
+    try
+        cJson := WebExSafeIO():RunElevated({|| if(WebExSafeIO():File(cFile), WebExSafeIO():MemoRead(cFile), "") }, "SECURITY", "LoadAccessConfig")
+        if (ValType(cJson) == "C" .and. !Empty(cJson))
+            if (!Empty(cJson) .and. Empty(jParse:FromJSON(cJson)))
+                if (jParse:HasProperty("defaultMode") .and. ValType(jParse["defaultMode"]) == "C")
+                    jCfg["defaultMode"] := Upper(AllTrim(jParse["defaultMode"]))
+                endif
+                if (jParse:HasProperty("defaultPreset") .and. ValType(jParse["defaultPreset"]) == "C")
+                    jCfg["defaultPreset"] := Upper(AllTrim(jParse["defaultPreset"]))
+                endif
+                if (jParse:HasProperty("users") .and. ValType(jParse["users"]) == "J")
+                    jCfg["users"] := WebExPermissions():DeepClone(jParse["users"])
+                endif
+                if (jParse:HasProperty("groups") .and. ValType(jParse["groups"]) == "J")
+                    jCfg["groups"] := WebExPermissions():DeepClone(jParse["groups"])
+                endif
+                if (jParse:HasProperty("updatedAt"))
+                    jCfg["updatedAt"] := cValToChar(jParse["updatedAt"])
+                endif
+                if (jParse:HasProperty("updatedBy"))
+                    jCfg["updatedBy"] := cValToChar(jParse["updatedBy"])
+                endif
+            endif
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+    WebExCache():Set("ACL_CONFIG", cCacheKey, WebExPermissions():DeepClone(jCfg), 30)
+    FreeObj(@jParse)
+return(jCfg)
+
+static method SaveAccessConfig(jConfig, cEmp, cActorId) class WebExPermissions
+    local cActor    := "" as character
+    local cAuditLog := "" as character
+    local cAuditPth := "" as character
+    local cBakFile  := "" as character
+    local cFile     := "" as character
+    local cPrev     := "" as character
+    local jAudit    := JSONObject():New() as json
+    local jNorm     as json
+    local jRes      := JSONObject():New() as json
+    local lWrote    := .F. as logical
+    local oError    as object
+
+    paramtype 1 var jConfig  as json
+    paramtype 2 var cEmp     as character optional default ""
+    paramtype 3 var cActorId as character optional default ""
+
+    cActor := AllTrim(if(!Empty(cActorId), cActorId, WebExPermissions():GetCurrentUserId()))
+    if (!WebExPermissions():IsSuperAdmin(cActor))
+        FreeObj(@jAudit)
+        return(WebExPermissions():DenyResponse("admin.accessControl", "Apenas o usuario 000000 (admin) ou Grupo Administrador pode alterar direitos de acesso."))
+    endif
+
+    jNorm := WebExPermissions():DefaultAccessConfig()
+    if (jConfig:HasProperty("defaultMode") .and. ValType(jConfig["defaultMode"]) == "C")
+        jNorm["defaultMode"] := if(Upper(AllTrim(jConfig["defaultMode"])) == "ALLOW", "ALLOW", "DENY")
+    endif
+    if (jConfig:HasProperty("defaultPreset") .and. ValType(jConfig["defaultPreset"]) == "C")
+        jNorm["defaultPreset"] := Upper(AllTrim(jConfig["defaultPreset"]))
+    endif
+    if (jConfig:HasProperty("users") .and. ValType(jConfig["users"]) == "J")
+        jNorm["users"] := WebExPermissions():DeepClone(jConfig["users"])
+    endif
+    if (jConfig:HasProperty("groups") .and. ValType(jConfig["groups"]) == "J")
+        jNorm["groups"] := WebExPermissions():DeepClone(jConfig["groups"])
+    endif
+    jNorm["updatedAt"] := DToS(Date()) + " " + Time()
+    jNorm["updatedBy"] := cActor
+
+    cFile    := WebExPermissions():GetAccessPolicyPath(cEmp)
+    cBakFile := cFile + ".bak"
+    try
+        WebExMutex():WithLock("ACL_" + Upper(AllTrim(cFile)), {|| ;
+            lWrote := WebExSafeIO():RunElevated({|| ;
+                cPrev := if(WebExSafeIO():File(cFile), WebExSafeIO():MemoRead(cFile), ""), ;
+                if(!Empty(cPrev), WebExSafeIO():MemoWrite(cBakFile, cPrev), .T.), ;
+                WebExSafeIO():MemoWrite(cFile, jNorm:ToJSON()) ;
+            }, "SECURITY", "SaveAccessConfig"), ;
+            lWrote := (ValType(lWrote) == "L" .and. lWrote), ;
+            if(lWrote, WebExCache():DelProperty("ACL_CONFIG", Upper(AllTrim(cFile))), .F.), ;
+            if(lWrote, ( ;
+                cAuditPth := StrTran(WebExPermissions():GetAccessAuditPath(cEmp), ".json", ".jsonl"), ;
+                jAudit["ts"]          := jNorm["updatedAt"], ;
+                jAudit["actor"]       := cActor, ;
+                jAudit["defaultMode"] := jNorm["defaultMode"], ;
+                jAudit["usersCount"]  := Len(jNorm["users"]:GetNames()), ;
+                jAudit["groupsCount"] := Len(jNorm["groups"]:GetNames()), ;
+                WebExSafeIO():RunElevated({|| ;
+                    cAuditLog := if(WebExSafeIO():File(cAuditPth), WebExSafeIO():MemoRead(cAuditPth), ""), ;
+                    WebExSafeIO():MemoWrite(cAuditPth, cAuditLog + jAudit:ToJSON() + Chr(13) + Chr(10)) ;
+                }, "SECURITY", "SaveAccessAudit") ;
+            ), nil) ;
+        }, 10, 100)
+    catch oError
+        lWrote := .F.
+        jRes["error"] := "Falha ao persistir politica de acesso: " + cValToChar(oError:Description)
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    jRes["ok"]     := lWrote
+    jRes["config"] := jNorm
+    if (!lWrote .and. !jRes:HasProperty("error"))
+        jRes["error"] := "Nao foi possivel gravar o arquivo de politica de acesso."
+    endif
+    FreeObj(@jAudit)
+return(jRes)
+
+static method ListProtheusDirectory(cSearch) class WebExPermissions
+    local aAllGrps := {} as array
+    local aAllUsrs := {} as array
+    local aGroups  := {} as array
+    local aUsers   := {} as array
+    local cFilter  := "" as character
+    local cGrpId   := "" as character
+    local cGrpNm   := "" as character
+    local cLogin   := "" as character
+    local cName    := "" as character
+    local cUid     := "" as character
+    local jItem    as json
+    local jRes     := JSONObject():New() as json
+    local nI       := 0 as numeric
+    local oError   as object
+
+    paramtype 1 var cSearch as character optional default ""
+
+    cFilter := Upper(AllTrim(cSearch))
+    try
+        if (WebExHelper():HasFunction("FWSFALLUSERS"))
+            aAllUsrs := FWSFALLUSERS()
+        elseif (WebExHelper():HasFunction("AllUsers"))
+            aAllUsrs := AllUsers(.F.)
+        endif
+        if (ValType(aAllUsrs) == "A")
+            for nI := 1 to Len(aAllUsrs)
+                if (Len(aUsers) >= 300)
+                    exit
+                endif
+                if (ValType(aAllUsrs[nI]) == "A")
+                    if (Len(aAllUsrs[nI]) >= 4 .and. ValType(aAllUsrs[nI][2]) == "C")
+                        // FWSFALLUSERS: [1]=recno, [2]=id, [3]=login, [4]=nome
+                        cUid   := AllTrim(cValToChar(aAllUsrs[nI][2]))
+                        cLogin := AllTrim(cValToChar(aAllUsrs[nI][3]))
+                        cName  := AllTrim(cValToChar(aAllUsrs[nI][4]))
+                    elseif (Len(aAllUsrs[nI]) >= 1 .and. ValType(aAllUsrs[nI][1]) == "A" .and. Len(aAllUsrs[nI][1]) >= 4)
+                        // AllUsers: [1][1]=id, [1][2]=login, [1][4]=nome
+                        cUid   := AllTrim(cValToChar(aAllUsrs[nI][1][1]))
+                        cLogin := AllTrim(cValToChar(aAllUsrs[nI][1][2]))
+                        cName  := AllTrim(cValToChar(aAllUsrs[nI][1][4]))
+                    else
+                        loop
+                    endif
+                    if (Empty(cUid))
+                        loop
+                    endif
+                    if (!Empty(cFilter) .and. !(cFilter $ Upper(cUid + " " + cLogin + " " + cName)))
+                        loop
+                    endif
+                    jItem := JSONObject():New()
+                    jItem["id"]    := cUid
+                    jItem["login"] := cLogin
+                    jItem["name"]  := cName
+                    aAdd(aUsers, jItem)
+                endif
+            next nI
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    try
+        if (WebExHelper():HasFunction("FWSFALLGROUPS"))
+            aAllGrps := FWSFALLGROUPS()
+        elseif (WebExHelper():HasFunction("AllGroups"))
+            aAllGrps := AllGroups()
+        endif
+        if (ValType(aAllGrps) == "A")
+            for nI := 1 to Len(aAllGrps)
+                if (Len(aGroups) >= 200)
+                    exit
+                endif
+                if (ValType(aAllGrps[nI]) == "A")
+                    if (Len(aAllGrps[nI]) >= 3 .and. ValType(aAllGrps[nI][2]) == "C")
+                        // FWSFALLGROUPS: [1]=recno, [2]=id, [3]=nome
+                        cGrpId := AllTrim(cValToChar(aAllGrps[nI][2]))
+                        cGrpNm := AllTrim(cValToChar(aAllGrps[nI][3]))
+                    elseif (Len(aAllGrps[nI]) >= 1 .and. ValType(aAllGrps[nI][1]) == "A" .and. Len(aAllGrps[nI][1]) >= 2)
+                        cGrpId := AllTrim(cValToChar(aAllGrps[nI][1][1]))
+                        cGrpNm := AllTrim(cValToChar(aAllGrps[nI][1][2]))
+                    else
+                        loop
+                    endif
+                    if (Empty(cGrpId))
+                        loop
+                    endif
+                    if (!Empty(cFilter) .and. !(cFilter $ Upper(cGrpId + " " + cGrpNm)))
+                        loop
+                    endif
+                    jItem := JSONObject():New()
+                    jItem["id"]   := cGrpId
+                    jItem["name"] := cGrpNm
+                    aAdd(aGroups, jItem)
+                endif
+            next nI
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    jRes["ok"]     := .T.
+    jRes["users"]  := aUsers
+    jRes["groups"] := aGroups
+    FWFreeArray(@aAllUsrs)
+    FWFreeArray(@aAllGrps)
+return(jRes)
+
+static method ResolveUserAccess(cUserId, aUserGroups, jConfig, cAppKey) class WebExPermissions
+    local aGroups    := {} as array
+    local aMatched   := {} as array
+    local cApp       := "" as character
+    local cDefMode   := "DENY" as character
+    local cDefPreset := "READONLY" as character
+    local cGrp       := "" as character
+    local cPreset    := "READONLY" as character
+    local cSource    := "DEFAULT_DENY" as character
+    local cUid       := "" as character
+    local jCfg       as json
+    local jGrpRule   as json
+    local jGroups    as json
+    local jPolicy    as json
+    local jRes       := JSONObject():New() as json
+    local jUsrRule   as json
+    local jUsers     as json
+    local lAllowed   := .F. as logical
+    local lAnyGrp    := .F. as logical
+    local lGrpDenied := .F. as logical
+    local lSuper     := .F. as logical
+    local nI         := 0 as numeric
+
+    paramtype 1 var cUserId     as character optional default ""
+    paramtype 2 var aUserGroups as array     optional
+    paramtype 3 var jConfig     as json      optional
+    paramtype 4 var cAppKey     as character optional default "dbStudio"
+
+    cUid := AllTrim(if(!Empty(cUserId), cUserId, WebExPermissions():GetCurrentUserId()))
+    cApp := AllTrim(if(!Empty(cAppKey), cAppKey, "dbStudio"))
+    if (ValType(aUserGroups) == "A" .and. Len(aUserGroups) > 0)
+        aGroups := aUserGroups
+    else
+        aGroups := WebExPermissions():GetCurrentUserGroups(cUid)
+    endif
+
+    lSuper := WebExPermissions():IsSuperAdmin(cUid, aGroups)
+    if (lSuper)
+        jPolicy := WebExPermissions():Preset("ADMIN")
+        jRes["ok"]            := .T.
+        jRes["userId"]        := cUid
+        jRes["isSuperAdmin"]  := .T.
+        jRes["allowed"]       := .T.
+        jRes["source"]        := "SUPER_ADMIN"
+        jRes["preset"]        := "ADMIN"
+        jRes["matchedGroups"] := aGroups
+        jRes["policy"]        := jPolicy
+        return(jRes)
+    endif
+
+    jCfg := if(ValType(jConfig) == "J", jConfig, WebExPermissions():LoadAccessConfig())
+    if (jCfg:HasProperty("defaultMode") .and. ValType(jCfg["defaultMode"]) == "C")
+        cDefMode := Upper(AllTrim(jCfg["defaultMode"]))
+    endif
+    if (jCfg:HasProperty("defaultPreset") .and. ValType(jCfg["defaultPreset"]) == "C")
+        cDefPreset := Upper(AllTrim(jCfg["defaultPreset"]))
+    endif
+    jUsers  := if(jCfg:HasProperty("users") .and. ValType(jCfg["users"]) == "J", jCfg["users"], JSONObject():New())
+    jGroups := if(jCfg:HasProperty("groups") .and. ValType(jCfg["groups"]) == "J", jCfg["groups"], JSONObject():New())
+
+    // 1. Precedencia maxima: regra explicita por usuario
+    if (!Empty(cUid) .and. jUsers:HasProperty(cUid) .and. ValType(jUsers[cUid]) == "J")
+        jUsrRule := jUsers[cUid]
+        cPreset  := if(jUsrRule:HasProperty("preset") .and. ValType(jUsrRule["preset"]) == "C", Upper(AllTrim(jUsrRule["preset"])), cDefPreset)
+        lAllowed := if(jUsrRule:HasProperty("enabled") .and. ValType(jUsrRule["enabled"]) == "L", jUsrRule["enabled"], .T.)
+        cSource  := if(lAllowed, "USER", "USER_DENY")
+        jPolicy  := WebExPermissions():Preset(cPreset)
+        if (jUsrRule:HasProperty("overrides") .and. ValType(jUsrRule["overrides"]) == "J")
+            jPolicy := WebExPermissions():DeepMerge(jPolicy, jUsrRule["overrides"])
+        endif
+    else
+        // 2. Regras por grupo Protheus
+        jPolicy := nil
+        for nI := 1 to Len(aGroups)
+            cGrp := AllTrim(cValToChar(aGroups[nI]))
+            if (!Empty(cGrp) .and. jGroups:HasProperty(cGrp) .and. ValType(jGroups[cGrp]) == "J")
+                jGrpRule := jGroups[cGrp]
+                aAdd(aMatched, cGrp)
+                if (jGrpRule:HasProperty("enabled") .and. ValType(jGrpRule["enabled"]) == "L" .and. !jGrpRule["enabled"])
+                    lGrpDenied := .T.
+                    loop
+                endif
+                cPreset := if(jGrpRule:HasProperty("preset") .and. ValType(jGrpRule["preset"]) == "C", Upper(AllTrim(jGrpRule["preset"])), cDefPreset)
+                if (ValType(jPolicy) != "J")
+                    jPolicy := WebExPermissions():Preset(cPreset)
+                else
+                    jPolicy := WebExPermissions():DeepMerge(jPolicy, WebExPermissions():Preset(cPreset))
+                endif
+                if (jGrpRule:HasProperty("overrides") .and. ValType(jGrpRule["overrides"]) == "J")
+                    jPolicy := WebExPermissions():DeepMerge(jPolicy, jGrpRule["overrides"])
+                endif
+                lAnyGrp := .T.
+            endif
+        next nI
+
+        if (lAnyGrp)
+            lAllowed := .T.
+            cSource  := "GROUP"
+        elseif (lGrpDenied)
+            lAllowed := .F.
+            cSource  := "GROUP_DENY"
+            jPolicy  := WebExPermissions():Preset("READONLY")
+        else
+            // 3. Politica padrao (DENY por padrao para seguranca)
+            lAllowed := (cDefMode == "ALLOW")
+            cSource  := if(lAllowed, "DEFAULT_ALLOW", "DEFAULT_DENY")
+            cPreset  := cDefPreset
+            jPolicy  := WebExPermissions():Preset(cDefPreset)
+        endif
+    endif
+
+    if (!lAllowed .and. ValType(jPolicy) == "J" .and. jPolicy:HasProperty(cApp) .and. ValType(jPolicy[cApp]) == "J")
+        jPolicy[cApp]["enabled"] := .F.
+    endif
+
+    jRes["ok"]            := .T.
+    jRes["userId"]        := cUid
+    jRes["isSuperAdmin"]  := .F.
+    jRes["allowed"]       := lAllowed
+    jRes["source"]        := cSource
+    jRes["preset"]        := cPreset
+    jRes["matchedGroups"] := aMatched
+    jRes["policy"]        := jPolicy
 return(jRes)

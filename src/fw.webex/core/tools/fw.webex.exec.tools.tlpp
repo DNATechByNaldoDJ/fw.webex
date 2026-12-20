@@ -1,0 +1,230 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+    FWWebEx Exec & Runtime Tools
+    Consolida utilitarios de execucao Protheus: captura de GetAutoGRLog
+    (MSExecAuto), TaskStatus padronizado, diagnostico de CallStack, calculo
+    de tempo/ETA para lotes e higienizacao de texto/HTML em TL++ puro.
+    Inspirado e aprimorado de dna.tech.fault, dna.tech.taskstatus,
+    dna.tech.stacktools, dna.tech.timecalc, dna.tech.striphtml e dna.tech.ctools.
+    Released to Public Domain.
+*/
+
+#include "fw.webex.th"
+
+namespace FWWebEx
+
+class WebExExecTools
+
+    // Captura de erro MSExecAuto (GetAutoGRLog)
+    static method GetAutoGRLog(cSeparator as character) as character
+    static method GetAutoGRLogAsJson(lSuccess as logical, cTitle as character) as json
+
+    // Objeto padrao de status de tarefa / resposta estruturada
+    static method NewTaskStatus(lOk as logical, nStatusCode as numeric, xResult as variant, cErrorMsg as character) as json
+
+    // Diagnostico de pilha de chamadas (CallStack)
+    static method GetCallStack(nMaxDepth as numeric) as array
+    static method IsInCallStackAny(aNames as array) as logical
+
+    // Calculo de tempo e ETA para operacoes em lote
+    static method SecsToHMS(nSeconds as numeric) as character
+    static method HMSToSecs(cHMS as character) as numeric
+    static method EstimateRemaining(nDone as numeric, nTotal as numeric, nElapsedSecs as numeric) as json
+
+    // Utilitarios de texto e HTML em TL++ puro
+    static method StripHTML(cHtml as character) as character
+    static method NoAccent(cText as character) as character
+    static method StrCount(cText as character, cFind as character) as numeric
+
+end class
+
+static method GetAutoGRLog(cSeparator) class WebExExecTools
+    local aLog   := {} as array
+    local cMsg   := "" as character
+    local nI     := 0 as numeric
+    local oError as object
+
+    paramtype 1 var cSeparator as character optional default CRLF
+
+    try
+        if (WebExHelper():HasFunction("GetAutoGRLog"))
+            aLog := GetAutoGRLog()
+            if (ValType(aLog) == "A")
+                for nI := 1 to Len(aLog)
+                    cMsg += if(nI > 1, cSeparator, "") + AllTrim(cValToChar(aLog[nI]))
+                next nI
+            endif
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+    FWFreeArray(@aLog)
+return(cMsg)
+
+static method GetAutoGRLogAsJson(lSuccess, cTitle) class WebExExecTools
+    local cLog := "" as character
+    local jRes := JSONObject():New() as json
+
+    paramtype 1 var lSuccess as logical   optional default .F.
+    paramtype 2 var cTitle   as character optional default "MSExecAuto"
+
+    cLog := WebExExecTools():GetAutoGRLog(Chr(10))
+    jRes["ok"]     := lSuccess
+    jRes["title"]  := AllTrim(cTitle)
+    jRes["log"]    := cLog
+    jRes["error"]  := if(lSuccess, "", if(!Empty(cLog), cLog, "Falha na execucao de " + AllTrim(cTitle)))
+return(jRes)
+
+static method NewTaskStatus(lOk, nStatusCode, xResult, cErrorMsg) class WebExExecTools
+    local jStatus := JSONObject():New() as json
+
+    paramtype 1 var lOk         as logical   optional default .T.
+    paramtype 2 var nStatusCode as numeric   optional default 200
+    paramtype 4 var cErrorMsg   as character optional default ""
+
+    jStatus["ok"]           := lOk
+    jStatus["statusCode"]   := nStatusCode
+    jStatus["result"]       := xResult
+    jStatus["errorMessage"] := AllTrim(cErrorMsg)
+    jStatus["timestamp"]    := DToS(Date()) + " " + Time()
+return(jStatus)
+
+static method GetCallStack(nMaxDepth) class WebExExecTools
+    local aFull  := Array(0) as array
+    local aStack := Array(0) as array
+    local nI     := 0 as numeric
+    local nLimit := 0 as numeric
+
+    paramtype 1 var nMaxDepth as numeric optional default 0
+
+    aFull  := WebExStackTools():GetCallStack(2, .T.)
+    nLimit := if(nMaxDepth > 0, Min(Len(aFull), Int(nMaxDepth)), Len(aFull))
+    for nI := 1 to nLimit
+        aAdd(aStack, aFull[nI])
+    next nI
+    FWFreeArray(@aFull)
+return(aStack)
+
+static method IsInCallStackAny(aNames) class WebExExecTools
+    paramtype 1 var aNames as array
+return(WebExStackTools():IsInStackCall(aNames, 1))
+
+static method SecsToHMS(nSeconds) class WebExExecTools
+    local nHrs := 0 as numeric
+    local nMin := 0 as numeric
+    local nSec := 0 as numeric
+    local nTot := 0 as numeric
+
+    paramtype 1 var nSeconds as numeric optional default 0
+
+    nTot := Max(0, Int(nSeconds))
+    nHrs := Int(nTot / 3600)
+    nMin := Int(Mod(nTot, 3600) / 60)
+    nSec := Mod(nTot, 60)
+return(StrZero(nHrs, 2) + ":" + StrZero(nMin, 2) + ":" + StrZero(nSec, 2))
+
+static method HMSToSecs(cHMS) class WebExExecTools
+    local aParts := {} as array
+    local nSecs  := 0 as numeric
+
+    paramtype 1 var cHMS as character optional default "00:00:00"
+
+    aParts := StrTokArr(AllTrim(cHMS), ":")
+    if (Len(aParts) >= 3)
+        nSecs := (Val(aParts[1]) * 3600) + (Val(aParts[2]) * 60) + Val(aParts[3])
+    elseif (Len(aParts) == 2)
+        nSecs := (Val(aParts[1]) * 60) + Val(aParts[2])
+    elseif (Len(aParts) == 1)
+        nSecs := Val(aParts[1])
+    endif
+    FWFreeArray(@aParts)
+return(nSecs)
+
+static method EstimateRemaining(nDone, nTotal, nElapsedSecs) class WebExExecTools
+    local jEta   := JSONObject():New() as json
+    local nPct   := 0 as numeric
+    local nRate  := 0 as numeric
+    local nRem   := 0 as numeric
+
+    paramtype 1 var nDone        as numeric optional default 0
+    paramtype 2 var nTotal       as numeric optional default 0
+    paramtype 3 var nElapsedSecs as numeric optional default 0
+
+    if (nTotal > 0)
+        nPct := Round(Min(100, (Max(0, nDone) / nTotal) * 100), 2)
+    endif
+    if (nDone > 0 .and. nElapsedSecs > 0)
+        nRate := Round(nDone / nElapsedSecs, 2)
+        if (nTotal > nDone)
+            nRem := Round((nTotal - nDone) / (nDone / nElapsedSecs), 2)
+        endif
+    endif
+
+    jEta["done"]          := nDone
+    jEta["total"]         := nTotal
+    jEta["percent"]       := nPct
+    jEta["elapsedSecs"]   := Round(Max(0, nElapsedSecs), 2)
+    jEta["elapsedHMS"]    := WebExExecTools():SecsToHMS(nElapsedSecs)
+    jEta["remainingSecs"] := nRem
+    jEta["etaHMS"]        := WebExExecTools():SecsToHMS(nRem)
+    jEta["ratePerSec"]    := nRate
+return(jEta)
+
+static method StripHTML(cHtml) class WebExExecTools
+    local cChar  := "" as character
+    local cOut   := "" as character
+    local lInTag := .F. as logical
+    local nI     := 0 as numeric
+
+    paramtype 1 var cHtml as character optional default ""
+
+    for nI := 1 to Len(cHtml)
+        cChar := SubStr(cHtml, nI, 1)
+        if (cChar == "<")
+            lInTag := .T.
+        elseif (cChar == ">")
+            lInTag := .F.
+        elseif (!lInTag)
+            cOut += cChar
+        endif
+    next nI
+
+    cOut := StrTran(cOut, "&nbsp;", " ")
+    cOut := StrTran(cOut, "&amp;", "&")
+    cOut := StrTran(cOut, "&lt;", "<")
+    cOut := StrTran(cOut, "&gt;", ">")
+    cOut := StrTran(cOut, "&quot;", '"')
+return(AllTrim(cOut))
+
+static method NoAccent(cText) class WebExExecTools
+    paramtype 1 var cText as character optional default ""
+    if (WebExHelper():HasFunction("FwNoAccent"))
+        return(FwNoAccent(cText))
+    endif
+return(NoAcento(cText))
+
+static method StrCount(cText, cFind) class WebExExecTools
+    local nCount := 0 as numeric
+    local nLenF  := 0 as numeric
+    local nPos   := 1 as numeric
+    local nAt    := 0 as numeric
+
+    paramtype 1 var cText as character optional default ""
+    paramtype 2 var cFind as character optional default ""
+
+    nLenF := Len(cFind)
+    if (Empty(cText) .or. nLenF == 0)
+        return(0)
+    endif
+    while ((nAt := At(cFind, SubStr(cText, nPos))) > 0)
+        nCount++
+        nPos += nAt + nLenF - 1
+    enddo
+return(nCount)

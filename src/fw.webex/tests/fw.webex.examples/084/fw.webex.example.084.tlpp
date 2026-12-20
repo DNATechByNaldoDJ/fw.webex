@@ -1,0 +1,335 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 084 - WebExOptionPicker (Selecao Unica, Multipla e Reversivel)
+Demonstra o componente core WebExOptionPicker em modo multiplo reversivel
+com controle auxiliar, modo unico reversivel, abertura em modal (f_Opcoes moderno)
+e painel de estado sincronizado em tempo real (100% offline).
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+procedure U_FWWebExExample_084()
+    local bExecute := {|| FWMsgRun(nil,{|| Ex084Run() },"WebExOptionPicker (084)","Montando laboratorio WebExOptionPicker...") } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 084 - WebExOptionPicker (Selecao Unica, Multipla e Reversivel)",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure Ex084Run()
+    local bPrevious  as codeblock
+    local cFile      := "" as character
+    local cHeaderHTM := "" as character
+    local cHTML      := "" as character
+    local cInspHTM   := "" as character
+    local cModalJS   := "" as character
+    local cStyleCSS  := "" as character
+    local cTitle     := "FWWebEx :: Example 084 - WebExOptionPicker" as character
+    local oChannel   as object
+    local oCol1      as object
+    local oCol2      as object
+    local oError     as object
+    local oHeader    as object
+    local oInspector as object
+    local oMulti     as object
+    local oPage      as object
+    local oRow       as object
+    local oScript    as object
+    local oSingle    as object
+    local oStyle     as object
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+    if (ValType(oChannel) != "O" .or. !oChannel:lConnected)
+        MsgStop("Nao foi possivel conectar o TWebChannel.",cTitle)
+        return
+    endif
+
+    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+
+    try
+        beginContent var cStyleCSS
+.ex084-hero {
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(37, 99, 235, 0.14), rgba(14, 165, 233, 0.06));
+    padding: 1rem 1.25rem;
+    margin-bottom: 1rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem;
+}
+.ex084-hero-title {
+    margin: 0;
+    font-size: 1.08rem;
+    font-weight: 700;
+}
+.ex084-hero-sub {
+    font-size: 0.82rem;
+    color: var(--bs-secondary-color, #94a3b8);
+    margin-top: 0.2rem;
+}
+.ex084-kbd-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.55rem;
+}
+.ex084-kbd-pill {
+    font-size: 0.72rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--bs-border-color, #334155);
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.45));
+    color: var(--bs-body-color, #e2e8f0);
+}
+.ex084-pickers-row > [class*="col-"] > div,
+.ex084-pickers-row > [class*="col-"] > div > [id$="_host"] {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+.ex084-pickers-row .fwwebex-optp {
+    width: 100%;
+    height: 100%;
+    flex: 1 1 auto;
+}
+.ex084-pickers-row .fwwebex-optp-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 44vh;
+}
+.ex084-inspector {
+    margin-top: 1rem;
+    width: 100%;
+    border: 1px solid var(--bs-border-color, #334155);
+    border-radius: 10px;
+    background: var(--bs-body-bg, #0f172a);
+    padding: 0.85rem 1rem;
+}
+.ex084-inspector-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.55rem;
+}
+.ex084-inspector-title {
+    font-size: 0.84rem;
+    font-weight: 700;
+    margin: 0;
+}
+.ex084-json {
+    margin: 0;
+    width: 100%;
+    padding: 0.65rem 0.85rem;
+    border-radius: 8px;
+    border: 1px solid var(--bs-border-color, #334155);
+    background: var(--bs-tertiary-bg, #0b1220);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.76rem;
+    line-height: 1.5;
+    max-height: 150px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+        endContent
+
+        oStyle := WebExControl():New("style")
+        oStyle:SetFixedID("ex084_custom_style")
+        oStyle:SetContent(cStyleCSS)
+
+        beginContent var cHeaderHTM
+<div class="ex084-hero">
+    <div>
+        <h5 class="ex084-hero-title">WebExOptionPicker &mdash; Sele&ccedil;&atilde;o &Uacute;nica, M&uacute;ltipla e Revers&iacute;vel</h5>
+        <div class="ex084-hero-sub">Equivalente moderno do <code>f_Opcoes()</code> / MarkList Protheus com filtro, categorias, controle auxiliar, hist&oacute;rico revers&iacute;vel e navega&ccedil;&atilde;o por teclado.</div>
+        <div class="ex084-kbd-row">
+            <span class="ex084-kbd-pill">&uarr; &darr; &larr; &rarr; Navegar c&eacute;lulas</span>
+            <span class="ex084-kbd-pill">Espa&ccedil;o / Enter Alternar</span>
+            <span class="ex084-kbd-pill">Ctrl+A Marcar</span>
+            <span class="ex084-kbd-pill">Ctrl+I Inverter</span>
+            <span class="ex084-kbd-pill">Ctrl+Z Reverter</span>
+        </div>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <button type="button" class="btn btn-primary btn-sm" id="ex084_open_modal">Abrir Modal (f_Opcoes Moderno)</button>
+    </div>
+</div>
+        endContent
+
+        oHeader := WebExDiv():New()
+        oHeader:SetFixedID("ex084_hero_wrap")
+        oHeader:SetContent(cHeaderHTM)
+
+        oRow := WebExControl():New("div")
+        oRow:AddClass("row g-3 align-items-stretch ex084-pickers-row")
+
+        oCol1 := WebExControl():New("div")
+        oCol1:AddClass("col-12 col-xl-7 d-flex")
+
+        oMulti := WebExOptionPicker():New("Selecao Multipla Reversivel (Relacionamentos)", "MULTIPLE", .T.)
+        oMulti:SetFixedID("ex084_multi")
+        oMulti:SetSubtitle("Suporta Marcar, Limpar, Inverter (Ctrl+I), Reverter (Ctrl+Z) e seletor auxiliar por item.")
+        oMulti:SetFieldName("selected_relations")
+        oMulti:SetExtraControl({"INNER", "LEFT", "RIGHT"}, "INNER", "Tipo JOIN")
+        oMulti:AddOption("SRB", "SRB - Dependentes", "Dependentes do Funcionario", "Filha", "SRA.RA_MAT <-> SRB.RB_MAT", "GPE", .T., "INNER")
+        oMulti:AddOption("SRD", "SRD - Acumulados", "Historico de Movimentos Mensais", "Filha", "SRA.RA_MAT <-> SRD.RD_MAT", "GPE", .T., "LEFT")
+        oMulti:AddOption("SRC", "SRC - Movimentos Mensais", "Folha Aberta do Periodo", "Filha", "SRA.RA_MAT <-> SRC.RC_MAT", "GPE", .F., "INNER")
+        oMulti:AddOption("SRF", "SRF - Programacao de Ferias", "Periodos Aquisitivos", "Filha", "SRA.RA_MAT <-> SRF.RF_MAT", "GPE", .F., "LEFT")
+        oMulti:AddOption("CTT", "CTT - Centro de Custo", "Tabela Pai de Centros de Custo", "Pai", "SRA.RA_CC <-> CTT.CTT_CUSTO", "CTB", .F., "INNER")
+        oMulti:AddOption("SRJ", "SRJ - Funcoes", "Cargo / Funcao do Colaborador", "Pai", "SRA.RA_CODFUNC <-> SRJ.RJ_FUNCAO", "GPE", .F., "LEFT")
+        oMulti:Activate()
+        oCol1:AddChild(oMulti)
+
+        oCol2 := WebExControl():New("div")
+        oCol2:AddClass("col-12 col-xl-5 d-flex")
+
+        oSingle := WebExOptionPicker():New("Selecao Unica Reversivel (Ambiente / Filial)", "SINGLE", .T.)
+        oSingle:SetFixedID("ex084_single")
+        oSingle:SetSubtitle("Clique ou pressione Espaco no item marcado para desmarcar.")
+        oSingle:SetFieldName("selected_branch")
+        oSingle:AddOption("01", "Filial 01 - Matriz SP", "CNPJ 00.000.000/0001-01", "Matriz", "M0_CODFIL = '01'", "SUDESTE", .T.)
+        oSingle:AddOption("02", "Filial 02 - CD Campinas", "Centro de Distribuicao", "CD", "M0_CODFIL = '02'", "SUDESTE", .F.)
+        oSingle:AddOption("03", "Filial 03 - Filial Vitoria", "Unidade Espirito Santo", "Filial", "M0_CODFIL = '03'", "SUDESTE", .F.)
+        oSingle:AddOption("04", "Filial 04 - Filial Curitiba", "Unidade Sul", "Filial", "M0_CODFIL = '04'", "SUL", .F.)
+        oSingle:Activate()
+        oCol2:AddChild(oSingle)
+
+        beginContent var cInspHTM
+<div class="ex084-inspector">
+    <div class="ex084-inspector-head">
+        <h6 class="ex084-inspector-title">Estado Sincronizado em Tempo Real</h6>
+        <span class="badge text-bg-secondary" id="ex084_modal_result">Modal: aguardando</span>
+    </div>
+    <pre class="ex084-json" id="ex084_state_json">{}</pre>
+</div>
+        endContent
+
+        oInspector := WebExDiv():New()
+        oInspector:SetFixedID("ex084_inspector_wrap")
+        oInspector:SetContent(cInspHTM)
+
+        oRow:AddChild(oCol1)
+        oRow:AddChild(oCol2)
+
+        beginContent var cModalJS
+(function () {
+    var modalSelection = [];
+
+    function syncInspector() {
+        var pre = document.getElementById('ex084_state_json');
+        if (!pre || !window.FWWebEx || !window.FWWebEx.OptionPicker) return;
+        var multi = window.FWWebEx.OptionPicker.getValue('ex084_multi') || [];
+        var single = window.FWWebEx.OptionPicker.getValue('ex084_single') || [];
+        var payload = {
+            relacionamentos: multi.map(function (x) { return x.key + ' (' + (x.extraValue || 'INNER') + ')'; }),
+            filial: single.length ? single[0].key : null,
+            verbasModal: modalSelection.map(function (x) { return x.key; })
+        };
+        pre.textContent = [
+            '{',
+            '  "relacionamentos": ' + JSON.stringify(payload.relacionamentos) + ',',
+            '  "filial": ' + JSON.stringify(payload.filial) + ',',
+            '  "verbasModal": ' + JSON.stringify(payload.verbasModal),
+            '}'
+        ].join('\n');
+    }
+
+    function bindEx084() {
+        var btn = document.getElementById('ex084_open_modal');
+        var out = document.getElementById('ex084_modal_result');
+
+        document.addEventListener('fwwebex:optionpicker:change', syncInspector);
+        setTimeout(syncInspector, 50);
+
+        if (!btn || btn.dataset.bound === '1') return;
+        btn.dataset.bound = '1';
+        btn.addEventListener('click', function () {
+            if (!window.FWWebEx || !window.FWWebEx.OptionPicker) return;
+            window.FWWebEx.OptionPicker.openModal({
+                title: 'Selecionar Verbas (f_Opcoes Moderno)',
+                subtitle: 'Selecao multipla reversivel em janela modal',
+                mode: 'MULTIPLE',
+                reversible: true,
+                options: [
+                    { key: '001', label: '001 - Salario Base', badge: 'Provento', category: 'PROVENTOS', selected: true },
+                    { key: '002', label: '002 - Hora Extra 50%', badge: 'Provento', category: 'PROVENTOS' },
+                    { key: '010', label: '010 - Adicional Noturno', badge: 'Provento', category: 'PROVENTOS' },
+                    { key: '401', label: '401 - INSS', badge: 'Desconto', category: 'DESCONTOS', selected: true },
+                    { key: '405', label: '405 - IRRF', badge: 'Desconto', category: 'DESCONTOS' },
+                    { key: '412', label: '412 - Vale Transporte', badge: 'Desconto', category: 'DESCONTOS' }
+                ],
+                onConfirm: function (sel) {
+                    modalSelection = Array.isArray(sel) ? sel : [];
+                    if (out) {
+                        var keys = modalSelection.map(function (x) { return x.key; });
+                        out.textContent = keys.length ? ('Modal: ' + keys.join(', ')) : 'Modal: vazio';
+                    }
+                    syncInspector();
+                }
+            });
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindEx084);
+    } else {
+        bindEx084();
+    }
+})();
+        endContent
+
+        oScript := WebExScript():New()
+        oScript:SetContent(cModalJS)
+
+        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+            WITH WEBEXOBJECT CLASS WebExBody
+                WITH WEBEXOBJECT CLASS WebExMain
+                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                        .:AddClass("px-2 py-2")
+                        .:AddChild(oStyle)
+                        .:AddChild(oHeader)
+                        .:AddChild(oRow)
+                        .:AddChild(oInspector)
+                        .:AddChild(oScript)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END FWWEBEX
+
+        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
+            if (!Empty(cFile) .and. File(cFile))
+                FWExampleTools():HtmlFileShow(cHTML,cTitle,cFile,oChannel,oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0),oError)
+        MsgStop("Erro no Example 084: " + oError:Description,cTitle)
+        FreeObj(@oError)
+    finally
+        oChannel:bJSToAdvPL := bPrevious
+        if (ValType(oPage) == "O")
+            oPage:Clean()
+            FreeObj(@oPage)
+        endif
+    endtry
+
+return

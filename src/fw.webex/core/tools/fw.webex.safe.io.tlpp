@@ -1,0 +1,558 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+    FWWebEx Safe IO (Core Security Gateway)
+    Encapsula funcoes de IO do Protheus (Directory, aDir, File, MemoRead,
+    MemoWrite, FOpen, FCreate, FErase, FRename, MakeDir, DirRemove, CopyFile,
+    CpyS2T, CpyT2S) com protecao contra path traversal, bloqueio de pastas
+    sensiveis e elevacao temporaria por escopo (RunElevated + try/finally).
+    Released to Public Domain.
+*/
+
+#include "fw.webex.th"
+#include "fileio.ch"
+
+namespace FWWebEx
+
+static __aElevStack := {} as array
+static __aExtraDeny := {} as array
+static __cLastError := "" as character
+static __cLastDenied := "" as character
+
+class WebExSafeIO
+
+    // Elevacao temporaria controlada por escopo (try/finally garantido)
+    static method RunElevated(bAction as codeblock, cScope as character, cReason as character) as variant
+    static method IsElevated(cScope as character) as logical
+    static method GetCurrentScope() as character
+    static method IsCallerAuthorizedForScope(cScope as character) as logical
+
+    // Politica de caminhos protegidos e diagnostico
+    static method AddProtectedPath(cPathPattern as character) as logical
+    static method GetProtectedPaths() as array
+    static method GetLastError() as character
+    static method GetLastDeniedPath() as character
+
+    // Normalizacao e validacao de caminhos
+    static method NormalizePath(cPath as character) as character
+    static method IsProtectedPath(cPath as character) as logical
+    static method ValidatePath(cPath as character, cOp as character, lAllowClient as logical) as logical
+
+    // Wrappers seguros para funcoes de IO do Protheus
+    static method File(cPath as character) as logical
+    static method ExistDir(cPath as character) as logical
+    static method Directory(cMask as character, cAttr as character) as array
+    static method aDir(cMask as character, aNames as array, aSizes as array, aDates as array, aTimes as array, aAttrs as array) as numeric
+    static method MemoRead(cPath as character) as character
+    static method MemoWrite(cPath as character, cContent as character) as logical
+    static method FOpen(cPath as character, nMode as numeric) as numeric
+    static method FCreate(cPath as character, nAttr as numeric) as numeric
+    static method FErase(cPath as character) as numeric
+    static method FRename(cOldPath as character, cNewPath as character) as numeric
+    static method MakeDir(cPath as character) as numeric
+    static method FWMakeDir(cPath as character, lShowMsg as logical) as logical
+    static method DirRemove(cPath as character) as logical
+    static method CopyFile(cSource as character, cTarget as character) as logical
+    static method CpyS2T(cServerFile as character, cClientDir as character, lCompress as logical) as logical
+    static method CpyT2S(cClientFile as character, cServerDir as character, lCompress as logical) as logical
+
+end class
+
+static function SafeIOStackHasClass(aSources as array, aCallers as array) as logical
+    local aStack := Array(0) as array
+    local cPref  := "" as character
+    local cProc  := "" as character
+    local lFound := .F. as logical
+    local nC     := 0 as numeric
+    local nS     := 0 as numeric
+    local nTotC  := 0 as numeric
+
+    // 1) Verificacao primaria pelo fonte compilado no RPO (ProcSource via WebExStackTools)
+    if (!Empty(aSources) .and. WebExStackTools():IsInSourceStack(aSources))
+        return(.T.)
+    endif
+
+    // 2) Verificacao complementar pela pilha de chamadas (ProcName via WebExStackTools)
+    aStack := WebExStackTools():GetCallStack(1, .T.)
+    nTotC  := Len(aCallers)
+    for nS := 1 to Len(aStack)
+        cProc := Upper(AllTrim(aStack[nS]))
+        for nC := 1 to nTotC
+            cPref := aCallers[nC]
+            if (cProc == cPref .or. ;
+                Left(cProc, Len(cPref) + 1) == (cPref + ":") .or. ;
+                Left(cProc, Len(cPref) + 1) == (cPref + ".") .or. ;
+                ("." + cPref + ":") $ cProc .or. ;
+                (" " + cPref + ":") $ cProc .or. ;
+                (cPref + "::") $ cProc)
+                lFound := .T.
+                exit
+            endif
+        next nC
+        if (lFound)
+            exit
+        endif
+    next nS
+    FWFreeArray(@aStack)
+return(lFound)
+
+static method IsCallerAuthorizedForScope(cScope) class WebExSafeIO
+    local cUpScope := "" as character
+
+    paramtype 1 var cScope as character optional default ""
+
+    cUpScope := Upper(AllTrim(cScope))
+    do case
+        case (cUpScope == "SECURITY")
+            return(SafeIOStackHasClass( ;
+                { "FW.WEBEX.PERMISSIONS.TLPP" }, ;
+                { "FWWEBEX.WEBEXPERMISSIONS", "WEBEXPERMISSIONS", "LOADACCESSCONFIG", "SAVEACCESSCONFIG", "LOGACCESSAUDIT", "GETACCESSCONFIG" } ;
+            ))
+        case (cUpScope == "STATE")
+            return(SafeIOStackHasClass( ;
+                { "FW.WEBEX.STATE.STORE.TLPP", "FW.WEBEX.DB.STUDIO.MODEL.TLPP" }, ;
+                { "FWWEBEX.WEBEXSTATESTORE", "WEBEXSTATESTORE", "FWWEBEX.WEBEXDBSTUDIOMODEL", "WEBEXDBSTUDIOMODEL", "__FILEREADBUCKET", "__FILEWRITEBUCKET", "__FILEREMOVEBUCKET", "LISTKEYS", "SAVEFAVORITES", "LOADFAVORITES" } ;
+            ))
+        case (cUpScope == "AUDIT")
+            return(SafeIOStackHasClass( ;
+                { "FW.WEBEX.DB.ENGINE.TLPP", "FW.WEBEX.PERMISSIONS.TLPP", "FW.WEBEX.SAFE.IO.TLPP" }, ;
+                { "FWWEBEX.WEBEXDBENGINE", "WEBEXDBENGINE", "FWWEBEX.WEBEXPERMISSIONS", "WEBEXPERMISSIONS", "FWWEBEX.WEBEXSAFEIO", "WEBEXSAFEIO", "__LOGAUDIT", "LOGACCESSAUDIT" } ;
+            ))
+        case (cUpScope == "TMP")
+            return(SafeIOStackHasClass( ;
+                { "FW.WEBEX.FILE.TOOLS.TLPP" }, ;
+                { "FWWEBEX.WEBFILETOOLS", "WEBFILETOOLS" } ;
+            ))
+        case (cUpScope == "LOCK")
+            return(SafeIOStackHasClass( ;
+                { "FW.WEBEX.MUTEX.TLPP" }, ;
+                { "FWWEBEX.WEBEXMUTEX", "WEBEXMUTEX", "LOCKBYFILE", "UNLOCKBYFILE", "WITHLOCK" } ;
+            ))
+    endcase
+return(.F.)
+
+static method RunElevated(bAction, cScope, cReason) class WebExSafeIO
+    local cUpScope := "" as character
+    local nPrevLen := 0 as numeric
+    local oError   as object
+    local xRet     as variant
+
+    paramtype 1 var bAction as block
+    paramtype 2 var cScope  as character
+    paramtype 3 var cReason as character optional default ""
+
+    cUpScope := Upper(AllTrim(cScope))
+    if (!WebExSafeIO():IsCallerAuthorizedForScope(cUpScope))
+        __cLastError  := "Elevacao de privilegio negada para o escopo: " + cUpScope
+        __cLastDenied := cUpScope
+        WebExFileLogger():Append(WebExFileLogger():GetDefaultLogFile("safeio"), "ERROR", "SafeIO.DENY", "RunElevated rejeitado. Scope=" + cUpScope + " Reason=" + AllTrim(cReason) + " Caller=" + WebExStackTools():GetProcName(1) + " <- " + WebExStackTools():GetProcName(2))
+        WebExMessaging():SendMessage("WebExSafeIO", "DENY", "RunElevated rejeitado. Scope=" + cUpScope + " Reason=" + AllTrim(cReason), .T.)
+        ConOut("[FWWebEx][SafeIO][DENY] RunElevated rejeitado. Scope=" + cUpScope + " Reason=" + AllTrim(cReason) + " Caller=" + WebExStackTools():GetProcName(1) + " <- " + WebExStackTools():GetProcName(2))
+        return(nil)
+    endif
+
+    nPrevLen := Len(__aElevStack)
+    aAdd(__aElevStack, { cUpScope, AllTrim(cReason) })
+    try
+        xRet := Eval(bAction)
+    catch oError
+        __cLastError := if(ValType(oError) == "O", oError:Description, "Erro interno em RunElevated")
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+        xRet := nil
+    finally
+        // Restaura obrigatoriamente a pilha de privilegios na saida
+        aSize(__aElevStack, nPrevLen)
+    endtry
+return(xRet)
+
+static method IsElevated(cScope) class WebExSafeIO
+    local cUpScope := "" as character
+    local nI       := 0 as numeric
+
+    paramtype 1 var cScope as character optional default ""
+
+    if (Len(__aElevStack) == 0)
+        return(.F.)
+    endif
+    cUpScope := Upper(AllTrim(cScope))
+    if (Empty(cUpScope))
+        return(.T.)
+    endif
+    for nI := Len(__aElevStack) to 1 step -1
+        if (__aElevStack[nI][1] == cUpScope)
+            return(.T.)
+        endif
+    next nI
+return(.F.)
+
+static method GetCurrentScope() class WebExSafeIO
+    if (Len(__aElevStack) == 0)
+        return("")
+    endif
+return(__aElevStack[Len(__aElevStack)][1])
+
+static method AddProtectedPath(cPathPattern) class WebExSafeIO
+    local cNorm := "" as character
+
+    paramtype 1 var cPathPattern as character
+
+    cNorm := Lower(WebExSafeIO():NormalizePath(cPathPattern))
+    if (Empty(cNorm))
+        return(.F.)
+    endif
+    if (aScan(__aExtraDeny, cNorm) == 0)
+        aAdd(__aExtraDeny, cNorm)
+    endif
+return(.T.)
+
+static method GetProtectedPaths() class WebExSafeIO
+    local aList := {} as array
+    local nI    := 0 as numeric
+
+    aAdd(aList, "\fwwebex\security")
+    aAdd(aList, "\fwwebex\audit")
+    aAdd(aList, "\fwwebex\state")
+    aAdd(aList, "\fwwebex\locks")
+    aAdd(aList, "\system")
+    aAdd(aList, "\systemload")
+    aAdd(aList, "\profile")
+    aAdd(aList, "\apo")
+    aAdd(aList, "\rpo")
+
+    for nI := 1 to Len(__aExtraDeny)
+        if (aScan(aList, __aExtraDeny[nI]) == 0)
+            aAdd(aList, __aExtraDeny[nI])
+        endif
+    next nI
+return(aList)
+
+static method GetLastError() class WebExSafeIO
+return(__cLastError)
+
+static method GetLastDeniedPath() class WebExSafeIO
+return(__cLastDenied)
+
+static method NormalizePath(cPath) class WebExSafeIO
+    local cNorm := "" as character
+
+    paramtype 1 var cPath as character optional default ""
+
+    cNorm := AllTrim(cPath)
+    if (Empty(cNorm))
+        return("")
+    endif
+    cNorm := StrTran(cNorm, "/", Chr(92))
+    while ((Chr(92) + Chr(92)) $ cNorm)
+        cNorm := StrTran(cNorm, Chr(92) + Chr(92), Chr(92))
+    enddo
+    if (Left(cNorm, 1) != Chr(92) .and. !(Len(cNorm) >= 2 .and. SubStr(cNorm, 2, 1) == ":"))
+        cNorm := Chr(92) + cNorm
+    endif
+return(cNorm)
+
+static method IsProtectedPath(cPath) class WebExSafeIO
+    local aDenied   := {} as array
+    local cLow      := "" as character
+    local cLowSlash := "" as character
+    local cPat      := "" as character
+    local nI        := 0 as numeric
+
+    paramtype 1 var cPath as character optional default ""
+
+    cLow := Lower(WebExSafeIO():NormalizePath(cPath))
+    if (Empty(cLow))
+        return(.F.)
+    endif
+    cLowSlash := if(Right(cLow, 1) == Chr(92), cLow, cLow + Chr(92))
+
+    // Verifica escopos elevados ativos (principio do menor privilegio)
+    if (Left(cLowSlash, 18) == "\fwwebex\security\")
+        return(!WebExSafeIO():IsElevated("SECURITY"))
+    endif
+    if (Left(cLowSlash, 15) == "\fwwebex\audit\" .or. (Left(cLowSlash, 9) == "\fwwebex\" .and. "\audit\" $ cLowSlash))
+        return(!WebExSafeIO():IsElevated("AUDIT"))
+    endif
+    if (Left(cLowSlash, 15) == "\fwwebex\state\" .or. Left(cLowSlash, 9) == "\profile\")
+        return(!WebExSafeIO():IsElevated("STATE"))
+    endif
+    if (Left(cLowSlash, 15) == "\fwwebex\locks\")
+        return(!WebExSafeIO():IsElevated("LOCK"))
+    endif
+
+    // Arquivos e extensoes criticas do servidor
+    if ("appserver.ini" $ cLow .or. "totvsappserver.ini" $ cLow .or. "access_policy_" $ cLow .or. "audit_access_" $ cLow)
+        return(!WebExSafeIO():IsElevated("SECURITY"))
+    endif
+    if (Right(cLow, 4) $ ".key|.pem|.pfx|.p12|.rpo")
+        return(.T.)
+    endif
+
+    // Demais diretorios protegidos (incluindo customizados via AddProtectedPath)
+    aDenied := WebExSafeIO():GetProtectedPaths()
+    for nI := 1 to Len(aDenied)
+        cPat := Lower(AllTrim(aDenied[nI]))
+        if (Empty(cPat))
+            loop
+        endif
+        if (Right(cPat, 1) != Chr(92))
+            cPat += Chr(92)
+        endif
+        if (Left(cLowSlash, Len(cPat)) == cPat)
+            FWFreeArray(@aDenied)
+            return(.T.)
+        endif
+    next nI
+
+    FWFreeArray(@aDenied)
+return(.F.)
+
+static method ValidatePath(cPath, cOp, lAllowClient) class WebExSafeIO
+    local cRaw  := "" as character
+    local cNorm := "" as character
+    local nI    := 0 as numeric
+    local nAsc  := 0 as numeric
+
+    paramtype 1 var cPath        as character optional default ""
+    paramtype 2 var cOp          as character optional default "IO"
+    paramtype 3 var lAllowClient as logical   optional default .F.
+
+    __cLastError  := ""
+    __cLastDenied := ""
+
+    cRaw := AllTrim(cPath)
+    if (Empty(cRaw))
+        __cLastError := "Caminho vazio nao permitido para " + cOp
+        return(.F.)
+    endif
+
+    // Bloqueia caracteres de controle (incluindo NUL/CR/LF)
+    for nI := 1 to Len(cRaw)
+        nAsc := Asc(SubStr(cRaw, nI, 1))
+        if (nAsc < 32)
+            __cLastError  := "Caractere de controle bloqueado no caminho (" + cOp + ")"
+            __cLastDenied := cRaw
+            return(.F.)
+        endif
+    next nI
+
+    // Bloqueia path traversal (..) e UNC (\\host)
+    if (".." $ cRaw .or. Left(cRaw, 2) == (Chr(92) + Chr(92)) .or. Left(cRaw, 2) == "//")
+        __cLastError  := "Path traversal ou caminho UNC bloqueado (" + cOp + "): " + cRaw
+        __cLastDenied := cRaw
+        WebExFileLogger():Append(WebExFileLogger():GetDefaultLogFile("safeio"), "ERROR", "SafeIO.DENY", __cLastError)
+        WebExMessaging():SendMessage("WebExSafeIO", "DENY", __cLastError, .T.)
+        ConOut("[FWWebEx][SafeIO][DENY] " + __cLastError)
+        return(.F.)
+    endif
+
+    // Bloqueia letra de drive fora do RootPath (exceto ponta client em CpyS2T/CpyT2S)
+    if (!lAllowClient .and. (":" $ cRaw))
+        __cLastError  := "Acesso fora do RootPath (drive absoluto) bloqueado (" + cOp + "): " + cRaw
+        __cLastDenied := cRaw
+        WebExFileLogger():Append(WebExFileLogger():GetDefaultLogFile("safeio"), "ERROR", "SafeIO.DENY", __cLastError)
+        WebExMessaging():SendMessage("WebExSafeIO", "DENY", __cLastError, .T.)
+        ConOut("[FWWebEx][SafeIO][DENY] " + __cLastError)
+        return(.F.)
+    endif
+
+    if (!lAllowClient)
+        cNorm := WebExSafeIO():NormalizePath(cRaw)
+        if (WebExSafeIO():IsProtectedPath(cNorm))
+            __cLastError  := "Acesso negado a caminho protegido (" + cOp + "): " + cNorm
+            __cLastDenied := cNorm
+            WebExFileLogger():Append(WebExFileLogger():GetDefaultLogFile("safeio"), "ERROR", "SafeIO.DENY", __cLastError)
+            WebExMessaging():SendMessage("WebExSafeIO", "DENY", __cLastError, .T.)
+            ConOut("[FWWebEx][SafeIO][DENY] " + __cLastError)
+            return(.F.)
+        endif
+    endif
+return(.T.)
+
+static method File(cPath) class WebExSafeIO
+    paramtype 1 var cPath as character
+    if (!WebExSafeIO():ValidatePath(cPath, "FILE", .F.))
+        return(.F.)
+    endif
+return(File(WebExSafeIO():NormalizePath(cPath)))
+
+static method ExistDir(cPath) class WebExSafeIO
+    local cNorm := "" as character
+
+    paramtype 1 var cPath as character
+    if (!WebExSafeIO():ValidatePath(cPath, "EXISTDIR", .F.))
+        return(.F.)
+    endif
+    cNorm := WebExSafeIO():NormalizePath(cPath)
+    while (Len(cNorm) > 1 .and. Right(cNorm, 1) == Chr(92))
+        cNorm := Left(cNorm, Len(cNorm) - 1)
+    enddo
+return(ExistDir(cNorm))
+
+static method Directory(cMask, cAttr) class WebExSafeIO
+    local aRaw      := {} as array
+    local aSafe     := {} as array
+    local cBaseDir  := "" as character
+    local cFullItem := "" as character
+    local cNormMask := "" as character
+    local nI        := 0 as numeric
+    local nSlash    := 0 as numeric
+
+    paramtype 1 var cMask as character
+    paramtype 2 var cAttr as character optional default ""
+
+    if (!WebExSafeIO():ValidatePath(cMask, "DIRECTORY", .F.))
+        return(aSafe)
+    endif
+
+    cNormMask := WebExSafeIO():NormalizePath(cMask)
+    nSlash    := RAt(Chr(92), cNormMask)
+    cBaseDir  := if(nSlash > 0, Left(cNormMask, nSlash), Chr(92))
+
+    aRaw := if(Empty(cAttr), Directory(cNormMask), Directory(cNormMask, cAttr))
+    for nI := 1 to Len(aRaw)
+        if (Len(aRaw[nI]) >= 1)
+            if (AllTrim(aRaw[nI][1]) == "." .or. AllTrim(aRaw[nI][1]) == "..")
+                aAdd(aSafe, aClone(aRaw[nI]))
+                loop
+            endif
+            cFullItem := cBaseDir + AllTrim(aRaw[nI][1])
+            if (!WebExSafeIO():IsProtectedPath(cFullItem))
+                aAdd(aSafe, aClone(aRaw[nI]))
+            endif
+        endif
+    next nI
+    FWFreeArray(@aRaw)
+return(aSafe)
+
+static method aDir(cMask, aNames, aSizes, aDates, aTimes, aAttrs) class WebExSafeIO
+    local aSafe := {} as array
+    local nI    := 0 as numeric
+
+    paramtype 1 var cMask  as character
+    paramtype 2 var aNames as array optional
+    paramtype 3 var aSizes as array optional
+    paramtype 4 var aDates as array optional
+    paramtype 5 var aTimes as array optional
+    paramtype 6 var aAttrs as array optional
+
+    aSafe := WebExSafeIO():Directory(cMask, "D")
+    for nI := 1 to Len(aSafe)
+        if (ValType(aNames) == "A" .and. nI <= Len(aNames))
+            aNames[nI] := aSafe[nI][1]
+        endif
+        if (ValType(aSizes) == "A" .and. nI <= Len(aSizes))
+            aSizes[nI] := aSafe[nI][2]
+        endif
+        if (ValType(aDates) == "A" .and. nI <= Len(aDates))
+            aDates[nI] := aSafe[nI][3]
+        endif
+        if (ValType(aTimes) == "A" .and. nI <= Len(aTimes))
+            aTimes[nI] := aSafe[nI][4]
+        endif
+        if (ValType(aAttrs) == "A" .and. nI <= Len(aAttrs))
+            aAttrs[nI] := aSafe[nI][5]
+        endif
+    next nI
+    nI := Len(aSafe)
+    FWFreeArray(@aSafe)
+return(nI)
+
+static method MemoRead(cPath) class WebExSafeIO
+    paramtype 1 var cPath as character
+    if (!WebExSafeIO():ValidatePath(cPath, "MEMOREAD", .F.))
+        return("")
+    endif
+return(MemoRead(WebExSafeIO():NormalizePath(cPath)))
+
+static method MemoWrite(cPath, cContent) class WebExSafeIO
+    paramtype 1 var cPath    as character
+    paramtype 2 var cContent as character optional default ""
+    if (!WebExSafeIO():ValidatePath(cPath, "MEMOWRITE", .F.))
+        return(.F.)
+    endif
+return(MemoWrite(WebExSafeIO():NormalizePath(cPath), cContent))
+
+static method FOpen(cPath, nMode) class WebExSafeIO
+    paramtype 1 var cPath as character
+    paramtype 2 var nMode as numeric optional default FO_READ
+    if (!WebExSafeIO():ValidatePath(cPath, "FOPEN", .F.))
+        return(-1)
+    endif
+return(FOpen(WebExSafeIO():NormalizePath(cPath), nMode))
+
+static method FCreate(cPath, nAttr) class WebExSafeIO
+    paramtype 1 var cPath as character
+    paramtype 2 var nAttr as numeric optional default FC_NORMAL
+    if (!WebExSafeIO():ValidatePath(cPath, "FCREATE", .F.))
+        return(-1)
+    endif
+return(FCreate(WebExSafeIO():NormalizePath(cPath), nAttr))
+
+static method FErase(cPath) class WebExSafeIO
+    paramtype 1 var cPath as character
+    if (!WebExSafeIO():ValidatePath(cPath, "FERASE", .F.))
+        return(-1)
+    endif
+return(FErase(WebExSafeIO():NormalizePath(cPath)))
+
+static method FRename(cOldPath, cNewPath) class WebExSafeIO
+    paramtype 1 var cOldPath as character
+    paramtype 2 var cNewPath as character
+    if (!WebExSafeIO():ValidatePath(cOldPath, "FRENAME_SRC", .F.) .or. !WebExSafeIO():ValidatePath(cNewPath, "FRENAME_DST", .F.))
+        return(-1)
+    endif
+return(FRename(WebExSafeIO():NormalizePath(cOldPath), WebExSafeIO():NormalizePath(cNewPath)))
+
+static method MakeDir(cPath) class WebExSafeIO
+    paramtype 1 var cPath as character
+    if (!WebExSafeIO():ValidatePath(cPath, "MAKEDIR", .F.))
+        return(-1)
+    endif
+return(MakeDir(WebExSafeIO():NormalizePath(cPath)))
+
+static method FWMakeDir(cPath, lShowMsg) class WebExSafeIO
+    paramtype 1 var cPath    as character
+    paramtype 2 var lShowMsg as logical optional default .F.
+    if (!WebExSafeIO():ValidatePath(cPath, "FWMAKEDIR", .F.))
+        return(.F.)
+    endif
+return(FWMakeDir(WebExSafeIO():NormalizePath(cPath), lShowMsg))
+
+static method DirRemove(cPath) class WebExSafeIO
+    paramtype 1 var cPath as character
+    if (!WebExSafeIO():ValidatePath(cPath, "DIRREMOVE", .F.))
+        return(.F.)
+    endif
+return(DirRemove(WebExSafeIO():NormalizePath(cPath)))
+
+static method CopyFile(cSource, cTarget) class WebExSafeIO
+    paramtype 1 var cSource as character
+    paramtype 2 var cTarget as character
+    if (!WebExSafeIO():ValidatePath(cSource, "COPY_SRC", .F.) .or. !WebExSafeIO():ValidatePath(cTarget, "COPY_DST", .F.))
+        return(.F.)
+    endif
+return(WebFileTools():CopyFile(WebExSafeIO():NormalizePath(cSource), WebExSafeIO():NormalizePath(cTarget)))
+
+static method CpyS2T(cServerFile, cClientDir, lCompress) class WebExSafeIO
+    paramtype 1 var cServerFile as character
+    paramtype 2 var cClientDir  as character
+    paramtype 3 var lCompress   as logical optional default .F.
+    if (!WebExSafeIO():ValidatePath(cServerFile, "CPYS2T_SRV", .F.) .or. !WebExSafeIO():ValidatePath(cClientDir, "CPYS2T_CLI", .T.))
+        return(.F.)
+    endif
+return(CpyS2T(WebExSafeIO():NormalizePath(cServerFile), AllTrim(cClientDir), lCompress))
+
+static method CpyT2S(cClientFile, cServerDir, lCompress) class WebExSafeIO
+    paramtype 1 var cClientFile as character
+    paramtype 2 var cServerDir  as character
+    paramtype 3 var lCompress   as logical optional default .F.
+    if (!WebExSafeIO():ValidatePath(cClientFile, "CPYT2S_CLI", .T.) .or. !WebExSafeIO():ValidatePath(cServerDir, "CPYT2S_SRV", .F.))
+        return(.F.)
+    endif
+return(CpyT2S(AllTrim(cClientFile), WebExSafeIO():NormalizePath(cServerDir), lCompress))

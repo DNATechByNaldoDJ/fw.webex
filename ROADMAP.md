@@ -4,7 +4,7 @@
 >
 > **Linha evolutiva ativa:** `main` única permanente, branches temporárias e releases por tags (`CONTRIBUTING.md`).
 >
-> **Última conciliação:** `2026-12-18` (`FWWEBEX_VERSION = 2026.12.18-fase22.1` | `FWWEBEX_TESTSUITE_VERSION = 1.8.4` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.18-22.1.1.8.4`).
+> **Última conciliação:** `2026-12-20` (`FWWEBEX_VERSION = 2026.12.20-fase21.4` | `FWWEBEX_TESTSUITE_VERSION = 1.8.6` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.20-21.4.1.8.6`).
 >
 > **Qualidade atual:** `203/203` testes Node.js aprovados (`22` bridge + `118` browse/features + `63` enterprise — incluindo **FWWebEx Games Arcade MVC** com Game 15, SapuReCa, Sudoku e **Pac-Man**) + **TestSuite Headless Protheus v1.7.9 ALL GREEN** (`73` casos CLI, `53` HTMLs validados, `0` avisos A11y), `0 W0003`, `0 W0004`, `0 non-ASCII`, `0 RemoveClass`, `0` erros JS/CSS, limite `<= 4096 bytes/linha` validado, todos os bridges operando sobre `FWWebEx.TWebChannel`.
 
@@ -190,7 +190,7 @@ Legenda: **Prioridade** `P0` (crítico), `P1` (alto), `P2` (médio) · **Status*
 | NX-030 | P1 | core/dbstudio | `WebExDBStudio` + `WebExDBEngine` (Fase 20.0–20.8 — Ex. `082`): TOPCONN, hb.Bridge (TCP/HTTP), SQLite (`.SDB`/`.DTC`/`.DBF`), paginação incremental do catálogo, índices SIX/SGBD/SQLite com ordenação, alternância automática de conector, SQL Beautifier e exportação completa (`CSV`/`JSON`/`XML`/`SDF`/`REPORT`) | Sim | DONE |
 | NX-031 | P1 | core/dbstudio-bi | **Fase 21.1 — DBStudio BI Instantâneo:** 1 clique para *Abrir no Dashboard* (`WebExDashboard` + `WebExDataStudio` + Carrossel + Homologação), *Agrupar/Pivotar* (`WebExGroupGrid` + `WebExPivot`) e visões contextuais (Kanban / Timeline por data) sobre qualquer tabela ou query SQL | Sim | DONE |
 | NX-032 | P1 | core/dbstudio-etl | **Fase 21.3 — DBStudio ETL & Diff Multi-Conector:** importação direta via `WebExImportWizard` (Auto-Match + Diff Antes × Depois), comparador de estrutura/dados entre conectores (`TOPCONN` × `SQLite` × `hb.Bridge`) com script `INSERT`/`UPDATE` e exportação em lote `.ZIP` via `WebExFileConverter` | Sim | DONE |
-| NX-033 | P1 | core/dbstudio-dev | **Fase 21.4 — DBStudio Dev AdvPL/TL++:** gerador de código (`BeginSql`/`FWPreparedStatement`/`TCSetField`, esqueletos `WebExBrowse`/`WebExFormView`/`WebExReport`, `INSERT`/`UPDATE` de linhas), biblioteca de queries salvas com parâmetros (`WebExStateStore` + `WebExParamBox`) e Command Palette `Ctrl+K` (`WebExCommandPalette`) | Sim | TODO |
+| NX-033 | P1 | core/dbstudio-dev | **Fase 21.4 — DBStudio Dev AdvPL/TL++ & JOINs SX9:** gerador de código (`BeginSql`/`FWPreparedStatement`/`TCGenQry` + `TCSetField`, esqueletos `WebExBrowse`/`WebExFormView`/`WebExReport`, `INSERT`/`UPDATE` de linhas), gerador de `JOIN`s bidirecional via `SX9`, biblioteca de queries favoritas `:PARAM` (`WebExStateStore`) e Command Palette `Ctrl+K` | Sim | DONE |
 | NX-034 | P1 | core/dbstudio-gov | **Fase 21.5 — DBStudio Governança, SX9 & Profiling:** visualizador da trilha de auditoria JSONL com rollback assistido, navegação pai→filho via `SX9` já filtrada pela chave do registro e Data Profiling por coluna (distintos, nulos, mín/máx, média e Top 10) | Sim | TODO |
 | NX-014 | P1 | examples/real-app | Fase 20 — Cockpit de Pedidos/Faturamento (`SetBranchTree` + `WebExBrowse` + `MATA410` + `WebExGroupGrid` + `WebExDashboard` + `WebExImportWizard` + `WebExReport` + `MessageCenter`) | Sim | TODO |
 | NX-017 | P1 | core/assets | Política Offline-First e governança de assets externos/CDN nas features legadas (versões fixas, fallback local e SRI) | Não | TODO |

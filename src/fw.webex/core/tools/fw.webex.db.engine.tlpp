@@ -51,6 +51,8 @@ class WebExDBEngine from ClassBase
     public method ListServerFiles(cDir as character,cFilter as character) as json
     public method ListTables(cSearch as character,nLimit as numeric,nOffset as numeric,lLoadAll as logical) as json
     public method GetTableMeta(cTable as character) as json
+    public method GetTableRelations(cTable as character,cSearch as character,cDirection as character,nLimit as numeric,nOffset as numeric) as json
+    public method LookupPage(jParams as json) as json
     public method QueryPage(jParams as json) as json
     public method ExecSQL(cSQL as character,nLimit as numeric,nPage as numeric,nPageSize as numeric) as json
     public method SaveRow(jParams as json) as json
@@ -171,7 +173,7 @@ method GetHbTimeoutMs() class WebExDBEngine
     local cIni     := "" as character
     local nTimeout := ::nHbTimeoutMs as numeric
     if (nTimeout <= 0)
-        if (FindFunction("GetSrvIniName") .and. FindFunction("GetPvProfString"))
+        if (WebExHelper():HasFunction("GetSrvIniName") .and. WebExHelper():HasFunction("GetPvProfString"))
             cIni     := GetSrvIniName()
             nTimeout := Val(GetPvProfString("hbBridge","TimeoutMs","120000",cIni))
         endif
@@ -195,7 +197,7 @@ method GetStatus() class WebExDBEngine
     local lHbOk    := .F. as logical
     local nHbPort  := 1512 as numeric
 
-    if (FindFunction("TCGetDB"))
+    if (WebExHelper():HasFunction("TCGetDB"))
         try
             cDBType := AllTrim(TCGetDB())
             lTopOk  := !Empty(cDBType)
@@ -204,7 +206,7 @@ method GetStatus() class WebExDBEngine
             FreeObj(@oErr1)
         endtry
     endif
-    if (FindFunction("FWGetTopInfo"))
+    if (WebExHelper():HasFunction("FWGetTopInfo"))
         try
             aTopInfo := FWGetTopInfo()
             if (ValType(aTopInfo) == "A" .and. Len(aTopInfo) >= 5)
@@ -215,7 +217,7 @@ method GetStatus() class WebExDBEngine
             FreeObj(@oErr2)
         endtry
     endif
-    if (FindFunction("GetSrvIniName") .and. FindFunction("GetPvProfString"))
+    if (WebExHelper():HasFunction("GetSrvIniName") .and. WebExHelper():HasFunction("GetPvProfString"))
         try
             cIni     := GetSrvIniName()
             cHbUrl   := AllTrim(GetPvProfString("hbBridge","HTTPURL","",cIni))
@@ -224,8 +226,8 @@ method GetStatus() class WebExDBEngine
             if (Empty(cHbProf))
                 cHbProf := AllTrim(GetPvProfString("hbBridge","SQLProfile","",cIni))
             endif
-            lHbTcpOk := !Empty(cHbHost) .or. FindClass("HBBridge.Client.HBBridgeClient")
-            lHbHtpOk := !Empty(cHbUrl) .or. FindFunction("HBBridge.Examples.U_HBBridgeHTTPTable")
+            lHbTcpOk := !Empty(cHbHost) .or. WebExHelper():HasClass("HBBridge.Client.HBBridgeClient")
+            lHbHtpOk := !Empty(cHbUrl) .or. WebExHelper():HasFunction("HBBridge.Examples.U_HBBridgeHTTPTable")
             lHbOk    := lHbTcpOk .or. lHbHtpOk
         catch oErr3
             lHbOk := .F.
@@ -247,7 +249,7 @@ method GetStatus() class WebExDBEngine
     jRes["topProfile"]   := cHbProf
     jRes["allowWrite"]   := ::lAllowWrite
     jRes["maxRows"]      := ::nMaxRows
-    jRes["sqliteReady"]  := FindFunction("DBSqlExec")
+    jRes["sqliteReady"]  := WebExHelper():HasFunction("DBSqlExec")
     jRes["sqliteFile"]   := ::cSqliteFile
     jRes["rootLabel"]    := "[SERVIDOR]" + Chr(92)
     jRes["emp"]          := ::cEmp
@@ -396,7 +398,7 @@ method ListTables(cSearch,nLimit,nOffset,lLoadAll) class WebExDBEngine
     if (__jDBTableCatalog:HasProperty(cCacheKey) .and. ValType(__jDBTableCatalog[cCacheKey]) == "A" .and. Len(__jDBTableCatalog[cCacheKey]) > 0)
         aAllItems := __jDBTableCatalog[cCacheKey]
     else
-        if (FindFunction("TCGetDB") .and. FindFunction("TCSQLToArr"))
+        if (WebExHelper():HasFunction("TCGetDB") .and. WebExHelper():HasFunction("TCSQLToArr"))
             try
                 cDB := Upper(AllTrim(TCGetDB()))
                 cSX2Where := " WHERE FNAMF1 NOT LIKE 'TOP_%'"
@@ -465,7 +467,7 @@ method ListTables(cSearch,nLimit,nOffset,lLoadAll) class WebExDBEngine
     endif
 
     // 2) Complementa / fallback via catalogo nativo do SGBD (TOPCONN)
-    if (Len(aAllItems) == 0 .and. FindFunction("TCGetDB") .and. FindFunction("TCSQLToArr"))
+    if (Len(aAllItems) == 0 .and. WebExHelper():HasFunction("TCGetDB") .and. WebExHelper():HasFunction("TCSQLToArr"))
         try
             cDB := Upper(AllTrim(TCGetDB()))
             cCacheKey := "SGBD_ALL|" + cDB + "|" + cFilter
@@ -658,7 +660,7 @@ method GetTableMeta(cTable) class WebExDBEngine
     endif
 
     // Complementa com estrutura fisica real via TOPCONN (WHERE 1=0)
-    if (Len(aFields) == 0 .and. !Empty(cRealTbl) .and. FindFunction("TCGenQry"))
+    if (Len(aFields) == 0 .and. !Empty(cRealTbl) .and. WebExHelper():HasFunction("TCGenQry"))
         cTmpAlias := GetNextAlias()
         try
             DbUseArea(.T.,"TOPCONN",TCGenQry(,,"SELECT * FROM " + ::SanitizeIdent(cRealTbl) + " WHERE 1=0"),cTmpAlias,.F.,.T.)
@@ -705,8 +707,8 @@ method GetTableMeta(cTable) class WebExDBEngine
     endif
 
     // Fallback: indices fisicos reais no SGBD (ex: SX5990 ou tabelas sem registro na SIX)
-    if (Len(aIndexes) == 0 .and. !Empty(cRealTbl) .and. FindFunction("TCSQLToArr"))
-        cDB := if(FindFunction("TCGetDB"), Upper(AllTrim(TCGetDB())), "")
+    if (Len(aIndexes) == 0 .and. !Empty(cRealTbl) .and. WebExHelper():HasFunction("TCSQLToArr"))
+        cDB := if(WebExHelper():HasFunction("TCGetDB"), Upper(AllTrim(TCGetDB())), "")
         if ("MSSQL" $ cDB)
             cIdxSQL := "SELECT i.name, ic.key_ordinal, c.name, i.is_unique " +;
                        "FROM sys.indexes i " +;
@@ -897,7 +899,7 @@ method QueryPage(jParams) class WebExDBEngine
     endif
 
     nOffset := (nPage - 1) * nPageSize
-    if (FindFunction("TCSQLToArr"))
+    if (WebExHelper():HasFunction("TCSQLToArr"))
         cCntSQL := "SELECT COUNT(*) FROM " + cRealTbl + if(Empty(cFullWhere), "", " WHERE " + cFullWhere)
         if (TCSQLToArr(cCntSQL,@aCnt) == 0 .and. Len(aCnt) > 0)
             nTotal := Val(cValToChar(aCnt[1][1]))
@@ -905,7 +907,7 @@ method QueryPage(jParams) class WebExDBEngine
         FWFreeArray(@aCnt)
     endif
 
-    cDB := if(FindFunction("TCGetDB"), Upper(AllTrim(TCGetDB())), "")
+    cDB := if(WebExHelper():HasFunction("TCGetDB"), Upper(AllTrim(TCGetDB())), "")
     if ("MSSQL" $ cDB)
         cSQL      := "SELECT " + cRealTbl + ".*, " + cRealTbl + ".D_E_L_E_T_ AS FWX_DEL_FLAG FROM " + cRealTbl + if(Empty(cFullWhere), "", " WHERE " + cFullWhere) +;
                      " ORDER BY " + if(Empty(cOrderBy),"R_E_C_N_O_",cOrderBy) +;
@@ -961,7 +963,7 @@ method QueryPage(jParams) class WebExDBEngine
         while ((cTmpAlias)->(!Eof()) .and. Len(aRows) < nPageSize)
             jRow := JSONObject():New()
             for nI := 1 to Len(aStruct)
-                if (Upper(AllTrim(aStruct[nI][1])) == "FWX_DEL_FLAG")
+                if (nI == nPosFwxDel)
                     loop
                 endif
                 jRow[aStruct[nI][1]] := (cTmpAlias)->(FieldGet(nI))
@@ -1072,10 +1074,10 @@ method ExecSQL(cSQL,nLimit,nPage,nPageSize) class WebExDBEngine
     endif
 
     if (!lReadOnly)
-        if (FindFunction("TCSQLExec"))
+        if (WebExHelper():HasFunction("TCSQLExec"))
             nRet := TCSQLExec(cClean)
             jRes["ok"] := (nRet == 0)
-            if (!jRes["ok"] .and. FindFunction("TCSqlError"))
+            if (!jRes["ok"] .and. WebExHelper():HasFunction("TCSqlError"))
                 jRes["error"] := AllTrim(TCSqlError())
             endif
             ::__LogAudit("EXEC_SQL","TOPCONN",cClean,jRes["ok"])
@@ -1524,7 +1526,16 @@ method PackTable(jParams) class WebExDBEngine
     endif
 
     cSQL := "DELETE FROM " + cRealTbl + " WHERE D_E_L_E_T_ = '*'"
-    jRes := ::ExecSQL(cSQL,1)
+    if (!(::cConnector $ "HBBRIDGE|HBBRIDGE_TCP|HBBRIDGE_HTTP"))
+        jRes := WebExTableTools():SQLDeleteChunked(cRealTbl, "D_E_L_E_T_ = '*'")
+        jRes["sql"]  := cSQL
+        jRes["mode"] := "CHUNKED_SQL"
+        if (jRes["ok"])
+            jRes["message"] := "Pack em lotes concluido em " + cRealTbl + " (" + AllTrim(Str(jRes["affected"])) + " registro(s), " + AllTrim(Str(jRes["chunks"])) + " lote(s))."
+        endif
+    else
+        jRes := ::ExecSQL(cSQL,1)
+    endif
     ::__LogAudit("PACK_TABLE",cRealTbl,cSQL,jRes["ok"])
 return(jRes)
 
@@ -1860,7 +1871,7 @@ method BatchReplace(jParams) class WebExDBEngine
             if (jRes["ok"] .and. ValType(jRes["rows"]) == "A" .and. Len(jRes["rows"]) > 0)
                 nAff := Val(cValToChar(jRes["rows"][1]["CNT"]))
             endif
-        elseif (FindFunction("TCSQLToArr") .and. TCSQLToArr(cSQL,@aCnt) == 0 .and. Len(aCnt) > 0)
+        elseif (WebExHelper():HasFunction("TCSQLToArr") .and. TCSQLToArr(cSQL,@aCnt) == 0 .and. Len(aCnt) > 0)
             nAff := Val(cValToChar(aCnt[1][1]))
         endif
         FWFreeArray(@aCnt)
@@ -2184,7 +2195,7 @@ method __BatchDeleteOrRecall(jParams, cOperation) class WebExDBEngine
                 jRes["error"]   := jMeta["error"]
                 return(jRes)
             endif
-        elseif (FindFunction("TCSQLToArr") .and. TCSQLToArr(cSQL, @aCnt) == 0 .and. Len(aCnt) > 0)
+        elseif (WebExHelper():HasFunction("TCSQLToArr") .and. TCSQLToArr(cSQL, @aCnt) == 0 .and. Len(aCnt) > 0)
             nAff := Val(cValToChar(aCnt[1][1]))
         endif
         FWFreeArray(@aCnt)
@@ -2205,7 +2216,20 @@ method __BatchDeleteOrRecall(jParams, cOperation) class WebExDBEngine
             if (!Empty(cFullWhere))
                 cSQL += " WHERE " + cFullWhere
             endif
-            jRes := ::ExecSQL(cSQL, 1)
+            if (!(::cConnector $ "HBBRIDGE|HBBRIDGE_TCP|HBBRIDGE_HTTP") .and. !Empty(cFullWhere))
+                if (lHasDel)
+                    if (cOp == "RECALL")
+                        jRes := WebExTableTools():SQLRecallChunked(cRealTbl, cFullWhere, nil, lHasRecDel)
+                    else
+                        jRes := WebExTableTools():SQLSetDeletedChunked(cRealTbl, cFullWhere, nil, lHasRecDel)
+                    endif
+                else
+                    jRes := WebExTableTools():SQLDeleteChunked(cRealTbl, cFullWhere)
+                endif
+                jRes["mode"] := "CHUNKED_SQL"
+            else
+                jRes := ::ExecSQL(cSQL, 1)
+            endif
             jRes["operation"] := cOp
             jRes["table"]     := cRealTbl
             jRes["dryRun"]    := .F.
@@ -2357,7 +2381,7 @@ method CountOrSum(jParams) class WebExDBEngine
         endif
         return(jRes)
     endif
-    if (FindFunction("TCSQLToArr") .and. TCSQLToArr(cSQL,@aRows) == 0 .and. Len(aRows) > 0)
+    if (WebExHelper():HasFunction("TCSQLToArr") .and. TCSQLToArr(cSQL,@aRows) == 0 .and. Len(aRows) > 0)
         jRes["ok"]    := .T.
         jRes["count"] := Val(cValToChar(aRows[1][1]))
         jRes["sum"]   := if(Len(aRows[1]) >= 2, Val(cValToChar(aRows[1][2])), 0)
@@ -2558,7 +2582,7 @@ method __ResolveRealTable(cTable) class WebExDBEngine
     if (Empty(cClean))
         return("")
     endif
-    if (Len(cClean) == 3 .and. FindFunction("RetSqlName"))
+    if (Len(cClean) == 3 .and. WebExHelper():HasFunction("RetSqlName"))
         try
             return(AllTrim(RetSqlName(cClean)))
         catch oErr
@@ -2593,12 +2617,12 @@ method __ExecBridgeQuery(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngi
         return(::__ExecBridgeTCP(cSQL,lWrite,nPage,nPageSize,cOrderBy))
     endif
 
-    if (FindFunction("GetSrvIniName") .and. FindFunction("GetPvProfString"))
+    if (WebExHelper():HasFunction("GetSrvIniName") .and. WebExHelper():HasFunction("GetPvProfString"))
         cIni  := GetSrvIniName()
         cHost := AllTrim(GetPvProfString("hbBridge","Host","",cIni))
         cUrl  := AllTrim(GetPvProfString("hbBridge","HTTPURL","",cIni))
     endif
-    if (!Empty(cHost) .or. FindClass("HBBridge.Client.HBBridgeClient") .or. Empty(cUrl))
+    if (!Empty(cHost) .or. WebExHelper():HasClass("HBBridge.Client.HBBridgeClient") .or. Empty(cUrl))
         return(::__ExecBridgeTCP(cSQL,lWrite,nPage,nPageSize,cOrderBy))
     endif
 return(::__ExecBridgeHTTP(cSQL,lWrite,nPage,nPageSize,cOrderBy))
@@ -2628,7 +2652,7 @@ method __ExecBridgeTCP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngine
     local oClient   := nil
     local oDataSet  := nil
 
-    if (FindFunction("GetSrvIniName") .and. FindFunction("GetPvProfString"))
+    if (WebExHelper():HasFunction("GetSrvIniName") .and. WebExHelper():HasFunction("GetPvProfString"))
         cIni     := GetSrvIniName()
         cHost    := AllTrim(GetPvProfString("hbBridge","Host","127.0.0.1",cIni))
         nPort    := Val(GetPvProfString("hbBridge","Port","1512",cIni))
@@ -2643,7 +2667,7 @@ method __ExecBridgeTCP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngine
     if (nTimeout <= 0)
         nTimeout := 120000
     endif
-    if (Empty(cProfile) .and. FindFunction("FWGetTopInfo"))
+    if (Empty(cProfile) .and. WebExHelper():HasFunction("FWGetTopInfo"))
         try
             aTopInfo := FWGetTopInfo()
             if (ValType(aTopInfo) == "A" .and. Len(aTopInfo) >= 5)
@@ -2661,11 +2685,11 @@ method __ExecBridgeTCP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngine
         return(jRes)
     endif
 
-    if (FindClass("HBBridge.Client.HBBridgeClient"))
+    if (WebExHelper():HasClass("HBBridge.Client.HBBridgeClient"))
         try
             oClient := HBBridge.Client.HBBridgeClient():New(cHost,nPort,nTimeout)
             if (lWrite)
-                if (FindClass("HBBridge.SQL.HBBridgeSQLExecutor"))
+                if (WebExHelper():HasClass("HBBridge.SQL.HBBridgeSQLExecutor"))
                     jResp := HBBridge.SQL.HBBridgeSQLExecutor():Execute(oClient,cProfile,cSQL)
                 else
                     jParams["requestVersion"] := 1
@@ -2682,7 +2706,7 @@ method __ExecBridgeTCP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngine
                 if (!lOk)
                     jRes["error"] := if(ValType(jResp) == "J" .and. jResp:HasProperty("error"), cValToChar(jResp["error"]), "Falha ao executar SQL via hb.Bridge TCP.")
                 endif
-            elseif (FindClass("HBBridge.RDD.HBBridgeRPCDataSet"))
+            elseif (WebExHelper():HasClass("HBBridge.RDD.HBBridgeRPCDataSet"))
                 oDataSet := HBBridge.RDD.HBBridgeRPCDataSet():New(oClient)
                 oDataSet:SetAliasProfile(cProfile)
                 if (nPage > 0 .and. nPageSize > 0 .and. !Empty(cOrderBy))
@@ -3008,13 +3032,13 @@ method __ExecBridgeHTTP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngin
     paramtype 4 var nPageSize as numeric optional default 0
     paramtype 5 var cOrderBy  as character optional default ""
 
-    if (FindFunction("GetSrvIniName") .and. FindFunction("GetPvProfString"))
+    if (WebExHelper():HasFunction("GetSrvIniName") .and. WebExHelper():HasFunction("GetPvProfString"))
         cIni     := GetSrvIniName()
         cUrl     := AllTrim(GetPvProfString("hbBridge","HTTPURL","",cIni))
         cToken   := AllTrim(GetPvProfString("hbBridge","HTTPToken","",cIni))
         cProfile := AllTrim(GetPvProfString("hbBridge","SQLProfile","",cIni))
     endif
-    if (Empty(cProfile) .and. FindFunction("FWGetTopInfo"))
+    if (Empty(cProfile) .and. WebExHelper():HasFunction("FWGetTopInfo"))
         try
             aTopInfo := FWGetTopInfo()
             if (ValType(aTopInfo) == "A" .and. Len(aTopInfo) >= 5)
@@ -3040,11 +3064,11 @@ method __ExecBridgeHTTP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngin
         return(jRes)
     endif
 
-    if (FindClass("HBBridge.Client.HBBridgeHTTPClient"))
+    if (WebExHelper():HasClass("HBBridge.Client.HBBridgeHTTPClient"))
         try
             oHttp := HBBridge.Client.HBBridgeHTTPClient():New()
             if (lWrite)
-                if (FindClass("HBBridge.SQL.HBBridgeSQLExecutor"))
+                if (WebExHelper():HasClass("HBBridge.SQL.HBBridgeSQLExecutor"))
                     jResp := HBBridge.SQL.HBBridgeSQLExecutor():Execute(oHttp,cProfile,cSQL)
                 else
                     jParams["requestVersion"] := 1
@@ -3058,7 +3082,7 @@ method __ExecBridgeHTTP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngin
                 if (!lOk)
                     jRes["error"] := if(ValType(jResp) == "J" .and. jResp:HasProperty("error"), cValToChar(jResp["error"]), "Falha ao executar SQL via hb.Bridge HTTP.")
                 endif
-            elseif (FindClass("HBBridge.RDD.HBBridgeRPCDataSet"))
+            elseif (WebExHelper():HasClass("HBBridge.RDD.HBBridgeRPCDataSet"))
                 oDataSet := HBBridge.RDD.HBBridgeRPCDataSet():New(oHttp)
                 oDataSet:SetAliasProfile(cProfile)
                 if (nPage > 0 .and. nPageSize > 0 .and. !Empty(cOrderBy))
@@ -3202,7 +3226,7 @@ method __LogAudit(cAction,cTarget,cDetail,lOk) class WebExDBEngine
     local jEntry  := JSONObject():New() as json
 
     jEntry["ts"]     := DToS(Date()) + " " + Time()
-    jEntry["user"]   := if(FindFunction("RetCodUsr"), AllTrim(RetCodUsr()), "000000")
+    jEntry["user"]   := if(WebExHelper():HasFunction("RetCodUsr"), AllTrim(RetCodUsr()), "000000")
     jEntry["action"] := cAction
     jEntry["target"] := cTarget
     jEntry["detail"] := Left(cDetail,500)
@@ -3211,12 +3235,12 @@ method __LogAudit(cAction,cTarget,cDetail,lOk) class WebExDBEngine
     FreeObj(@jEntry)
 
     try
-        if (!ExistDir(::cAuditDir))
-            FWMakeDir(::cAuditDir)
-        endif
         cPath := ::cAuditDir + "webexdbengine_" + DToS(Date()) + ".jsonl"
-        cPrev := if(File(cPath), MemoRead(cPath), "")
-        MemoWrite(cPath,cPrev + cLine)
+        WebExSafeIO():RunElevated({|| ;
+            if(!WebExSafeIO():ExistDir(::cAuditDir), WebExSafeIO():FWMakeDir(::cAuditDir, .F.), .T.), ;
+            cPrev := if(WebExSafeIO():File(cPath), WebExSafeIO():MemoRead(cPath), ""), ;
+            WebExSafeIO():MemoWrite(cPath, cPrev + cLine) ;
+        }, "AUDIT", "__LogAudit")
     catch oErr
         FreeObj(@oErr)
         return(.F.)
@@ -3236,9 +3260,11 @@ method ListServerFiles(cDir,cFilter) class WebExDBEngine
     local cParent   := "" as character
     local cPre      := "" as character
     local cSep      := Chr(92) as character
-    local cSuf      := "" as character
-    local cTok      := "" as character
-    local cUpName   := "" as character
+    local aMaskRules := {} as array
+    local cSuf       := "" as character
+    local cTok       := "" as character
+    local cUpExt     := "" as character
+    local cUpName    := "" as character
     local jEntry    as json
     local jRes      := JSONObject():New() as json
     local lMatch    := .F. as logical
@@ -3287,11 +3313,33 @@ method ListServerFiles(cDir,cFilter) class WebExDBEngine
     endif
 
     aMasks := StrTokArr(StrTran(cMask, ",", ";"), ";")
+    for nM := 1 to Len(aMasks)
+        cTok := Upper(AllTrim(aMasks[nM]))
+        if (Empty(cTok))
+            loop
+        elseif (cTok == "*" .or. cTok == "*.*")
+            aAdd(aMaskRules, {"ALL", "", ""})
+        elseif (Left(cTok, 2) == "*." .and. !("*" $ SubStr(cTok, 3)))
+            aAdd(aMaskRules, {"EXT", SubStr(cTok, 2), ""})
+        elseif ("*" $ cTok)
+            nStar := At("*", cTok)
+            cPre  := Left(cTok, nStar - 1)
+            cSuf  := StrTran(SubStr(cTok, nStar + 1), "*", "")
+            aAdd(aMaskRules, {"WILD", cPre, cSuf})
+        else
+            aAdd(aMaskRules, {"EXACT", cTok, ""})
+        endif
+    next nM
 
     try
-        aEntries := Directory(cClean + "*", "D")
+        if (!WebExSafeIO():ValidatePath(cClean, "LIST_SERVER_FILES", .F.))
+            jRes["ok"]    := .F.
+            jRes["error"] := WebExSafeIO():GetLastError()
+            return(jRes)
+        endif
+        aEntries := WebExSafeIO():Directory(cClean + "*", "D")
         if (Len(aEntries) == 0)
-            aEntries := Directory(cClean + "*.*", "D")
+            aEntries := WebExSafeIO():Directory(cClean + "*.*", "D")
         endif
         for nI := 1 to Len(aEntries)
             cName := AllTrim(aEntries[nI][1])
@@ -3305,30 +3353,28 @@ method ListServerFiles(cDir,cFilter) class WebExDBEngine
                 jEntry["path"] := cClean + cName + cSep
                 aAdd(aDirs, jEntry)
             else
-                nDot := RAt(".", cName)
-                cExt := if(nDot > 0, Lower(SubStr(cName, nDot)), "")
+                nDot    := RAt(".", cName)
+                cExt    := if(nDot > 0, Lower(SubStr(cName, nDot)), "")
+                cUpExt  := Upper(cExt)
                 cUpName := Upper(cName)
-                lMatch := .F.
+                lMatch  := .F.
                 if (cMask == "DATABASE")
                     lMatch := (cExt $ ".sqlite|.sqlite3|.db|.sdb")
                 elseif (cMask == "*" .or. cMask == "*.*")
                     lMatch := .T.
                 else
-                    for nM := 1 to Len(aMasks)
-                        cTok := Upper(AllTrim(aMasks[nM]))
-                        if (Empty(cTok))
-                            loop
-                        elseif (cTok == "*" .or. cTok == "*.*")
+                    for nM := 1 to Len(aMaskRules)
+                        cTok := aMaskRules[nM][1]
+                        if (cTok == "ALL")
                             lMatch := .T.
-                        elseif (Left(cTok, 2) == "*." .and. !("*" $ SubStr(cTok, 3)))
-                            lMatch := (Upper(cExt) == SubStr(cTok, 2))
-                        elseif ("*" $ cTok)
-                            nStar := At("*", cTok)
-                            cPre := Left(cTok, nStar - 1)
-                            cSuf := StrTran(SubStr(cTok, nStar + 1), "*", "")
+                        elseif (cTok == "EXT")
+                            lMatch := (cUpExt == aMaskRules[nM][2])
+                        elseif (cTok == "WILD")
+                            cPre   := aMaskRules[nM][2]
+                            cSuf   := aMaskRules[nM][3]
                             lMatch := ((Empty(cPre) .or. Left(cUpName, Len(cPre)) == cPre) .and. (Empty(cSuf) .or. Right(cUpName, Len(cSuf)) == cSuf))
                         else
-                            lMatch := (cUpName == cTok)
+                            lMatch := (cUpName == aMaskRules[nM][2])
                         endif
                         if (lMatch)
                             exit
@@ -3399,7 +3445,7 @@ method __ExecSqliteSQL(cSQL,lReadOnly,nPage,nPageSize) class WebExDBEngine
     local nSkip      := 0 as numeric
     local oErr       as object
 
-    if (!FindFunction("DBSqlExec"))
+    if (!WebExHelper():HasFunction("DBSqlExec"))
         jRes["ok"]    := .F.
         jRes["error"] := "Funcao DBSqlExec indisponivel neste Application Server."
         return(jRes)
@@ -3806,7 +3852,7 @@ method __BuildErrorDetails(cOp,cError,cSQL,cTable,cExtra) class WebExDBEngine
     paramtype 4 var cTable as character optional default ""
     paramtype 5 var cExtra as character optional default ""
 
-    if (!::__IsSqliteConnector() .and. FindFunction("TCSQLError"))
+    if (!::__IsSqliteConnector() .and. WebExHelper():HasFunction("TCSQLError"))
         cTcErr := AllTrim(TCSQLError())
     endif
 
@@ -3843,7 +3889,7 @@ method __ResolveSqliteSqlTable(cRealTbl) class WebExDBEngine
     if (!(Chr(92) $ cOut .or. "/" $ cOut .or. "." $ cOut))
         return(cOut)
     endif
-    if (FindFunction("DBSqlExec"))
+    if (WebExHelper():HasFunction("DBSqlExec"))
         cTmp := GetNextAlias()
         try
             if (DBSqlExec(cTmp, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 1", cDrv))
@@ -3966,15 +4012,21 @@ method __CompileAliasWhere(cAlias,cWhere,cErrMsg) class WebExDBEngine
 return(bFilter)
 
 method BatchImport(jParams) class WebExDBEngine
+    local aBulkRows := Array(0) as array
     local aErrors   := Array(0) as array
     local aRows     := Array(0) as array
+    local aStruct   := Array(0) as array
+    local cAliasTmp := "" as character
     local cOp       := "" as character
+    local cRealTbl  := "" as character
     local cTable    := "" as character
+    local jBulkRes  as json
     local jErrItem  as json
     local jItem     as json
     local jRes      := JSONObject():New() as json
     local jRowReq   as json
     local jRowRes   as json
+    local lBulkDone := .F. as logical
     local lDryRun   := .T. as logical
     local nFailed   := 0 as numeric
     local nIdx      := 0 as numeric
@@ -4014,6 +4066,41 @@ method BatchImport(jParams) class WebExDBEngine
     endif
 
     try
+        // Fast-path FWBulk para lotes de INSERT em TOPCONN via WebExTableTools
+        if (!lDryRun .and. !::__IsSqliteConnector() .and. !(::cConnector $ "HBBRIDGE|HBBRIDGE_TCP|HBBRIDGE_HTTP") .and. WebExTableTools():CanBulk())
+            cRealTbl := ::SanitizeIdent(::__ResolveRealTable(cTable))
+            if (!Empty(cRealTbl) .and. TCCanOpen(cRealTbl))
+                for nIdx := 1 to Len(aRows)
+                    jItem := aRows[nIdx]
+                    if (ValType(jItem) != "J" .or. !jItem:HasProperty("values") .or. ValType(jItem["values"]) != "J")
+                        loop
+                    endif
+                    cOp    := if(jItem:HasProperty("op"), Upper(AllTrim(cValToChar(jItem["op"]))), "INSERT")
+                    nRecno := if(jItem:HasProperty("recno") .and. ValType(jItem["recno"]) == "N", Int(jItem["recno"]), 0)
+                    if (!(cOp == "UPDATE" .and. nRecno > 0))
+                        aAdd(aBulkRows, jItem["values"])
+                    endif
+                next nIdx
+                if (Len(aBulkRows) > 0)
+                    cAliasTmp := GetNextAlias()
+                    dbUseArea(.T., "TOPCONN", cRealTbl, cAliasTmp, .T., .T.)
+                    if (Select(cAliasTmp) > 0)
+                        aStruct := (cAliasTmp)->(dbStruct())
+                        (cAliasTmp)->(dbCloseArea())
+                    endif
+                    if (Len(aStruct) > 0)
+                        jBulkRes := WebExTableTools():BulkInsertRows(cRealTbl, aStruct, aBulkRows)
+                        if (ValType(jBulkRes) == "J" .and. jBulkRes:HasProperty("ok") .and. jBulkRes["ok"])
+                            lBulkDone := .T.
+                            nInserted += jBulkRes["inserted"]
+                            jRes["mode"] := "FWBULK"
+                        endif
+                        FreeObj(@jBulkRes)
+                    endif
+                endif
+            endif
+        endif
+
         for nIdx := 1 to Len(aRows)
             jItem := aRows[nIdx]
             if (ValType(jItem) != "J" .or. !jItem:HasProperty("values") .or. ValType(jItem["values"]) != "J")
@@ -4032,6 +4119,9 @@ method BatchImport(jParams) class WebExDBEngine
                 else
                     nInserted += 1
                 endif
+                loop
+            endif
+            if (lBulkDone .and. !(cOp == "UPDATE" .and. nRecno > 0))
                 loop
             endif
             jRowReq := JSONObject():New()
@@ -4055,12 +4145,14 @@ method BatchImport(jParams) class WebExDBEngine
             FreeObj(@jRowReq)
             FreeObj(@jRowRes)
         next nIdx
+        FWFreeArray(@aBulkRows)
+        FWFreeArray(@aStruct)
         jRes["ok"]       := (nFailed == 0)
         jRes["inserted"] := nInserted
         jRes["updated"]  := nUpdated
         jRes["failed"]   := nFailed
         jRes["errors"]   := aErrors
-        ::__LogAudit("BATCH_IMPORT", cTable, if(lDryRun, "DRYRUN ", "") + "INS=" + AllTrim(Str(nInserted)) + " UPD=" + AllTrim(Str(nUpdated)) + " ERR=" + AllTrim(Str(nFailed)), jRes["ok"])
+        ::__LogAudit("BATCH_IMPORT", cTable, if(lDryRun, "DRYRUN ", "") + if(lBulkDone, "FWBULK ", "") + "INS=" + AllTrim(Str(nInserted)) + " UPD=" + AllTrim(Str(nUpdated)) + " ERR=" + AllTrim(Str(nFailed)), jRes["ok"])
     catch oErr
         jRes["ok"]    := .F.
         jRes["error"] := "Erro no BATCH_IMPORT: " + oErr:Description
@@ -4143,22 +4235,27 @@ method SaveServerFile(jParams) class WebExDBEngine
             cBytes  := cValToChar(jParams["content"])
         endif
 
+        cFullPath := cDir + cFileName
+        if (!WebExSafeIO():ValidatePath(cFullPath, "SAVE_SERVER_FILE", .F.))
+            jRes["error"] := WebExSafeIO():GetLastError()
+            return(jRes)
+        endif
+
         // Garante criacao recursiva dos subdiretorios no RootPath
         aParts := StrTokArr(cDir, cSep)
         cCurr  := ""
         for nI := 1 to Len(aParts)
             if (!Empty(aParts[nI]))
                 cCurr += cSep + aParts[nI]
-                if (!ExistDir(cCurr))
-                    MakeDir(cCurr)
+                if (!WebExSafeIO():ExistDir(cCurr))
+                    WebExSafeIO():MakeDir(cCurr)
                 endif
             endif
         next nI
 
-        cFullPath := cDir + cFileName
-        nHandle   := FCreate(cFullPath)
+        nHandle   := WebExSafeIO():FCreate(cFullPath)
         if (nHandle < 0)
-            jRes["error"] := "Nao foi possivel criar o arquivo no servidor: " + cFullPath + " (FError=" + AllTrim(Str(FError())) + ")"
+            jRes["error"] := if(!Empty(WebExSafeIO():GetLastError()), WebExSafeIO():GetLastError(), "Nao foi possivel criar o arquivo no servidor: " + cFullPath + " (FError=" + AllTrim(Str(FError())) + ")")
             return(jRes)
         endif
 
@@ -4233,14 +4330,18 @@ method ReadServerFile(jParams) class WebExDBEngine
             ::__LogAudit("READ_SERVER_FILE", cPath, "BLOCKED_EXT", .F.)
             return(jRes)
         endif
-        if (!File(cPath))
+        if (!WebExSafeIO():ValidatePath(cPath, "READ_SERVER_FILE", .F.))
+            jRes["error"] := WebExSafeIO():GetLastError()
+            return(jRes)
+        endif
+        if (!WebExSafeIO():File(cPath))
             jRes["error"] := "Arquivo nao encontrado no servidor: " + cPath
             return(jRes)
         endif
 
-        nHandle := FOpen(cPath, 0)
+        nHandle := WebExSafeIO():FOpen(cPath, 0)
         if (nHandle < 0)
-            jRes["error"] := "Nao foi possivel abrir o arquivo no servidor: " + cPath + " (FError=" + AllTrim(Str(FError())) + ")"
+            jRes["error"] := if(!Empty(WebExSafeIO():GetLastError()), WebExSafeIO():GetLastError(), "Nao foi possivel abrir o arquivo no servidor: " + cPath + " (FError=" + AllTrim(Str(FError())) + ")")
             return(jRes)
         endif
         nSize := FSeek(nHandle, 0, 2)
@@ -4449,19 +4550,19 @@ method ExportToSqlite(jParams) class WebExDBEngine
     try
         if (cDriver == "SQLITE" .and. File(cFullPath))
             FErase(cFullPath)
-        elseif (cDriver == "SQLITE_SYS" .and. FindFunction("DBSqlExec"))
+        elseif (cDriver == "SQLITE_SYS" .and. WebExHelper():HasFunction("DBSqlExec"))
             DBSqlExec(cTableName, "DROP TABLE IF EXISTS " + cTableName, "SQLITE_SYS")
         endif
 
         // Caminho turbo via DBTblCopy para TABLE/SQL em TOPCONN ou SQLITE
-        if ((cSourceType == "TABLE" .or. cSourceType == "SQL") .and. !("HBBRIDGE" $ ::cConnector) .and. FindFunction("DBTblCopy"))
+        if ((cSourceType == "TABLE" .or. cSourceType == "SQL") .and. !("HBBRIDGE" $ ::cConnector) .and. WebExHelper():HasFunction("DBTblCopy"))
             if (cSourceType == "SQL")
                 cUpSql := Upper(LTrim(cSql))
                 if (!(Left(cUpSql, 6) == "SELECT" .or. Left(cUpSql, 4) == "WITH"))
                     UserException("Somente consultas SELECT/WITH podem ser exportadas para SQLite.")
                 endif
                 if (::__IsSqliteConnector())
-                    if (FindFunction("DBSqlExec"))
+                    if (WebExHelper():HasFunction("DBSqlExec"))
                         DbUseArea(.T., "TOPCONN", TcGenQry(,, ChangeQuery(cSql)), cAliasOri, .T., .T.)
                     endif
                 else
@@ -4708,7 +4809,7 @@ method IsProtectedSystemTable(cTableName) class WebExDBEngine
     if (Len(cClean) >= 3)
         cAlias3 := Left(cClean, 3)
         try
-            if (FindFunction("FWSX2Util") .or. FindClass("FWSX2Util"))
+            if (WebExHelper():HasFunction("FWSX2Util") .or. WebExHelper():HasClass("FWSX2Util"))
                 cRealSx2 := Upper(AllTrim(cValToChar(FWSX2Util():GetFile(cAlias3))))
                 if (!Empty(cRealSx2) .and. (cClean == cRealSx2 .or. cClean == cAlias3))
                     lProt := .T.
@@ -4763,6 +4864,7 @@ method ExportToTopconn(jParams) class WebExDBEngine
     local cTable       := "" as character
     local cUpSql       := "" as character
     local cWhere       := "" as character
+    local jBulkRes     := Nil as json
     local jMeta        := Nil as json
     local jRes         := JSONObject():New() as json
     local jRow         := Nil as json
@@ -4955,22 +5057,34 @@ method ExportToTopconn(jParams) class WebExDBEngine
                         (cAliasOri)->(DbSkip())
                     enddo
                     cMode := "FILTERED_COPY"
-                elseif (FindFunction("DBTblCopy") .and. DBTblCopy(cAliasOri, cAliasDst))
-                    cMode := "DBTBLCOPY"
                 else
-                    (cAliasOri)->(DbGoTop())
-                    while (!(cAliasOri)->(Eof()))
-                        (cAliasDst)->(DBAppend(.T.))
-                        for nC := 1 to Len(aStruct)
-                            cColName := aStruct[nC][1]
-                            if ((cAliasOri)->(FieldPos(cColName)) > 0)
-                                (cAliasDst)->(FieldPut(nC, (cAliasOri)->(FieldGet((cAliasOri)->(FieldPos(cColName))))))
-                            endif
-                        next nC
-                        (cAliasDst)->(DBUnlock())
-                        (cAliasOri)->(DbSkip())
-                    enddo
-                    cMode := "APPEND_LOOP"
+                    if (WebExTableTools():CanBulk())
+                        jBulkRes := WebExTableTools():BulkFromAlias(cAliasDst, cAliasOri, .T.)
+                        if (ValType(jBulkRes) == "J" .and. jBulkRes["ok"])
+                            lInsOk := .T.
+                            cMode  := "FWBULK"
+                        endif
+                        FreeObj(@jBulkRes)
+                    endif
+                    if (!lInsOk)
+                        if (WebExHelper():HasFunction("DBTblCopy") .and. DBTblCopy(cAliasOri, cAliasDst))
+                            cMode := "DBTBLCOPY"
+                        else
+                            (cAliasOri)->(DbGoTop())
+                            while (!(cAliasOri)->(Eof()))
+                                (cAliasDst)->(DBAppend(.T.))
+                                for nC := 1 to Len(aStruct)
+                                    cColName := aStruct[nC][1]
+                                    if ((cAliasOri)->(FieldPos(cColName)) > 0)
+                                        (cAliasDst)->(FieldPut(nC, (cAliasOri)->(FieldGet((cAliasOri)->(FieldPos(cColName))))))
+                                    endif
+                                next nC
+                                (cAliasDst)->(DBUnlock())
+                                (cAliasOri)->(DbSkip())
+                            enddo
+                            cMode := "APPEND_LOOP"
+                        endif
+                    endif
                 endif
                 nRowCount := (cAliasDst)->(LastRec())
                 (cAliasDst)->(DbCloseArea())
@@ -5029,6 +5143,17 @@ method ExportToTopconn(jParams) class WebExDBEngine
             endif
 
             DBCreate(cDestTbl, aStruct, "TOPCONN")
+            if (WebExTableTools():CanBulk() .and. Len(aRows) > 0)
+                jBulkRes := WebExTableTools():BulkInsertRows(cDestTbl, aStruct, aRows)
+                if (ValType(jBulkRes) == "J" .and. jBulkRes["ok"])
+                    nRowCount := jBulkRes["inserted"]
+                    cMode     := "FWBULK_ROWS"
+                    lInsOk    := .T.
+                endif
+                FreeObj(@jBulkRes)
+            endif
+
+            if (!lInsOk)
             DbUseArea(.T., "TOPCONN", cDestTbl, cAliasDst, .F., .F.)
             if (Select(cAliasDst) == 0)
                 UserException("Nao foi possivel criar/abrir a tabela destino '" + cDestTbl + "' no TOPCONN.")
@@ -5059,6 +5184,7 @@ method ExportToTopconn(jParams) class WebExDBEngine
                 nRowCount++
             next nR
             cMode := "TYPED_ROWS"
+            endif
         endif
 
         jRes["ok"]       := .T.
@@ -5136,3 +5262,343 @@ method IsProtectedSystemFile(cFileName) class WebExDBEngine
         return(.T.)
     endif
 return(.F.)
+
+/*/{Protheus.doc} GetTableRelations
+Consulta o dicionario SX9 do Protheus (bidirecional: pai->filha e filha->pai)
+para auxiliar o Gerador de JOINs do WebExDBStudio (Fase 21.4 / NX-033).
+@type method
+@author FWWebEx
+@since 19/12/2026
+@param cTable, character, Alias (ex: SC5) ou nome fisico da tabela (ex: SC5990)
+@return json, Lista de relacionamentos SX9 com nomes fisicos e campos de filial
+/*/
+method GetTableRelations(cTable, cSearch, cDirection, nLimit, nOffset) class WebExDBEngine
+    local aArea      := GetArea() as array
+    local aAreaSX9   := {} as array
+    local aFiltered  := {} as array
+    local aRels      := {} as array
+    local cAlias     := "" as character
+    local cCDom      := "" as character
+    local cCDomFil   := "" as character
+    local cCDomTbl   := "" as character
+    local cDesc      := "" as character
+    local cDir       := "" as character
+    local cDom       := "" as character
+    local cDomFil    := "" as character
+    local cDomTbl    := "" as character
+    local cEnable    := "" as character
+    local cExpCDom   := "" as character
+    local cExpDom    := "" as character
+    local cIdent     := "" as character
+    local cKeySeen   := "" as character
+    local cPropri    := "" as character
+    local cRaw       := "" as character
+    local cSearchEsc := "" as character
+    local cSearch3   := "" as character
+    local cSearchUp  := "" as character
+    local cSqlWhere  := "" as character
+    local cSx9Tbl    := "" as character
+    local cTarget    := "" as character
+    local jDescCache := JSONObject():New() as json
+    local jRel       as json
+    local jRes       := JSONObject():New() as json
+    local jSeen      := JSONObject():New() as json
+    local jTblCache  := JSONObject():New() as json
+    local lHasX2Nome := .F. as logical
+    local lMatch     := .T. as logical
+    local nEnd       := 0 as numeric
+    local nSql       := 0 as numeric
+    local nStart     := 1 as numeric
+    local nTotal     := 0 as numeric
+    local oError     as object
+
+    paramtype 1 var cTable     as character optional default ""
+    paramtype 2 var cSearch    as character optional default ""
+    paramtype 3 var cDirection as character optional default "ALL"
+    paramtype 4 var nLimit     as numeric   optional default 50
+    paramtype 5 var nOffset    as numeric   optional default 0
+
+    cRaw      := Upper(AllTrim(cTable))
+    cAlias    := if(Len(cRaw) >= 3, Left(cRaw, 3), cRaw)
+    cSearchUp := Upper(AllTrim(cSearch))
+    cDir      := Upper(AllTrim(cDirection))
+    if (!(cDir $ "ALL|CHILD|PARENT"))
+        cDir := "ALL"
+    endif
+    if (nLimit <= 0)
+        nLimit := 50
+    elseif (nLimit > 250)
+        nLimit := 250
+    endif
+    if (nOffset < 0)
+        nOffset := 0
+    endif
+
+    jRes["ok"]        := .T.
+    jRes["table"]     := cRaw
+    jRes["alias"]     := cAlias
+    jRes["search"]    := cSearchUp
+    jRes["direction"] := cDir
+    jRes["total"]     := 0
+    jRes["count"]     := 0
+    jRes["limit"]     := nLimit
+    jRes["offset"]    := nOffset
+    jRes["hasMore"]   := .F.
+    jRes["relations"] := aRels
+
+    if (Empty(cAlias))
+        jRes["notice"] := "Tabela/alias nao informado para consulta SX9."
+        FreeObj(@jSeen)
+        FreeObj(@jTblCache)
+        FreeObj(@jDescCache)
+        RestArea(aArea)
+        FWFreeArray(@aArea)
+        return(jRes)
+    endif
+
+    if (::__IsSqliteConnector())
+        jRes["notice"] := "Relacionamentos SX9 disponiveis apenas com dicionario Protheus (TOPCONN)."
+        FreeObj(@jSeen)
+        FreeObj(@jTblCache)
+        FreeObj(@jDescCache)
+        RestArea(aArea)
+        FWFreeArray(@aArea)
+        return(jRes)
+    endif
+
+    try
+        // 1. Resolve o nome fisico real da SX9 via WebExTableTools (DBI_FULLPATH / OpenSxs / TCCanOpen)
+        cSx9Tbl := WebExTableTools():GetDictionaryTableName("SX9")
+
+        if (!Empty(cSx9Tbl) .and. TCCanOpen(cSx9Tbl))
+            if (cDir == "CHILD")
+                cSqlWhere := "X9_DOM = '" + cAlias + "'"
+            elseif (cDir == "PARENT")
+                cSqlWhere := "X9_CDOM = '" + cAlias + "'"
+            else
+                cSqlWhere := "(X9_DOM = '" + cAlias + "' OR X9_CDOM = '" + cAlias + "')"
+            endif
+
+            if (!Empty(cSearchUp))
+                cSearchEsc := StrTran(cSearchUp, "'", "''")
+                cSearch3   := if(Len(cSearchUp) >= 3, StrTran(Left(cSearchUp, 3), "'", "''"), cSearchEsc)
+                cSqlWhere += " AND ("
+                cSqlWhere += "UPPER(X9_DOM) LIKE '%" + cSearchEsc + "%' OR UPPER(X9_CDOM) LIKE '%" + cSearchEsc + "%' "
+                cSqlWhere += "OR UPPER(X9_EXPDOM) LIKE '%" + cSearchEsc + "%' OR UPPER(X9_EXPCDOM) LIKE '%" + cSearchEsc + "%' "
+                cSqlWhere += "OR UPPER(X9_IDENT) LIKE '%" + cSearchEsc + "%'"
+                if (cSearch3 != cSearchEsc)
+                    cSqlWhere += " OR UPPER(X9_DOM) = '" + cSearch3 + "' OR UPPER(X9_CDOM) = '" + cSearch3 + "'"
+                endif
+                cSqlWhere += ")"
+            endif
+
+            aAreaSX9 := {}
+            TCSQLToArr(;
+                "SELECT X9_DOM, X9_CDOM, X9_IDENT, X9_EXPDOM, X9_EXPCDOM, X9_ENABLE, X9_PROPRI " +;
+                "FROM " + cSx9Tbl + " WHERE D_E_L_E_T_ = ' ' AND " + cSqlWhere + " " +;
+                "ORDER BY X9_DOM, X9_CDOM, X9_IDENT",;
+                @aAreaSX9;
+            )
+            for nSql := 1 to Len(aAreaSX9)
+                cDom     := Upper(AllTrim(cValToChar(aAreaSX9[nSql][1])))
+                cCDom    := Upper(AllTrim(cValToChar(aAreaSX9[nSql][2])))
+                cIdent   := AllTrim(cValToChar(aAreaSX9[nSql][3]))
+                cExpDom  := AllTrim(cValToChar(aAreaSX9[nSql][4]))
+                cExpCDom := AllTrim(cValToChar(aAreaSX9[nSql][5]))
+                cEnable  := Upper(AllTrim(cValToChar(aAreaSX9[nSql][6])))
+                cPropri  := Upper(AllTrim(cValToChar(aAreaSX9[nSql][7])))
+                if (cEnable == "N")
+                    loop
+                endif
+                cKeySeen := cDom + "|" + cCDom + "|" + Upper(cExpDom) + "|" + Upper(cExpCDom)
+                if (!jSeen:HasProperty(cKeySeen))
+                    jSeen[cKeySeen] := .T.
+                    aAdd(aFiltered, { cDom, cCDom, cIdent, cExpDom, cExpCDom, cEnable, cPropri })
+                endif
+            next nSql
+            FWFreeArray(@aAreaSX9)
+        else
+            // 2. Fallback via workarea SX9 (OpenSxs + dbSeek indexado)
+            if (Select("SX9") == 0 .and. WebExHelper():HasFunction("OpenSxs"))
+                OpenSxs(.F., .F., .F., .F., if(Type("cEmpAnt") == "C", cEmpAnt, "01"), "SX9", "SX9", nil, .F.)
+            endif
+            if (Select("SX9") > 0)
+                dbSelectArea("SX9")
+                aAreaSX9 := SX9->(GetArea())
+                SX9->(dbSetOrder(1))
+                if (cDir != "PARENT" .and. SX9->(dbSeek(cAlias)))
+                    while (SX9->(!Eof()) .and. Upper(AllTrim(cValToChar(SX9->X9_DOM))) == cAlias)
+                        cDom    := Upper(AllTrim(cValToChar(SX9->X9_DOM)))
+                        cCDom   := Upper(AllTrim(cValToChar(SX9->X9_CDOM)))
+                        cEnable := Upper(AllTrim(cValToChar(SX9->X9_ENABLE)))
+                        if (cEnable != "N")
+                            cIdent   := AllTrim(cValToChar(SX9->X9_IDENT))
+                            cExpDom  := AllTrim(cValToChar(SX9->X9_EXPDOM))
+                            cExpCDom := AllTrim(cValToChar(SX9->X9_EXPCDOM))
+                            cPropri  := Upper(AllTrim(cValToChar(SX9->X9_PROPRI)))
+                            lMatch   := .T.
+                            if (!Empty(cSearchUp))
+                                lMatch := (cSearchUp $ cDom .or. cSearchUp $ cCDom .or. cSearchUp $ Upper(cExpDom) .or. cSearchUp $ Upper(cExpCDom) .or. cSearchUp $ Upper(cIdent))
+                            endif
+                            if (lMatch)
+                                cKeySeen := cDom + "|" + cCDom + "|" + Upper(cExpDom) + "|" + Upper(cExpCDom)
+                                if (!jSeen:HasProperty(cKeySeen))
+                                    jSeen[cKeySeen] := .T.
+                                    aAdd(aFiltered, { cDom, cCDom, cIdent, cExpDom, cExpCDom, cEnable, cPropri })
+                                endif
+                            endif
+                        endif
+                        SX9->(dbSkip())
+                    enddo
+                endif
+                RestArea(aAreaSX9)
+                FWFreeArray(@aAreaSX9)
+            else
+                jRes["notice"] := "Dicionario SX9 nao disponivel neste ambiente."
+            endif
+        endif
+
+        // 3. Pagina a fatia solicitada (mesmo padrao do ListTables) e resolve RetSqlName/FWX2Nome apenas para a pagina atual
+        lHasX2Nome := WebExHelper():HasFunction("FWX2Nome")
+        nTotal := Len(aFiltered)
+        nStart := nOffset + 1
+        nEnd   := Min(nOffset + nLimit, nTotal)
+        for nSql := nStart to nEnd
+            cDom     := aFiltered[nSql][1]
+            cCDom    := aFiltered[nSql][2]
+            cIdent   := aFiltered[nSql][3]
+            cExpDom  := aFiltered[nSql][4]
+            cExpCDom := aFiltered[nSql][5]
+            cEnable  := aFiltered[nSql][6]
+            cPropri  := aFiltered[nSql][7]
+
+            if (jTblCache:HasProperty(cDom))
+                cDomTbl := jTblCache[cDom]
+            else
+                cDomTbl := cDom
+                try
+                    cDomTbl := AllTrim(RetSqlName(cDom))
+                catch oError
+                    cDomTbl := cDom
+                    if (ValType(oError) == "O")
+                        FreeObj(@oError)
+                    endif
+                endtry
+                jTblCache[cDom] := cDomTbl
+            endif
+            if (jTblCache:HasProperty(cCDom))
+                cCDomTbl := jTblCache[cCDom]
+            else
+                cCDomTbl := cCDom
+                try
+                    cCDomTbl := AllTrim(RetSqlName(cCDom))
+                catch oError
+                    cCDomTbl := cCDom
+                    if (ValType(oError) == "O")
+                        FreeObj(@oError)
+                    endif
+                endtry
+                jTblCache[cCDom] := cCDomTbl
+            endif
+            cDomFil  := if(Left(cDom, 1) == "S", SubStr(cDom, 2, 2), cDom) + "_FILIAL"
+            cCDomFil := if(Left(cCDom, 1) == "S", SubStr(cCDom, 2, 2), cCDom) + "_FILIAL"
+            cTarget  := if(cDom == cAlias, cCDom, cDom)
+            if (jDescCache:HasProperty(cTarget))
+                cDesc := jDescCache[cTarget]
+            else
+                cDesc := ""
+                if (lHasX2Nome)
+                    try
+                        cDesc := AllTrim(cValToChar(FWX2Nome(cTarget)))
+                    catch oError
+                        cDesc := ""
+                        if (ValType(oError) == "O")
+                            FreeObj(@oError)
+                        endif
+                    endtry
+                endif
+                jDescCache[cTarget] := cDesc
+            endif
+
+            jRel := JSONObject():New()
+            jRel["ident"]           := cIdent
+            jRel["direction"]       := if(cDom == cAlias, "CHILD", "PARENT")
+            jRel["dom"]             := cDom
+            jRel["cdom"]            := cCDom
+            jRel["targetAlias"]     := cTarget
+            jRel["targetDesc"]      := cDesc
+            jRel["domTable"]        := if(Empty(cDomTbl), cDom, cDomTbl)
+            jRel["cdomTable"]       := if(Empty(cCDomTbl), cCDom, cCDomTbl)
+            jRel["domFilialField"]  := cDomFil
+            jRel["cdomFilialField"] := cCDomFil
+            jRel["expDom"]          := cExpDom
+            jRel["expCdom"]         := cExpCDom
+            jRel["propri"]          := cPropri
+            jRel["enable"]          := if(Empty(cEnable), "S", cEnable)
+            aAdd(aRels, jRel)
+        next nSql
+
+        jRes["total"]     := nTotal
+        jRes["count"]     := Len(aRels)
+        jRes["hasMore"]   := (nEnd < nTotal)
+        jRes["relations"] := aRels
+    catch oError
+        jRes["ok"]    := .F.
+        jRes["error"] := "Falha ao consultar relacionamentos SX9: " + if(ValType(oError) == "O", oError:Description, "erro desconhecido")
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    finally
+        FWFreeArray(@aFiltered)
+        FreeObj(@jSeen)
+        FreeObj(@jTblCache)
+        FreeObj(@jDescCache)
+        RestArea(aArea)
+        FWFreeArray(@aArea)
+    endtry
+return(jRes)
+
+/*/{Protheus.doc} LookupPage
+Consulta paginada F3 generica multi-SGBD delegada para WebExTableTools:LookupPage.
+@type method
+@author Marinaldo de Jesus
+@since 2026-12-19
+@param jParams, json, { table, alias, fields, where, order, search, searchField, page, pageSize, onlyActive }
+@return json, { ok, table, alias, page, pageSize, totalRows, totalPages, hasPrev, hasNext, rows, sql, error }
+/*/
+method LookupPage(jParams) class WebExDBEngine
+    local cAlias  := "" as character
+    local cTable  := "" as character
+    local jOpts   := JSONObject():New() as json
+    local jRes    as json
+
+    paramtype 1 var jParams as json
+
+    if (jParams:HasProperty("alias") .and. !Empty(jParams["alias"]))
+        cAlias := Upper(::SanitizeIdent(cValToChar(jParams["alias"])))
+    endif
+    if (jParams:HasProperty("table") .and. !Empty(jParams["table"]))
+        cTable := Upper(::SanitizeIdent(::__ResolveRealTable(cValToChar(jParams["table"]))))
+    elseif (!Empty(cAlias))
+        cTable := Upper(::SanitizeIdent(::__ResolveRealTable(cAlias)))
+    endif
+
+    jOpts["table"]       := cTable
+    jOpts["alias"]       := if(!Empty(cAlias), cAlias, Left(cTable, 3))
+    jOpts["where"]       := if(jParams:HasProperty("where"), AllTrim(cValToChar(jParams["where"])), "")
+    jOpts["order"]       := if(jParams:HasProperty("order"), AllTrim(cValToChar(jParams["order"])), "")
+    jOpts["search"]      := if(jParams:HasProperty("search"), AllTrim(cValToChar(jParams["search"])), "")
+    jOpts["searchField"] := if(jParams:HasProperty("searchField"), AllTrim(cValToChar(jParams["searchField"])), "")
+    jOpts["page"]        := if(jParams:HasProperty("page") .and. ValType(jParams["page"]) == "N", jParams["page"], 1)
+    jOpts["pageSize"]    := if(jParams:HasProperty("pageSize") .and. ValType(jParams["pageSize"]) == "N", jParams["pageSize"], 50)
+    jOpts["onlyActive"]  := if(jParams:HasProperty("onlyActive") .and. ValType(jParams["onlyActive"]) == "L", jParams["onlyActive"], .T.)
+    if (jParams:HasProperty("fields") .and. ValType(jParams["fields"]) == "A")
+        jOpts["fields"] := jParams["fields"]
+    endif
+    if (jParams:HasProperty("customFields") .and. ValType(jParams["customFields"]) == "A")
+        jOpts["customFields"] := jParams["customFields"]
+    endif
+
+    jRes := WebExTableTools():LookupPage(jOpts)
+    FreeObj(@jOpts)
+return(jRes)

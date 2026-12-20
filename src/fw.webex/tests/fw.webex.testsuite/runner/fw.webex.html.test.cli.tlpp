@@ -30,8 +30,8 @@ procedure U_FWWebExHtmlTestCli(oArguments as variadic)
     local aArgs       := Array(0) as array
     local aDefaults   := Array(0) as array
     local cArg        := "" as character
-    local cEmp        := "99" as character
-    local cFil        := "01" as character
+    local cEmp as character
+    local cFil as character
     local cFlag       := "" as character
     local cIniFile    := GetSrvIniName() as character
     local cOutDir     := "\fwwebex\testsuite\" as character
@@ -93,6 +93,22 @@ procedure U_FWWebExHtmlTestCli(oArguments as variadic)
         try
             if (FindFunction("RpcSetType"))
                 RpcSetType(3)
+            endif
+            if (Empty(cEmp).or.Empty(cFil))
+                if (Select("SM0")==0)
+                    if FindFunction("OpenSM0")
+                        OpenSM0()
+                        SM0->(dbGoTop())
+                        cEmp := SM0->M0_CODIGO
+                        cFil := SM0->M0_CODFIL
+                    else
+                        cEmp := "99"
+                        cFil := "01"
+                    endif
+                else
+                    cEmp := SM0->M0_CODIGO
+                    cFil := SM0->M0_CODFIL
+                endif
             endif
             lEnvOpen := RpcSetEnv(cEmp,cFil)
             ConOut("FWWebEx HTML env=" + cEmp + "/" + cFil + " (RpcSetEnv=" + if(lEnvOpen,"OK","FAIL") + ")")

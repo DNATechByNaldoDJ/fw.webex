@@ -1556,8 +1556,8 @@ test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1
     const pyVer = (pySrc.match(/FWWEBEX_VERSION\s*=\s*"([^"]+)"/) || [])[1];
     const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
 
-    assert.equal(thVer, "2026.12.18-fase22.1", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.18-fase22.1");
-    assert.equal(thTs, "1.8.4", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.8.4");
+    assert.equal(thVer, "2026.12.20-fase21.4", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.20-fase21.4");
+    assert.equal(thTs, "1.8.6", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.8.6");
     assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
     assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
     assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");
@@ -3134,7 +3134,9 @@ test("65. [CONTRACT] Constantes de acoes DBStudio sincronizadas entre include/fw
     const ctrlSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/controller/fw.webex.db.studio.controller.tlpp"), "utf8");
     const jsSrc   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
     const etlJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.etl.js"), "utf8");
-    const allJs   = jsSrc + "\n" + etlJs;
+    const devJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.dev.js"), "utf8");
+    const aclJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.access.admin.js"), "utf8");
+    const allJs   = jsSrc + "\n" + etlJs + "\n" + devJs + "\n" + aclJs;
 
     const defs = [...thSrc.matchAll(/#define\s+(FWWEBEX_DBSTUDIO_ACT_\w+)\s+"([A-Z0-9_]+)"/g)];
     assert.ok(defs.length >= 25, "fw.webex.db.studio.th deve declarar todas as acoes do protocolo DBStudio");
@@ -3228,4 +3230,408 @@ test("69. [FASE 22.1][BROWSE] WebExBrowse preserva Exportar offline com EnableRe
     assert.ok(browseCss.includes(".table-responsive:has(div.dt-button-collection)"), "fw.webex.browse.css deve liberar overflow de .table-responsive quando div.dt-button-collection estiver aberto");
     assert.ok(browseTlpp.includes("FWWebEx.Browse.triggerReport"), "fw.webex.totvs.feature.browse.tlpp deve manter acao offline FWWebEx.Browse.triggerReport no menu Exportar");
     assert.ok(browseTlpp.includes('if (Lower(AllTrim(cValToChar(::GetAttr("data-fwwebex-browse-report")))) != "false")'), "fw.webex.totvs.feature.browse.tlpp deve condicionar apenas o item Imprimir a data-fwwebex-browse-report");
+});
+
+test("70. [FASE 21.4][NX-033] DBStudio Dev AdvPL/TL++: Gerador de Codigo, JOINs SX9, Queries Favoritas (:PARAM) e Command Palette Ctrl+K", async () => {
+    const thSrc  = await readFile(resolve(repoRoot, "include/fw.webex.db.studio.th"), "utf8");
+    const mdlSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/model/fw.webex.db.studio.model.tlpp"), "utf8");
+    const ctlSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/controller/fw.webex.db.studio.controller.tlpp"), "utf8");
+    const vwSrc  = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/view/fw.webex.db.studio.view.tlpp"), "utf8");
+    const engSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
+    const devJs  = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.dev.js"), "utf8");
+    const devCss = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.db.studio.dev.css"), "utf8");
+    const sduJs  = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+
+    assert.ok(thSrc.includes('FWWEBEX_DBSTUDIO_ACT_TABLE_REL') && thSrc.includes('FWWEBEX_DBSTUDIO_ACT_SAVE_FAV') && thSrc.includes('FWWEBEX_DBSTUDIO_ACT_LOAD_FAV'), "fw.webex.db.studio.th deve declarar acoes TABLE_RELATIONS, SAVE_FAVORITES e LOAD_FAVORITES");
+    assert.ok(mdlSrc.includes("method SaveFavorites(jState) class WebExDBStudioModel") && mdlSrc.includes("method LoadFavorites() class WebExDBStudioModel"), "Model MVC deve persistir favoritos via WebExStateStore");
+    assert.ok(ctlSrc.includes("FWWEBEX_DBSTUDIO_ACT_TABLE_REL") && ctlSrc.includes("oEngine:GetTableRelations(") && ctlSrc.includes('jRequest["search"]') && ctlSrc.includes('jRequest["offset"]'), "Controller MVC deve rotear TABLE_RELATIONS com search/direction/limit/offset para WebExDBEngine:GetTableRelations");
+    assert.ok(vwSrc.includes('"fw.webex.db.studio.dev.js"') && vwSrc.includes('"fw.webex.db.studio.dev.css"'), "View MVC deve registrar e injetar fw.webex.db.studio.dev.js/css");
+    assert.ok(engSrc.includes("method GetTableRelations(cTable, cSearch, cDirection, nLimit, nOffset) class WebExDBEngine") && engSrc.includes("SX9->X9_DOM") && engSrc.includes("SX9->X9_CDOM") && engSrc.includes('jRes["hasMore"]'), "WebExDBEngine deve consultar SX9 bidirecionalmente com filtro server-side e paginacao em GetTableRelations");
+    assert.ok(devCss.includes(".fwwebex-dev-modal") && devCss.includes(".fwwebex-dev-cmd-box") && devCss.includes(".fwwebex-dev-code-wrap") && devCss.includes(".fwwebex-advpl-macro"), "CSS Dev deve estilizar modais, Command Palette e syntax highlighting unificado");
+    assert.ok(sduJs.includes('data-sdu-menu="dev"') && sduJs.includes("data-sdu-dev-sx9") && sduJs.includes("openDevCommandPalette()"), "DBStudio JS deve integrar menu Dev, SX9 JOINs e Ctrl+K");
+
+    // Execucao em VM isolada das funcoes puras de FWWebEx.DBStudioDev
+    const sandbox = { window: {}, globalThis: {} };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    const hlJs = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.code.highlight.js"), "utf8");
+    const hlCss = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.code.highlight.css"), "utf8");
+    assert.ok(hlCss.includes(".fwwebex-codehl-wrap") && hlCss.includes(".fwwebex-advpl-macro"), "CSS core CodeHighlight deve estilizar overlay e tokens");
+    assert.ok(devJs.includes("root.CodeHighlight.highlight(") && devJs.includes("root.OptionPicker.mount("), "DBStudioDev deve reutilizar os modulos core FWWebEx.CodeHighlight e FWWebEx.OptionPicker");
+    assert.ok(vwSrc.includes('"fw.webex.code.highlight.js"') && vwSrc.includes('"fw.webex.option.picker.js"'), "View MVC deve injetar fw.webex.code.highlight.js e fw.webex.option.picker.js");
+    vm.runInContext(hlJs, sandbox);
+    vm.runInContext(devJs, sandbox);
+    const dev = sandbox.FWWebEx.DBStudioDev;
+    assert.ok(dev && typeof dev.highlightCode === "function", "FWWebEx.DBStudioDev deve estar exposto com highlightCode");
+    const hlSql = dev.highlightCode("SELECT RA_MAT FROM SRA990 WHERE RA_FILIAL = :FILIAL", "sql");
+    const hlAdv = dev.highlightCode('#include "fw.webex.th"\nlocal o := WebExBrowse():New()\nSELECT * FROM %table:SRA% WHERE %notDel%', "advpl");
+    assert.ok(hlSql.includes("fwwebex-sql-kw") && hlSql.includes("fwwebex-sql-param"), "highlightCode SQL deve colorir palavras-chave e :PARAM");
+    assert.ok(hlAdv.includes("fwwebex-advpl-pre") && hlAdv.includes("fwwebex-advpl-type") && hlAdv.includes("fwwebex-advpl-macro"), "highlightCode AdvPL/TL++ deve colorir diretivas, classes e macros BeginSql");
+
+    const ctx = {
+        table: "SC5990",
+        alias: "SC5",
+        metaFields: [
+            { name: "C5_FILIAL", type: "C", size: 2, decimals: 0, title: "Filial" },
+            { name: "C5_NUM", type: "C", size: 6, decimals: 0, title: "Pedido" },
+            { name: "C5_EMISSAO", type: "D", size: 8, decimals: 0, title: "Emissao" },
+            { name: "C5_FRETE", type: "N", size: 12, decimals: 2, title: "Frete" }
+        ],
+        rows: [{ C5_FILIAL: "01", C5_NUM: "000123", C5_EMISSAO: "20261219", C5_FRETE: 45.5, R_E_C_N_O_: 77 }]
+    };
+
+    const bSql = dev.generateBeginSql(ctx);
+    assert.ok(bSql.includes("BeginSql Alias cAlias") && bSql.includes("%table:SC5%") && bSql.includes('TCSetField(cAlias, "C5_EMISSAO", "D", 8, 0)') && bSql.includes('TCSetField(cAlias, "C5_FRETE", "N", 12, 2)'), "BeginSql deve gerar %table/%xFilial e TCSetField tipado");
+
+    const prep = dev.generatePreparedStatement(ctx);
+    assert.ok(prep.includes("FWPreparedStatement():New()") && prep.includes('RetSqlName("SC5")') && prep.includes("oStmt:SetString(1"), "FWPreparedStatement deve gerar query parametrizada");
+
+    const brw = dev.generateWebExBrowseSkeleton(ctx);
+    assert.ok(brw.includes("WebExBrowse") && brw.includes('AddColumn("C5_NUM"'), "Esqueleto WebExBrowse deve listar colunas da tabela");
+
+    const ins = dev.generateRowsDml(ctx, "INSERT");
+    const upd = dev.generateRowsDml(ctx, "UPDATE");
+    assert.ok(ins.includes("INSERT INTO SC5990") && ins.includes("'000123'") && upd.includes("UPDATE SC5990 SET") && upd.includes("WHERE R_E_C_N_O_ = 77"), "DML INSERT/UPDATE deve gerar scripts corretos com R_E_C_N_O_");
+
+    // SX9 JOIN Builder (chave composta + bidirecional + expressao AdvPL)
+    const joinRes = dev.buildSx9JoinSql(
+        { table: "SC5990", alias: "SC5", filialField: "C5_FILIAL" },
+        [
+            { direction: "CHILD", dom: "SC5", cdom: "SC6", targetAlias: "SC6", domTable: "SC5990", cdomTable: "SC6990", domFilialField: "C5_FILIAL", cdomFilialField: "C6_FILIAL", expDom: "C5_FILIAL+C5_NUM", expCdom: "C6_FILIAL+C6_NUM", joinType: "INNER" },
+            { direction: "PARENT", dom: "SA1", cdom: "SC5", targetAlias: "SA1", domTable: "SA1990", cdomTable: "SC5990", domFilialField: "A1_FILIAL", cdomFilialField: "C5_FILIAL", expDom: "A1_COD+A1_LOJA", expCdom: "C5_CLIENTE+C5_LOJACLI", joinType: "LEFT" }
+        ],
+        { mode: "SQL", includeFilial: true, includeNotDel: true }
+    );
+    assert.ok(joinRes.sql.includes("INNER JOIN SC6990 SC6") && joinRes.sql.includes("SC6.C6_NUM = SC5.C5_NUM") && joinRes.sql.includes("LEFT JOIN SA1990 SA1") && joinRes.sql.includes("SA1.A1_COD = SC5.C5_CLIENTE") && joinRes.sql.includes("SA1.A1_LOJA = SC5.C5_LOJACLI"), "SX9 JOIN Builder deve gerar INNER/LEFT JOIN com chaves compostas");
+
+    const joinBegin = dev.buildSx9JoinSql(
+        { table: "SC5990", alias: "SC5", filialField: "C5_FILIAL" },
+        [{ direction: "CHILD", dom: "SC5", cdom: "SC6", targetAlias: "SC6", expDom: "C5_NUM", expCdom: "C6_NUM", joinType: "INNER" }],
+        { mode: "BEGINSQL", includeFilial: true, includeNotDel: true }
+    );
+    assert.ok(joinBegin.sql.includes("%table:SC6% SC6") && joinBegin.sql.includes("%xFilial:SC6%") && joinBegin.sql.includes("SC6.%NotDel%"), "SX9 JOIN Builder em modo BEGINSQL deve usar macros %table/%xFilial/%NotDel%");
+
+    // Parametros :PARAM (ignora strings e casts ::int)
+    const rawParamSql = "SELECT * FROM SC5990 WHERE C5_EMISSAO >= :DT_INI AND C5_FRETE > :VAL_MIN AND C5_OBS <> ':IGNORAR' AND C5_TIPO::text IN (:TIPOS)";
+    const pList = dev.extractSqlParams(rawParamSql);
+    assert.deepEqual(Array.from(pList), ["DT_INI", "VAL_MIN", "TIPOS"], "extractSqlParams deve detectar :PARAM ignorando literais e ::cast");
+    const interp = dev.interpolateSqlParams(rawParamSql, { DT_INI: "19/12/2026", VAL_MIN: "100,50", TIPOS: "N, B" }, { DT_INI: "DATE", VAL_MIN: "NUMBER", TIPOS: "RAW_IN" });
+    assert.ok(interp.includes("'20261219'") && interp.includes("> 100.5 ") && interp.includes("':IGNORAR'") && interp.includes("IN ('N', 'B')"), "interpolateSqlParams deve formatar DATE, NUMBER e RAW_IN preservando literais");
+});
+
+test("71. [FASE 21.4+][RBAC-ADMIN] Controle de Acesso persistido (000000 / Grupo Admin) reutilizavel no Core e integrado ao DBStudio", async () => {
+    const permSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.permissions.tlpp"), "utf8");
+    const thSrc   = await readFile(resolve(repoRoot, "include/fw.webex.db.studio.th"), "utf8");
+    const mdlSrc  = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/model/fw.webex.db.studio.model.tlpp"), "utf8");
+    const ctlSrc  = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/controller/fw.webex.db.studio.controller.tlpp"), "utf8");
+    const vwSrc   = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/view/fw.webex.db.studio.view.tlpp"), "utf8");
+    const aclJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.access.admin.js"), "utf8");
+    const aclCss  = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.access.admin.css"), "utf8");
+    const stuJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+
+    // 1. Core TL++ WebExPermissions RBAC Admin
+    for (const sym of [
+        "GetCurrentUserId",
+        "GetCurrentUserGroups",
+        "IsSuperAdmin",
+        "GetAccessPolicyPath",
+        "GetAccessAuditPath",
+        "DefaultAccessConfig",
+        "LoadAccessConfig",
+        "SaveAccessConfig",
+        "ListProtheusDirectory",
+        "ResolveUserAccess"
+    ]) {
+        assert.ok(permSrc.includes(sym), "WebExPermissions deve expor metodo " + sym);
+    }
+    assert.ok(permSrc.includes('cUid == "000000"'), "IsSuperAdmin deve garantir anti-lockout para ID 000000");
+    assert.ok(permSrc.includes('cGrp == "000000"'), "IsSuperAdmin deve garantir anti-lockout para Grupo Administrador 000000");
+    assert.ok(permSrc.includes('jCfg["defaultMode"]   := "DENY"'), "Politica padrao deve ser DENY");
+    assert.ok(permSrc.includes("access_policy_"), "Persistencia deve gravar em \\fwwebex\\security\\access_policy_<EMP>.json");
+    assert.ok(permSrc.includes("audit_access_"), "Persistencia deve manter trilha de auditoria JSONL");
+
+    // 2. DBStudio MVC wiring
+    for (const act of ["ACL_GET", "ACL_SAVE", "ACL_DIRECTORY", "ACL_SIMULATE"]) {
+        assert.ok(thSrc.includes(act), "fw.webex.db.studio.th deve declarar " + act);
+        assert.ok(ctlSrc.includes(act), "WebExDBStudioController deve rotear " + act);
+        assert.ok(aclJs.includes(act), "fw.webex.access.admin.js deve usar acao " + act);
+    }
+    assert.ok(mdlSrc.includes("ResolvePersistedAccess"), "Model deve resolver acesso persistido");
+    assert.ok(mdlSrc.includes("isSuperAdmin"), "Model BuildViewConfig deve expor isSuperAdmin");
+    assert.ok(ctlSrc.includes("WebExPermissions():IsSuperAdmin()"), "Controller deve restringir ACL_* ao Super Admin");
+    assert.ok(vwSrc.includes("fw.webex.access.admin.js"), "View deve injetar fw.webex.access.admin.js");
+    assert.ok(vwSrc.includes("fw.webex.access.admin.css"), "View deve injetar fw.webex.access.admin.css");
+    assert.ok(stuJs.includes("renderAccessDenied"), "DBStudio JS deve exibir tela de Acesso Restrito quando accessAllowed=false");
+    assert.ok(stuJs.includes("openAccessAdminModal"), "DBStudio JS deve expor modal Controle de Acesso para Super Admin");
+    assert.ok(aclCss.includes(".fwwebex-acl-modal") && aclCss.includes(".fwwebex-acl-denied-card"), "CSS RBAC deve definir estilos do modal e tela de bloqueio");
+
+    // 3. Execucao em VM das funcoes puras de FWWebEx.AccessAdmin
+    const sandbox = { window: {}, globalThis: {} };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(aclJs, sandbox, { filename: "fw.webex.access.admin.js" });
+    const acl = sandbox.FWWebEx && sandbox.FWWebEx.AccessAdmin;
+    assert.ok(acl, "FWWebEx.AccessAdmin deve ser registrado");
+
+    const defCfg = acl.createDefaultConfig();
+    assert.equal(defCfg.defaultMode, "DENY");
+    assert.equal(defCfg.defaultPreset, "READONLY");
+    assert.deepEqual(Array.from(acl.parseWildcardList("sa1*, sb1*; sa1*\nSF2*")), ["SA1*", "SB1*", "SF2*"]);
+
+    // Anti-lockout 000000 e Grupo 000000
+    const rSuper = acl.simulateUserAccessLocal(defCfg, { userId: "000000", groups: [] }, "dbStudio");
+    assert.equal(rSuper.allowed, true);
+    assert.equal(rSuper.isSuperAdmin, true);
+    assert.equal(rSuper.source, "SUPER_ADMIN");
+
+    const rGrpAdmin = acl.simulateUserAccessLocal(defCfg, { userId: "000042", groups: ["000000"] }, "dbStudio");
+    assert.equal(rGrpAdmin.allowed, true);
+    assert.equal(rGrpAdmin.isSuperAdmin, true);
+    assert.equal(rGrpAdmin.source, "SUPER_ADMIN");
+
+    // Usuario nao listado com defaultMode = DENY -> bloqueado
+    const rDeny = acl.simulateUserAccessLocal(defCfg, { userId: "000099", groups: ["000005"] }, "dbStudio");
+    assert.equal(rDeny.allowed, false);
+    assert.equal(rDeny.source, "DEFAULT_DENY");
+
+    // Precedencia: Grupo libera ANALYST, mas regra explicita de usuario bloqueia
+    defCfg.groups["000002"] = {
+        name: "Fiscal",
+        enabled: true,
+        preset: "ANALYST",
+        overrides: acl.buildRuleOverrides({ sqlEnabled: true, sqlDml: false, allowedTables: "SF2*, SFT*", blockedTables: "SRA*" }, "dbStudio")
+    };
+    const rGrp = acl.simulateUserAccessLocal(defCfg, { userId: "000015", groups: ["000002"] }, "dbStudio");
+    assert.equal(rGrp.allowed, true);
+    assert.equal(rGrp.source, "GROUP");
+    assert.equal(rGrp.preset, "ANALYST");
+    assert.deepEqual(Array.from(rGrp.policy.dbStudio.allowedTables), ["SF2*", "SFT*"]);
+    assert.deepEqual(Array.from(rGrp.policy.dbStudio.blockedTables), ["SRA*"]);
+
+    defCfg.users["000015"] = { name: "Restrito", enabled: false, preset: "READONLY", overrides: {} };
+    const rUsrDeny = acl.simulateUserAccessLocal(defCfg, { userId: "000015", groups: ["000002"] }, "dbStudio");
+    assert.equal(rUsrDeny.allowed, false);
+    assert.equal(rUsrDeny.source, "USER_DENY");
+});
+
+test("72. [CORE][TABLE-TOOLS] WebExTableTools reutilizavel (DBI_FULLPATH, SX*, FWBulk, DML chunked, SQL helpers) integrado ao DBEngine", async () => {
+    const tblSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.table.tools.tlpp"), "utf8");
+    const engSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
+
+    for (const sym of [
+        "class WebExTableTools",
+        "GetTableName",
+        "GetDictionaryTableName",
+        "IsTemporaryTable",
+        "SQLRecCount",
+        "GetMinMaxRecNo",
+        "GetNextRecNo",
+        "GoToNextRecNo",
+        "CanBulk",
+        "BulkInsertRows",
+        "BulkFromAlias",
+        "SQLDeleteChunked",
+        "SQLSetDeletedChunked",
+        "SQLRecallChunked",
+        "SQLUpdateFromTable",
+        "PrefixQryAlias",
+        "GetNextFieldNum",
+        "AdvPLToSQLFilter",
+        "ValidParentheses",
+        "FixParentheses",
+        "BuildSearchFilter",
+        "BuildPagedQuery",
+        "LookupPage",
+        "RecToJson"
+    ]) {
+        assert.ok(tblSrc.includes(sym), "WebExTableTools deve declarar/implementar " + sym);
+    }
+    assert.ok(tblSrc.includes("DBI_FULLPATH"), "GetTableName deve usar DBI_FULLPATH");
+    assert.ok(tblSrc.includes("GETTEMPNAME="), "GetTableName deve resolver temporarias via TCConfig GETTEMPNAME=");
+    assert.ok(tblSrc.includes("FWBulk():CanBulk()"), "CanBulk deve encapsular FWBulk():CanBulk()");
+    assert.ok(tblSrc.includes("R_E_C_N_O_ BETWEEN"), "DML chunked deve fatiar por R_E_C_N_O_ BETWEEN");
+    assert.ok(engSrc.includes('WebExTableTools():GetDictionaryTableName("SX9")'), "WebExDBEngine:GetTableRelations deve delegar SX9 para WebExTableTools");
+    assert.ok(engSrc.includes('WebExTableTools():SQLDeleteChunked('), "PackTable / DeleteWhere deve delegar exclusao em lotes para WebExTableTools:SQLDeleteChunked");
+    assert.ok(engSrc.includes('WebExTableTools():SQLSetDeletedChunked(') && engSrc.includes('WebExTableTools():SQLRecallChunked('), "__BatchDeleteOrRecall deve delegar soft-delete/recall em lotes para WebExTableTools");
+    assert.ok(engSrc.includes('WebExTableTools():BulkInsertRows(') && engSrc.includes('WebExTableTools():BulkFromAlias('), "BatchImport e ExportToTopconn devem utilizar FWBulk via WebExTableTools");
+    assert.ok(engSrc.includes('method LookupPage(jParams) class WebExDBEngine') && engSrc.includes('WebExTableTools():LookupPage(jOpts)'), "WebExDBEngine deve expor LookupPage delegando para WebExTableTools");
+    const thSrc = await readFile(resolve(repoRoot, "include/fw.webex.db.studio.th"), "utf8");
+    const ctlSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/controller/fw.webex.db.studio.controller.tlpp"), "utf8");
+    assert.ok(thSrc.includes('FWWEBEX_DBSTUDIO_ACT_LOOKUP_PAGE') && ctlSrc.includes('oEngine:LookupPage(jRequest)'), "Controller MVC deve rotear LOOKUP_PAGE para WebExDBEngine:LookupPage com RBAC");
+});
+
+test("73. [CORE][SAFE-IO] WebExSafeIO encapsula IO do Protheus com bloqueio de pastas sensiveis e elevacao temporaria RunElevated (try/finally)", async () => {
+    const sioSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.safe.io.tlpp"), "utf8");
+    const permSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.permissions.tlpp"), "utf8");
+    const engSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
+    const ssSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.state.store.tlpp"), "utf8");
+
+    for (const sym of [
+        "class WebExSafeIO",
+        "RunElevated",
+        "IsElevated",
+        "IsCallerAuthorizedForScope",
+        "NormalizePath",
+        "IsProtectedPath",
+        "ValidatePath",
+        "File(",
+        "ExistDir(",
+        "Directory(",
+        "aDir(",
+        "MemoRead(",
+        "MemoWrite(",
+        "FOpen(",
+        "FCreate(",
+        "FErase(",
+        "FRename(",
+        "MakeDir(",
+        "FWMakeDir(",
+        "DirRemove(",
+        "CopyFile(",
+        "CpyS2T(",
+        "CpyT2S("
+    ]) {
+        assert.ok(sioSrc.includes(sym), "WebExSafeIO deve declarar/implementar " + sym);
+    }
+    assert.ok(sioSrc.includes("finally") && sioSrc.includes("aSize(__aElevStack, nPrevLen)"), "RunElevated deve restaurar pilha de privilegios em finally");
+    assert.ok(sioSrc.includes("\\fwwebex\\security") && sioSrc.includes("appserver.ini"), "WebExSafeIO deve proteger \\fwwebex\\security e appserver.ini");
+    assert.ok(permSrc.includes('WebExSafeIO():RunElevated(') && permSrc.includes('"SECURITY"'), "WebExPermissions deve usar elevacao controlada SECURITY");
+    assert.ok(engSrc.includes('WebExSafeIO():Directory(') && engSrc.includes('WebExSafeIO():FOpen(') && engSrc.includes('WebExSafeIO():FCreate(') && engSrc.includes('"AUDIT"'), "WebExDBEngine deve rotear IO pelo WebExSafeIO e auditoria por escopo AUDIT");
+    assert.ok(ssSrc.includes('WebExSafeIO():RunElevated(') && ssSrc.includes('"STATE"'), "WebExStateStore deve usar elevacao controlada STATE");
+    const wxTh = await readFile(resolve(repoRoot, "include/fw.webex.th"), "utf8");
+    const ptTh = await readFile(resolve(repoRoot, "include/fw.webex.parmtype.th"), "utf8");
+    assert.ok(wxTh.includes('fw.webex.parmtype.th') && ptTh.includes('AS CODEBLOCK') && ptTh.includes('AS BLOCK'), "fw.webex.th deve incluir fw.webex.parmtype.th com extensao PARAMTYPE AS CODEBLOCK -> AS BLOCK");
+});
+
+test("74. [CORE][TOOLS-SUITE] WebExMutex, WebExCache, WebExSX1Tools, WebExFileStream, WebExExecTools e expansao WebExTableTools", async () => {
+    const mtxSrc  = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.mutex.tlpp"), "utf8");
+    const cchSrc  = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.cache.tlpp"), "utf8");
+    const sx1Src  = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.sx1.tools.tlpp"), "utf8");
+    const fsSrc   = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.file.stream.tlpp"), "utf8");
+    const excSrc  = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.exec.tools.tlpp"), "utf8");
+    const tblSrc  = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.table.tools.tlpp"), "utf8");
+    const sioSrc  = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.safe.io.tlpp"), "utf8");
+    const permSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.permissions.tlpp"), "utf8");
+    const ssSrc   = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.state.store.tlpp"), "utf8");
+    const lstSrc  = await readFile(resolve(repoRoot, "bin/patches/makepatch.lst"), "utf8");
+
+    // 1. WebExMutex
+    for (const sym of ["class WebExMutex", "NormalizeKey(", "Lock(", "UnLock(", "WithLock(", "GetLockFile(", "LockByFile(", "UnLockByFile("]) {
+        assert.ok(mtxSrc.includes(sym), "WebExMutex deve declarar/implementar " + sym);
+    }
+    assert.ok(mtxSrc.includes("finally") && mtxSrc.includes('WebExSafeIO():RunElevated(') && mtxSrc.includes('"LOCK"'), "WebExMutex deve liberar lock em finally e usar escopo LOCK do WebExSafeIO");
+
+    // 2. WebExCache
+    for (const sym of ["class WebExCache", "Set(", "Get(", "Has(", "GetOrSet(", "GetSection(", "DelProperty(", "DelSection(", "ListSections(", "Clean("]) {
+        assert.ok(cchSrc.includes(sym), "WebExCache deve declarar/implementar " + sym);
+    }
+
+    // 3. WebExSX1Tools
+    for (const sym of ["class WebExSX1Tools", "GetGroupQuestions(", "ToParamBoxConfig(", "SetMVParFromJson(", "GetMVParAsJson("]) {
+        assert.ok(sx1Src.includes(sym), "WebExSX1Tools deve declarar/implementar " + sym);
+    }
+    assert.ok(sx1Src.includes('WebExTableTools():GetDictionaryTableName("SX1")'), "WebExSX1Tools deve resolver SX1 via WebExTableTools:GetDictionaryTableName");
+
+    // 4. WebExFileStream
+    for (const sym of ["class WebExFileStream", "ReadLinesPage(", "ReadTailLines(", "CountLines(", "FindFiles(", "AppendLine("]) {
+        assert.ok(fsSrc.includes(sym), "WebExFileStream deve declarar/implementar " + sym);
+    }
+    assert.ok(fsSrc.includes("WebExSafeIO():Directory(") && fsSrc.includes("WebExSafeIO():ValidatePath("), "WebExFileStream deve validar caminhos e percorrer diretorios via WebExSafeIO");
+
+    // 5. WebExExecTools
+    for (const sym of ["class WebExExecTools", "GetAutoGRLog(", "GetAutoGRLogAsJson(", "NewTaskStatus(", "GetCallStack(", "IsInCallStackAny(", "SecsToHMS(", "HMSToSecs(", "EstimateRemaining(", "StripHTML(", "NoAccent(", "StrCount("]) {
+        assert.ok(excSrc.includes(sym), "WebExExecTools deve declarar/implementar " + sym);
+    }
+
+    // 6. Expansao WebExTableTools
+    for (const sym of ["FieldPosCached(", "FieldGetCached(", "FieldPutCached(", "ClearFieldPosCache(", "TmpTableName(", "TmpTableDrop(", "QueryToTmpTable(", "SQLTruncateField(", "GetSX9RelationTree("]) {
+        assert.ok(tblSrc.includes(sym), "WebExTableTools deve declarar/implementar " + sym);
+    }
+    assert.ok(tblSrc.includes('WebExTableTools():GetDictionaryTableName("SX9")'), "GetSX9RelationTree deve resolver SX9 via GetDictionaryTableName");
+
+    // 7. Integracao nos componentes core (SafeIO LOCK, Permissions Cache+Mutex, StateStore Mutex)
+    assert.ok(sioSrc.includes('case (cUpScope == "LOCK")') && sioSrc.includes('\\fwwebex\\locks'), "WebExSafeIO deve autorizar escopo LOCK e proteger \fwwebex\locks");
+    assert.ok(permSrc.includes('WebExCache():Get("ACL_CONFIG"') && permSrc.includes('WebExCache():Set("ACL_CONFIG"') && permSrc.includes('WebExMutex():WithLock("ACL_'), "WebExPermissions deve usar WebExCache (TTL 30s) e WebExMutex em SaveAccessConfig");
+    assert.ok(ssSrc.includes('WebExMutex():WithLock("STATE_'), "WebExStateStore deve proteger escrita/remocao de buckets com WebExMutex");
+
+    // 8. makepatch.lst sincronizado com todas as 5 novas classes core
+    // 7b. WebExStackTools (core callstack inspection baseado em dna.tech.StackTools)
+    const stkSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.stack.tools.tlpp"), "utf8");
+    for (const sym of ["class WebExStackTools", "StackCount(", "GetCallStack(", "GetCallStackSources(", "IsInCallStack(", "IsInStackCall(", "IsInSourceStack(", "GetProcName("]) {
+        assert.ok(stkSrc.includes(sym), "WebExStackTools deve declarar/implementar " + sym);
+    }
+    assert.ok(sioSrc.includes("WebExStackTools():IsInSourceStack(") && sioSrc.includes("WebExStackTools():GetCallStack("), "WebExSafeIO deve consultar pilha via WebExStackTools");
+
+    for (const f of ["fw.webex.mutex.tlpp;", "fw.webex.cache.tlpp;", "fw.webex.sx1.tools.tlpp;", "fw.webex.file.stream.tlpp;", "fw.webex.exec.tools.tlpp;", "fw.webex.stack.tools.tlpp;"]) {
+        assert.ok(lstSrc.includes(f), "bin/patches/makepatch.lst deve conter " + f);
+    }
+});
+
+test("75. [CORE][COMPONENT] WebExOptionPicker (selecao unica, multipla, reversivel, inverter, reverter e navegacao por setas/celula)", async () => {
+    const tlppSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.option.picker.tlpp"), "utf8");
+    const jsSrc   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.option.picker.js"), "utf8");
+    const cssSrc  = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.option.picker.css"), "utf8");
+    const ex084   = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/084/fw.webex.example.084.tlpp"), "utf8");
+    const lstSrc  = await readFile(resolve(repoRoot, "bin/patches/makepatch.lst"), "utf8");
+
+    for (const sym of [
+        "class WebExOptionPicker from WebExControl",
+        "SetMode(",
+        "SetReversible(",
+        "SetExtraControl(",
+        "AddOption(",
+        "GetConfigJson(",
+        "GetRequiredResources("
+    ]) {
+        assert.ok(tlppSrc.includes(sym), "WebExOptionPicker TL++ deve conter " + sym);
+    }
+    assert.ok(cssSrc.includes(".fwwebex-optp") && cssSrc.includes(".is-cell-active"), "CSS OptionPicker deve estilizar cards e celula ativa");
+    assert.ok(ex084.includes("U_FWWebExExample_084") && ex084.includes("WebExOptionPicker():New("), "Example 084 deve demonstrar WebExOptionPicker");
+    const ex000 = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp"), "utf8");
+    assert.ok(ex000.includes("|084"), "Example 000 deve registrar o Example 084 em TOTVSFeatures -> Forms & Lookups");
+
+    // Execucao em VM isolada do store de selecao (SINGLE reversivel + MULTIPLE + invert + revert + extraValue)
+    const sandbox = { window: {}, globalThis: {} };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(jsSrc, sandbox);
+    const picker = sandbox.FWWebEx.OptionPicker;
+    assert.ok(picker && typeof picker.createStore === "function" && typeof picker.mount === "function" && typeof picker.openModal === "function", "FWWebEx.OptionPicker deve expor createStore, mount e openModal");
+
+    // Teste 1: SINGLE reversivel (desmarca ao clicar novamente)
+    const sSingle = picker.createStore({
+        mode: "SINGLE",
+        reversible: true,
+        options: [{ key: "01", label: "Filial 01", selected: true }, { key: "02", label: "Filial 02" }]
+    });
+    assert.deepEqual(Array.from(sSingle.getSelectedKeys()), ["01"]);
+    sSingle.toggle("01");
+    assert.deepEqual(Array.from(sSingle.getSelectedKeys()), [], "SINGLE reversivel deve permitir desmarcar o item selecionado");
+    sSingle.revert(false);
+    assert.deepEqual(Array.from(sSingle.getSelectedKeys()), ["01"], "revert() deve restaurar a selecao anterior");
+
+    // Teste 2: MULTIPLE + invert + extraValue + revert inicial
+    const sMulti = picker.createStore({
+        mode: "MULTIPLE",
+        reversible: true,
+        extraControl: { choices: ["INNER", "LEFT"], defaultValue: "INNER" },
+        options: [
+            { key: "SRB", label: "SRB", selected: true, extraValue: "INNER" },
+            { key: "SRD", label: "SRD", selected: false },
+            { key: "SRC", label: "SRC", selected: false }
+        ]
+    });
+    sMulti.invert();
+    assert.deepEqual(Array.from(sMulti.getSelectedKeys()).sort(), ["SRC", "SRD"], "invert() deve inverter selecao");
+    sMulti.setExtraValue("SRD", "LEFT");
+    const srdItem = sMulti.getSelectedList().find((x) => x.key === "SRD");
+    assert.equal(srdItem.extraValue, "LEFT", "setExtraValue deve atualizar controle auxiliar do item");
+    sMulti.revert(true);
+    assert.deepEqual(Array.from(sMulti.getSelectedKeys()), ["SRB"], "revert(true) deve restaurar snapshot inicial");
+
+    for (const f of ["fw.webex.option.picker.tlpp;", "fw.webex.option.picker.js;", "fw.webex.option.picker.css;", "fw.webex.example.084.tlpp;"]) {
+        assert.ok(lstSrc.includes(f), "makepatch.lst deve conter " + f);
+    }
 });

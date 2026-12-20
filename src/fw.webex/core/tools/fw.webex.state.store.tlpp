@@ -99,7 +99,7 @@ method New(cDriver,cBaseDir) class WebExStateStore
     if (Type("cFilAnt") == "C" .and. !Empty(cFilAnt))
         cDefFil := AllTrim(cFilAnt)
     endif
-    if (FindFunction("RetCodUsr"))
+    if (WebExHelper():HasFunction("RetCodUsr"))
         try
             cDefUser := AllTrim(RetCodUsr())
         catch oErr
@@ -260,7 +260,7 @@ method ComputeHash(cRawKey) class WebExStateStore
 
     paramtype 1 var cRawKey as character
 
-    if (FindFunction("SHA256"))
+    if (WebExHelper():HasFunction("SHA256"))
         try
             cHash := Upper(AllTrim(SHA256(cNorm)))
         catch oErr1
@@ -268,7 +268,7 @@ method ComputeHash(cRawKey) class WebExStateStore
             FreeObj(@oErr1)
         endtry
     endif
-    if (Empty(cHash) .and. FindFunction("MD5"))
+    if (Empty(cHash) .and. WebExHelper():HasFunction("MD5"))
         try
             cHash := Upper(AllTrim(MD5(cNorm,2)))
         catch oErr2
@@ -314,7 +314,7 @@ return(PadR(Upper(cSafe),15))
 
 method __EncodeProfilePayload(cJson) class WebExStateStore
     local cOut := cJson as character
-    if (FindFunction("Encode64"))
+    if (WebExHelper():HasFunction("Encode64"))
         try
             cOut := "B64:" + Encode64(cJson)
         catch oErr
@@ -326,7 +326,7 @@ return(cOut)
 
 method __DecodeProfilePayload(cRaw) class WebExStateStore
     local cOut := AllTrim(cRaw) as character
-    if (Left(cOut,4) == "B64:" .and. FindFunction("Decode64"))
+    if (Left(cOut,4) == "B64:" .and. WebExHelper():HasFunction("Decode64"))
         try
             cOut := Decode64(SubStr(cOut,5))
         catch oErr
@@ -638,8 +638,12 @@ method ListKeys(cPrefix,cScope,cOwner) class WebExStateStore
     local cNormScope as character
     local cSafeOwner as character
     local jBucket    as json
+    local jDiag      as json
     local nIdx       := 0 as numeric
     local nE         := 0 as numeric
+    local cDirCheck  := "" as character
+    local xDirOk     as variant
+    local xRes       as variant
 
     paramtype 1 var cPrefix as character optional default ""
     paramtype 2 var cScope  as character optional default "USER"
@@ -647,15 +651,19 @@ method ListKeys(cPrefix,cScope,cOwner) class WebExStateStore
 
     cNormScope := Lower(::__NormalizeScope(cScope))
     cSafeOwner := ::__ResolveOwner(cScope,cOwner)
-    cDir       := ::cBaseDir + ::cEmp + "\" + ::cFil + "\" + cNormScope + "\" + cSafeOwner + "\"
+    cDirCheck  := ::cBaseDir + ::cEmp + "\" + ::cFil + "\" + cNormScope + "\" + cSafeOwner
+    cDir       := cDirCheck + "\"
     if (!Empty(cPrefix))
         cNormPref := Lower(AllTrim(cPrefix))
     endif
 
-    if (ExistDir(cDir))
-        aFiles := Directory(cDir + "*.json")
+    xDirOk := WebExSafeIO():RunElevated({|| WebExSafeIO():ExistDir(cDirCheck) }, "STATE", "ListKeys")
+    if (ValType(xDirOk) == "L" .and. xDirOk)
+        xRes   := WebExSafeIO():RunElevated({|| WebExSafeIO():Directory(cDir + "*.json") }, "STATE", "ListKeys")
+        aFiles := if(ValType(xRes) == "A", xRes, {})
         for nIdx := 1 to Len(aFiles)
-            cJson := MemoRead(cDir + aFiles[nIdx][1])
+            xRes  := WebExSafeIO():RunElevated({|| WebExSafeIO():MemoRead(cDir + AllTrim(aFiles[nIdx][1])) }, "STATE", "ListKeys")
+            cJson := if(ValType(xRes) == "C", xRes, "")
             if (!Empty(cJson))
                 jBucket := JSONObject():New()
                 if (Empty(jBucket:FromJSON(cJson)))
@@ -673,6 +681,23 @@ method ListKeys(cPrefix,cScope,cOwner) class WebExStateStore
                 FreeObj(@jBucket)
             endif
         next nIdx
+    endif
+    if (Empty(aKeys) .and. WebExMessaging():HasSubscribers("WebExStateStore", "DIAG"))
+        jDiag := JSONObject():New()
+        jDiag["driver"]     := ::cDriver
+        jDiag["dirCheck"]   := cDirCheck
+        jDiag["existDir"]   := xDirOk
+        jDiag["filesCount"]  := Len(aFiles)
+        if (Len(aFiles) > 0 .and. ValType(aFiles[1]) == "A" .and. Len(aFiles[1]) > 0)
+            jDiag["firstFile"] := AllTrim(cValToChar(aFiles[1][1]))
+        else
+            jDiag["firstFile"] := ""
+        endif
+        jDiag["lastJsonLen"] := Len(cJson)
+        jDiag["prefix"]     := cNormPref
+        jDiag["safeIoErr"]  := WebExSafeIO():GetLastError()
+        WebExMessaging():SendMessage("WebExStateStore", "DIAG", jDiag, .T.)
+        FreeObj(@jDiag)
     endif
 return(aKeys)
 
@@ -755,12 +780,15 @@ method __FileReadBucket(cRawKey,cScope,cOwner) class WebExStateStore
     local cPath := ::BuildFilePath(cRawKey,cScope,cOwner) as character
     local cJson := "" as character
     local jRaw  as json
+    local xRes  as variant
 
-    if (!File(cPath))
+    xRes := WebExSafeIO():RunElevated({|| WebExSafeIO():File(cPath) }, "STATE", "__FileReadBucket")
+    if (!(ValType(xRes) == "L" .and. xRes))
         return(::__NormalizeBucket(nil,cRawKey))
     endif
     try
-        cJson := MemoRead(cPath)
+        xRes  := WebExSafeIO():RunElevated({|| WebExSafeIO():MemoRead(cPath) }, "STATE", "__FileReadBucket")
+        cJson := if(ValType(xRes) == "C", xRes, "")
         if (!Empty(cJson))
             jRaw := JSONObject():New()
             if (!Empty(jRaw:FromJSON(cJson)))
@@ -769,6 +797,8 @@ method __FileReadBucket(cRawKey,cScope,cOwner) class WebExStateStore
             endif
         endif
     catch oErr
+        WebExFileLogger():Append(WebExFileLogger():GetDefaultLogFile("statestore"), "ERROR", "StateStore.Read", "Erro ao ler " + cPath + ": " + oErr:Description)
+        WebExMessaging():SendMessage("WebExStateStore", "ERROR", "Erro ao ler " + cPath + ": " + oErr:Description, .T.)
         ConOut("[FWWebEx][StateStore] Erro ao ler " + cPath + ": " + oErr:Description)
         jRaw := nil
         FreeObj(@oErr)
@@ -779,14 +809,20 @@ method __FileWriteBucket(cRawKey,cScope,cOwner,jBucket) class WebExStateStore
     local cPath := ::BuildFilePath(cRawKey,cScope,cOwner) as character
     local cJson := "" as character
     local lOk   := .F. as logical
+    local xRes  as variant
 
     if (!::__EnsureDirTree(cPath))
         return(.F.)
     endif
     try
         cJson := jBucket:ToJSON()
-        lOk   := MemoWrite(cPath,cJson)
+        WebExMutex():WithLock("STATE_" + cPath, {|| ;
+            xRes := WebExSafeIO():RunElevated({|| WebExSafeIO():MemoWrite(cPath, cJson) }, "STATE", "__FileWriteBucket"), ;
+            lOk  := (ValType(xRes) == "L" .and. xRes) ;
+        }, 5, 50)
     catch oErr
+        WebExFileLogger():Append(WebExFileLogger():GetDefaultLogFile("statestore"), "ERROR", "StateStore.Write", "Erro ao gravar " + cPath + ": " + oErr:Description)
+        WebExMessaging():SendMessage("WebExStateStore", "ERROR", "Erro ao gravar " + cPath + ": " + oErr:Description, .T.)
         ConOut("[FWWebEx][StateStore] Erro ao gravar " + cPath + ": " + oErr:Description)
         lOk := .F.
         FreeObj(@oErr)
@@ -795,10 +831,16 @@ return(lOk)
 
 method __FileRemoveBucket(cRawKey,cScope,cOwner) class WebExStateStore
     local cPath := ::BuildFilePath(cRawKey,cScope,cOwner) as character
-    if (File(cPath))
-        return(FErase(cPath) == 0)
-    endif
-return(.F.)
+    local lOk   := .F. as logical
+    local xRes  as variant
+    WebExMutex():WithLock("STATE_" + cPath, {|| ;
+        xRes := WebExSafeIO():RunElevated({|| WebExSafeIO():File(cPath) }, "STATE", "__FileRemoveBucket"), ;
+        if(ValType(xRes) == "L" .and. xRes, ;
+            (xRes := WebExSafeIO():RunElevated({|| WebExSafeIO():FErase(cPath) == 0 }, "STATE", "__FileRemoveBucket"), ;
+             lOk := (ValType(xRes) == "L" .and. xRes)), ;
+            lOk := .F.) ;
+    }, 5, 50)
+return(lOk)
 
 method __ProfileReadBucket(cRawKey,cScope,cOwner) class WebExStateStore
     local aData     := Array(0) as array
@@ -809,7 +851,7 @@ method __ProfileReadBucket(cRawKey,cScope,cOwner) class WebExStateStore
     local oProf     as object
 
     // 1) Tenta API nativa profile.prw (funciona inclusive em IsBlind() / sem SX6)
-    if (FindFunction("FindProfDef") .and. FindFunction("RetProfDef"))
+    if (WebExHelper():HasFunction("FindProfDef") .and. WebExHelper():HasFunction("RetProfDef"))
         try
             if (FindProfDef(cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"]))
                 cMemo := RetProfDef(cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"])
@@ -829,7 +871,7 @@ method __ProfileReadBucket(cRawKey,cScope,cOwner) class WebExStateStore
     endif
 
     // 2) Fallback para FWProfile quando em sessao UI/SX6
-    if (ValType(jRaw) != "J" .and. !IsBlind() .and. FindFunction("FWProfile") .and. Select("SX6") > 0)
+    if (ValType(jRaw) != "J" .and. !IsBlind() .and. WebExHelper():HasFunction("FWProfile") .and. Select("SX6") > 0)
         try
             oProf := FWProfile():New()
             oProf:SetUser(cProfUser)
@@ -866,7 +908,7 @@ method __ProfileWriteBucket(cRawKey,cScope,cOwner,jBucket) class WebExStateStore
     local oProf     as object
 
     // 1) Tenta gravacao direta via profile.prw (compativel com IsBlind() e UI)
-    if (FindFunction("FindProfDef") .and. FindFunction("WriteProfDef") .and. FindFunction("WriteNewProf"))
+    if (WebExHelper():HasFunction("FindProfDef") .and. WebExHelper():HasFunction("WriteProfDef") .and. WebExHelper():HasFunction("WriteNewProf"))
         try
             if (FindProfDef(cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"]))
                 WriteProfDef(cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"],cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"],cPayload)
@@ -881,7 +923,7 @@ method __ProfileWriteBucket(cRawKey,cScope,cOwner,jBucket) class WebExStateStore
     endif
 
     // 2) Fallback via FWProfile
-    if (!lSaved .and. !IsBlind() .and. FindFunction("FWProfile") .and. Select("SX6") > 0)
+    if (!lSaved .and. !IsBlind() .and. WebExHelper():HasFunction("FWProfile") .and. Select("SX6") > 0)
         try
             oProf := FWProfile():New()
             oProf:SetUser(cProfUser)
@@ -910,14 +952,14 @@ method __ProfileRemoveBucket(cRawKey,cScope,cOwner) class WebExStateStore
     local lRemoved  := .F. as logical
     local oProf     as object
 
-    if (FindFunction("EraseProfDef"))
+    if (WebExHelper():HasFunction("EraseProfDef"))
         try
             lRemoved := EraseProfDef(cProfUser,jCoords["prog"],jCoords["task"],jCoords["type"])
         catch oErr1
             lRemoved := .F.
             FreeObj(@oErr1)
         endtry
-    elseif (!IsBlind() .and. FindFunction("FWProfile") .and. Select("SX6") > 0)
+    elseif (!IsBlind() .and. WebExHelper():HasFunction("FWProfile") .and. Select("SX6") > 0)
         try
             oProf := FWProfile():New()
             oProf:SetUser(cProfUser)

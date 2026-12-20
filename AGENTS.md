@@ -50,6 +50,22 @@
   - Group variable declarations by data type and order groups alphabetically by
     type prefix (`a`, `b`, `c`, `d`, `j`, `l`, `n`, `o`, `x`). Preserve
     initialization dependencies; assign dependent values after declarations.
+  - Type codeblocks consistently across TL++ and `paramtype`:
+    - Always declare codeblock parameters, properties and locals with `as codeblock`
+      (never `as block`, which causes `Invalid Type BLOCK` in TL++).
+    - `include/fw.webex.th` automatically loads `include/fw.webex.parmtype.th`
+      right after `parmtype.ch`, providing `#xcommand PARAMTYPE ... AS CODEBLOCK`
+      -> `AS BLOCK` (`ValType == "B"`) without interfering with `local` or method
+      signatures. Any source using `paramtype ... as codeblock` must include
+      `fw.webex.th` (or `fw.webex.parmtype.th`); standalone sources without it
+      must use `as block` inside `paramtype`.
+  - Use `WebExSafeIO` (`src/fw.webex/core/tools/fw.webex.safe.io.tlpp`) for
+    server-side file and directory I/O (`Directory`, `aDir`, `File`, `MemoRead`,
+    `MemoWrite`, `FOpen`, `FCreate`, `FErase`, `FRename`, `MakeDir`, `CopyFile`,
+    `CpyS2T`, `CpyT2S`); core routines accessing protected folders
+    (`\fwwebex\security`, `\fwwebex\audit`, `\fwwebex\state`, `\profile`)
+    must elevate temporarily via `WebExSafeIO():RunElevated(bAction, cScope, cReason)`
+    with guaranteed `try/finally` restoration.
   - Declare exact return types on all methods (`as character` for methods that
     return string IDs such as `AddButton`, `AddFilter` or `AddRowAction`; never
     declare `as object` when returning a character ID).

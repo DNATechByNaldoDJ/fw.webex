@@ -1,0 +1,2052 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+    FWWebEx Table Tools (Core Reutilizavel)
+    Tratamento de tabelas TOPCONN/DBAccess, dicionarios SX*, temporarias,
+    FWBulk e operacoes DML fatiadas por R_E_C_N_O_ (inspirado e aprimorado de dna.tech.dbEval, dna.tech.SQL e dna.tech.sxb.conpad1).
+    Released to Public Domain.
+*/
+
+#include "fw.webex.th"
+#include "dbinfo.ch"
+#include "dbstruct.ch"
+
+#define FWWEBEX_TABLE_CHUNK_SIZE 65536
+#define FWWEBEX_BULK_FLUSH_SIZE  1024
+
+namespace FWWebEx
+
+static __lHasGetSX3Cache := FindFunction("GetSX3Cache") as logical
+static __lHasMayIUseCode := FindFunction("MayIUseCode") as logical
+
+class WebExTableTools
+
+    // Resolucao de nomes fisicos (TOPCONN, Dicionarios SX* e Temporarias)
+    static method GetTableName(cAlias as character) as character
+    static method GetDictionaryTableName(cDicAlias as character) as character
+    static method IsTemporaryTable(cTableName as character) as logical
+
+    // Contagem, faixa de RecNos e navegacao segura
+    static method SQLRecCount(cTable as character, cWhere as character, cSQLCount as character, lChangeQuery as logical) as numeric
+    static method GetMinMaxRecNo(cAlias as character, cTable as character, cWhere as character, nMinRecNo as numeric, nMaxRecNo as numeric) as logical
+    static method GetNextRecNo(cAlias as character, nNextRecNo as numeric, nOrder as numeric) as logical
+    static method GoToNextRecNo(cAlias as character, nNextRecNo as numeric, nOrder as numeric) as logical
+
+    // FWBulk (insercao em alta performance com fallback seguro)
+    static method CanBulk() as logical
+    static method BulkInsertRows(cTableName as character, aStruct as array, aRows as array, nFlushSize as numeric) as json
+    static method BulkFromAlias(cTargetAlias as character, cSourceAlias as character, lSourceKeepRegs as logical, bSetRegua as codeblock, bIncRegua as codeblock) as json
+
+    // Operacoes DML fatiadas por R_E_C_N_O_ BETWEEN + TCCommit(1/2/4) + TCRefresh
+    static method SQLDeleteChunked(cTable as character, cWhere as character, nChunkSize as numeric) as json
+    static method SQLSetDeletedChunked(cTable as character, cWhere as character, nChunkSize as numeric, lHasRecDel as logical) as json
+    static method SQLRecallChunked(cTable as character, cWhere as character, nChunkSize as numeric, lHasRecDel as logical) as json
+    static method SQLUpdateFromTable(;
+        cSourceAlias as character,;
+        cSourceTable as character,;
+        cTargetAlias as character,;
+        cTargetTable as character,;
+        aTargetFieldsDef as array,;
+        aTargetFieldsKeys as array,;
+        aSourceTmpFldStruct as array,;
+        lSourceKeepRegs as logical,;
+        bSetRegua as codeblock,;
+        bIncRegua as codeblock,;
+        bOnError as codeblock;
+    ) as json
+
+
+    // Utilitarios SQL / Filtros / Sequenciais (inspirados e aprimorados de dna.tech.SQL)
+    static method PrefixQryAlias(cAlias as character, cSQL as character) as character
+    static method GetNextFieldNum(cAlias as character, cField as character, nOrder as numeric, cMyIUseCode as character, lUseFilial as logical, lIgnoreDeleted as logical) as character
+    static method AdvPLToSQLFilter(cTCGetDB as character, cField as character, xValue as variant, cType as character, cAlias as character) as character
+    static method ValidParentheses(cInput as character) as logical
+    static method FixParentheses(cInput as character) as character
+
+    // Consulta paginada / F3 generico multi-SGBD e serializacao de registro (inspirados e aprimorados de dna.tech.sxb.conpad1)
+    static method BuildSearchFilter(cSearch as character, aFields as array, aStruct as array, cSingleField as character, cTCGetDB as character) as character
+    static method BuildPagedQuery(cTable as character, cAlias as character, aFields as array, cWhere as character, cOrder as character, nPage as numeric, nPageSize as numeric, aCustomFields as array, lOnlyActive as logical, cTCGetDB as character) as character
+    static method LookupPage(jOptions as json) as json
+    static method RecToJson(cAlias as character, nRecNo as numeric, aFields as array) as json
+
+    // Cache de FieldPos / FieldGet / FieldPut (backed by WebExCache)
+    static method FieldPosCached(cAlias as character, cField as character) as numeric
+    static method FieldGetCached(cAlias as character, cField as character, xDefault as variant) as variant
+    static method FieldPutCached(cAlias as character, cField as character, xValue as variant) as logical
+    static method ClearFieldPosCache(cAlias as character) as logical
+
+    // Utilitarios de tabelas temporarias TOPCONN / SQL seguro
+    static method TmpTableName(cPrefix as character) as character
+    static method TmpTableDrop(cTableName as character, cAlias as character) as logical
+    static method QueryToTmpTable(cSQL as character, cAlias as character, aIndexKeys as array, lChangeQuery as logical) as json
+    static method SQLTruncateField(cValue as character, nMaxLen as numeric) as character
+
+    // Arvore recursiva de relacionamentos SX9 (via GetDictionaryTableName, sem FWAliasInDic)
+    static method GetSX9RelationTree(cAlias as character, nMaxDepth as numeric) as array
+
+end class
+
+static method GetTableName(cAlias) class WebExTableTools
+    local cTableName := "" as character
+    local cType      := "" as character
+    local oError     as object
+
+    paramtype 1 var cAlias as character optional default Alias()
+
+    if (Empty(cAlias) .or. Select(cAlias) == 0)
+        return("")
+    endif
+
+    try
+        cTableName := AllTrim((cAlias)->(dbInfo(DBI_FULLPATH)))
+        if (!Empty(cTableName) .and. !TCCanOpen(cTableName))
+            if (WebExHelper():HasFunction("TCObject") .and. TCObject(cTableName, @cType) .and. Upper(AllTrim(cType)) == "TEMPORARY TABLE")
+                if (WebExHelper():HasFunction("TCConfig"))
+                    cTableName := AllTrim(TCConfig("GETTEMPNAME=" + cTableName))
+                endif
+            endif
+        endif
+    catch oError
+        cTableName := ""
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+return(cTableName)
+
+static method GetDictionaryTableName(cDicAlias) class WebExTableTools
+    local cDic     := "" as character
+    local cEmp     := "" as character
+    local cPhys    := "" as character
+    local oError   as object
+
+    paramtype 1 var cDicAlias as character
+
+    cDic := Upper(AllTrim(cDicAlias))
+    if (Empty(cDic))
+        return("")
+    endif
+
+    cEmp := if(Type("cEmpAnt") == "C" .and. !Empty(cEmpAnt), AllTrim(cEmpAnt), "01")
+
+    // 1. Se workarea ja aberta (ou abri-la via OpenSxs), usa DBI_FULLPATH (exato no DBAccess)
+    try
+        if (Select(cDic) == 0 .and. WebExHelper():HasFunction("OpenSxs"))
+            OpenSxs(.F., .F., .F., .F., cEmp, cDic, cDic, nil, .F.)
+        endif
+        if (Select(cDic) > 0)
+            cPhys := WebExTableTools():GetTableName(cDic)
+            if (!Empty(cPhys) .and. TCCanOpen(cPhys))
+                return(cPhys)
+            endif
+        endif
+    catch oError
+        cPhys := ""
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    // 2. Fallback por convencao <DIC><EMP>0 (ex: SX9990 / SX9010)
+    cPhys := cDic + cEmp + "0"
+    if (TCCanOpen(cPhys))
+        return(cPhys)
+    endif
+return("")
+
+static method IsTemporaryTable(cTableName) class WebExTableTools
+    local cType  := "" as character
+    local lIsTmp := .F. as logical
+    local oError as object
+
+    paramtype 1 var cTableName as character
+
+    if (Empty(cTableName))
+        return(.F.)
+    endif
+    try
+        if (WebExHelper():HasFunction("TCObject") .and. TCObject(AllTrim(cTableName), @cType))
+            lIsTmp := (Upper(AllTrim(cType)) == "TEMPORARY TABLE")
+        endif
+    catch oError
+        lIsTmp := .F.
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+return(lIsTmp)
+
+static method SQLRecCount(cTable, cWhere, cSQLCount, lChangeQuery) class WebExTableTools
+    local aRows  := {} as array
+    local cQuery := "" as character
+    local nCount := 0 as numeric
+    local oError as object
+
+    paramtype 1 var cTable       as character optional default ""
+    paramtype 2 var cWhere       as character optional default "(1=1)"
+    paramtype 3 var cSQLCount    as character optional default ""
+    paramtype 4 var lChangeQuery as logical   optional default .F.
+
+    if (Empty(cWhere))
+        cWhere := "(1=1)"
+    endif
+
+    if (!Empty(cTable))
+        cQuery := "SELECT COUNT(*) QRYLASTREC FROM " + AllTrim(cTable) + " WHERE " + AllTrim(cWhere)
+    elseif (!Empty(cSQLCount))
+        cQuery := "SELECT COUNT(*) QRYLASTREC FROM (" + AllTrim(cSQLCount) + ") x"
+    else
+        return(0)
+    endif
+
+    if (lChangeQuery .and. WebExHelper():HasFunction("ChangeQuery"))
+        cQuery := ChangeQuery(cQuery)
+    endif
+
+    try
+        TCSQLToArr(cQuery, @aRows)
+        if (ValType(aRows) == "A" .and. Len(aRows) >= 1 .and. ValType(aRows[1]) == "A" .and. Len(aRows[1]) >= 1)
+            nCount := Val(cValToChar(aRows[1][1]))
+        endif
+    catch oError
+        nCount := 0
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+    FWFreeArray(@aRows)
+return(nCount)
+
+static method GetMinMaxRecNo(cAlias, cTable, cWhere, nMinRecNo, nMaxRecNo) class WebExTableTools
+    local aRows  := {} as array
+    local cQuery := "" as character
+    local cTbl   := "" as character
+    local oError as object
+
+    paramtype 1 var cAlias    as character optional default ""
+    paramtype 2 var cTable    as character optional default ""
+    paramtype 3 var cWhere    as character optional default "(1=1)"
+    paramtype 4 var nMinRecNo as numeric   optional default 0
+    paramtype 5 var nMaxRecNo as numeric   optional default 0
+
+    nMinRecNo := 0
+    nMaxRecNo := 0
+
+    cTbl := AllTrim(cTable)
+    if (Empty(cTbl) .and. !Empty(cAlias))
+        cTbl := WebExTableTools():GetTableName(cAlias)
+        if (Empty(cTbl) .and. WebExHelper():HasFunction("RetSqlName"))
+            try
+                cTbl := AllTrim(RetSqlName(cAlias))
+            catch oError
+                cTbl := ""
+                if (ValType(oError) == "O")
+                    FreeObj(@oError)
+                endif
+            endtry
+        endif
+    endif
+
+    if (Empty(cTbl))
+        if (!Empty(cAlias) .and. Select(cAlias) > 0)
+            nMinRecNo := 1
+            nMaxRecNo := (cAlias)->(RecCount())
+        endif
+        return((nMinRecNo > 0) .or. (nMaxRecNo > 0))
+    endif
+
+    if (Empty(cWhere))
+        cWhere := "(1=1)"
+    endif
+
+    cQuery := "SELECT MIN(R_E_C_N_O_) MINRECNO, MAX(R_E_C_N_O_) MAXRECNO FROM " + cTbl + " WHERE " + AllTrim(cWhere)
+    try
+        TCSQLToArr(cQuery, @aRows)
+        if (ValType(aRows) == "A" .and. Len(aRows) >= 1 .and. ValType(aRows[1]) == "A" .and. Len(aRows[1]) >= 2)
+            nMinRecNo := Val(cValToChar(aRows[1][1]))
+            nMaxRecNo := Val(cValToChar(aRows[1][2]))
+        endif
+    catch oError
+        if (!Empty(cAlias) .and. Select(cAlias) > 0)
+            nMinRecNo := 1
+            nMaxRecNo := (cAlias)->(RecCount())
+        endif
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+    FWFreeArray(@aRows)
+return((nMinRecNo > 0) .or. (nMaxRecNo > 0))
+
+static method GetNextRecNo(cAlias, nNextRecNo, nOrder) class WebExTableTools
+    local nRecNo := 0 as numeric
+
+    paramtype 1 var cAlias     as character optional default Alias()
+    paramtype 2 var nNextRecNo as numeric   optional default (-1)
+    paramtype 3 var nOrder     as numeric   optional default 0
+
+    if (Empty(cAlias) .or. Select(cAlias) == 0)
+        nNextRecNo := -1
+        return(.F.)
+    endif
+    if (nOrder == 0)
+        nOrder := (cAlias)->(IndexOrd())
+    endif
+
+    nRecNo := (cAlias)->(RecNo())
+    (cAlias)->(dbSkip())
+    if ((cAlias)->(Eof()))
+        nNextRecNo := -1
+    else
+        nNextRecNo := (cAlias)->(RecNo())
+    endif
+return(WebExTableTools():GoToNextRecNo(cAlias, nRecNo, nOrder))
+
+static method GoToNextRecNo(cAlias, nNextRecNo, nOrder) class WebExTableTools
+    local lOk := .F. as logical
+
+    paramtype 1 var cAlias     as character optional default Alias()
+    paramtype 2 var nNextRecNo as numeric   optional default (-1)
+    paramtype 3 var nOrder     as numeric   optional default 0
+
+    if (Empty(cAlias) .or. Select(cAlias) == 0)
+        return(.F.)
+    endif
+    if (nOrder == 0)
+        nOrder := (cAlias)->(IndexOrd())
+    endif
+
+    if (nNextRecNo > 0)
+        (cAlias)->(dbSetOrder(nOrder))
+        (cAlias)->(MsGoTo(nNextRecNo))
+        lOk := (cAlias)->((!Eof()) .and. (!Bof()) .and. (RecNo() == nNextRecNo))
+        if (!lOk)
+            nNextRecNo := -1
+        endif
+    endif
+return(lOk)
+
+static method CanBulk() class WebExTableTools
+    local lCan   := .F. as logical
+    local oError as object
+
+    try
+        if (WebExHelper():HasFunction("FWBulk"))
+            lCan := FWBulk():CanBulk()
+        endif
+    catch oError
+        lCan := .F.
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+return(lCan)
+
+static method BulkInsertRows(cTableName, aStruct, aRows, nFlushSize) class WebExTableTools
+    local aColLens  := {} as array
+    local aColNames := {} as array
+    local aColTypes := {} as array
+    local aLine     := {} as array
+    local cDateTmp  := "" as character
+    local cErr      := "" as character
+    local cField    := "" as character
+    local cType     := "" as character
+    local jRes      := JSONObject():New() as json
+    local jRow      as json
+    local lOk       := .F. as logical
+    local nCol      := 0 as numeric
+    local nCols     := 0 as numeric
+    local nFlush    := FWWEBEX_BULK_FLUSH_SIZE as numeric
+    local nInserted := 0 as numeric
+    local nRow      := 0 as numeric
+    local oError    as object
+    local oFWBulk   as object
+    local xVal      as variant
+
+    paramtype 1 var cTableName as character
+    paramtype 2 var aStruct    as array
+    paramtype 3 var aRows      as array
+    paramtype 4 var nFlushSize as numeric optional default FWWEBEX_BULK_FLUSH_SIZE
+
+    jRes["ok"]       := .F.
+    jRes["usedBulk"] := .F.
+    jRes["inserted"] := 0
+    jRes["error"]    := ""
+
+    if (Empty(cTableName) .or. Len(aStruct) == 0 .or. Len(aRows) == 0)
+        jRes["error"] := "Parametros invalidos para BulkInsertRows."
+        return(jRes)
+    endif
+
+    if (!WebExTableTools():CanBulk())
+        jRes["error"] := "FWBulk nao disponivel neste ambiente."
+        return(jRes)
+    endif
+
+    nFlush := if(nFlushSize > 0, nFlushSize, FWWEBEX_BULK_FLUSH_SIZE)
+    nCols  := Len(aStruct)
+
+    aColNames := Array(nCols)
+    aColTypes := Array(nCols)
+    aColLens  := Array(nCols)
+    for nCol := 1 to nCols
+        aColNames[nCol] := Upper(AllTrim(aStruct[nCol][DBS_NAME]))
+        aColTypes[nCol] := Upper(AllTrim(aStruct[nCol][DBS_TYPE]))
+        aColLens[nCol]  := aStruct[nCol][DBS_LEN]
+    next nCol
+
+    try
+        oFWBulk := FWBulk():New(AllTrim(cTableName), nFlush)
+        oFWBulk:SetOption(1)
+        oFWBulk:SetFields(aStruct)
+
+        for nRow := 1 to Len(aRows)
+            aLine := Array(nCols)
+            if (ValType(aRows[nRow]) == "J")
+                jRow := aRows[nRow]
+                for nCol := 1 to nCols
+                    cField := aColNames[nCol]
+                    cType  := aColTypes[nCol]
+                    if (jRow:HasProperty(cField))
+                        xVal := jRow[cField]
+                    else
+                        xVal := nil
+                    endif
+                    if (cType == "N")
+                        aLine[nCol] := if(ValType(xVal) == "N", xVal, Val(cValToChar(xVal)))
+                    elseif (cType == "L")
+                        aLine[nCol] := if(ValType(xVal) == "L", xVal, Upper(AllTrim(cValToChar(xVal))) $ "T|TRUE|.T.|1|S")
+                    elseif (cType == "D")
+                        if (ValType(xVal) == "D")
+                            aLine[nCol] := xVal
+                        elseif (ValType(xVal) == "C")
+                            cDateTmp    := StrTran(AllTrim(xVal), "-", "")
+                            aLine[nCol] := if(Len(cDateTmp) == 8, SToD(cDateTmp), CToD(""))
+                        else
+                            aLine[nCol] := CToD("")
+                        endif
+                    else
+                        aLine[nCol] := PadR(if(ValType(xVal) == "U", "", cValToChar(xVal)), aColLens[nCol])
+                    endif
+                next nCol
+            elseif (ValType(aRows[nRow]) == "A")
+                for nCol := 1 to nCols
+                    aLine[nCol] := if(nCol <= Len(aRows[nRow]), aRows[nRow][nCol], nil)
+                next nCol
+            else
+                loop
+            endif
+
+            if (oFWBulk:AddData(aLine))
+                nInserted++
+            else
+                cErr := oFWBulk:GetError()
+                exit
+            endif
+            FWFreeArray(@aLine)
+        next nRow
+
+        if (Empty(cErr))
+            if (!oFWBulk:Flush())
+                cErr := oFWBulk:GetError()
+            endif
+        endif
+        oFWBulk:Close()
+        oFWBulk:Destroy()
+        FreeObj(@oFWBulk)
+
+        lOk := Empty(cErr)
+        if (lOk)
+            TCRefresh(AllTrim(cTableName))
+        endif
+    catch oError
+        lOk  := .F.
+        cErr := "Erro FWBulk: " + cValToChar(oError:Description)
+        if (ValType(oFWBulk) == "O")
+            try
+                oFWBulk:Close()
+                oFWBulk:Destroy()
+            catch oError
+            endtry
+            FreeObj(@oFWBulk)
+        endif
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    jRes["ok"]       := lOk
+    jRes["usedBulk"] := .T.
+    jRes["inserted"] := nInserted
+    jRes["error"]    := cErr
+return(jRes)
+
+static method BulkFromAlias(cTargetAlias, cSourceAlias, lSourceKeepRegs, bSetRegua, bIncRegua) class WebExTableTools
+    local aFieldPos      := {} as array
+    local aFWBulk        := {} as array
+    local aFWBulkDefault := {} as array
+    local aSourceStruct  := {} as array
+    local aTargetStruct  := {} as array
+    local cErr           := "" as character
+    local cFldKey        := "" as character
+    local cTableName     := "" as character
+    local jRes           := JSONObject():New() as json
+    local jSrcPos        := JSONObject():New() as json
+    local lIncRegua      := .F. as logical
+    local lOk            := .F. as logical
+    local nAT            := 0 as numeric
+    local nField         := 0 as numeric
+    local nFields        := 0 as numeric
+    local nInserted      := 0 as numeric
+    local nRecCount      := 0 as numeric
+    local oError         as object
+    local oFWBulk        as object
+
+    paramtype 1 var cTargetAlias    as character
+    paramtype 2 var cSourceAlias    as character
+    paramtype 3 var lSourceKeepRegs as logical optional default .T.
+    paramtype 4 var bSetRegua       as block   optional
+    paramtype 5 var bIncRegua       as block   optional
+
+    jRes["ok"]       := .F.
+    jRes["usedBulk"] := .F.
+    jRes["inserted"] := 0
+    jRes["error"]    := ""
+
+    if (Empty(cTargetAlias) .or. Empty(cSourceAlias) .or. Select(cTargetAlias) == 0 .or. Select(cSourceAlias) == 0)
+        jRes["error"] := "Aliases origem/destino devem estar abertos para BulkFromAlias."
+        return(jRes)
+    endif
+
+    if (!WebExTableTools():CanBulk())
+        jRes["error"] := "FWBulk nao disponivel neste ambiente."
+        return(jRes)
+    endif
+
+    cTableName := WebExTableTools():GetTableName(cTargetAlias)
+    if (Empty(cTableName) .and. WebExHelper():HasFunction("FWSX2Util"))
+        try
+            cTableName := FWSX2Util():GetFile(cTargetAlias)
+        catch oError
+            cTableName := ""
+            if (ValType(oError) == "O")
+                FreeObj(@oError)
+            endif
+        endtry
+    endif
+
+    if (Empty(cTableName))
+        jRes["error"] := "Nao foi possivel resolver o nome fisico da tabela destino: " + cTargetAlias
+        return(jRes)
+    endif
+
+    try
+        aSourceStruct := (cSourceAlias)->(dbStruct())
+        aTargetStruct := (cTargetAlias)->(dbStruct())
+
+        for nField := 1 to Len(aSourceStruct)
+            cFldKey := Upper(AllTrim(aSourceStruct[nField][DBS_NAME]))
+            if (!Empty(cFldKey) .and. !jSrcPos:HasProperty(cFldKey))
+                jSrcPos[cFldKey] := nField
+            endif
+        next nField
+
+        nFields := Len(aTargetStruct)
+        for nField := 1 to nFields
+            cFldKey := Upper(AllTrim(aTargetStruct[nField][DBS_NAME]))
+            if (jSrcPos:HasProperty(cFldKey))
+                aAdd(aFieldPos, {jSrcPos[cFldKey], nField})
+            endif
+        next nField
+        FreeObj(@jSrcPos)
+        nFields := Len(aFieldPos)
+
+        oFWBulk := FWBulk():New(cTableName, FWWEBEX_BULK_FLUSH_SIZE)
+        oFWBulk:SetOption(1)
+        oFWBulk:SetFields(aTargetStruct)
+
+        aFWBulk := Array(Len(aTargetStruct))
+        for nField := 1 to Len(aTargetStruct)
+            do case
+                case (aTargetStruct[nField][DBS_TYPE] == "N")
+                    aFWBulk[nField] := 0
+                case (aTargetStruct[nField][DBS_TYPE] == "L")
+                    aFWBulk[nField] := .F.
+                case (aTargetStruct[nField][DBS_TYPE] == "D")
+                    aFWBulk[nField] := CToD("")
+                otherwise
+                    aFWBulk[nField] := Space(aTargetStruct[nField][DBS_LEN])
+            endcase
+        next nField
+        aFWBulkDefault := aClone(aFWBulk)
+
+        nAT       := 0
+        nRecCount := (cSourceAlias)->(RecCount())
+        if (ValType(bSetRegua) == "B")
+            Eval(bSetRegua, nRecCount)
+            lIncRegua := (ValType(bIncRegua) == "B")
+        endif
+
+        (cSourceAlias)->(dbGoTop())
+        while ((cSourceAlias)->(!Eof()))
+            if (lIncRegua)
+                Eval(bIncRegua, ++nAT, nRecCount)
+            endif
+            for nField := 1 to nFields
+                aFWBulk[aFieldPos[nField][2]] := (cSourceAlias)->(FieldGet(aFieldPos[nField][1]))
+            next nField
+            if (oFWBulk:AddData(aFWBulk))
+                nInserted++
+            else
+                cErr := oFWBulk:GetError()
+                exit
+            endif
+            aFWBulk := aClone(aFWBulkDefault)
+
+            if (!lSourceKeepRegs)
+                if ((cSourceAlias)->(RecLock(cSourceAlias, .F.)))
+                    (cSourceAlias)->(dbDelete())
+                    (cSourceAlias)->(MsUnLock())
+                endif
+            endif
+            (cSourceAlias)->(dbSkip())
+        enddo
+
+        if (Empty(cErr) .and. !oFWBulk:Flush())
+            cErr := oFWBulk:GetError()
+        endif
+        oFWBulk:Close()
+        oFWBulk:Destroy()
+        FreeObj(@oFWBulk)
+
+        lOk := Empty(cErr)
+        if (lOk)
+            TCRefresh(cTableName)
+        endif
+    catch oError
+        lOk  := .F.
+        cErr := "Erro BulkFromAlias: " + cValToChar(oError:Description)
+        if (ValType(oFWBulk) == "O")
+            try
+                oFWBulk:Close()
+                oFWBulk:Destroy()
+            catch oError
+            endtry
+            FreeObj(@oFWBulk)
+        endif
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    FWFreeArray(@aFWBulk)
+    FWFreeArray(@aFWBulkDefault)
+    FWFreeArray(@aFieldPos)
+    FWFreeArray(@aSourceStruct)
+    FWFreeArray(@aTargetStruct)
+
+    jRes["ok"]       := lOk
+    jRes["usedBulk"] := .T.
+    jRes["inserted"] := nInserted
+    jRes["error"]    := cErr
+return(jRes)
+
+static method SQLDeleteChunked(cTable, cWhere, nChunkSize) class WebExTableTools
+    local cErr       := "" as character
+    local cQueryBase := "" as character
+    local cQueryFull := "" as character
+    local cTbl       := "" as character
+    local cWh        := "" as character
+    local jRes       := JSONObject():New() as json
+    local nAffected  := 0 as numeric
+    local nChunk     := FWWEBEX_TABLE_CHUNK_SIZE as numeric
+    local nChunks    := 0 as numeric
+    local nExec      := 0 as numeric
+    local nMaxRec    := 0 as numeric
+    local nMinRec    := 0 as numeric
+    local nNextRec   := 0 as numeric
+    local oError     as object
+
+    paramtype 1 var cTable     as character
+    paramtype 2 var cWhere     as character optional default "D_E_L_E_T_ = '*'"
+    paramtype 3 var nChunkSize as numeric   optional default FWWEBEX_TABLE_CHUNK_SIZE
+
+    cTbl   := AllTrim(cTable)
+    cWh    := AllTrim(if(Empty(cWhere), "D_E_L_E_T_ = '*'", cWhere))
+    nChunk := if(nChunkSize > 0, nChunkSize, FWWEBEX_TABLE_CHUNK_SIZE)
+
+    jRes["ok"]       := .F.
+    jRes["affected"] := 0
+    jRes["chunks"]   := 0
+    jRes["error"]    := ""
+
+    if (Empty(cTbl))
+        jRes["error"] := "Tabela nao informada para SQLDeleteChunked."
+        return(jRes)
+    endif
+
+    try
+        nAffected := WebExTableTools():SQLRecCount(cTbl, cWh)
+        if (nAffected > 0)
+            WebExTableTools():GetMinMaxRecNo("", cTbl, cWh, @nMinRec, @nMaxRec)
+            cQueryBase := "DELETE FROM " + cTbl + " WHERE (" + cWh + ")"
+            while (nMinRec <= nMaxRec)
+                nNextRec := Min(nMaxRec, nMinRec + nChunk - 1)
+                TCCommit(1)
+                cQueryFull := cQueryBase + " AND R_E_C_N_O_ BETWEEN " + LTrim(Str(nMinRec, 18, 0)) + " AND " + LTrim(Str(nNextRec, 18, 0))
+                nExec := TCSQLExec(cQueryFull)
+                if (nExec < 0)
+                    cErr := TCSQLError()
+                    TCCommit(3)
+                    TCCommit(4)
+                    exit
+                endif
+                TCCommit(2)
+                TCCommit(4)
+                nChunks++
+                nMinRec := nNextRec + 1
+            enddo
+            TCRefresh(cTbl)
+        endif
+        jRes["ok"]       := Empty(cErr)
+        jRes["affected"] := if(Empty(cErr), nAffected, 0)
+        jRes["chunks"]   := nChunks
+        jRes["error"]    := cErr
+    catch oError
+        jRes["ok"]    := .F.
+        jRes["error"] := "Erro SQLDeleteChunked: " + cValToChar(oError:Description)
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+return(jRes)
+
+static method SQLSetDeletedChunked(cTable, cWhere, nChunkSize, lHasRecDel) class WebExTableTools
+    local cErr       := "" as character
+    local cQueryBase := "" as character
+    local cQueryFull := "" as character
+    local cTbl       := "" as character
+    local cWh        := "" as character
+    local jRes       := JSONObject():New() as json
+    local nAffected  := 0 as numeric
+    local nChunk     := FWWEBEX_TABLE_CHUNK_SIZE as numeric
+    local nChunks    := 0 as numeric
+    local nExec      := 0 as numeric
+    local nMaxRec    := 0 as numeric
+    local nMinRec    := 0 as numeric
+    local nNextRec   := 0 as numeric
+    local oError     as object
+
+    paramtype 1 var cTable     as character
+    paramtype 2 var cWhere     as character
+    paramtype 3 var nChunkSize as numeric optional default FWWEBEX_TABLE_CHUNK_SIZE
+    paramtype 4 var lHasRecDel as logical optional default .T.
+
+    cTbl   := AllTrim(cTable)
+    cWh    := AllTrim(cWhere)
+    nChunk := if(nChunkSize > 0, nChunkSize, FWWEBEX_TABLE_CHUNK_SIZE)
+
+    jRes["ok"]       := .F.
+    jRes["affected"] := 0
+    jRes["chunks"]   := 0
+    jRes["error"]    := ""
+
+    if (Empty(cTbl) .or. Empty(cWh))
+        jRes["error"] := "Tabela e clausula WHERE sao obrigatorios para SQLSetDeletedChunked."
+        return(jRes)
+    endif
+
+    if (!("D_E_L_E_T_" $ Upper(cWh)))
+        cWh := "(D_E_L_E_T_ = ' ') AND (" + cWh + ")"
+    endif
+
+    try
+        nAffected := WebExTableTools():SQLRecCount(cTbl, cWh)
+        if (nAffected > 0)
+            WebExTableTools():GetMinMaxRecNo("", cTbl, cWh, @nMinRec, @nMaxRec)
+            cQueryBase := "UPDATE " + cTbl + " SET D_E_L_E_T_ = '*'" + if(lHasRecDel, ", R_E_C_D_E_L_ = R_E_C_N_O_", "") + " WHERE (" + cWh + ")"
+            while (nMinRec <= nMaxRec)
+                nNextRec := Min(nMaxRec, nMinRec + nChunk - 1)
+                TCCommit(1)
+                cQueryFull := cQueryBase + " AND R_E_C_N_O_ BETWEEN " + LTrim(Str(nMinRec, 18, 0)) + " AND " + LTrim(Str(nNextRec, 18, 0))
+                nExec := TCSQLExec(cQueryFull)
+                if (nExec < 0)
+                    cErr := TCSQLError()
+                    TCCommit(3)
+                    TCCommit(4)
+                    exit
+                endif
+                TCCommit(2)
+                TCCommit(4)
+                nChunks++
+                nMinRec := nNextRec + 1
+            enddo
+            TCRefresh(cTbl)
+        endif
+        jRes["ok"]       := Empty(cErr)
+        jRes["affected"] := if(Empty(cErr), nAffected, 0)
+        jRes["chunks"]   := nChunks
+        jRes["error"]    := cErr
+    catch oError
+        jRes["ok"]    := .F.
+        jRes["error"] := "Erro SQLSetDeletedChunked: " + cValToChar(oError:Description)
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+return(jRes)
+
+static method SQLRecallChunked(cTable, cWhere, nChunkSize, lHasRecDel) class WebExTableTools
+    local cErr       := "" as character
+    local cQueryBase := "" as character
+    local cQueryFull := "" as character
+    local cTbl       := "" as character
+    local cWh        := "" as character
+    local jRes       := JSONObject():New() as json
+    local nAffected  := 0 as numeric
+    local nChunk     := FWWEBEX_TABLE_CHUNK_SIZE as numeric
+    local nChunks    := 0 as numeric
+    local nExec      := 0 as numeric
+    local nMaxRec    := 0 as numeric
+    local nMinRec    := 0 as numeric
+    local nNextRec   := 0 as numeric
+    local oError     as object
+
+    paramtype 1 var cTable     as character
+    paramtype 2 var cWhere     as character
+    paramtype 3 var nChunkSize as numeric optional default FWWEBEX_TABLE_CHUNK_SIZE
+    paramtype 4 var lHasRecDel as logical optional default .T.
+
+    cTbl   := AllTrim(cTable)
+    cWh    := AllTrim(cWhere)
+    nChunk := if(nChunkSize > 0, nChunkSize, FWWEBEX_TABLE_CHUNK_SIZE)
+
+    jRes["ok"]       := .F.
+    jRes["affected"] := 0
+    jRes["chunks"]   := 0
+    jRes["error"]    := ""
+
+    if (Empty(cTbl) .or. Empty(cWh))
+        jRes["error"] := "Tabela e clausula WHERE sao obrigatorios para SQLRecallChunked."
+        return(jRes)
+    endif
+
+    if (!("D_E_L_E_T_" $ Upper(cWh)))
+        cWh := "(D_E_L_E_T_ = '*') AND (" + cWh + ")"
+    endif
+
+    try
+        nAffected := WebExTableTools():SQLRecCount(cTbl, cWh)
+        if (nAffected > 0)
+            WebExTableTools():GetMinMaxRecNo("", cTbl, cWh, @nMinRec, @nMaxRec)
+            cQueryBase := "UPDATE " + cTbl + " SET D_E_L_E_T_ = ' '" + if(lHasRecDel, ", R_E_C_D_E_L_ = 0", "") + " WHERE (" + cWh + ")"
+            while (nMinRec <= nMaxRec)
+                nNextRec := Min(nMaxRec, nMinRec + nChunk - 1)
+                TCCommit(1)
+                cQueryFull := cQueryBase + " AND R_E_C_N_O_ BETWEEN " + LTrim(Str(nMinRec, 18, 0)) + " AND " + LTrim(Str(nNextRec, 18, 0))
+                nExec := TCSQLExec(cQueryFull)
+                if (nExec < 0)
+                    cErr := TCSQLError()
+                    TCCommit(3)
+                    TCCommit(4)
+                    exit
+                endif
+                TCCommit(2)
+                TCCommit(4)
+                nChunks++
+                nMinRec := nNextRec + 1
+            enddo
+            TCRefresh(cTbl)
+        endif
+        jRes["ok"]       := Empty(cErr)
+        jRes["affected"] := if(Empty(cErr), nAffected, 0)
+        jRes["chunks"]   := nChunks
+        jRes["error"]    := cErr
+    catch oError
+        jRes["ok"]    := .F.
+        jRes["error"] := "Erro SQLRecallChunked: " + cValToChar(oError:Description)
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+return(jRes)
+
+static method SQLUpdateFromTable(;
+    cSourceAlias,;
+    cSourceTable,;
+    cTargetAlias,;
+    cTargetTable,;
+    aTargetFieldsDef,;
+    aTargetFieldsKeys,;
+    aSourceTmpFldStruct,;
+    lSourceKeepRegs,;
+    bSetRegua,;
+    bIncRegua,;
+    bOnError;
+) class WebExTableTools
+    local cErr          := "" as character
+    local cField        := "" as character
+    local cFieldUp      := "" as character
+    local cJoinPred     := "" as character
+    local cQueryDelete  := "" as character
+    local cQueryFull    := "" as character
+    local cQueryRecNo   := "" as character
+    local cQueryUpdate  := "" as character
+    local cSetList      := "" as character
+    local jKeys         := JSONObject():New() as json
+    local jRes          := JSONObject():New() as json
+    local jTmpFlds      := JSONObject():New() as json
+    local lIncRegua     := .F. as logical
+    local lOnError      := .F. as logical
+    local lTmpStruct    := .F. as logical
+    local nChunks       := 0 as numeric
+    local nExec         := 0 as numeric
+    local nField        := 0 as numeric
+    local nKey          := 0 as numeric
+    local nMaxRec       := 0 as numeric
+    local nMinRec       := 0 as numeric
+    local nNextRec      := 0 as numeric
+    local oError        as object
+
+    paramtype 1  var cSourceAlias        as character
+    paramtype 2  var cSourceTable        as character
+    paramtype 3  var cTargetAlias        as character
+    paramtype 4  var cTargetTable        as character
+    paramtype 5  var aTargetFieldsDef    as array
+    paramtype 6  var aTargetFieldsKeys   as array
+    paramtype 7  var aSourceTmpFldStruct as array   optional default {}
+    paramtype 8  var lSourceKeepRegs     as logical optional default .T.
+    paramtype 9  var bSetRegua           as block   optional
+    paramtype 10 var bIncRegua           as block   optional
+    paramtype 11 var bOnError            as block   optional
+
+    jRes["ok"]     := .F.
+    jRes["chunks"] := 0
+    jRes["error"]  := ""
+
+    lTmpStruct := (ValType(aSourceTmpFldStruct) == "A" .and. Len(aSourceTmpFldStruct) > 0)
+    lOnError   := (ValType(bOnError) == "B")
+
+    try
+        if (!WebExTableTools():GetMinMaxRecNo(cSourceAlias, cSourceTable, "(1=1)", @nMinRec, @nMaxRec))
+            jRes["ok"] := .T.
+            return(jRes)
+        endif
+
+        for nKey := 1 to Len(aTargetFieldsKeys)
+            cField := AllTrim(aTargetFieldsKeys[nKey])
+            if (!Empty(cField))
+                jKeys[Upper(cField)] := .T.
+            endif
+            if (!Empty(cJoinPred))
+                cJoinPred += " AND "
+            endif
+            cJoinPred += "src." + cField + " = trg." + cField
+        next nKey
+
+        if (lTmpStruct)
+            for nField := 1 to Len(aSourceTmpFldStruct)
+                cFieldUp := Upper(AllTrim(aSourceTmpFldStruct[nField][DBS_NAME]))
+                if (!Empty(cFieldUp))
+                    jTmpFlds[cFieldUp] := .T.
+                endif
+            next nField
+        endif
+
+        for nField := 1 to Len(aTargetFieldsDef)
+            cField   := AllTrim(aTargetFieldsDef[nField][1])
+            cFieldUp := Upper(cField)
+            if (jKeys:HasProperty(cFieldUp))
+                loop
+            endif
+            if (lTmpStruct .and. jTmpFlds:HasProperty(cFieldUp))
+                loop
+            endif
+            if (Len(aTargetFieldsDef[nField]) > 1 .and. ValType(aTail(aTargetFieldsDef[nField])) == "N" .and. aTail(aTargetFieldsDef[nField]) == 0)
+                loop
+            endif
+            if (!Empty(cSetList))
+                cSetList += ", "
+            endif
+            cSetList += "trg." + cField + " = src." + cField
+        next nField
+        FreeObj(@jKeys)
+        FreeObj(@jTmpFlds)
+
+        if (Empty(cJoinPred) .or. Empty(cSetList))
+            jRes["error"] := "Chaves ou campos SET vazios em SQLUpdateFromTable."
+            return(jRes)
+        endif
+
+        cQueryUpdate := "UPDATE trg SET " + cSetList + " FROM " + AllTrim(cTargetTable) + " trg " +;
+            "INNER JOIN " + AllTrim(cSourceTable) + " src ON (" + cJoinPred + ") " +;
+            "WHERE (" + cJoinPred + ") AND trg.D_E_L_E_T_ = src.D_E_L_E_T_"
+
+        cQueryDelete := "DELETE src FROM " + AllTrim(cSourceTable) + " src " +;
+            "INNER JOIN " + AllTrim(cTargetTable) + " trg ON (" + cJoinPred + ") " +;
+            "WHERE (" + cJoinPred + ") AND trg.D_E_L_E_T_ = src.D_E_L_E_T_"
+
+        if (ValType(bSetRegua) == "B")
+            Eval(bSetRegua, Max(Int((nMaxRec - nMinRec) / FWWEBEX_TABLE_CHUNK_SIZE) + 1, 1))
+            lIncRegua := (ValType(bIncRegua) == "B")
+        endif
+
+        while (nMinRec <= nMaxRec)
+            nNextRec := Min(nMaxRec, nMinRec + FWWEBEX_TABLE_CHUNK_SIZE - 1)
+            if (lIncRegua)
+                Eval(bIncRegua, nMinRec, nMaxRec, nNextRec)
+            endif
+
+            TCCommit(1)
+            cQueryRecNo := " AND (src.R_E_C_N_O_ BETWEEN " + LTrim(Str(nMinRec, 18, 0)) + " AND " + LTrim(Str(nNextRec, 18, 0)) + ")"
+            cQueryFull  := cQueryUpdate + cQueryRecNo
+            nExec       := TCSQLExec(cQueryFull)
+
+            if (nExec < 0)
+                cErr := TCSQLError()
+                TCCommit(3)
+                TCCommit(4)
+                if (lOnError)
+                    Eval(bOnError, cQueryFull, cSourceTable, cTargetTable, nExec, cErr)
+                endif
+                exit
+            elseif (!lSourceKeepRegs)
+                cQueryFull := cQueryDelete + cQueryRecNo
+                TCSQLExec(cQueryFull)
+            endif
+
+            TCCommit(2)
+            TCCommit(4)
+            nChunks++
+            nMinRec := nNextRec + 1
+        enddo
+
+        TCRefresh(AllTrim(cSourceTable))
+        if (!Empty(cSourceAlias) .and. Select(cSourceAlias) > 0)
+            (cSourceAlias)->(dbGoTop())
+        endif
+        TCRefresh(AllTrim(cTargetTable))
+        if (!Empty(cTargetAlias) .and. Select(cTargetAlias) > 0)
+            (cTargetAlias)->(dbGoTop())
+        endif
+
+        jRes["ok"]     := Empty(cErr)
+        jRes["chunks"] := nChunks
+        jRes["error"]  := cErr
+    catch oError
+        jRes["ok"]    := .F.
+        jRes["error"] := "Erro SQLUpdateFromTable: " + cValToChar(oError:Description)
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+return(jRes)
+
+static method PrefixQryAlias(cAlias, cSQL) class WebExTableTools
+    local cChar     := "" as character
+    local cOut      := "" as character
+    local cPrev     := "" as character
+    local cToken    := "" as character
+    local lInQuote  := .F. as logical
+    local nLen      := 0 as numeric
+    local nPos      := 1 as numeric
+
+    paramtype 1 var cAlias as character
+    paramtype 2 var cSQL   as character optional default ""
+
+    cAlias := AllTrim(cAlias)
+    nLen   := Len(cSQL)
+    if (Empty(cAlias) .or. nLen == 0)
+        return(cSQL)
+    endif
+
+    while (nPos <= nLen)
+        cChar := SubStr(cSQL, nPos, 1)
+        if (cChar == "'")
+            lInQuote := !lInQuote
+            cOut += cChar
+            nPos++
+            loop
+        endif
+        if (!lInQuote .and. IsAlpha(cChar))
+            cPrev  := if(nPos > 1, SubStr(cSQL, nPos - 1, 1), "")
+            cToken := ""
+            while (nPos <= nLen)
+                cChar := SubStr(cSQL, nPos, 1)
+                if (IsAlpha(cChar) .or. IsDigit(cChar) .or. cChar == "_")
+                    cToken += cChar
+                    nPos++
+                else
+                    exit
+                endif
+            enddo
+            if ("_" $ cToken .and. cPrev != ".")
+                cOut += cAlias + "." + cToken
+            else
+                cOut += cToken
+            endif
+        else
+            cOut += cChar
+            nPos++
+        endif
+    enddo
+return(cOut)
+
+static method GetNextFieldNum(cAlias, cField, nOrder, cMyIUseCode, lUseFilial, lIgnoreDeleted) class WebExTableTools
+    local aRows        := {} as array
+    local cAliasFilial := "" as character
+    local cFieldFil    := "" as character
+    local cNextNum     := "" as character
+    local cQuery       := "" as character
+    local cTable       := "" as character
+    local cWhere       := "" as character
+    local nFieldLen    := 0 as numeric
+    local oError       as object
+
+    paramtype 1 var cAlias         as character
+    paramtype 2 var cField         as character
+    paramtype 3 var nOrder         as numeric   optional default 1
+    paramtype 4 var cMyIUseCode    as character optional default ""
+    paramtype 5 var lUseFilial     as logical   optional default .T.
+    paramtype 6 var lIgnoreDeleted as logical   optional default .T.
+
+    cAlias := Upper(AllTrim(cAlias))
+    cField := Upper(AllTrim(cField))
+    if (Empty(cMyIUseCode))
+        cMyIUseCode := cAlias
+    endif
+
+    cTable := WebExTableTools():GetTableName(cAlias)
+    if (Empty(cTable) .and. WebExHelper():HasFunction("RetSqlName"))
+        try
+            cTable := AllTrim(RetSqlName(cAlias))
+        catch oError
+            cTable := ""
+            if (ValType(oError) == "O")
+                FreeObj(@oError)
+            endif
+        endtry
+    endif
+    if (Empty(cTable))
+        return("")
+    endif
+
+    if (lUseFilial)
+        cFieldFil    := if(Left(cAlias, 1) == "S", SubStr(cAlias, 2, 2), cAlias) + "_FILIAL"
+        cAliasFilial := if(WebExHelper():HasFunction("FWxFilial"), FWxFilial(cAlias), xFilial(cAlias))
+        cWhere       := cFieldFil + " = '" + StrTran(cAliasFilial, "'", "''") + "'"
+    else
+        cWhere := "(1=1)"
+    endif
+    if (!lIgnoreDeleted)
+        cWhere += " AND D_E_L_E_T_ = ' '"
+    endif
+
+    cQuery := "SELECT MAX(" + cField + ") NEXTNUM FROM " + cTable + " WHERE " + cWhere
+    try
+        TCSQLToArr(cQuery, @aRows)
+        if (ValType(aRows) == "A" .and. Len(aRows) >= 1 .and. ValType(aRows[1]) == "A" .and. Len(aRows[1]) >= 1)
+            cNextNum := AllTrim(cValToChar(aRows[1][1]))
+        endif
+    catch oError
+        cNextNum := ""
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+    FWFreeArray(@aRows)
+
+    if (__lHasGetSX3Cache)
+        nFieldLen := Val(cValToChar(GetSX3Cache(cField, "X3_TAMANHO")))
+    endif
+    if (nFieldLen <= 0)
+        nFieldLen := Max(Len(cNextNum), 6)
+    endif
+    cNextNum := if(Empty(cNextNum), StrZero(1, nFieldLen), Soma1(PadL(cNextNum, nFieldLen, "0")))
+
+    // Reserva concorrente via MayIUseCode + verificacao SQL (predicados fixos resolvidos fora do loop)
+    cQuery := if(lUseFilial, cFieldFil + " = '" + StrTran(cAliasFilial, "'", "''") + "' AND ", "") + cField + " = '"
+    cTable := AllTrim(cTable)
+    while (.T.)
+        cWhere := cQuery + StrTran(cNextNum, "'", "''") + "'" + if(!lIgnoreDeleted, " AND D_E_L_E_T_ = ' '", "")
+        if (WebExTableTools():SQLRecCount(cTable, cWhere) == 0 .and. (!__lHasMayIUseCode .or. MayIUseCode(cMyIUseCode + cAliasFilial + cNextNum)))
+            exit
+        endif
+        cNextNum := Soma1(cNextNum)
+    enddo
+return(cNextNum)
+
+static method AdvPLToSQLFilter(cTCGetDB, cField, xValue, cType, cAlias) class WebExTableTools
+    local aValues    := {} as array
+    local cCol       := "" as character
+    local cDb        := "" as character
+    local cItem      := "" as character
+    local cNorm      := "" as character
+    local cPart      := "" as character
+    local cSQLFilter := "" as character
+    local nI         := 0 as numeric
+    local nNum       := 0 as numeric
+
+    paramtype 1 var cTCGetDB as character optional default ""
+    paramtype 2 var cField   as character
+    paramtype 3 var xValue   as character,date,logical,numeric
+    paramtype 4 var cType    as character optional default "C"
+    paramtype 5 var cAlias   as character optional default ""
+
+    cDb   := Upper(AllTrim(if(Empty(cTCGetDB) .and. WebExHelper():HasFunction("TCGetDB"), TCGetDB(), cTCGetDB)))
+    cType := Upper(AllTrim(cType))
+    cCol  := if(!Empty(cAlias), AllTrim(cAlias) + ".", "") + AllTrim(cField)
+
+    if (cType == "N")
+        aValues := if(ValType(xValue) == "N", {LTrim(Str(xValue, 18, 6))}, StrTokArr2(AllTrim(cValToChar(xValue)), ";", .T.))
+        for nI := 1 to Len(aValues)
+            cItem := AllTrim(aValues[nI])
+            if ("," $ cItem .and. !("." $ cItem))
+                cItem := StrTran(cItem, ",", ".")
+            elseif (RAt(",", cItem) > At(".", cItem))
+                cItem := StrTran(StrTran(cItem, ".", ""), ",", ".")
+            elseif (RAt(".", cItem) > At(",", cItem))
+                cItem := StrTran(cItem, ",", "")
+            endif
+            nNum  := Val(cItem)
+            cNorm := StrTran(LTrim(Str(nNum, 18, 2)), "'", "''")
+            if ("POSTGRES" $ cDb)
+                cPart := "CAST(" + cCol + " AS TEXT) ILIKE '%" + cNorm + "%'"
+            elseif ("ORACLE" $ cDb)
+                cPart := "TO_CHAR(" + cCol + ") LIKE '%" + cNorm + "%'"
+            else
+                cPart := "CAST(" + cCol + " AS VARCHAR(40)) LIKE '%" + cNorm + "%'"
+            endif
+            cSQLFilter += if(Empty(cSQLFilter), "", " OR ") + cPart
+        next nI
+        if (Len(aValues) > 1)
+            cSQLFilter := "(" + cSQLFilter + ")"
+        endif
+        FWFreeArray(@aValues)
+        return(cSQLFilter)
+    endif
+
+    if (cType == "D")
+        aValues := if(ValType(xValue) == "D", {DToS(xValue)}, StrTokArr2(AllTrim(cValToChar(xValue)), ";", .T.))
+        for nI := 1 to Len(aValues)
+            cItem := AllTrim(aValues[nI])
+            if ("/" $ cItem .and. Len(cItem) == 10)
+                cNorm := SubStr(cItem, 7, 4) + SubStr(cItem, 4, 2) + SubStr(cItem, 1, 2)
+            elseif ("-" $ cItem .and. Len(cItem) == 10)
+                cNorm := StrTran(cItem, "-", "")
+            else
+                cNorm := StrTran(StrTran(cItem, ".", ""), "/", "")
+            endif
+            cNorm := StrTran(cNorm, "'", "''")
+            cPart := cCol + " LIKE '%" + cNorm + "%'"
+            cSQLFilter += if(Empty(cSQLFilter), "", " OR ") + cPart
+        next nI
+        if (Len(aValues) > 1)
+            cSQLFilter := "(" + cSQLFilter + ")"
+        endif
+        FWFreeArray(@aValues)
+        return(cSQLFilter)
+    endif
+
+    cNorm   := if(cType == "L", if(ValType(xValue) == "L", if(xValue, "T", "F"), Upper(AllTrim(cValToChar(xValue)))), Upper(AllTrim(cValToChar(xValue))))
+    aValues := StrTokArr2(cNorm, ";", .T.)
+    for nI := 1 to Len(aValues)
+        cItem := StrTran(AllTrim(aValues[nI]), "'", "''")
+        cPart := "UPPER(" + cCol + ") LIKE '%" + cItem + "%'"
+        cSQLFilter += if(Empty(cSQLFilter), "", " OR ") + cPart
+    next nI
+    if (Len(aValues) > 1)
+        cSQLFilter := "(" + cSQLFilter + ")"
+    endif
+    FWFreeArray(@aValues)
+return(cSQLFilter)
+
+static method ValidParentheses(cInput) class WebExTableTools
+    local aStack := {} as array
+    local cChar  := "" as character
+    local cTop   := "" as character
+    local nI     := 0 as numeric
+
+    paramtype 1 var cInput as character
+
+    for nI := 1 to Len(cInput)
+        cChar := SubStr(cInput, nI, 1)
+        if (cChar $ "([{")
+            aAdd(aStack, cChar)
+        elseif (cChar $ ")]}")
+            if (Len(aStack) == 0)
+                return(.F.)
+            endif
+            cTop := aTail(aStack)
+            if ((cChar == ")" .and. cTop != "(") .or. (cChar == "]" .and. cTop != "[") .or. (cChar == "}" .and. cTop != "{"))
+                FWFreeArray(@aStack)
+                return(.F.)
+            endif
+            aSize(aStack, Len(aStack) - 1)
+        endif
+    next nI
+    nI := Len(aStack)
+    FWFreeArray(@aStack)
+return(nI == 0)
+
+static method FixParentheses(cInput) class WebExTableTools
+    local aOpenPos := {} as array
+    local cChar    := "" as character
+    local cResult  := "" as character
+    local cTemp    := "" as character
+    local nOpen    := 0 as numeric
+    local nPos     := 0 as numeric
+
+    paramtype 1 var cInput as character
+
+    cInput := AllTrim(cInput)
+    for nPos := 1 to Len(cInput)
+        cChar := SubStr(cInput, nPos, 1)
+        do case
+            case (cChar == "(")
+                nOpen++
+                aAdd(aOpenPos, Len(cResult) + 1)
+                cResult += cChar
+            case (cChar == ")")
+                if (nOpen > 0)
+                    nOpen--
+                    aSize(aOpenPos, Len(aOpenPos) - 1)
+                    cResult += cChar
+                endif
+            otherwise
+                cResult += cChar
+        endcase
+    next nPos
+
+    if (nOpen > 0)
+        for nPos := 1 to Len(cResult)
+            if (aScan(aOpenPos, nPos) == 0)
+                cTemp += SubStr(cResult, nPos, 1)
+            endif
+        next nPos
+        cResult := cTemp
+    endif
+    FWFreeArray(@aOpenPos)
+return(cResult)
+
+static method BuildSearchFilter(cSearch, aFields, aStruct, cSingleField, cTCGetDB) class WebExTableTools
+    local aCols       := {} as array
+    local aParts      := {} as array
+    local cClean      := "" as character
+    local cCleanDate  := "" as character
+    local cCleanUp    := "" as character
+    local cDb         := "" as character
+    local cField      := "" as character
+    local cLeft3      := "" as character
+    local cPred       := "" as character
+    local cResult     := "" as character
+    local cType       := "" as character
+    local jStructType := JSONObject():New() as json
+    local nI          := 0 as numeric
+
+    paramtype 1 var cSearch      as character optional default ""
+    paramtype 2 var aFields      as array     optional default {}
+    paramtype 3 var aStruct      as array     optional default {}
+    paramtype 4 var cSingleField as character optional default ""
+    paramtype 5 var cTCGetDB     as character optional default ""
+
+    cClean := AllTrim(cSearch)
+    if (Empty(cClean))
+        return("")
+    endif
+
+    cDb := Upper(AllTrim(if(!Empty(cTCGetDB), cTCGetDB, if(WebExHelper():HasFunction("TCGetDB"), TCGetDB(), "MSSQL"))))
+    cClean := StrTran(cClean, "'", "''")
+    cCleanUp := Upper(cClean)
+
+    // Se formato DD/MM/YYYY, prepara tambem YYYYMMDD para colunas Data Protheus (CHAR(8))
+    if (Len(cClean) == 10 .and. SubStr(cClean, 3, 1) == "/" .and. SubStr(cClean, 6, 1) == "/")
+        cCleanDate := SubStr(cClean, 7, 4) + SubStr(cClean, 4, 2) + SubStr(cClean, 1, 2)
+    endif
+
+    if (!Empty(cSingleField))
+        aAdd(aCols, Upper(AllTrim(cSingleField)))
+    else
+        for nI := 1 to Len(aFields)
+            if (ValType(aFields[nI]) == "C" .and. !Empty(aFields[nI]))
+                aAdd(aCols, Upper(AllTrim(aFields[nI])))
+            endif
+        next nI
+    endif
+
+    for nI := 1 to Len(aStruct)
+        if (ValType(aStruct[nI]) == "A" .and. Len(aStruct[nI]) >= 2)
+            cField := Upper(AllTrim(aStruct[nI][DBS_NAME]))
+            if (!Empty(cField))
+                jStructType[cField] := Upper(AllTrim(aStruct[nI][DBS_TYPE]))
+            endif
+        endif
+    next nI
+
+    for nI := 1 to Len(aCols)
+        cField := aCols[nI]
+        cLeft3 := Left(cField, 3)
+        if (cLeft3 == "XX_" .or. cLeft3 == "YY_")
+            if (cField == "XX_RECNUM")
+                cField := "R_E_C_N_O_"
+                cType := "N"
+            else
+                loop
+            endif
+        else
+            cType := ""
+            if (jStructType:HasProperty(cField))
+                cType := jStructType[cField]
+            endif
+            if (Empty(cType) .and. __lHasGetSX3Cache)
+                cType := Upper(AllTrim(cValToChar(GetSX3Cache(cField, "X3_TIPO"))))
+            endif
+            if (Empty(cType))
+                cType := "C"
+            endif
+        endif
+
+        cPred := ""
+        if (cType == "N")
+            if ("POSTGRES" $ cDb)
+                cPred := "CAST(" + cField + " AS TEXT) ILIKE '%" + cClean + "%'"
+            elseif ("ORACLE" $ cDb)
+                cPred := "TO_CHAR(" + cField + ") LIKE '%" + cClean + "%'"
+            else
+                cPred := "CAST(" + cField + " AS VARCHAR(64)) LIKE '%" + cClean + "%'"
+            endif
+        elseif (cType == "D")
+            if (!Empty(cCleanDate))
+                cPred := cField + " LIKE '%" + cCleanDate + "%'"
+            else
+                cPred := cField + " LIKE '%" + cCleanUp + "%'"
+            endif
+        else
+            cPred := "UPPER(" + cField + ") LIKE '%" + cCleanUp + "%'"
+        endif
+
+        if (!Empty(cPred))
+            aAdd(aParts, cPred)
+        endif
+    next nI
+
+    for nI := 1 to Len(aParts)
+        cResult += if(nI > 1, " OR ", "") + aParts[nI]
+    next nI
+
+    FWFreeArray(@aCols)
+    FWFreeArray(@aParts)
+return(if(Empty(cResult), "", "(" + cResult + ")"))
+
+static method BuildPagedQuery(cTable, cAlias, aFields, cWhere, cOrder, nPage, nPageSize, aCustomFields, lOnlyActive, cTCGetDB) class WebExTableTools
+    local cCols       := "" as character
+    local cCRLF       := CRLF as character
+    local cDb         := "" as character
+    local cField      := "" as character
+    local cLeft3      := "" as character
+    local cOrderClean := "" as character
+    local cQuery      := "" as character
+    local cTbl        := "" as character
+    local nBeg        := 0 as numeric
+    local nCustomIdx  := 1 as numeric
+    local nEnd        := 0 as numeric
+    local nI          := 0 as numeric
+
+    paramtype 1  var cTable        as character optional default ""
+    paramtype 2  var cAlias        as character optional default "T0"
+    paramtype 3  var aFields       as array     optional default {}
+    paramtype 4  var cWhere        as character optional default ""
+    paramtype 5  var cOrder        as character optional default ""
+    paramtype 6  var nPage         as numeric   optional default 1
+    paramtype 7  var nPageSize     as numeric   optional default 50
+    paramtype 8  var aCustomFields as array     optional default {}
+    paramtype 9  var lOnlyActive   as logical   optional default .T.
+    paramtype 10 var cTCGetDB      as character optional default ""
+
+    cTbl := AllTrim(cTable)
+    if (Empty(cTbl))
+        return("")
+    endif
+
+    cAlias := Upper(AllTrim(if(Empty(cAlias), "T0", cAlias)))
+    if (nPage < 1)
+        nPage := 1
+    endif
+    if (nPageSize < 1)
+        nPageSize := 50
+    endif
+    if (nPageSize > 1000)
+        nPageSize := 1000
+    endif
+
+    nBeg := ((nPage - 1) * nPageSize) + 1
+    nEnd := nPage * nPageSize
+
+    cDb := Upper(AllTrim(if(!Empty(cTCGetDB), cTCGetDB, if(WebExHelper():HasFunction("TCGetDB"), TCGetDB(), "MSSQL"))))
+
+    // Normaliza chave AdvPL (ex: A1_FILIAL+DTOS(A1_DTCAD)) para SQL ORDER BY
+    cOrderClean := Upper(AllTrim(cOrder))
+    if (!Empty(cOrderClean))
+        cOrderClean := StrTran(cOrderClean, "+", ",")
+        cOrderClean := StrTran(cOrderClean, "DTOS(", "")
+        cOrderClean := StrTran(cOrderClean, "STR(", "")
+        cOrderClean := StrTran(cOrderClean, ")", "")
+        cOrderClean := AllTrim(cOrderClean)
+    endif
+
+    cCols := "R_E_C_N_O_ AS RECNUM"
+    if (Len(aFields) == 0)
+        cCols += ", " + cAlias + ".*"
+    else
+        for nI := 1 to Len(aFields)
+            if (ValType(aFields[nI]) != "C" .or. Empty(aFields[nI]))
+                loop
+            endif
+            cField := Upper(AllTrim(aFields[nI]))
+            cLeft3 := Left(cField, 3)
+            if (cLeft3 == "YY_" .and. nCustomIdx <= Len(aCustomFields))
+                cCols += ", " + AllTrim(aCustomFields[nCustomIdx]) + " AS " + cField
+                nCustomIdx++
+            elseif (cLeft3 != "XX_")
+                cCols += ", " + cField
+            endif
+        next nI
+    endif
+
+    cQuery := "SELECT t.*" + cCRLF
+    cQuery += "  FROM (" + cCRLF
+    cQuery += "    SELECT ROW_NUMBER() OVER (ORDER BY " + if(!Empty(cOrderClean), cOrderClean + ", R_E_C_N_O_", "R_E_C_N_O_") + ") AS ID, " + cCols + cCRLF
+    cQuery += "      FROM " + cTbl + " " + cAlias + if(("ORACLE" $ cDb .or. "POSTGRES" $ cDb), "", " WITH (NOLOCK)") + cCRLF
+    cQuery += "     WHERE (1 = 1)" + cCRLF
+    if (lOnlyActive)
+        cQuery += "       AND " + cAlias + ".D_E_L_E_T_ = ' '" + cCRLF
+    endif
+    if (!Empty(cWhere))
+        cQuery += "       AND (" + AllTrim(cWhere) + ")" + cCRLF
+    endif
+    cQuery += "  ) " + if(("ORACLE" $ cDb .or. "POSTGRES" $ cDb), "t", "AS t") + cCRLF
+    cQuery += " WHERE t.ID BETWEEN " + AllTrim(Str(nBeg)) + " AND " + AllTrim(Str(nEnd)) + cCRLF
+    cQuery += " ORDER BY t.ID"
+return(cQuery)
+
+static method LookupPage(jOptions) class WebExTableTools
+    local aCustom     := {} as array
+    local aFields     := {} as array
+    local aRaw        := {} as array
+    local aRows       := {} as array
+    local aSqlFields  := {} as array
+    local aStruct     := {} as array
+    local cAlias      := "" as character
+    local cOrder      := "" as character
+    local cQuery      := "" as character
+    local cSearch     := "" as character
+    local cSearchSql  := "" as character
+    local cSingleFld  := "" as character
+    local cTable      := "" as character
+    local cWhere      := "" as character
+    local cWhereCount := "" as character
+    local jRes        := JSONObject():New() as json
+    local jRow        as json
+    local lOnlyActive := .T. as logical
+    local nCol        := 0 as numeric
+    local nPage       := 1 as numeric
+    local nPageSize   := 50 as numeric
+    local nRow        := 0 as numeric
+    local nTotal      := 0 as numeric
+    local nTotalPages := 0 as numeric
+    local oError      as object
+
+    paramtype 1 var jOptions as json
+
+    jRes["ok"]         := .F.
+    jRes["rows"]       := {}
+    jRes["totalRows"]  := 0
+    jRes["totalPages"] := 0
+    jRes["hasPrev"]    := .F.
+    jRes["hasNext"]    := .F.
+    jRes["error"]      := ""
+
+    try
+        cAlias      := Upper(AllTrim(cValToChar(if(jOptions:HasProperty("alias"), jOptions["alias"], ""))))
+        cTable      := AllTrim(cValToChar(if(jOptions:HasProperty("table"), jOptions["table"], "")))
+        cWhere      := AllTrim(cValToChar(if(jOptions:HasProperty("where"), jOptions["where"], "")))
+        cOrder      := AllTrim(cValToChar(if(jOptions:HasProperty("order"), jOptions["order"], "")))
+        cSearch     := AllTrim(cValToChar(if(jOptions:HasProperty("search"), jOptions["search"], "")))
+        cSingleFld  := Upper(AllTrim(cValToChar(if(jOptions:HasProperty("searchField"), jOptions["searchField"], ""))))
+        if (jOptions:HasProperty("page") .and. ValType(jOptions["page"]) == "N")
+            nPage := Max(1, Int(jOptions["page"]))
+        endif
+        if (jOptions:HasProperty("pageSize") .and. ValType(jOptions["pageSize"]) == "N")
+            nPageSize := Min(1000, Max(1, Int(jOptions["pageSize"])))
+        endif
+        if (jOptions:HasProperty("onlyActive") .and. ValType(jOptions["onlyActive"]) == "L")
+            lOnlyActive := jOptions["onlyActive"]
+        endif
+        if (jOptions:HasProperty("fields") .and. ValType(jOptions["fields"]) == "A")
+            aFields := aClone(jOptions["fields"])
+        endif
+        if (jOptions:HasProperty("customFields") .and. ValType(jOptions["customFields"]) == "A")
+            aCustom := aClone(jOptions["customFields"])
+        endif
+
+        if (Empty(cTable) .and. !Empty(cAlias))
+            if (Select(cAlias) > 0)
+                cTable := WebExTableTools():GetTableName(cAlias)
+                aStruct := (cAlias)->(dbStruct())
+            elseif (WebExHelper():HasFunction("RetSqlName"))
+                cTable := AllTrim(RetSqlName(cAlias))
+            endif
+        elseif (!Empty(cAlias) .and. Select(cAlias) > 0)
+            aStruct := (cAlias)->(dbStruct())
+        endif
+
+        if (Empty(cTable))
+            jRes["error"] := "Tabela nao informada ou nao resolvida"
+            return(jRes)
+        endif
+
+        cSearchSql := WebExTableTools():BuildSearchFilter(cSearch, aFields, aStruct, cSingleFld)
+        if (!Empty(cSearchSql))
+            cWhere := if(Empty(cWhere), cSearchSql, "(" + cWhere + ") AND " + cSearchSql)
+        endif
+
+        cWhereCount := if(lOnlyActive, "D_E_L_E_T_ = ' '" + if(!Empty(cWhere), " AND (" + cWhere + ")", ""), cWhere)
+        nTotal := WebExTableTools():SQLRecCount(cTable, cWhereCount)
+        nTotalPages := Int(nTotal / nPageSize) + if(Mod(nTotal, nPageSize) > 0, 1, 0)
+
+        for nCol := 1 to Len(aFields)
+            if (ValType(aFields[nCol]) == "C" .and. !Empty(aFields[nCol]) .and. Left(Upper(AllTrim(aFields[nCol])), 3) != "XX_")
+                aAdd(aSqlFields, Upper(AllTrim(aFields[nCol])))
+            endif
+        next nCol
+
+        cQuery := WebExTableTools():BuildPagedQuery(cTable, if(Empty(cAlias), "T0", cAlias), aFields, cWhere, cOrder, nPage, nPageSize, aCustom, lOnlyActive)
+        if (TCSQLToArr(cQuery, @aRaw) == 0)
+            for nRow := 1 to Len(aRaw)
+                jRow := JSONObject():New()
+                if (Len(aRaw[nRow]) >= 1)
+                    jRow["_rowId"] := aRaw[nRow][1]
+                endif
+                if (Len(aRaw[nRow]) >= 2)
+                    jRow["R_E_C_N_O_"] := aRaw[nRow][2]
+                endif
+                for nCol := 1 to Len(aSqlFields)
+                    if ((nCol + 2) <= Len(aRaw[nRow]))
+                        jRow[aSqlFields[nCol]] := if(ValType(aRaw[nRow][nCol + 2]) == "C", AllTrim(aRaw[nRow][nCol + 2]), aRaw[nRow][nCol + 2])
+                    endif
+                next nCol
+                aAdd(aRows, jRow)
+            next nRow
+            jRes["ok"] := .T.
+        else
+            jRes["error"] := AllTrim(TCSQLError())
+        endif
+
+        jRes["table"]      := cTable
+        jRes["alias"]      := cAlias
+        jRes["page"]       := nPage
+        jRes["pageSize"]   := nPageSize
+        jRes["totalRows"]  := nTotal
+        jRes["totalPages"] := nTotalPages
+        jRes["hasPrev"]    := (nPage > 1)
+        jRes["hasNext"]    := (nPage < nTotalPages)
+        jRes["sql"]        := cQuery
+        jRes["rows"]       := aRows
+    catch oError
+        jRes["ok"]    := .F.
+        jRes["error"] := if(ValType(oError) == "O", oError:Description, "Erro em LookupPage")
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    FWFreeArray(@aCustom)
+    FWFreeArray(@aFields)
+    FWFreeArray(@aRaw)
+    FWFreeArray(@aSqlFields)
+    FWFreeArray(@aStruct)
+return(jRes)
+
+static method RecToJson(cAlias, nRecNo, aFields) class WebExTableTools
+    local aArea    := {} as array
+    local aStruct  := {} as array
+    local cField   := "" as character
+    local jRec     := JSONObject():New() as json
+    local nI       := 0 as numeric
+    local nPos     := 0 as numeric
+    local oError   as object
+    local xVal     as variant
+
+    paramtype 1 var cAlias  as character optional default Alias()
+    paramtype 2 var nRecNo  as numeric   optional default 0
+    paramtype 3 var aFields as array     optional default {}
+
+    if (Empty(cAlias) .or. Select(cAlias) == 0)
+        return(jRec)
+    endif
+
+    aArea := FWGetArea()
+    try
+        if (nRecNo > 0)
+            (cAlias)->(dbGoTo(nRecNo))
+        endif
+        if (!(cAlias)->(EoF()))
+            jRec["R_E_C_N_O_"] := (cAlias)->(RecNo())
+            jRec["_deleted"]   := (cAlias)->(Deleted())
+            if (Len(aFields) > 0)
+                for nI := 1 to Len(aFields)
+                    cField := Upper(AllTrim(cValToChar(aFields[nI])))
+                    nPos := (cAlias)->(FieldPos(cField))
+                    if (nPos > 0)
+                        xVal := (cAlias)->(FieldGet(nPos))
+                        if (ValType(xVal) == "C")
+                            jRec[cField] := AllTrim(xVal)
+                        elseif (ValType(xVal) == "D")
+                            jRec[cField] := if(Empty(xVal), "", DToS(xVal))
+                        else
+                            jRec[cField] := xVal
+                        endif
+                    endif
+                next nI
+            else
+                aStruct := (cAlias)->(dbStruct())
+                for nI := 1 to Len(aStruct)
+                    cField := Upper(AllTrim(aStruct[nI][DBS_NAME]))
+                    xVal := (cAlias)->(FieldGet(nI))
+                    if (ValType(xVal) == "C")
+                        jRec[cField] := AllTrim(xVal)
+                    elseif (ValType(xVal) == "D")
+                        jRec[cField] := if(Empty(xVal), "", DToS(xVal))
+                    else
+                        jRec[cField] := xVal
+                    endif
+                next nI
+            endif
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    FWRestArea(aArea)
+    FWFreeArray(@aArea)
+    FWFreeArray(@aStruct)
+return(jRec)
+// =========================================================================
+// Cache de FieldPos / FieldGet / FieldPut (backed by WebExCache)
+// =========================================================================
+
+static method FieldPosCached(cAlias, cField) class WebExTableTools
+    local cKey     := "" as character
+    local cSec     := "WEBEXTABLETOOLS_FIELDPOS" as character
+    local cUpAlias := "" as character
+    local cUpField := "" as character
+    local nPos     := 0 as numeric
+    local xCached  as variant
+
+    paramtype 1 var cAlias as character optional default Alias()
+    paramtype 2 var cField as character
+
+    cUpAlias := Upper(AllTrim(cAlias))
+    cUpField := Upper(AllTrim(cField))
+    if (Empty(cUpAlias) .or. Empty(cUpField) .or. Select(cUpAlias) == 0)
+        return(0)
+    endif
+
+    cKey    := cUpAlias + ":" + cUpField
+    xCached := WebExCache():Get(cSec, cKey)
+    if (ValType(xCached) == "N")
+        return(xCached)
+    endif
+
+    nPos := (cUpAlias)->(FieldPos(cUpField))
+    WebExCache():Set(cSec, cKey, nPos, 300)
+return(nPos)
+
+static method FieldGetCached(cAlias, cField, xDefault) class WebExTableTools
+    local cUpAlias := "" as character
+    local nPos     := 0 as numeric
+
+    paramtype 1 var cAlias   as character optional default Alias()
+    paramtype 2 var cField   as character
+    paramtype 3 var xDefault as array,block,character,date,json,logical,numeric,object optional default nil
+
+    cUpAlias := Upper(AllTrim(cAlias))
+    nPos     := WebExTableTools():FieldPosCached(cUpAlias, cField)
+    if (nPos <= 0)
+        return(xDefault)
+    endif
+return((cUpAlias)->(FieldGet(nPos)))
+
+static method FieldPutCached(cAlias, cField, xValue) class WebExTableTools
+    local cUpAlias := "" as character
+    local nPos     := 0 as numeric
+
+    paramtype 1 var cAlias as character optional default Alias()
+    paramtype 2 var cField as character
+    paramtype 3 var xValue as array,block,character,date,json,logical,numeric,object
+
+    cUpAlias := Upper(AllTrim(cAlias))
+    nPos     := WebExTableTools():FieldPosCached(cUpAlias, cField)
+    if (nPos <= 0)
+        return(.F.)
+    endif
+    (cUpAlias)->(FieldPut(nPos, xValue))
+return(.T.)
+
+static method ClearFieldPosCache(cAlias) class WebExTableTools
+    local aNames   := {} as array
+    local cPrefix  := "" as character
+    local cSec     := "WEBEXTABLETOOLS_FIELDPOS" as character
+    local jSec     as json
+    local nI       := 0 as numeric
+
+    paramtype 1 var cAlias as character optional default ""
+
+    if (Empty(cAlias))
+        return(WebExCache():DelSection(cSec))
+    endif
+
+    cPrefix := Upper(AllTrim(cAlias)) + ":"
+    jSec    := WebExCache():GetSection(cSec)
+    if (ValType(jSec) == "J")
+        aNames := jSec:GetNames()
+        for nI := 1 to Len(aNames)
+            if (Left(aNames[nI], Len(cPrefix)) == cPrefix)
+                WebExCache():DelProperty(cSec, aNames[nI])
+            endif
+        next nI
+        FWFreeArray(@aNames)
+    endif
+return(.T.)
+
+// =========================================================================
+// Utilitarios de tabelas temporarias TOPCONN / SQL seguro
+// =========================================================================
+
+static method TmpTableName(cPrefix) class WebExTableTools
+    local cClean := "" as character
+    local cRand  := "" as character
+
+    paramtype 1 var cPrefix as character optional default "WXTMP"
+
+    cClean := Upper(AllTrim(cPrefix))
+    if (Empty(cClean))
+        cClean := "WXTMP"
+    endif
+    cClean := Left(cClean, 8)
+    cRand  := Upper(StrTran(FWUUIDV4(), "-", ""))
+return(cClean + "_" + Left(cRand, 12))
+
+static method TmpTableDrop(cTableName, cAlias) class WebExTableTools
+    local cCleanTbl := "" as character
+    local lDropped  := .T. as logical
+    local oError    as object
+
+    paramtype 1 var cTableName as character optional default ""
+    paramtype 2 var cAlias     as character optional default ""
+
+    try
+        if (!Empty(cAlias) .and. Select(cAlias) > 0)
+            if (Empty(cTableName))
+                cTableName := WebExTableTools():GetTableName(cAlias)
+            endif
+            (cAlias)->(dbCloseArea())
+        endif
+        cCleanTbl := AllTrim(cTableName)
+        if (!Empty(cCleanTbl) .and. TCCanOpen(cCleanTbl))
+            lDropped := TCDelFile(cCleanTbl)
+        endif
+    catch oError
+        lDropped := .F.
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+return(lDropped)
+
+static method QueryToTmpTable(cSQL, cAlias, aIndexKeys, lChangeQuery) class WebExTableTools
+    local aStruct   := {} as array
+    local cQryAlias := "" as character
+    local cQrySQL   := "" as character
+    local cRealName := "" as character
+    local cTmpAlias := "" as character
+    local jBulk     as json
+    local jRes      := JSONObject():New() as json
+    local nCount    := 0 as numeric
+    local nI        := 0 as numeric
+    local oError    as object
+    local oTmp      as object
+
+    paramtype 1 var cSQL         as character
+    paramtype 2 var cAlias       as character optional default ""
+    paramtype 3 var aIndexKeys   as array     optional default {}
+    paramtype 4 var lChangeQuery as logical   optional default .T.
+
+    jRes["ok"]       := .F.
+    jRes["alias"]    := ""
+    jRes["realName"] := ""
+    jRes["count"]    := 0
+    jRes["error"]    := ""
+
+    cQrySQL := AllTrim(cSQL)
+    if (Empty(cQrySQL))
+        jRes["error"] := "SQL vazio informado para QueryToTmpTable."
+        return(jRes)
+    endif
+
+    cTmpAlias := if(Empty(cAlias), GetNextAlias(), Upper(AllTrim(cAlias)))
+    cQryAlias := GetNextAlias()
+
+    try
+        if (lChangeQuery)
+            cQrySQL := ChangeQuery(cQrySQL)
+        endif
+        dbUseArea(.T., "TOPCONN", TCGenQry(nil, nil, cQrySQL), cQryAlias, .F., .T.)
+        aStruct := (cQryAlias)->(dbStruct())
+        if (Len(aStruct) == 0)
+            jRes["error"] := "Consulta nao retornou colunas."
+        else
+            oTmp := FWTemporaryTable():New(cTmpAlias)
+            oTmp:SetFields(aStruct)
+            for nI := 1 to Len(aIndexKeys)
+                if (ValType(aIndexKeys[nI]) == "A" .and. Len(aIndexKeys[nI]) > 0)
+                    oTmp:AddIndex(StrZero(nI, 2), aIndexKeys[nI])
+                endif
+            next nI
+            oTmp:Create()
+            cRealName := oTmp:GetRealName()
+
+            jBulk := WebExTableTools():BulkFromAlias(cTmpAlias, cQryAlias, .T.)
+            if (ValType(jBulk) == "J" .and. jBulk:HasProperty("inserted"))
+                nCount := jBulk["inserted"]
+            else
+                nCount := WebExTableTools():SQLRecCount(cRealName)
+            endif
+            if (ValType(jBulk) == "J")
+                FreeObj(@jBulk)
+            endif
+
+            jRes["ok"]       := .T.
+            jRes["alias"]    := cTmpAlias
+            jRes["realName"] := cRealName
+            jRes["count"]    := nCount
+            jRes["tmpTable"] := oTmp
+        endif
+    catch oError
+        jRes["ok"]    := .F.
+        jRes["error"] := if(ValType(oError) == "O", oError:Description, "Erro ao materializar tabela temporaria.")
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    finally
+        if (!Empty(cQryAlias) .and. Select(cQryAlias) > 0)
+            (cQryAlias)->(dbCloseArea())
+        endif
+        FWFreeArray(@aStruct)
+    endtry
+return(jRes)
+
+static method SQLTruncateField(cValue, nMaxLen) class WebExTableTools
+    local cOut := "" as character
+
+    paramtype 1 var cValue  as character optional default ""
+    paramtype 2 var nMaxLen as numeric   optional default 0
+
+    cOut := AllTrim(cValue)
+    if (nMaxLen > 0 .and. Len(cOut) > nMaxLen)
+        cOut := Left(cOut, nMaxLen)
+    endif
+    cOut := StrTran(cOut, "'", "''")
+return(cOut)
+
+// =========================================================================
+// Arvore recursiva de relacionamentos SX9
+// =========================================================================
+
+static method GetSX9RelationTree(cAlias, nMaxDepth) class WebExTableTools
+    local aResult  := {} as array
+    local aVisited := {} as array
+    local cUpAlias := "" as character
+
+    paramtype 1 var cAlias    as character
+    paramtype 2 var nMaxDepth as numeric optional default 3
+
+    cUpAlias := Upper(AllTrim(cAlias))
+    if (Empty(cUpAlias))
+        return(aResult)
+    endif
+    if (nMaxDepth < 1)
+        nMaxDepth := 1
+    elseif (nMaxDepth > 8)
+        nMaxDepth := 8
+    endif
+
+    aAdd(aVisited, cUpAlias)
+    aResult := __WXBuildSX9Tree(cUpAlias, 1, nMaxDepth, aVisited)
+    FWFreeArray(@aVisited)
+return(aResult)
+
+static function __WXBuildSX9Tree(cAlias as character, nDepth as numeric, nMaxDepth as numeric, aVisited as array) as array
+    local aChildVisited := {} as array
+    local aNodes        := {} as array
+    local aRows         := {} as array
+    local cCDom         := "" as character
+    local cSQL          := "" as character
+    local cSX9Table     := "" as character
+    local jNode         as json
+    local nI            := 0 as numeric
+    local oError        as object
+
+    cSX9Table := WebExTableTools():GetDictionaryTableName("SX9")
+    if (Empty(cSX9Table))
+        return(aNodes)
+    endif
+
+    cSQL := "SELECT X9_DOM, X9_CDOM, X9_EXPDOM, X9_EXPCDOM, X9_IDENT, X9_LIGDOM, X9_LIGCDOM, X9_CONDSQL "
+    cSQL += "FROM " + cSX9Table + " "
+    cSQL += "WHERE D_E_L_E_T_ = ' ' AND X9_DOM = '" + WebExTableTools():SQLTruncateField(cAlias, 3) + "' "
+    cSQL += "ORDER BY X9_CDOM, X9_IDENT"
+
+    try
+        if (TCSQLToArr(cSQL, @aRows) == 0 .and. Len(aRows) > 0)
+            for nI := 1 to Len(aRows)
+                cCDom := Upper(AllTrim(cValToChar(aRows[nI][2])))
+                if (Empty(cCDom))
+                    loop
+                endif
+                jNode := JSONObject():New()
+                jNode["dom"]      := Upper(AllTrim(cValToChar(aRows[nI][1])))
+                jNode["cdom"]     := cCDom
+                jNode["expDom"]   := AllTrim(cValToChar(aRows[nI][3]))
+                jNode["expCDom"]  := AllTrim(cValToChar(aRows[nI][4]))
+                jNode["ident"]    := AllTrim(cValToChar(aRows[nI][5]))
+                jNode["ligDom"]   := AllTrim(cValToChar(aRows[nI][6]))
+                jNode["ligCDom"]  := AllTrim(cValToChar(aRows[nI][7]))
+                jNode["condSql"]  := AllTrim(cValToChar(aRows[nI][8]))
+                jNode["depth"]    := nDepth
+                jNode["children"] := {}
+
+                if (nDepth < nMaxDepth .and. aScan(aVisited, cCDom) == 0)
+                    aChildVisited := aClone(aVisited)
+                    aAdd(aChildVisited, cCDom)
+                    jNode["children"] := __WXBuildSX9Tree(cCDom, nDepth + 1, nMaxDepth, aChildVisited)
+                    FWFreeArray(@aChildVisited)
+                endif
+
+                aAdd(aNodes, jNode)
+            next nI
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    finally
+        FWFreeArray(@aRows)
+    endtry
+return(aNodes)

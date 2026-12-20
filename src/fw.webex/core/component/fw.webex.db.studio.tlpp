@@ -20,6 +20,8 @@ namespace FWWebEx
 #include "fw.webex.th"
 #include "fw.webex.db.studio.th"
 
+static __lHasBrowseDispatcher := FindClass("FWWebEx.WebExBrowseDispatcher") as logical
+
 class WebExDBStudio from WebExControl
 
     protected data oController as object
@@ -130,7 +132,7 @@ method GetRequiredResources() class WebExDBStudio
 return(::oController:GetView():GetRequiredResources())
 
 method RegisterDispatcher() class WebExDBStudio
-    if (FindClass("FWWebEx.WebExBrowseDispatcher"))
+    if (__lHasBrowseDispatcher)
         WebExBrowseDispatcher():Register(self)
     endif
 return(self)
@@ -147,7 +149,7 @@ method RenderHTML() class WebExDBStudio
 return(::oController:RenderHTML(::GetFixedID(), ::GetPermissions()))
 
 method Clean() class WebExDBStudio
-    if (FindClass("FWWebEx.WebExBrowseDispatcher") .and. !Empty(::GetFixedID()))
+    if (__lHasBrowseDispatcher .and. !Empty(::GetFixedID()))
         WebExBrowseDispatcher():Unregister(::GetFixedID())
     endif
     if (ValType(::oController) == "O")

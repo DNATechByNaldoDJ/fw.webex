@@ -1,0 +1,368 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+    WebExOptionPicker - Seletor de Elementos (Unica, Multipla e Reversivel)
+    Equivalente moderno do f_Opcoes() / MarkList Protheus com busca, paginacao,
+    inverter selecao, reverter estado, controle auxiliar por item e navegacao
+    por setas e celula (100% offline, multi-tema).
+    Released to Public Domain.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExOptionPicker from WebExControl
+
+    protected data aOptions           as array
+    protected data aSelected          as array
+    protected data cFieldName         as character
+    protected data cMode              as character
+    protected data cOnChangeJs        as character
+    protected data cOnConfirmJs       as character
+    protected data cSearchPlaceholder as character
+    protected data cSubtitle          as character
+    protected data cTitle             as character
+    protected data jExtraControl      as json
+    protected data lActivated         as logical
+    protected data lBorderless        as logical
+    protected data lEnableClear       as logical
+    protected data lEnableInvert      as logical
+    protected data lEnableRevert      as logical
+    protected data lEnableSearch      as logical
+    protected data lEnableSelectAll   as logical
+    protected data lEnableSummary     as logical
+    protected data lHideEmptySummary  as logical
+    protected data lRendered          as logical
+    protected data lReversible        as logical
+    protected data nPageSize          as numeric
+
+    public method New(cTitle as character,cMode as character,lReversible as logical) as object
+    public method SetTitle(cTitle as character) as object
+    public method SetSubtitle(cSubtitle as character) as object
+    public method SetMode(cMode as character) as object
+    public method SetReversible(lReversible as logical) as object
+    public method SetFieldName(cFieldName as character) as object
+    public method SetPageSize(nPageSize as numeric) as object
+    public method EnableSearch(lEnable as logical) as object
+    public method EnableSelectAll(lEnable as logical) as object
+    public method EnableClear(lEnable as logical) as object
+    public method EnableInvert(lEnable as logical) as object
+    public method EnableRevert(lEnable as logical) as object
+    public method EnableSummary(lEnable as logical) as object
+    public method SetBorderless(lBorderless as logical) as object
+    public method SetSearchPlaceholder(cPlaceholder as character) as object
+    public method SetHideEmptySummary(lHide as logical) as object
+    public method SetExtraControl(aChoices as array,cDefaultValue as character,cLabel as character) as object
+    public method AddOption(cKey as character,cLabel as character,cDescription as character,cBadge as character,cCodeHint as character,cCategory as character,lSelected as logical,cExtraValue as character) as object
+    public method SetOptions(aOptions as array) as object
+    public method SetSelected(aKeys as array) as object
+    public method SetOnChangeJS(cJsExpr as character) as object
+    public method SetOnConfirmJS(cJsExpr as character) as object
+    public method GetConfigJson() as json
+    public method GetOptionPickerCSS() as character
+    public method GetOptionPickerJS() as character
+    public method Activate() as object
+    public method RenderHTML() as character
+    public method Clean() as object
+    public method GetRequiredResources() as array
+
+endclass
+
+method New(cTitle,cMode,lReversible) class WebExOptionPicker
+    paramtype 1 var cTitle      as character optional default "Selecao de Opcoes"
+    paramtype 2 var cMode       as character optional default "MULTIPLE"
+    paramtype 3 var lReversible as logical   optional default .T.
+
+    _Super:New("div")
+
+    ::aOptions           := {}
+    ::aSelected          := {}
+    ::cFieldName         := ""
+    ::cMode              := if(Upper(AllTrim(cMode)) == "SINGLE", "SINGLE", "MULTIPLE")
+    ::cOnChangeJs        := ""
+    ::cOnConfirmJs       := ""
+    ::cSearchPlaceholder := ""
+    ::cSubtitle          := ""
+    ::cTitle             := AllTrim(cTitle)
+    ::lActivated         := .F.
+    ::lBorderless        := .F.
+    ::lEnableClear       := .T.
+    ::lEnableInvert      := .T.
+    ::lEnableRevert      := .T.
+    ::lEnableSearch      := .T.
+    ::lEnableSelectAll   := .T.
+    ::lEnableSummary     := .T.
+    ::lHideEmptySummary  := .F.
+    ::lRendered          := .F.
+    ::lReversible        := lReversible
+    ::nPageSize          := 50
+return(self)
+
+method SetTitle(cTitle) class WebExOptionPicker
+    paramtype 1 var cTitle as character
+    ::cTitle := AllTrim(cTitle)
+return(self)
+
+method SetSubtitle(cSubtitle) class WebExOptionPicker
+    paramtype 1 var cSubtitle as character
+    ::cSubtitle := AllTrim(cSubtitle)
+return(self)
+
+method SetMode(cMode) class WebExOptionPicker
+    paramtype 1 var cMode as character
+    ::cMode := if(Upper(AllTrim(cMode)) == "SINGLE", "SINGLE", "MULTIPLE")
+return(self)
+
+method SetReversible(lReversible) class WebExOptionPicker
+    paramtype 1 var lReversible as logical
+    ::lReversible := lReversible
+return(self)
+
+method SetFieldName(cFieldName) class WebExOptionPicker
+    paramtype 1 var cFieldName as character
+    ::cFieldName := AllTrim(cFieldName)
+return(self)
+
+method SetPageSize(nPageSize) class WebExOptionPicker
+    paramtype 1 var nPageSize as numeric
+    ::nPageSize := Max(5, nPageSize)
+return(self)
+
+method EnableSearch(lEnable) class WebExOptionPicker
+    paramtype 1 var lEnable as logical
+    ::lEnableSearch := lEnable
+return(self)
+
+method EnableSelectAll(lEnable) class WebExOptionPicker
+    paramtype 1 var lEnable as logical
+    ::lEnableSelectAll := lEnable
+return(self)
+
+method EnableClear(lEnable) class WebExOptionPicker
+    paramtype 1 var lEnable as logical
+    ::lEnableClear := lEnable
+return(self)
+
+method EnableInvert(lEnable) class WebExOptionPicker
+    paramtype 1 var lEnable as logical
+    ::lEnableInvert := lEnable
+return(self)
+
+method EnableRevert(lEnable) class WebExOptionPicker
+    paramtype 1 var lEnable as logical
+    ::lEnableRevert := lEnable
+return(self)
+
+method EnableSummary(lEnable) class WebExOptionPicker
+    paramtype 1 var lEnable as logical
+    ::lEnableSummary := lEnable
+return(self)
+
+method SetBorderless(lBorderless) class WebExOptionPicker
+    paramtype 1 var lBorderless as logical
+    ::lBorderless := lBorderless
+return(self)
+
+method SetSearchPlaceholder(cPlaceholder) class WebExOptionPicker
+    paramtype 1 var cPlaceholder as character
+    ::cSearchPlaceholder := AllTrim(cPlaceholder)
+return(self)
+
+method SetHideEmptySummary(lHide) class WebExOptionPicker
+    paramtype 1 var lHide as logical
+    ::lHideEmptySummary := lHide
+return(self)
+
+method SetExtraControl(aChoices,cDefaultValue,cLabel) class WebExOptionPicker
+    local jExtra := JSONObject():New() as json
+
+    paramtype 1 var aChoices      as array
+    paramtype 2 var cDefaultValue as character optional default ""
+    paramtype 3 var cLabel        as character optional default ""
+
+    jExtra["choices"]      := aClone(aChoices)
+    jExtra["defaultValue"] := if(!Empty(cDefaultValue), cDefaultValue, if(Len(aChoices) > 0, cValToChar(aChoices[1]), ""))
+    jExtra["label"]        := AllTrim(cLabel)
+    if (ValType(::jExtraControl) == "J")
+        FreeObj(@::jExtraControl)
+    endif
+    ::jExtraControl := jExtra
+return(self)
+
+method AddOption(cKey,cLabel,cDescription,cBadge,cCodeHint,cCategory,lSelected,cExtraValue) class WebExOptionPicker
+    local jOpt := JSONObject():New() as json
+
+    paramtype 1 var cKey         as character
+    paramtype 2 var cLabel       as character optional default ""
+    paramtype 3 var cDescription as character optional default ""
+    paramtype 4 var cBadge       as character optional default ""
+    paramtype 5 var cCodeHint    as character optional default ""
+    paramtype 6 var cCategory    as character optional default ""
+    paramtype 7 var lSelected    as logical   optional default .F.
+    paramtype 8 var cExtraValue  as character optional default ""
+
+    jOpt["key"]         := AllTrim(cKey)
+    jOpt["label"]       := if(Empty(cLabel), AllTrim(cKey), AllTrim(cLabel))
+    jOpt["description"] := AllTrim(cDescription)
+    jOpt["badge"]       := AllTrim(cBadge)
+    jOpt["codeHint"]    := AllTrim(cCodeHint)
+    jOpt["category"]    := AllTrim(cCategory)
+    jOpt["selected"]    := lSelected
+    jOpt["extraValue"]  := AllTrim(cExtraValue)
+    aAdd(::aOptions, jOpt)
+return(self)
+
+method SetOptions(aOptions) class WebExOptionPicker
+    paramtype 1 var aOptions as array
+    ::aOptions := aClone(aOptions)
+return(self)
+
+method SetSelected(aKeys) class WebExOptionPicker
+    paramtype 1 var aKeys as array
+    ::aSelected := aClone(aKeys)
+return(self)
+
+method SetOnChangeJS(cJsExpr) class WebExOptionPicker
+    paramtype 1 var cJsExpr as character
+    ::cOnChangeJs := cJsExpr
+return(self)
+
+method SetOnConfirmJS(cJsExpr) class WebExOptionPicker
+    paramtype 1 var cJsExpr as character
+    ::cOnConfirmJs := cJsExpr
+return(self)
+
+method GetConfigJson() class WebExOptionPicker
+    local jCfg := JSONObject():New() as json
+
+    jCfg["id"]               := ::GetFixedID()
+    jCfg["containerId"]      := ::GetFixedID() + "_host"
+    jCfg["title"]            := ::cTitle
+    jCfg["subtitle"]         := ::cSubtitle
+    jCfg["mode"]             := ::cMode
+    jCfg["reversible"]       := ::lReversible
+    jCfg["fieldName"]        := ::cFieldName
+    jCfg["pageSize"]         := ::nPageSize
+    jCfg["borderless"]       := ::lBorderless
+    jCfg["enableSearch"]     := ::lEnableSearch
+    jCfg["enableSelectAll"]  := ::lEnableSelectAll
+    jCfg["enableClear"]      := ::lEnableClear
+    jCfg["enableInvert"]     := ::lEnableInvert
+    jCfg["enableRevert"]     := ::lEnableRevert
+    jCfg["enableSummary"]    := ::lEnableSummary
+    jCfg["hideEmptySummary"] := ::lHideEmptySummary
+    jCfg["options"]          := ::aOptions
+    jCfg["selected"]         := ::aSelected
+    if (!Empty(::cSearchPlaceholder))
+        jCfg["searchPlaceholder"] := ::cSearchPlaceholder
+    endif
+    if (ValType(::jExtraControl) == "J")
+        jCfg["extraControl"] := ::jExtraControl
+    endif
+    if (!Empty(::cOnChangeJs))
+        jCfg["onChangeJs"] := ::cOnChangeJs
+    endif
+    if (!Empty(::cOnConfirmJs))
+        jCfg["onConfirmJs"] := ::cOnConfirmJs
+    endif
+return(jCfg)
+
+method GetOptionPickerCSS() class WebExOptionPicker
+return(::GetResourceContent("fw.webex.option.picker.css"))
+
+method GetOptionPickerJS() class WebExOptionPicker
+return(::GetResourceContent("fw.webex.option.picker.js"))
+
+method Activate() class WebExOptionPicker
+    ::lActivated := .T.
+return(self)
+
+method RenderHTML() class WebExOptionPicker
+    local cCSS     := "" as character
+    local cHTML    := "" as character
+    local cID      := "" as character
+    local cInitJS  := "" as character
+    local cJS      := "" as character
+    local jCfg     as json
+    local oHost    as object
+    local oInitScr as object
+    local oScript  as object
+    local oStyle   as object
+
+    if (!::lRendered)
+        ::lRendered := .T.
+
+        cID := ::GetFixedID()
+        if (Empty(cID))
+            cID := "fwwebex_optp_" + AllTrim(Str(Int(Seconds() * 100)))
+            ::SetFixedID(cID)
+        endif
+
+        cCSS := ::GetOptionPickerCSS()
+        cJS  := ::GetOptionPickerJS()
+        jCfg := ::GetConfigJson()
+
+        if (!Empty(cCSS))
+            oStyle := WebExControl():New("style")
+            oStyle:SetFixedID(cID + "_style")
+            oStyle:SetContent(cCSS)
+            ::AddChild(oStyle)
+        else
+            ConOut("[FWWebEx.OptionPicker][WARN] Resource fw.webex.option.picker.css nao encontrado no RPO.")
+        endif
+
+        oHost := WebExDiv():New()
+        oHost:SetFixedID(cID + "_host")
+        ::AddChild(oHost)
+
+        if (!Empty(cJS))
+            oScript := WebExScript():New()
+            oScript:SetContent(cJS)
+            ::AddChild(oScript)
+
+            beginContent var cInitJS
+(function(){
+    var _cfg = __OPTP_CFG__;
+    function _boot(){
+        if (window.FWWebEx && window.FWWebEx.OptionPicker) {
+            window.FWWebEx.OptionPicker.mount(_cfg);
+        }
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', _boot);
+    } else {
+        _boot();
+    }
+})();
+            endContent
+            cInitJS := StrTran(cInitJS, "__OPTP_CFG__", jCfg:ToJSON())
+
+            oInitScr := WebExScript():New()
+            oInitScr:SetContent(cInitJS)
+            ::AddChild(oInitScr)
+        else
+            ConOut("[FWWebEx.OptionPicker][ERROR] Resource fw.webex.option.picker.js nao encontrado no RPO.")
+        endif
+
+        FreeObj(@jCfg)
+    endif
+
+    cHTML := _Super:RenderHTML()
+return(cHTML)
+
+method Clean() class WebExOptionPicker
+    FWFreeArray(@::aOptions)
+    FWFreeArray(@::aSelected)
+    if (ValType(::jExtraControl) == "J")
+        FreeObj(@::jExtraControl)
+    endif
+    _Super:Clean()
+return(self)
+
+method GetRequiredResources() class WebExOptionPicker
+return({"fw.webex.option.picker.css","fw.webex.option.picker.js"})

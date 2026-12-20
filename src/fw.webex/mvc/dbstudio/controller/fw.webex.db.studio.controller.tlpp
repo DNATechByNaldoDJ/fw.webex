@@ -64,6 +64,7 @@ method HandleRequest(jRequest, jEffective) class WebExDBStudioController
     local cPrevFile := "" as character
     local cSqlReq   := "" as character
     local cTableReq := "" as character
+    local jAccess   as json
     local jRes      := JSONObject():New() as json
     local jTblItem  as json
     local lIsDel    := .F. as logical
@@ -88,13 +89,21 @@ method HandleRequest(jRequest, jEffective) class WebExDBStudioController
         cConnReq := Upper(AllTrim(jRequest["connector"]))
     endif
 
+    jAccess := ::oModel:ResolvePersistedAccess(jEffective)
+    if (!jAccess["allowed"] .and. !(cAction $ "ACL_GET|ACL_SAVE|ACL_DIRECTORY|ACL_SIMULATE"))
+        FreeObj(@jAccess)
+        return(WebExPermissions():DenyResponse("dbStudio.access", "Acesso ao WebExDBStudio nao autorizado para este usuario/grupo. Solicite liberacao ao Administrador (000000)."))
+    endif
+    jEffective := jAccess["effectivePolicy"]
+    FreeObj(@jAccess)
+
     if (!Empty(cConnReq) .and. !::oModel:IsConnectorAllowed(jEffective, cConnReq))
         return(WebExPermissions():DenyResponse("dbStudio.connectors." + Lower(cConnReq), "Conector nao permitido pela politica de permissoes: " + cConnReq))
     endif
 
     lIsSqlite := (if(!Empty(cConnReq), cConnReq, Upper(AllTrim(oEngine:cConnector))) $ "SQLITE|SQLITE_SYS")
 
-    if (cAction $ "TABLE_META|QUERY_PAGE|EXEC_SQL|SAVE_ROW|TOGGLE_DELETE|BATCH_REPLACE|BATCH_IMPORT|BATCH_DELETE|BATCH_RECALL|PACK_TABLE|ZAP_TABLE|COUNT_SUM|EXPORT_SQLITE|EXPORT_TOPCONN")
+    if (cAction $ "TABLE_META|TABLE_RELATIONS|QUERY_PAGE|EXEC_SQL|SAVE_ROW|TOGGLE_DELETE|BATCH_REPLACE|BATCH_IMPORT|BATCH_DELETE|BATCH_RECALL|PACK_TABLE|ZAP_TABLE|COUNT_SUM|EXPORT_SQLITE|EXPORT_TOPCONN")
         if (!Empty(cConnReq))
             cPrevConn := oEngine:cConnector
             cPrevFile := oEngine:cSqliteFile
@@ -399,6 +408,78 @@ method HandleRequest(jRequest, jEffective) class WebExDBStudioController
 
         case (cAction == FWWEBEX_DBSTUDIO_ACT_LOAD_HISTORY)
             return(::oModel:LoadHistory())
+
+        case (cAction == FWWEBEX_DBSTUDIO_ACT_TABLE_REL)
+            if (!lIsSqlite .and. !::oModel:CanDBStudio(jEffective, "topFiles.enabled", .T.))
+                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.enabled", "Acesso a relacionamentos SX9 nao permitido.")
+            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::oModel:IsTableAllowed(jEffective, cTableReq))
+                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida pela politica de acesso: " + cTableReq)
+            else
+                jRes := oEngine:GetTableRelations(;
+                    cTableReq,;
+                    if(jRequest:HasProperty("search") .and. ValType(jRequest["search"]) == "C", jRequest["search"], ""),;
+                    if(jRequest:HasProperty("direction") .and. ValType(jRequest["direction"]) == "C", jRequest["direction"], "ALL"),;
+                    if(jRequest:HasProperty("limit") .and. ValType(jRequest["limit"]) == "N", jRequest["limit"], 50),;
+                    if(jRequest:HasProperty("offset") .and. ValType(jRequest["offset"]) == "N", jRequest["offset"], 0);
+                )
+            endif
+
+        case (cAction == FWWEBEX_DBSTUDIO_ACT_LOOKUP_PAGE)
+            if (!lIsSqlite .and. !::oModel:CanDBStudio(jEffective, "topFiles.enabled", .T.))
+                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.enabled", "Acesso a consulta paginada F3 nao permitido.")
+            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::oModel:IsTableAllowed(jEffective, cTableReq))
+                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida pela politica de acesso: " + cTableReq)
+            else
+                jRes := oEngine:LookupPage(jRequest)
+            endif
+
+        case (cAction == FWWEBEX_DBSTUDIO_ACT_SAVE_FAV)
+            if (jRequest:HasProperty("state") .and. ValType(jRequest["state"]) == "J")
+                return(::oModel:SaveFavorites(jRequest["state"]))
+            endif
+            jRes["ok"]    := .F.
+            jRes["error"] := "Payload de favoritos invalido."
+            return(jRes)
+
+        case (cAction == FWWEBEX_DBSTUDIO_ACT_LOAD_FAV)
+            return(::oModel:LoadFavorites())
+
+        case (cAction == FWWEBEX_DBSTUDIO_ACT_ACL_GET)
+            if (!WebExPermissions():IsSuperAdmin())
+                return(WebExPermissions():DenyResponse("admin.accessControl", "Apenas o usuario 000000 (admin) ou Grupo Administrador pode consultar configuracoes de acesso."))
+            endif
+            jRes["ok"]           := .T.
+            jRes["isSuperAdmin"] := .T.
+            jRes["config"]       := WebExPermissions():LoadAccessConfig()
+            return(jRes)
+
+        case (cAction == FWWEBEX_DBSTUDIO_ACT_ACL_SAVE)
+            if (!WebExPermissions():IsSuperAdmin())
+                return(WebExPermissions():DenyResponse("admin.accessControl", "Apenas o usuario 000000 (admin) ou Grupo Administrador pode salvar configuracoes de acesso."))
+            endif
+            if (jRequest:HasProperty("config") .and. ValType(jRequest["config"]) == "J")
+                return(WebExPermissions():SaveAccessConfig(jRequest["config"]))
+            endif
+            jRes["ok"]    := .F.
+            jRes["error"] := "Payload de politica de acesso invalido."
+            return(jRes)
+
+        case (cAction == FWWEBEX_DBSTUDIO_ACT_ACL_DIR)
+            if (!WebExPermissions():IsSuperAdmin())
+                return(WebExPermissions():DenyResponse("admin.accessControl", "Apenas o usuario 000000 (admin) ou Grupo Administrador pode consultar o diretorio de usuarios/grupos."))
+            endif
+            return(WebExPermissions():ListProtheusDirectory(if(jRequest:HasProperty("search"), cValToChar(jRequest["search"]), "")))
+
+        case (cAction == FWWEBEX_DBSTUDIO_ACT_ACL_SIMULATE)
+            if (!WebExPermissions():IsSuperAdmin())
+                return(WebExPermissions():DenyResponse("admin.accessControl", "Apenas o usuario 000000 (admin) ou Grupo Administrador pode simular permissoes."))
+            endif
+            return(WebExPermissions():ResolveUserAccess(;
+                if(jRequest:HasProperty("userId"), cValToChar(jRequest["userId"]), ""),;
+                if(jRequest:HasProperty("groups") .and. ValType(jRequest["groups"]) == "A", jRequest["groups"], {}),;
+                if(jRequest:HasProperty("config") .and. ValType(jRequest["config"]) == "J", jRequest["config"], nil),;
+                "dbStudio";
+            ))
 
         otherwise
             jRes["ok"]    := .F.

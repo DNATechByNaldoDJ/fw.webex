@@ -26,7 +26,9 @@ static CHR_LF:=__cCHR10 as character
 
 static __cPrvtVarName:="000000000000000" as character
 
-static __jEmojis as json
+static __jEmojis   as json
+static __jFnCache  as json
+static __jClsCache as json
 
 static __aAccentuation as array
 static __nAccentuation as numeric
@@ -55,6 +57,9 @@ class WebExHelper
 
     static method EvaluateExpression(cEvalFunction as character,cPrvtVarName as character) as variant
     static method MakeEvaluateExpression(cEvalFunction as character,aFormParam as array,/*@*/cPrvtVarName as character,cNamedPrvtcPrvtVarName as character) as character
+
+    static method HasFunction(cFuncName as character) as logical
+    static method HasClass(cClassName as character) as logical
 
 end class
 
@@ -988,3 +993,43 @@ static method MakeEvaluateExpression(cEvalFunction,aFormParam,cPrvtVarName,cName
     endif
 
 return(cEvalFunction)
+
+static method HasFunction(cFuncName) class WebExHelper
+    local cKey := "" as character
+    local lHas := .F. as logical
+
+    paramtype 1 var cFuncName as character
+
+    cKey := Upper(AllTrim(cFuncName))
+    if (Empty(cKey))
+        return(.F.)
+    endif
+    if (ValType(__jFnCache) != "J")
+        __jFnCache := JSONObject():New()
+    endif
+    if (__jFnCache:HasProperty(cKey))
+        return(__jFnCache[cKey])
+    endif
+    lHas := FindFunction(cKey)
+    __jFnCache[cKey] := lHas
+return(lHas)
+
+static method HasClass(cClassName) class WebExHelper
+    local cKey := "" as character
+    local lHas := .F. as logical
+
+    paramtype 1 var cClassName as character
+
+    cKey := Upper(AllTrim(cClassName))
+    if (Empty(cKey))
+        return(.F.)
+    endif
+    if (ValType(__jClsCache) != "J")
+        __jClsCache := JSONObject():New()
+    endif
+    if (__jClsCache:HasProperty(cKey))
+        return(__jClsCache[cKey])
+    endif
+    lHas := FindClass(cKey)
+    __jClsCache[cKey] := lHas
+return(lHas)

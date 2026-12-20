@@ -48,14 +48,22 @@ method GetRequiredResources() class WebExDBStudioView
     aAdd(aRes,"fw.webex.import.parsers.js")
     aAdd(aRes,"fw.webex.db.studio.etl.js")
     aAdd(aRes,"fw.webex.db.studio.etl.css")
+    aAdd(aRes,"fw.webex.code.highlight.js")
+    aAdd(aRes,"fw.webex.code.highlight.css")
+    aAdd(aRes,"fw.webex.option.picker.js")
+    aAdd(aRes,"fw.webex.option.picker.css")
+    aAdd(aRes,"fw.webex.db.studio.dev.js")
+    aAdd(aRes,"fw.webex.db.studio.dev.css")
+    aAdd(aRes,"fw.webex.access.admin.js")
+    aAdd(aRes,"fw.webex.access.admin.css")
     aAdd(aRes,"fw.webex.db.studio.js")
     aAdd(aRes,"fw.webex.db.studio.css")
     aAdd(aRes,"fwwebex_loading_lockup.svg")
 return(aRes)
 
 method RenderStudioHTML(cID, jCfg) class WebExDBStudioView
-    local aScripts    := {"fw.webex.modal.js","fw.webex.form.view.js","fw.webex.file.browser.js","fw.webex.report.js","fw.webex.dashboard.js","fw.webex.data.studio.js","fw.webex.group.grid.js","fw.webex.pivot.js","fw.webex.import.parsers.js","fw.webex.db.studio.etl.js","fw.webex.db.studio.js"} as array
-    local aStyles     := {"fw.webex.modal.css","fw.webex.file.browser.css","fw.webex.report.css","fw.webex.dashboard.css","fw.webex.data.studio.css","fw.webex.group.grid.css","fw.webex.db.studio.etl.css","fw.webex.db.studio.css"} as array
+    local aScripts    := {"fw.webex.modal.js","fw.webex.form.view.js","fw.webex.file.browser.js","fw.webex.report.js","fw.webex.dashboard.js","fw.webex.data.studio.js","fw.webex.group.grid.js","fw.webex.pivot.js","fw.webex.import.parsers.js","fw.webex.db.studio.etl.js","fw.webex.code.highlight.js","fw.webex.option.picker.js","fw.webex.db.studio.dev.js","fw.webex.access.admin.js","fw.webex.db.studio.js"} as array
+    local aStyles     := {"fw.webex.modal.css","fw.webex.file.browser.css","fw.webex.report.css","fw.webex.dashboard.css","fw.webex.data.studio.css","fw.webex.group.grid.css","fw.webex.db.studio.etl.css","fw.webex.code.highlight.css","fw.webex.option.picker.css","fw.webex.db.studio.dev.css","fw.webex.access.admin.css","fw.webex.db.studio.css"} as array
     local cContent    := "" as character
     local cHTML       := "" as character
     local cLoadingSvg := "" as character

@@ -1407,6 +1407,7 @@ method GetStateKey(cCompType,cSemanticTag) class WebExControl
     local cRaw    := "" as character
     local cSlug   := "" as character
     local cCh     := "" as character
+    local aStack  := Array(0) as array
     local nIdx    := 0 as numeric
     local nAsc    := 0 as numeric
     local nLevel  := 0 as numeric
@@ -1420,7 +1421,7 @@ method GetStateKey(cCompType,cSemanticTag) class WebExControl
     endif
 
     // Prefixo tecnico baseado na classe do componente (GetClassName sem namespace)
-    if (FindFunction("GetClassName"))
+    if (WebExHelper():HasFunction("GetClassName"))
         try
             cClass := Lower(AllTrim(GetClassName(self)))
         catch oErr
@@ -1447,7 +1448,7 @@ method GetStateKey(cCompType,cSemanticTag) class WebExControl
     elseif (!Empty(cSemanticTag))
         cRaw := AllTrim(cSemanticTag)
     else
-        if (FindFunction("FunName"))
+        if (WebExHelper():HasFunction("FunName"))
             try
                 cProg := Lower(AllTrim(FunName()))
             catch oErr
@@ -1457,28 +1458,28 @@ method GetStateKey(cCompType,cSemanticTag) class WebExControl
         endif
         if (Empty(cProg) .or. cProg == "rpc" .or. cProg == "main" .or. cProg == "webapp" .or. cProg == "smartclient" .or. cProg == "app" .or. "example000" $ cProg .or. "example_000" $ cProg)
             cProg := ""
-            if (FindFunction("ProcName"))
-                for nLevel := 1 to 25
-                    cFrame := Lower(AllTrim(ProcName(nLevel)))
-                    if (Empty(cFrame))
-                        exit
-                    endif
-                    nPos := RAt(":",cFrame)
-                    if (nPos > 0)
-                        cFrame := SubStr(cFrame,nPos + 1)
-                    endif
-                    if (Left(cFrame,1) == "{" .or. Left(cFrame,2) == "b_" .or.;
-                        Left(cFrame,5) == "webex" .or. Left(cFrame,7) == "fwwebex" .or.;
-                        cFrame == "rpc" .or. cFrame == "main" .or. cFrame == "webapp" .or.;
-                        cFrame == "smartclient" .or. "example000" $ cFrame .or. "example_000" $ cFrame .or.;
-                        cFrame == "getstatekey" .or. cFrame == "render" .or. cFrame == "activate" .or.;
-                        cFrame == "build" .or. cFrame == "addgrid" .or. cFrame == "new")
-                        loop
-                    endif
-                    cProg := cFrame
-                    exit
-                next nLevel
-            endif
+            aStack := WebExStackTools():GetCallStack(1, .T.)
+            for nLevel := 1 to Len(aStack)
+                cFrame := Lower(AllTrim(aStack[nLevel]))
+                if (Empty(cFrame))
+                    loop
+                endif
+                nPos := RAt(":",cFrame)
+                if (nPos > 0)
+                    cFrame := SubStr(cFrame,nPos + 1)
+                endif
+                if (Left(cFrame,1) == "{" .or. Left(cFrame,2) == "b_" .or.;
+                    Left(cFrame,5) == "webex" .or. Left(cFrame,7) == "fwwebex" .or.;
+                    cFrame == "rpc" .or. cFrame == "main" .or. cFrame == "webapp" .or.;
+                    cFrame == "smartclient" .or. "example000" $ cFrame .or. "example_000" $ cFrame .or.;
+                    cFrame == "getstatekey" .or. cFrame == "render" .or. cFrame == "activate" .or.;
+                    cFrame == "build" .or. cFrame == "addgrid" .or. cFrame == "new")
+                    loop
+                endif
+                cProg := cFrame
+                exit
+            next nLevel
+            FWFreeArray(@aStack)
         endif
         cRaw := if(!Empty(cProg),cProg,"main")
     endif

@@ -65,6 +65,23 @@
     `o`, `x`). Preserve dependências de inicialização; atribua valores
     dependentes após as declarações.
 
+  * Padronize a tipagem de codeblocks entre TL++ e `paramtype`:
+    - Em declarações de `class`/`method`, propriedades e variáveis `local`, use
+      sempre `as codeblock` (nunca `as block`, que gera `Invalid Type BLOCK`).
+    - O `include/fw.webex.th` carrega automaticamente `include/fw.webex.parmtype.th`
+      logo após `parmtype.ch`, disponibilizando `#xcommand PARAMTYPE ... AS CODEBLOCK`
+      -> `AS BLOCK` (`ValType == "B"`) sem interferir em `local` ou assinaturas de
+      métodos. Fontes que usem `paramtype ... as codeblock` devem incluir
+      `fw.webex.th` (ou `fw.webex.parmtype.th`); fontes isolados sem esse include
+      devem usar `as block` dentro de `paramtype`.
+
+  * Centralize operações de IO de arquivos e diretórios no servidor via
+    `WebExSafeIO` (`src/fw.webex/core/tools/fw.webex.safe.io.tlpp`), usando
+    `WebExSafeIO():RunElevated(bAction, cScope, cReason)` (com restauração
+    obrigatória em `try/finally` e validação de `FWIsInCallStack`) somente nas
+    rotinas autorizadas do core que precisam acessar pastas protegidas
+    (`\fwwebex\security`, `\fwwebex\audit`, `\fwwebex\state`, `\profile`).
+
   * Declare o tipo de retorno exato em todos os métodos (`as character` para
     métodos que retornam IDs textuais como `AddButton`, `AddFilter` ou
     `AddRowAction`; nunca declare `as object` ao retornar um ID caractere).

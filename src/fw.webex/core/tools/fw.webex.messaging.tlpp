@@ -1,0 +1,317 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+    FWWebEx Messaging (Core Pub/Sub & Pull Event Bus)
+    Barramento leve de mensagens desacoplado entre programas/classes (Pub/Sub push via
+    codeblock + pull via ReceiveMessage + suporte a wildcard "*" e captura opcional de stack),
+    baseado em dna.tech.Messaging (dna.tech.messaging.tlpp).
+    Released to Public Domain.
+*/
+
+#include "fw.webex.th"
+
+#define MSG_SUB_SENDER   1
+#define MSG_SUB_EVENT    2
+#define MSG_SUB_OBSERVER 3
+#define MSG_SUB_HANDLER  4
+
+namespace FWWebEx
+
+static __aMsgSubs   := Array(0) as array
+static __jMsgInbox  := nil as json
+static __nTotalSubs := 0 as numeric
+
+class WebExMessaging
+
+    static method Subscribe(cSender as character, cEvent as character, cObserver as character, bHandler as codeblock) as numeric
+    static method Unsubscribe(cSender as character, cEvent as character, cObserver as character) as numeric
+    static method UnsubscribeAll(cObserver as character) as numeric
+    static method SendMessage(cSender as character, cEvent as character, xMessage as variant, lIncludeStack as logical) as numeric
+    static method ReceiveMessage(cSender as character, cEvent as character, cObserver as character) as json
+    static method HasSubscribers(cSender as character, cEvent as character) as logical
+    static method FormatEnvelope(jEnvelope as json) as character
+    static method Clear() as logical
+
+end class
+
+static function MsgNormKey(cVal as character) as character
+    local cOut := Upper(AllTrim(cVal)) as character
+    if (Empty(cOut))
+        cOut := "*"
+    endif
+return(cOut)
+
+static function MsgInboxKey(cObserver as character, cEvent as character) as character
+return(MsgNormKey(cObserver) + "|" + MsgNormKey(cEvent))
+
+static function MsgTimestamp() as character
+    local cDate := DToS(Date()) as character
+return(Left(cDate, 4) + "-" + SubStr(cDate, 5, 2) + "-" + Right(cDate, 2) + " " + Time())
+
+static method Subscribe(cSender, cEvent, cObserver, bHandler) class WebExMessaging
+    local cEvKey   := "" as character
+    local cObsKey  := "" as character
+    local cSndKey  := "" as character
+    local nIdx     := 0 as numeric
+    local nSubPos  := 0 as numeric
+
+    paramtype 1 var cSender   as character optional default "*"
+    paramtype 2 var cEvent    as character optional default "*"
+    paramtype 3 var cObserver as character
+    paramtype 4 var bHandler  as block     optional
+
+    cSndKey := MsgNormKey(cSender)
+    cEvKey  := MsgNormKey(cEvent)
+    cObsKey := MsgNormKey(cObserver)
+
+    for nIdx := 1 to Len(__aMsgSubs)
+        if (__aMsgSubs[nIdx][MSG_SUB_SENDER] == cSndKey .and. ;
+            __aMsgSubs[nIdx][MSG_SUB_EVENT] == cEvKey .and. ;
+            __aMsgSubs[nIdx][MSG_SUB_OBSERVER] == cObsKey)
+            nSubPos := nIdx
+            exit
+        endif
+    next nIdx
+
+    if (nSubPos == 0)
+        aAdd(__aMsgSubs, { cSndKey, cEvKey, cObsKey, bHandler })
+        nSubPos := Len(__aMsgSubs)
+        __nTotalSubs := nSubPos
+    else
+        __aMsgSubs[nSubPos][MSG_SUB_HANDLER] := bHandler
+    endif
+return(nSubPos)
+
+static method Unsubscribe(cSender, cEvent, cObserver) class WebExMessaging
+    local cEvKey   := "" as character
+    local cInbKey  := "" as character
+    local cObsKey  := "" as character
+    local cSndKey  := "" as character
+    local nIdx     := 0 as numeric
+    local nRemoved := 0 as numeric
+
+    paramtype 1 var cSender   as character optional default "*"
+    paramtype 2 var cEvent    as character optional default "*"
+    paramtype 3 var cObserver as character
+
+    cSndKey := MsgNormKey(cSender)
+    cEvKey  := MsgNormKey(cEvent)
+    cObsKey := MsgNormKey(cObserver)
+
+    for nIdx := Len(__aMsgSubs) to 1 step -1
+        if (__aMsgSubs[nIdx][MSG_SUB_SENDER] == cSndKey .and. ;
+            __aMsgSubs[nIdx][MSG_SUB_EVENT] == cEvKey .and. ;
+            __aMsgSubs[nIdx][MSG_SUB_OBSERVER] == cObsKey)
+            aDel(__aMsgSubs, nIdx)
+            aSize(__aMsgSubs, Len(__aMsgSubs) - 1)
+            nRemoved++
+        endif
+    next nIdx
+
+    __nTotalSubs := Len(__aMsgSubs)
+    if (ValType(__jMsgInbox) == "J")
+        cInbKey := MsgInboxKey(cObsKey, cEvKey)
+        if (__jMsgInbox:HasProperty(cInbKey))
+            __jMsgInbox:DelName(cInbKey)
+        endif
+    endif
+return(nRemoved)
+
+static method UnsubscribeAll(cObserver) class WebExMessaging
+    local aNames   := Array(0) as array
+    local cObsKey  := "" as character
+    local cPrefix  := "" as character
+    local nIdx     := 0 as numeric
+    local nPrefLen := 0 as numeric
+    local nRemoved := 0 as numeric
+
+    paramtype 1 var cObserver as character
+
+    cObsKey := MsgNormKey(cObserver)
+    for nIdx := Len(__aMsgSubs) to 1 step -1
+        if (__aMsgSubs[nIdx][MSG_SUB_OBSERVER] == cObsKey)
+            aDel(__aMsgSubs, nIdx)
+            aSize(__aMsgSubs, Len(__aMsgSubs) - 1)
+            nRemoved++
+        endif
+    next nIdx
+
+    __nTotalSubs := Len(__aMsgSubs)
+    if (ValType(__jMsgInbox) == "J")
+        cPrefix  := cObsKey + "|"
+        nPrefLen := Len(cPrefix)
+        aNames   := __jMsgInbox:GetNames()
+        for nIdx := 1 to Len(aNames)
+            if (Left(aNames[nIdx], nPrefLen) == cPrefix)
+                __jMsgInbox:DelName(aNames[nIdx])
+            endif
+        next nIdx
+        FWFreeArray(@aNames)
+    endif
+return(nRemoved)
+
+static method HasSubscribers(cSender, cEvent) class WebExMessaging
+    local cEvKey  := "" as character
+    local cSndKey := "" as character
+    local nIdx    := 0 as numeric
+
+    paramtype 1 var cSender as character optional default "*"
+    paramtype 2 var cEvent  as character optional default "*"
+
+    if (__nTotalSubs == 0)
+        return(.F.)
+    endif
+
+    cSndKey := MsgNormKey(cSender)
+    cEvKey  := MsgNormKey(cEvent)
+
+    for nIdx := 1 to __nTotalSubs
+        if ((__aMsgSubs[nIdx][MSG_SUB_SENDER] == "*" .or. __aMsgSubs[nIdx][MSG_SUB_SENDER] == cSndKey) .and. ;
+            (__aMsgSubs[nIdx][MSG_SUB_EVENT] == "*" .or. __aMsgSubs[nIdx][MSG_SUB_EVENT] == cEvKey))
+            return(.T.)
+        endif
+    next nIdx
+return(.F.)
+
+static method SendMessage(cSender, cEvent, xMessage, lIncludeStack) class WebExMessaging
+    local aMatched   := Array(0) as array
+    local aStack     := Array(0) as array
+    local bHandler   as codeblock
+    local cEvKey     := "" as character
+    local cInbKey    := "" as character
+    local cSndKey    := "" as character
+    local jEnvelope  as json
+    local lAutoStack := .F. as logical
+    local nDelivered := 0 as numeric
+    local nIdx       := 0 as numeric
+    local oError     as object
+
+    paramtype 1 var cSender       as character
+    paramtype 2 var cEvent        as character
+    paramtype 3 var xMessage      as array,block,character,date,json,logical,numeric,object optional
+    paramtype 4 var lIncludeStack as logical   optional default .F.
+
+    // Fast-path O(1): custo zero quando nao ha assinantes ativos
+    if (__nTotalSubs == 0)
+        return(0)
+    endif
+
+    cSndKey := MsgNormKey(cSender)
+    cEvKey  := MsgNormKey(cEvent)
+
+    for nIdx := 1 to __nTotalSubs
+        if (Len(__aMsgSubs[nIdx]) >= MSG_SUB_HANDLER .and. ;
+            (__aMsgSubs[nIdx][MSG_SUB_SENDER] == "*" .or. __aMsgSubs[nIdx][MSG_SUB_SENDER] == cSndKey) .and. ;
+            (__aMsgSubs[nIdx][MSG_SUB_EVENT] == "*" .or. __aMsgSubs[nIdx][MSG_SUB_EVENT] == cEvKey))
+            aAdd(aMatched, { __aMsgSubs[nIdx][MSG_SUB_OBSERVER], __aMsgSubs[nIdx][MSG_SUB_HANDLER] })
+        endif
+    next nIdx
+
+    if (Empty(aMatched))
+        return(0)
+    endif
+
+    jEnvelope := JSONObject():New()
+    jEnvelope["sender"]    := AllTrim(cSender)
+    jEnvelope["event"]     := cEvKey
+    jEnvelope["message"]   := xMessage
+    jEnvelope["timestamp"] := MsgTimestamp()
+
+    lAutoStack := (lIncludeStack .or. (cEvKey $ "ERROR|FAIL|ASSERT_FAIL|EXCEPTION|DENY|DIAG"))
+    if (lAutoStack)
+        aStack := WebExStackTools():GetCallStack(1, .T., { "SENDMESSAGE" })
+        jEnvelope["stack"] := aStack
+    endif
+
+    if (ValType(__jMsgInbox) != "J")
+        __jMsgInbox := JSONObject():New()
+    endif
+
+    for nIdx := 1 to Len(aMatched)
+        cInbKey := MsgInboxKey(aMatched[nIdx][1], cEvKey)
+        __jMsgInbox[cInbKey] := jEnvelope
+        bHandler := aMatched[nIdx][2]
+        if (ValType(bHandler) == "B")
+            try
+                Eval(bHandler, jEnvelope)
+            catch oError
+                if (ValType(oError) == "O")
+                    FreeObj(@oError)
+                endif
+            endtry
+        endif
+        nDelivered++
+    next nIdx
+
+    aSize(aMatched, 0)
+return(nDelivered)
+
+static method ReceiveMessage(cSender, cEvent, cObserver) class WebExMessaging
+    local cInbKey   := "" as character
+    local jEnvelope as json
+
+    paramtype 1 var cSender   as character optional default "*"
+    paramtype 2 var cEvent    as character optional default "*"
+    paramtype 3 var cObserver as character
+
+    if (ValType(__jMsgInbox) == "J")
+        cInbKey := MsgInboxKey(cObserver, cEvent)
+        if (__jMsgInbox:HasProperty(cInbKey) .and. ValType(__jMsgInbox[cInbKey]) == "J")
+            return(__jMsgInbox[cInbKey])
+        endif
+    endif
+
+    jEnvelope := JSONObject():New()
+    jEnvelope["sender"]    := AllTrim(cSender)
+    jEnvelope["event"]     := MsgNormKey(cEvent)
+    jEnvelope["message"]   := nil
+    jEnvelope["timestamp"] := ""
+return(jEnvelope)
+
+static method FormatEnvelope(jEnvelope) class WebExMessaging
+    local aStack   := Array(0) as array
+    local cMsgTxt  := "" as character
+    local cOut     := "" as character
+    local cStkTxt  := "" as character
+    local nIdx     := 0 as numeric
+    local nMaxStk  := 0 as numeric
+    local xMsg     as variant
+
+    paramtype 1 var jEnvelope as json
+
+    xMsg := jEnvelope["message"]
+    do case
+        case (ValType(xMsg) == "C")
+            cMsgTxt := xMsg
+        case (ValType(xMsg) == "J")
+            cMsgTxt := xMsg:ToJSON()
+        case (ValType(xMsg) == "A")
+            cMsgTxt := "Array(" + AllTrim(Str(Len(xMsg))) + ")"
+        otherwise
+            cMsgTxt := cValToChar(xMsg)
+    endcase
+
+    cOut := "[" + AllTrim(cValToChar(jEnvelope["event"])) + "] " + cMsgTxt
+    if (jEnvelope:HasProperty("stack") .and. ValType(jEnvelope["stack"]) == "A" .and. Len(jEnvelope["stack"]) > 0)
+        aStack  := jEnvelope["stack"]
+        nMaxStk := Min(Len(aStack), 10)
+        for nIdx := 1 to nMaxStk
+            cStkTxt += if(nIdx > 1, " <- ", "") + AllTrim(cValToChar(aStack[nIdx]))
+        next nIdx
+        cOut += " | Stack: " + cStkTxt
+    endif
+return(cOut)
+
+static method Clear() class WebExMessaging
+    FWFreeArray(@__aMsgSubs)
+    __aMsgSubs   := Array(0)
+    __nTotalSubs := 0
+    if (ValType(__jMsgInbox) == "J")
+        FreeObj(@__jMsgInbox)
+        __jMsgInbox := nil
+    endif
+return(.T.)

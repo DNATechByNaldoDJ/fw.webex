@@ -299,7 +299,7 @@ method __ResolveCurrentUserName() class WebExGroupGrid
     local oError  as object
 
     cUserID := WebExBranchHelper():GetUserID()
-    if (!Empty(cUserID) .and. FindFunction("FWSFAllUsers"))
+    if (!Empty(cUserID) .and. WebExHelper():HasFunction("FWSFAllUsers"))
         try
             aUsers := FWSFAllUsers({cUserID},aFields)
             if (ValType(aUsers) == "A" .and. !Empty(aUsers))
@@ -323,9 +323,9 @@ method __ResolveCurrentUserName() class WebExGroupGrid
     endif
     if (Empty(cUser) .and. Type("cUserName") == "C" .and. !Empty(cUserName))
         cUser := AllTrim(cUserName)
-    elseif (Empty(cUser) .and. !Empty(cUserID) .and. FindFunction("UsrFullName"))
+    elseif (Empty(cUser) .and. !Empty(cUserID) .and. WebExHelper():HasFunction("UsrFullName"))
         cUser := AllTrim(cValToChar(UsrFullName(cUserID)))
-    elseif (Empty(cUser) .and. !Empty(cUserID) .and. FindFunction("UsrRetName"))
+    elseif (Empty(cUser) .and. !Empty(cUserID) .and. WebExHelper():HasFunction("UsrRetName"))
         cUser := AllTrim(cValToChar(UsrRetName(cUserID)))
     endif
 return(cUser)

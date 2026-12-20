@@ -1,0 +1,59 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+    FWWebEx ParamType Extension (AS CODEBLOCK -> AS BLOCK)
+    Permite utilizar "paramtype ... as codeblock" em fontes TL++ mantendo
+    compatibilidade integral com parmtype.ch (ValType == "B") sem interferir
+    em declaracoes "local ... as codeblock" ou assinaturas de metodos.
+    Released to Public Domain.
+*/
+
+#IFNDEF _FW_WEBEX_PARMTYPE_TH_
+    #DEFINE _FW_WEBEX_PARMTYPE_TH_
+
+    // Obrigatorio
+    #xcommand PARAMTYPE [ <param> VAR ] <varname> AS CODEBLOCK ;
+        [ , <typeN: ARRAY, BLOCK, CHARACTER, DATE, NUMERIC, LOGICAL, OBJECT, JSON> ] ;
+        [ MESSAGE <message> ] ;
+        => ;
+        PARAMTYPE [ <param> VAR ] <varname> AS BLOCK [ , <typeN> ] [ MESSAGE <message> ]
+
+    // Optional sem default
+    #xcommand PARAMTYPE [ <param> VAR ] <varname> AS CODEBLOCK ;
+        [ , <typeN: ARRAY, BLOCK, CHARACTER, DATE, NUMERIC, LOGICAL, OBJECT, JSON> ] ;
+        [ MESSAGE <message> ] ;
+        <optional: OPTIONAL> ;
+        => ;
+        PARAMTYPE [ <param> VAR ] <varname> AS BLOCK [ , <typeN> ] [ MESSAGE <message> ] <optional>
+
+    // Optional com default
+    #xcommand PARAMTYPE [ <param> VAR ] <varname> AS CODEBLOCK ;
+        [ , <typeN: ARRAY, BLOCK, CHARACTER, DATE, NUMERIC, LOGICAL, OBJECT, JSON> ] ;
+        [ MESSAGE <message> ] ;
+        [ <optional: OPTIONAL> ] ;
+        DEFAULT <uVar> ;
+        [ <optional2: OPTIONAL> ] ;
+        => ;
+        PARAMTYPE [ <param> VAR ] <varname> AS BLOCK [ , <typeN> ] [ MESSAGE <message> ] [ <optional> ] DEFAULT <uVar> [ <optional2> ]
+
+    // Codeblock com retorno esperado (EXPECTED)
+    #xcommand PARAMTYPE [ <param> VAR ] <varname> AS CODEBLOCK EXPECTED <expected: ARRAY, BLOCK, CHARACTER, DATE, NUMERIC, LOGICAL, OBJECT, JSON> ;
+        [ MESSAGE <message> ] ;
+        [ <optional: OPTIONAL> ] ;
+        => ;
+        PARAMTYPE [ <param> VAR ] <varname> AS BLOCK EXPECTED <expected> [ MESSAGE <message> ] [ <optional> ]
+
+    // Codeblock OR OBJECT CLASS
+    #xcommand PARAMTYPE [ <param> VAR ] <varname> AS CODEBLOCK ;
+        [ , <typeN: ARRAY, BLOCK, CHARACTER, DATE, NUMERIC, LOGICAL, OBJECT, JSON> ] ;
+        OR OBJECT CLASS <classname,...> ;
+        [ MESSAGE <message> ] ;
+        [ <optional: OPTIONAL> ] ;
+        => ;
+        PARAMTYPE [ <param> VAR ] <varname> AS BLOCK [ , <typeN> ] OR OBJECT CLASS <classname> [ MESSAGE <message> ] [ <optional> ]
+
+#ENDIF

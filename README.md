@@ -102,7 +102,10 @@ No TOTVS Protheus com **FWWebEx**, essa diversidade de UI deixa de ser um proble
     * **`WebExPermissions` Global (`src/fw.webex/core/tools/fw.webex.permissions.tlpp` + `FWWebEx.Permissions` em `fw.webex.page.js`):** motor global de permissões JSON/RBAC herdado por `WebExControl` (`SetPermissions`, `GetPermissions`, `Can`, `SetRequiredPermission` em modo `hide`/`disable`), com presets (`READONLY`, `ANALYST`, `OPERATOR`, `DBA`/`ADMIN`), integração com grupos Protheus (`FromProtheusUser`), filtro por wildcard (`allowedTables`/`blockedTables`), conectores por workspace (`TOP_FILES`, `Files`, `Console SQL`) e modo `Somente Leitura / Manutenção` isolado por tabela no `WebExDBStudio`.
     * **`WebExAppRunner` & `WebExCustomDispatcher` (Exemplo `083`):** orquestração padronizada de aplicações `FWWebEx` em produção e roteamento customizado sobre `TWebChannel`.
 
-  * **Base 100% Externalizada em Resources RPO (Fase 17):** todo o JS/CSS cliente (`61 .js` e `28 .css`) vive em `src/resource/` e é carregado via `GetRequiredResources()` / `GetResourceContent()`, com zero dependência de Node.js para compilação no Protheus.
+    * **`WebExOptionPicker` (`src/fw.webex/core/component/fw.webex.option.picker.tlpp` + `FWWebEx.OptionPicker` — Exemplo `084`):** componente core reutilizável de seleção única, múltipla e reversível (equivalente moderno do `f_Opcoes()` / MarkList Protheus) com busca/paginação local ou server-side, controle auxiliar por item, `Marcar`/`Limpar`/`Inverter`/`Reverter`, modo modal e navegação por setas/célula (usado também no Gerador de JOINs SX9 do `WebExDBStudio`).
+    * **Core Tools Suite (`src/fw.webex/core/tools/`):** `WebExSafeIO` (gateway seguro de I/O com bloqueio de pastas sensíveis e `RunElevated`), `WebExTableTools` (`DBI_FULLPATH`, `SX*`, `FWBulk`, DML fatiado por `R_E_C_N_O_`), `WebExMutex`, `WebExCache`, `WebExSX1Tools`, `WebExFileStream` e `WebExExecTools`.
+
+  * **Base 100% Externalizada em Resources RPO (Fase 17):** todo o JS/CSS cliente (`70 .js` e `34 .css`) vive em `src/resource/` e é carregado via `GetRequiredResources()` / `GetResourceContent()`, com zero dependência de Node.js para compilação no Protheus.
 
   * **Labels & PDF:** `WebExLabelDesigner`, `WebExLabelGeneratorPanel` e `WebExLabelPDFGenerator`.
 
@@ -110,7 +113,7 @@ No TOTVS Protheus com **FWWebEx**, essa diversidade de UI deixa de ser um proble
 
 * **FWWebEx Games Arcade MVC (`src/fw.webex/extras/games/`):** recriação 100% Web em MVC dos clássicos [Game 15](src/fw.webex/extras/games/game15/README.md) (tema completo em madeira + `Tone(3000,1)` + DBFCDX Top 10), [SapuReCa](src/fw.webex/extras/games/sapureca/README.md) (saltos animados com GIFs e áudio do RPO) [Sudoku](src/fw.webex/extras/games/sudoku/README.md) (8 níveis, digitação *keyboard-first* e DBFCDX Top 10) e [Pac-Man](src/fw.webex/extras/games/pacman/README.md) (baseado em `daleharvey/pacman` / `naldodj-html5-pacman`, Web Audio API, Tema Arcade Neon e DBFCDX Top 10), reunidos no Hub `U_FWWebExGames()` com Modo Foco e isolamento de abas — veja [extras/games/README.md](src/fw.webex/extras/games/README.md).
 
-* **Qualidade automatizada (`FWWebEx 2026.12.18-fase22.1` / TestSuite `v1.8.4` / Tag `fw.webex-v2026.12.18-22.1.1.8.4`):**
+* **Qualidade automatizada (`FWWebEx 2026.12.20-fase21.4` / TestSuite `v1.8.6` / Tag `fw.webex-v2026.12.20-21.4.1.8.6`):**
   * `node scripts/check-fwwebex.mjs`: valida `100%` ASCII 7-bit nos fontes `.tlpp`/`.th`, `0` warnings `W0003`/`W0004`, limite `<= 4096 bytes/linha`, uso correto do bridge `FWWebEx.TWebChannel` e **203/203 testes automatizados em Node.js**.
   * **TestSuite Headless Protheus + Python (`src/fw.webex/tests/fw.webex.testsuite/`):** `73` casos CLI headless (`U_FWWebExHtmlTestCli`), `53` HTMLs validados (HTML5/DOM/JSON/Snapshots) e `0` avisos de acessibilidade (A11y).
 

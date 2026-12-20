@@ -13,6 +13,10 @@ namespace FWWebEx
 
 #include "fw.webex.th"
 
+static __lHasMD5      := FindFunction("MD5") as logical
+static __lHasThreadID := FindFunction("ThreadID") as logical
+static __lHasUUID     := FindFunction("UUIDRandomSeq") as logical
+
 class WebFileTools
     static method HTMLFromControl(oFWWebExControl as object,cHTMLFilePath as character,cHTMLFileName as character,cHTMLContent as character,lEncodeUTF8 as logical) as logical
     static method HTMLDumpDOMFromControl(oFWWebExControl as object,cHTMLFilePath as character,cHTMLFileName as character,cHTMLContent as character,lEncodeUTF8 as logical) as logical
@@ -21,6 +25,7 @@ class WebFileTools
     static method ObliterateFWWebExTmpFiles(lNoMercy as logical) as logical
     static method CopyFile(cFileSource as character,cFileTarget as character) as logical
     static method SplitPath(cPathFile as character) as json
+    static method GetNewTmpFileName(cPrefix as character, cExt as character, lHashOnly as logical) as character
 end class
 
 static method HTMLFromControl(oFWWebExControl,cHTMLFilePath,cHTMLFileName,cHTMLContent,lEncodeUTF8) class WebFileTools
@@ -60,7 +65,11 @@ static method HTMLFromControl(oFWWebExControl,cHTMLFilePath,cHTMLFileName,cHTMLC
     if (Empty(cHTMLFileName))
         cHTMLFileName:=cFixedID
         cHTMLFileName+="."
-        cHTMLFileName+=UUIDRandomSeq()
+        if (__lHasUUID)
+            cHTMLFileName+=UUIDRandomSeq()
+        else
+            cHTMLFileName+=WebFileTools():GetNewTmpFileName("","",.T.)
+        endif
         cHTMLFileName+=".html"
     endif
 
@@ -92,7 +101,11 @@ static method HTMLFromControl(oFWWebExControl,cHTMLFilePath,cHTMLFileName,cHTMLC
                 cHTMLFileName+=jSplitPath["file"]
             endif
             cHTMLFileName+="."
-            cHTMLFileName+=UUIDRandomSeq()
+            if (__lHasUUID)
+                cHTMLFileName+=UUIDRandomSeq()
+            else
+                cHTMLFileName+=WebFileTools():GetNewTmpFileName("","",.T.)
+            endif
             if ((Empty(jSplitPath["ext"]).or.(!(jSplitPath["ext"]==".html"))))
                 cHTMLFileName+=".html"
             else
@@ -328,7 +341,12 @@ static method HTMLAssetsToFile(cAssetID,cAssetType,cAssetContent,cAssetPath,/*<@
             endif
         endif
 
-        cAssetID+=("."+UUIDRandomSeq())
+        if (__lHasUUID)
+            cAssetID+=("."+UUIDRandomSeq())
+        else
+            cAssetID+=("."+WebFileTools():GetNewTmpFileName("","",.T.))
+        endif
+
         cAssetID:=Lower(cAssetID)
 
         cHTMLAssetFileName:=cAssetPath
@@ -454,3 +472,48 @@ static method SplitPath(cPathFile) class WebFileTools
     paramtype 1 var cPathFile as character
     SplitPath(cPathFile,@jSplitPath["drive"],@jSplitPath["path"],@jSplitPath["file"],@jSplitPath["ext"])
 return(jSplitPath)
+
+static method GetNewTmpFileName(cPrefix, cExt, lHashOnly) class WebFileTools
+    local cCleanPref := "" as character
+    local cCleanExt  := "" as character
+    local cDate      := DToS(Date()) as character
+    local cHash      := "" as character
+    local cRand      := "" as character
+    local cSeed      := "" as character
+    local cThread    := "" as character
+    local cTime      := StrTran(Time(), ":", "-") as character
+    local cUUID      := "" as character
+    local cOut       := "" as character
+
+    paramtype 1 var cPrefix   as character optional default "tmp"
+    paramtype 2 var cExt      as character optional default ""
+    paramtype 3 var lHashOnly as logical   optional default .F.
+
+    cCleanPref := Lower(AllTrim(cPrefix))
+    cCleanPref := StrTran(cCleanPref, "/", "_")
+    cCleanPref := StrTran(cCleanPref, Chr(92), "_")
+    cCleanPref := StrTran(cCleanPref, " ", "_")
+    if (Empty(cCleanPref))
+        cCleanPref := "tmp"
+    endif
+
+    cCleanExt := Lower(AllTrim(cExt))
+    while (Left(cCleanExt, 1) == ".")
+        cCleanExt := SubStr(cCleanExt, 2)
+    enddo
+
+    cThread := if(__lHasThreadID, AllTrim(Str(ThreadID())), "0")
+    cRand   := StrZero(Randomize(1, 9999), 4)
+    cUUID   := if(__lHasUUID, AllTrim(cValToChar(UUIDRandomSeq())), cRand + "_" + StrTran(AllTrim(Str(Seconds())), ".", ""))
+    cSeed   := cCleanPref + "_" + cDate + "_" + cTime + "_" + cThread + "_" + cRand + "_" + cUUID
+    cHash   := if(__lHasMD5, Lower(MD5(cSeed)), Lower(StrTran(cUUID, "-", "")))
+
+    if (lHashOnly)
+        cOut := cHash
+    else
+        cOut := cCleanPref + "_" + cDate + "_" + cTime + "_" + cThread + "_" + Left(cHash, 8)
+    endif
+    if (!Empty(cCleanExt))
+        cOut += "." + cCleanExt
+    endif
+return(cOut)

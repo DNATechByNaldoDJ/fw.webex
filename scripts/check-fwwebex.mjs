@@ -236,6 +236,25 @@ if (browseTh) {
         if (!rel.endsWith("fw.webex.page.tlpp") && /forceReconnect\s*:\s*true/.test(content)) {
             errors.push(`[BRIDGE] ${rel}: do not pass forceReconnect: true by default (replaces preloader MessageChannel)`);
         }
+        // Guard against 'as block' outside paramtype and 'paramtype ... as codeblock' without fw.webex.th / fw.webex.parmtype.th
+        const hasParmtypeExt = /(?:"fw\.webex\.th"|"fw\.webex\.parmtype\.th")/i.test(content);
+        const tlppLines = content.split(/\r?\n/);
+        for (let ln = 0; ln < tlppLines.length; ln++) {
+            const rawLine = tlppLines[ln].replace(/\/\/.*$/, "");
+            if (/^\s*paramtype\b/i.test(rawLine)) {
+                if (/\bas\s+codeblock\b/i.test(rawLine) && !hasParmtypeExt) {
+                    errors.push(`[PARMTYPE-CODEBLOCK] ${rel}:${ln + 1}: 'paramtype ... as codeblock' requires #include "fw.webex.th" or "fw.webex.parmtype.th"`);
+                }
+                if (/\bas\s+variant\b/i.test(rawLine)) {
+                    errors.push(`[PARMTYPE-VARIANT] ${rel}:${ln + 1}: paramtype nao suporta 'as variant'; listar tipos suportados (array,block,character,date,json,logical,numeric,object).`);
+                }
+            } else if (/\bas\s+block\b/i.test(rawLine)) {
+                errors.push(`[TYPE-CODEBLOCK] ${rel}:${ln + 1}: use 'as codeblock' instead of 'as block' outside paramtype`);
+            }
+            if (!rel.endsWith("fw.webex.file.tools.tlpp") && /\b__copyfile\s*\(/i.test(rawLine)) {
+                errors.push(`[INTERNAL-COPYFILE] ${rel}:${ln + 1}: nao chamar __CopyFile() diretamente (W9910); usar WebExSafeIO():CopyFile() ou WebFileTools():CopyFile().`);
+            }
+        }
     }
     // 4c: Verify every #define FWWEBEX_*_EVT_* macro in fw.webex.browse.th is routed in WebExBrowseDispatcher
     const dispatcherFile = tlppFiles.find((f) => f.endsWith("fw.webex.totvs.feature.dispatcher.tlpp"));
@@ -346,6 +365,24 @@ for (const resFile of allResourceFiles) {
         if (opens !== closes) {
             errors.push(`[CSS-BRACES] ${rel}: unbalanced braces ({=${opens}, }=${closes})`);
         }
+    }
+}
+
+// 4d: Verify include/fw.webex.th loads include/fw.webex.parmtype.th (AS CODEBLOCK -> AS BLOCK)
+const fwWebExTh = thFiles.find((f) => f.endsWith("fw.webex.th"));
+const fwParmtypeTh = thFiles.find((f) => f.endsWith("fw.webex.parmtype.th"));
+if (!fwParmtypeTh) {
+    errors.push("[HEADER-PARMTYPE] Missing include/fw.webex.parmtype.th");
+} else {
+    const ptContent = await readFile(fwParmtypeTh, "utf8");
+    if (!ptContent.includes("AS CODEBLOCK") || !ptContent.includes("AS BLOCK")) {
+        errors.push("[HEADER-PARMTYPE] include/fw.webex.parmtype.th must map PARAMTYPE AS CODEBLOCK -> AS BLOCK");
+    }
+}
+if (fwWebExTh) {
+    const wxContent = await readFile(fwWebExTh, "utf8");
+    if (!wxContent.includes("fw.webex.parmtype.th")) {
+        errors.push("[HEADER-PARMTYPE] include/fw.webex.th must include fw.webex.parmtype.th");
     }
 }
 

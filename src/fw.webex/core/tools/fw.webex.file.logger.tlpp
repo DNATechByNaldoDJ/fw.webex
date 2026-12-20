@@ -1,0 +1,473 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+    FWWebEx FileLogger (Core Structured File Logging + Session Bus)
+    Logger em arquivo texto sob \fwwebex\logs\ com:
+      - Append seguro (FSeek FS_END) baseado em dna.tech.FileLogger;
+      - Nomes unicos e ordenaveis por sessao via WebFileTools():GetNewTmpFileName();
+      - Sessao nativa por contagem de referencia (BeginSession / EndSession) integrada
+        ao WebExMessaging com lazy-flush: so cria/grava o arquivo se houver eventos.
+    Released to Public Domain.
+*/
+
+#include "fw.webex.th"
+#include "fileio.ch"
+
+#define FWWEBEX_LOGS_DIR       "\fwwebex\logs\"
+#define FWWEBEX_LOG_FLUSH_MAX  200
+#define FWWEBEX_LOG_OBS_ID     "FWWebEx.SessionLogger"
+
+namespace FWWebEx
+
+static __aSessionBuf   := Array(0) as array
+static __cSessionFile  := "" as character
+static __cSessionMin   := "WARN" as character
+static __cSessionTag   := "fwwebex" as character
+static __cLastFlushed  := "" as character
+static __lHasRetCodUsr := FindFunction("RetCodUsr") as logical
+static __lHasThreadID  := FindFunction("ThreadID") as logical
+static __nSessionDepth := 0 as numeric
+
+class WebExFileLogger from ClassBase
+
+    protected data cFile   as character
+    protected data cEOL    as character
+    protected data nHandle as numeric
+
+    public method New(cFile as character, cEOL as character) as object
+    public method Open(cFile as character, cEOL as character) as logical
+    public method IsOpen(cFile as character) as logical
+    public method Close(cFile as character) as logical
+    public method WriteLine(cText as character, cEOL as character, cFile as character) as numeric
+    public method Log(cLevel as character, cTag as character, cMessage as character) as numeric
+    public method LogInfo(cTag as character, cMessage as character) as numeric
+    public method LogWarn(cTag as character, cMessage as character) as numeric
+    public method LogError(cTag as character, cMessage as character) as numeric
+    public method GetFile() as character
+    public method Clean() as object
+
+    static method GetDefaultLogDir() as character
+    static method GetDefaultLogFile(cPrefix as character, lUnique as logical) as character
+    static method Append(cFile as character, cLevel as character, cTag as character, cMessage as character) as numeric
+    static method BeginSession(cTag as character, cLogFile as character, cMinLevel as character) as numeric
+    static method EndSession(lForceFlush as logical) as character
+    static method FlushSession() as character
+    static method RecordSessionEvent(cLevel as character, cTag as character, cMessage as character) as logical
+    static method GetSessionEvents() as array
+    static method GetSessionFile() as character
+    static method PurgeOldLogs(nMaxDays as numeric, cPrefix as character) as numeric
+
+end class
+
+static function FileLoggerEnsureDir(cFilePath as character) as logical
+    local aParts  := Array(0) as array
+    local cClean  := "" as character
+    local cCurDir := "" as character
+    local cDir    := "" as character
+    local lOk     := .T. as logical
+    local nIdx    := 0 as numeric
+    local nLast   := 0 as numeric
+
+    cClean := StrTran(AllTrim(cFilePath), "/", Chr(92))
+    nLast  := RAt(Chr(92), cClean)
+    if (nLast <= 1)
+        return(.T.)
+    endif
+    cDir   := Left(cClean, nLast - 1)
+    aParts := StrTokArr2(cDir, Chr(92), .F.)
+    for nIdx := 1 to Len(aParts)
+        if (!Empty(aParts[nIdx]))
+            cCurDir += Chr(92) + aParts[nIdx]
+            if (!ExistDir(cCurDir))
+                if (!FWMakeDir(cCurDir, .F.) .and. !ExistDir(cCurDir))
+                    lOk := .F.
+                endif
+            endif
+        endif
+    next nIdx
+    FWFreeArray(@aParts)
+return(lOk)
+
+static function FileLoggerFormatLine(cLevel as character, cTag as character, cMessage as character) as character
+    local cDate  := DToS(Date()) as character
+    local cLvl   := Upper(AllTrim(cLevel)) as character
+    local cSrc   := AllTrim(cTag) as character
+    local cStamp := "" as character
+
+    if (Empty(cLvl))
+        cLvl := "INFO"
+    endif
+    if (Empty(cSrc))
+        cSrc := "FWWebEx"
+    endif
+    cStamp := Left(cDate, 4) + "-" + SubStr(cDate, 5, 2) + "-" + Right(cDate, 2) + " " + Time()
+return("[" + cStamp + "][" + cLvl + "][" + cSrc + "] " + cMessage)
+
+static function FileLoggerSeverity(cLevel as character) as numeric
+    local cLvl := Upper(AllTrim(cLevel)) as character
+    do case
+        case (cLvl == "DIAG" .or. cLvl == "DEBUG")
+            return(1)
+        case (cLvl == "INFO")
+            return(2)
+        case (cLvl == "WARN" .or. cLvl == "WARNING")
+            return(3)
+        case (cLvl == "ERROR" .or. cLvl == "FAIL" .or. cLvl == "ASSERT_FAIL" .or. cLvl == "EXCEPTION" .or. cLvl == "DENY")
+            return(4)
+        case (cLvl == "FATAL")
+            return(5)
+    endcase
+return(2)
+
+static function FileLoggerOnMsg(jEnv as json) as logical
+    local cEvent := "" as character
+    local cLevel := "INFO" as character
+    local cTag   := "FWWebEx" as character
+
+    if (ValType(jEnv) != "J")
+        return(.F.)
+    endif
+    cEvent := Upper(AllTrim(cValToChar(jEnv["event"])))
+    cTag   := AllTrim(cValToChar(jEnv["sender"]))
+    do case
+        case (cEvent $ "ERROR|FAIL|ASSERT_FAIL|EXCEPTION|DENY")
+            cLevel := "ERROR"
+        case (cEvent == "FATAL")
+            cLevel := "FATAL"
+        case (cEvent $ "WARN|WARNING")
+            cLevel := "WARN"
+        case (cEvent $ "DIAG|DEBUG")
+            cLevel := "DIAG"
+        otherwise
+            cLevel := "INFO"
+    endcase
+
+    if (FileLoggerSeverity(cLevel) < FileLoggerSeverity(__cSessionMin))
+        return(.F.)
+    endif
+
+    WebExFileLogger():RecordSessionEvent(cLevel, cTag, WebExMessaging():FormatEnvelope(jEnv))
+    if (cLevel == "FATAL" .or. Len(__aSessionBuf) >= FWWEBEX_LOG_FLUSH_MAX)
+        WebExFileLogger():FlushSession()
+    endif
+return(.T.)
+
+method New(cFile, cEOL) class WebExFileLogger
+    paramtype 1 var cFile as character optional default ""
+    paramtype 2 var cEOL  as character optional default CRLF
+
+    _Super:New()
+    ::cFile   := cFile
+    ::cEOL    := cEOL
+    ::nHandle := (-1)
+
+    if (!Empty(cFile))
+        ::Open(cFile, cEOL)
+    endif
+return(self)
+
+method Open(cFile, cEOL) class WebExFileLogger
+    local cTarget := "" as character
+    local oError  as object
+
+    paramtype 1 var cFile as character optional default ::cFile
+    paramtype 2 var cEOL  as character optional default ::cEOL
+
+    cTarget := StrTran(AllTrim(cFile), "/", Chr(92))
+    if (Empty(cTarget))
+        cTarget := WebExFileLogger():GetDefaultLogFile("fwwebex", .T.)
+    endif
+
+    if (::IsOpen(cTarget))
+        return(.T.)
+    endif
+    if (::nHandle >= 0)
+        ::Close()
+    endif
+
+    ::cFile := cTarget
+    ::cEOL  := cEOL
+
+    try
+        FileLoggerEnsureDir(cTarget)
+        if (File(cTarget))
+            ::nHandle := FOpen(cTarget, FO_READWRITE + FO_SHARED)
+        endif
+        if (::nHandle < 0)
+            ::nHandle := FCreate(cTarget, FC_NORMAL)
+            if (::nHandle >= 0)
+                FClose(::nHandle)
+                ::nHandle := (-1)
+                if (File(cTarget))
+                    ::nHandle := FOpen(cTarget, FO_READWRITE + FO_SHARED)
+                endif
+            endif
+        endif
+        if (::nHandle >= 0)
+            FSeek(::nHandle, 0, FS_END)
+        endif
+    catch oError
+        ::nHandle := (-1)
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+return(::IsOpen(cTarget))
+
+method IsOpen(cFile) class WebExFileLogger
+    local cTarget := "" as character
+    paramtype 1 var cFile as character optional default ::cFile
+    cTarget := StrTran(AllTrim(cFile), "/", Chr(92))
+return((::nHandle >= 0) .and. (::cFile == cTarget))
+
+method WriteLine(cText, cEOL, cFile) class WebExFileLogger
+    local nBuffer := 0 as numeric
+    local oError  as object
+
+    paramtype 1 var cText as character optional default ""
+    paramtype 2 var cEOL  as character optional default ::cEOL
+    paramtype 3 var cFile as character optional default ::cFile
+
+    if (!::IsOpen(cFile))
+        ::Close()
+        ::Open(cFile, cEOL)
+    endif
+    if (::IsOpen(cFile))
+        try
+            FSeek(::nHandle, 0, FS_END)
+            nBuffer := FWrite(::nHandle, cText + cEOL)
+        catch oError
+            nBuffer := 0
+            if (ValType(oError) == "O")
+                FreeObj(@oError)
+            endif
+        endtry
+    endif
+return(nBuffer)
+
+method Log(cLevel, cTag, cMessage) class WebExFileLogger
+    paramtype 1 var cLevel   as character optional default "INFO"
+    paramtype 2 var cTag     as character optional default "FWWebEx"
+    paramtype 3 var cMessage as character optional default ""
+return(::WriteLine(FileLoggerFormatLine(cLevel, cTag, cMessage)))
+
+method LogInfo(cTag, cMessage) class WebExFileLogger
+    paramtype 1 var cTag     as character optional default "FWWebEx"
+    paramtype 2 var cMessage as character optional default ""
+return(::Log("INFO", cTag, cMessage))
+
+method LogWarn(cTag, cMessage) class WebExFileLogger
+    paramtype 1 var cTag     as character optional default "FWWebEx"
+    paramtype 2 var cMessage as character optional default ""
+return(::Log("WARN", cTag, cMessage))
+
+method LogError(cTag, cMessage) class WebExFileLogger
+    paramtype 1 var cTag     as character optional default "FWWebEx"
+    paramtype 2 var cMessage as character optional default ""
+return(::Log("ERROR", cTag, cMessage))
+
+method GetFile() class WebExFileLogger
+return(::cFile)
+
+method Close(cFile) class WebExFileLogger
+    local oError as object
+    paramtype 1 var cFile as character optional default ::cFile
+    if (::IsOpen(cFile))
+        try
+            FClose(::nHandle)
+        catch oError
+            if (ValType(oError) == "O")
+                FreeObj(@oError)
+            endif
+        endtry
+        ::nHandle := (-1)
+    endif
+return(::IsOpen(cFile))
+
+method Clean() class WebExFileLogger
+    ::Close()
+return(_Super:Clean())
+
+static method GetDefaultLogDir() class WebExFileLogger
+return(FWWEBEX_LOGS_DIR)
+
+static method GetDefaultLogFile(cPrefix, lUnique) class WebExFileLogger
+    local cClean := "" as character
+    paramtype 1 var cPrefix as character optional default "fwwebex"
+    paramtype 2 var lUnique as logical   optional default .T.
+
+    cClean := Lower(AllTrim(cPrefix))
+    cClean := StrTran(cClean, "/", "_")
+    cClean := StrTran(cClean, Chr(92), "_")
+    cClean := StrTran(cClean, " ", "_")
+    if (Empty(cClean))
+        cClean := "fwwebex"
+    endif
+    if (lUnique)
+        return(FWWEBEX_LOGS_DIR + WebFileTools():GetNewTmpFileName(cClean, "log", .F.))
+    endif
+return(FWWEBEX_LOGS_DIR + cClean + "_" + DToS(Date()) + ".log")
+
+static method Append(cFile, cLevel, cTag, cMessage) class WebExFileLogger
+    local cTarget := "" as character
+    local nBytes  := 0 as numeric
+    local oLogger as object
+
+    paramtype 1 var cFile    as character optional default ""
+    paramtype 2 var cLevel   as character optional default "INFO"
+    paramtype 3 var cTag     as character optional default "FWWebEx"
+    paramtype 4 var cMessage as character optional default ""
+
+    cTarget := if(Empty(cFile), WebExFileLogger():GetDefaultLogFile("fwwebex", .T.), cFile)
+    oLogger := WebExFileLogger():New(cTarget)
+    nBytes  := oLogger:Log(cLevel, cTag, cMessage)
+    oLogger:Close()
+    FreeObj(@oLogger)
+return(nBytes)
+
+static method BeginSession(cTag, cLogFile, cMinLevel) class WebExFileLogger
+    paramtype 1 var cTag      as character optional default "fwwebex"
+    paramtype 2 var cLogFile  as character optional default ""
+    paramtype 3 var cMinLevel as character optional default "WARN"
+
+    __nSessionDepth++
+    if (__nSessionDepth == 1)
+        FWFreeArray(@__aSessionBuf)
+        __aSessionBuf  := Array(0)
+        __cSessionTag  := if(Empty(AllTrim(cTag)), "fwwebex", AllTrim(cTag))
+        __cSessionMin  := Upper(AllTrim(cMinLevel))
+        __cSessionFile := AllTrim(cLogFile)
+        __cLastFlushed := ""
+        WebExMessaging():Subscribe("*", "*", FWWEBEX_LOG_OBS_ID, {|jEnv| FileLoggerOnMsg(jEnv) })
+    elseif (FileLoggerSeverity(cMinLevel) < FileLoggerSeverity(__cSessionMin))
+        // Permite aprofundar verbosidade (ex.: TestSuite pedindo DIAG dentro de sessao WARN)
+        __cSessionMin := Upper(AllTrim(cMinLevel))
+    endif
+return(__nSessionDepth)
+
+static method RecordSessionEvent(cLevel, cTag, cMessage) class WebExFileLogger
+    paramtype 1 var cLevel   as character optional default "INFO"
+    paramtype 2 var cTag     as character optional default "FWWebEx"
+    paramtype 3 var cMessage as character optional default ""
+
+    aAdd(__aSessionBuf, { Upper(AllTrim(cLevel)), AllTrim(cTag), FileLoggerFormatLine(cLevel, cTag, cMessage) })
+return(.T.)
+
+static method FlushSession() class WebExFileLogger
+    local aSrcNames := Array(0) as array
+    local cEmpFil   := "" as character
+    local cHeader   := "" as character
+    local cSrc      := "" as character
+    local cSummary  := "" as character
+    local cThread   := "" as character
+    local cUser     := "" as character
+    local jBySrc    := JSONObject():New() as json
+    local nErrs     := 0 as numeric
+    local nIdx      := 0 as numeric
+    local nTotal    := 0 as numeric
+    local oLogger   as object
+
+    nTotal := Len(__aSessionBuf)
+    if (nTotal == 0)
+        FreeObj(@jBySrc)
+        return(__cLastFlushed)
+    endif
+
+    if (Empty(__cSessionFile))
+        __cSessionFile := WebExFileLogger():GetDefaultLogFile(__cSessionTag, .T.)
+    endif
+
+    cThread := if(__lHasThreadID, AllTrim(Str(ThreadID())), "0")
+    cUser   := if(__lHasRetCodUsr, AllTrim(cValToChar(RetCodUsr())), "")
+    cEmpFil := if(Type("cEmpAnt") == "C", cEmpAnt, "--") + "/" + if(Type("cFilAnt") == "C", cFilAnt, "--")
+    cHeader := "=== FWWebEx Session Log [" + DToS(Date()) + " " + Time() + "] Tag=" + __cSessionTag + " Emp=" + cEmpFil + " User=" + cUser + " Thread=" + cThread + " ==="
+
+    oLogger := WebExFileLogger():New(__cSessionFile)
+    if (oLogger:IsOpen(__cSessionFile))
+        oLogger:WriteLine(cHeader)
+        for nIdx := 1 to nTotal
+            if (__aSessionBuf[nIdx][1] $ "ERROR|FATAL")
+                nErrs++
+            endif
+            cSrc := __aSessionBuf[nIdx][2]
+            if (jBySrc:HasProperty(cSrc))
+                jBySrc[cSrc] := jBySrc[cSrc] + 1
+            else
+                jBySrc[cSrc] := 1
+            endif
+            oLogger:WriteLine(__aSessionBuf[nIdx][3])
+        next nIdx
+
+        aSrcNames := jBySrc:GetNames()
+        for nIdx := 1 to Len(aSrcNames)
+            cSummary += if(nIdx > 1, ", ", "") + aSrcNames[nIdx] + "(" + AllTrim(Str(jBySrc[aSrcNames[nIdx]])) + ")"
+        next nIdx
+        oLogger:WriteLine("--- Resumo: " + AllTrim(Str(nTotal)) + " evento(s) | ERROR/FATAL=" + AllTrim(Str(nErrs)) + " | Origens: " + cSummary + " ---")
+        oLogger:Close()
+        __cLastFlushed := __cSessionFile
+    endif
+
+    FreeObj(@oLogger)
+    FreeObj(@jBySrc)
+    FWFreeArray(@aSrcNames)
+    FWFreeArray(@__aSessionBuf)
+    __aSessionBuf := Array(0)
+return(__cLastFlushed)
+
+static method EndSession(lForceFlush) class WebExFileLogger
+    local cWritten := "" as character
+    paramtype 1 var lForceFlush as logical optional default .F.
+
+    if (__nSessionDepth <= 0)
+        return("")
+    endif
+
+    __nSessionDepth--
+    if (__nSessionDepth == 0)
+        WebExMessaging():UnsubscribeAll(FWWEBEX_LOG_OBS_ID)
+        if (Len(__aSessionBuf) > 0 .or. lForceFlush)
+            cWritten := WebExFileLogger():FlushSession()
+        else
+            cWritten := __cLastFlushed
+        endif
+        __cSessionFile := ""
+        __cSessionTag  := "fwwebex"
+        __cSessionMin  := "WARN"
+    endif
+return(cWritten)
+
+static method GetSessionEvents() class WebExFileLogger
+return(aClone(__aSessionBuf))
+
+static method GetSessionFile() class WebExFileLogger
+return(if(!Empty(__cLastFlushed), __cLastFlushed, __cSessionFile))
+
+static method PurgeOldLogs(nMaxDays, cPrefix) class WebExFileLogger
+    local aFiles   := Array(0) as array
+    local cMask    := "" as character
+    local dCutoff  := Date() as date
+    local nIdx     := 0 as numeric
+    local nRemoved := 0 as numeric
+
+    paramtype 1 var nMaxDays as numeric   optional default 15
+    paramtype 2 var cPrefix  as character optional default ""
+
+    if (nMaxDays <= 0)
+        return(0)
+    endif
+    dCutoff := Date() - nMaxDays
+    cMask   := FWWEBEX_LOGS_DIR + if(Empty(AllTrim(cPrefix)), "*.log", Lower(AllTrim(cPrefix)) + "*.log")
+    aFiles  := Directory(cMask)
+    for nIdx := 1 to Len(aFiles)
+        if (Len(aFiles[nIdx]) >= 3 .and. ValType(aFiles[nIdx][3]) == "D" .and. aFiles[nIdx][3] < dCutoff)
+            if (FErase(FWWEBEX_LOGS_DIR + AllTrim(aFiles[nIdx][1])) == 0)
+                nRemoved++
+            endif
+        endif
+    next nIdx
+    FWFreeArray(@aFiles)
+return(nRemoved)

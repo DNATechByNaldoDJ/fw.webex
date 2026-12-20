@@ -2,8 +2,44 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.18-22.1.1.8.4)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.20-21.4.1.8.6)"
  */
+
+2026-12-20 11:45 UTC naldodj (Fase 21.4+: WebExOptionPicker, Core Tools Suite, RBAC Admin, Observabilidade Nativa & DBStudio Dev SX9)
+  Release fw.webex-v2026.12.20-21.4.1.8.6 (FWWEBEX_VERSION=2026.12.20-fase21.4 | FWWEBEX_TESTSUITE_VERSION=1.8.6)
+  + [Core / Component] Novo componente reutilizavel `WebExOptionPicker` (`src/fw.webex/core/component/fw.webex.option.picker.tlpp`, `fw.webex.option.picker.js/.css`) e `Example 084` (`src/fw.webex/tests/fw.webex.examples/084/` + `README.md`):
+    - Selecao unica (`SINGLE`), multipla (`MULTIPLE`), reversivel, controle auxiliar por item (`INNER`/`LEFT`/`RIGHT`), busca/paginacao local ou server-side, comandos `Marcar`/`Limpar`/`Inverter`/`Reverter`, modo modal (`f_Opcoes` moderno) e navegacao por setas/celula com preservacao de foco apos re-render e isolamento de eventos (`stopPropagation`).
+  + [Core / Security] Controle de Direitos de Acesso (RBAC Admin) reutilizavel em `WebExPermissions` (`fw.webex.permissions.tlpp`) e `FWWebEx.AccessAdmin` (`fw.webex.access.admin.js/.css`):
+    - Habilitado exclusivamente para usuario `000000` (admin) ou Grupo Administrador (`000000`) com protecao anti-lockout, politica padrao `DENY`, regras por usuario/grupo (`FWSFALLUSERS`/`FWSFALLGROUPS`), presets (`READONLY`, `ANALYST`, `OPERATOR`, `DBA`), wildcards com Consulta F3, simulador de acesso efetivo, persistencia em `\fwwebex\security\access_policy_<EMP>.json`, backup `.bak` e auditoria `audit_access_<EMP>.jsonl`.
+  + [Core / SafeIO & Tools Suite] Novo gateway `WebExSafeIO` (`fw.webex.safe.io.tlpp`, bloqueio de pastas sensiveis/path traversal e `RunElevated` com `try/catch/finally` + `CallStack`), `WebExTableTools` (`fw.webex.table.tools.tlpp`, `DBI_FULLPATH`, `SX*`, `FWBulk`, DML fatiado por `R_E_C_N_O_`), `WebExMutex`, `WebExCache`, `WebExSX1Tools`, `WebExFileStream`, `WebExExecTools` e `include/fw.webex.parmtype.th`.
+  * [DBStudio Dev & UX] Modais Dev e RBAC moviveis, redimensionaveis e expansiveis com auto-ajuste de layout maximizado; Consulta F3 (`Base (F3)` / `+ JOIN (F3)`); Gerador de JOINs SX9 integrado ao `WebExOptionPicker` com paginacao/busca server-side e navegacao por celula; destaque de sintaxe unificado (`FWWebEx.CodeHighlight`).
+  + [Core / Observabilidade & Stack] Novas classes `WebExStackTools` (`fw.webex.stack.tools.tlpp`), `WebExMessaging` (`fw.webex.messaging.tlpp`, pub/sub O(1) fast-path com captura automatica de callstack) e `WebExFileLogger` (`fw.webex.file.logger.tlpp`, sessoes ref-counted com lazy-flush, arquivo unico por sessao via `WebFileTools():GetNewTmpFileName()` e `PurgeOldLogs`), integradas nativamente a `WebExPage` (`New`/`Clean`), `WebExBrowseDispatcher:LogError` e `WebExHtmlTestRunner`.
+  % [Core / Performance & Hardening] Auditoria completa de `FindFunction`/`FindClass` em todos os 109+ fontes core (cache O(1) via `WebExHelper():HasFunction`/`HasClass` e flags `static`), guarda `__lHasUUID` com fallback em `WebFileTools`, e correcao critica de referencia rasa em `FWFreeArray` (`WebExSafeIO:Directory` com `aClone` e `WebExMessaging:SendMessage` com snapshot).
+  * [Testes & Qualidade] Protheus Headless CLI **73/73 PASS** (445 assercoes, 0 falhas), `53/53 HTML5/DOM/JSON`, `0 A11y warnings`, `enterprise-runtime.test.mjs` **75/75 PASS** (`71` RBAC Admin, `72` WebExTableTools, `73` WebExSafeIO, `74` Core Tools Suite, `75` WebExOptionPicker) e `scripts/check-fwwebex.mjs` (`0 W0004`, `0 non-ASCII`, `0 RemoveClass`, `0 JS/CSS errors`).
+
+2026-12-19 12:15 UTC naldodj (Fase 21.4 / NX-033: WebExDBStudio Dev AdvPL/TL++, Gerador de JOINs SX9, Favoritas :PARAM & Ctrl+K)
+  Release fw.webex-v2026.12.19-21.4.1.8.5 (FWWEBEX_VERSION=2026.12.19-fase21.4 | FWWEBEX_TESTSUITE_VERSION=1.8.5)
+
+  - Backend MVC & WebExDBEngine (SX9 + Favoritos):
+    + Updated include/fw.webex.db.studio.th:
+      + Adicionadas constantes FWWEBEX_DBSTUDIO_FAV_KEY, FWWEBEX_DBSTUDIO_ACT_TABLE_REL (TABLE_RELATIONS), FWWEBEX_DBSTUDIO_ACT_SAVE_FAV e FWWEBEX_DBSTUDIO_ACT_LOAD_FAV
+    + Updated src/fw.webex/core/tools/fw.webex.db.engine.tlpp:
+      + Novo metodo WebExDBEngine:GetTableRelations(cTable) consultando o dicionario SX9 bidirecionalmente (X9_DOM -> X9_CDOM e X9_CDOM -> X9_DOM) com RetSqlName, campos *_FILIAL e FWX2Nome
+    + Updated src/fw.webex/mvc/dbstudio/model/fw.webex.db.studio.model.tlpp + controller/fw.webex.db.studio.controller.tlpp + view/fw.webex.db.studio.view.tlpp:
+      + SaveFavorites/LoadFavorites via WebExStateStore (perfil USER), roteamento TABLE_RELATIONS e injecao de fw.webex.db.studio.dev.js/css
+
+  - Frontend DBStudio Dev (100% offline, coerente com Light/Dark/Sunset):
+    + Added src/resource/js/fw.webex.db.studio.dev.js + src/resource/css/fw.webex.db.studio.dev.css:
+      + Gerador de Codigo AdvPL/TL++ (BeginSql, FWPreparedStatement, TCGenQry + TCSetField, esqueletos WebExBrowse/WebExFormView/WebExReport e scripts INSERT/UPDATE das linhas)
+      + Gerador de JOINs baseado no SX9 (INNER/LEFT JOIN, chaves compostas '+', *_FILIAL, D_E_L_E_T_ = ' ', preview SQL Direto e BeginSql, envio direto ao Console SQL ou Gerador de Codigo)
+      + Biblioteca de Queries Favoritas com deteccao/interpolacao de parametros nomeados (:PARAM) e prompt guiado
+      + Command Palette global (Ctrl+K) pesquisando comandos Dev, abas abertas e catalogo de tabelas
+    * Updated src/resource/js/fw.webex.db.studio.js:
+      + Novo menu dropdown coerente "Dev" na toolbar contextual e atalho global Ctrl+K
+
+  - TestSuite & Release:
+    * Updated include/fw.webex.th + run-testsuite.ps1 + validate_html.py + enterprise-runtime.test.mjs + bin/patches/makepatch.lst + ROADMAP.md + README.md:
+      + Novo teste 70 [FASE 21.4][NX-033] (70/70 testes PASSED) e makepatch.lst sincronizado
 
 2026-12-18 09:25 UTC naldodj (Fase 22.1: WebExBrowse Exportar Offline e Dropdown sem Clipping — Release fw.webex-v2026.12.18-22.1.1.8.4)
   Release fw.webex-v2026.12.18-22.1.1.8.4 (FWWEBEX_VERSION 2026.12.18-fase22.1 / TestSuite 1.8.4)

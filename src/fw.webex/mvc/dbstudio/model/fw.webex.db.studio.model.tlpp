@@ -46,6 +46,9 @@ class WebExDBStudioModel
 
     public method SaveHistory(jState as json) as json
     public method LoadHistory() as json
+    public method SaveFavorites(jState as json) as json
+    public method LoadFavorites() as json
+    public method ResolvePersistedAccess(jEffective as json) as json
     public method Clean() as variant
 
 endclass
@@ -208,8 +211,9 @@ method IsDmlSql(cSql) class WebExDBStudioModel
 return(cWord $ "INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|MERGE|EXEC|EXECUTE|GRANT|REVOKE")
 
 method BuildViewConfig(cID, jEffective) class WebExDBStudioModel
-    local jCfg as json
-    local oEng as object
+    local jAccess as json
+    local jCfg    as json
+    local oEng    as object
 
     paramtype 1 var cID        as character
     paramtype 2 var jEffective as json optional
@@ -223,8 +227,14 @@ method BuildViewConfig(cID, jEffective) class WebExDBStudioModel
     jCfg["allowWrite"]        := oEng:lAllowWrite
     jCfg["defaultTable"]      := ::cDefTable
     jCfg["maxRows"]           := oEng:nMaxRows
-    jCfg["permissions"]       := ::GetDBStudioPermissions(jEffective)
-    jCfg["globalPermissions"] := jEffective
+    jAccess := ::ResolvePersistedAccess(jEffective)
+    jCfg["permissions"]       := ::GetDBStudioPermissions(jAccess["effectivePolicy"])
+    jCfg["globalPermissions"] := jAccess["effectivePolicy"]
+    jCfg["isSuperAdmin"]      := jAccess["isSuperAdmin"]
+    jCfg["currentUserId"]     := jAccess["userId"]
+    jCfg["accessAllowed"]     := jAccess["allowed"]
+    jCfg["accessSource"]      := jAccess["source"]
+    FreeObj(@jAccess)
 return(jCfg)
 
 method SaveHistory(jState) class WebExDBStudioModel
@@ -233,6 +243,39 @@ return(::EnsureStore():Save(FWWEBEX_DBSTUDIO_HIST_KEY, jState, "USER", ""))
 
 method LoadHistory() class WebExDBStudioModel
 return(::EnsureStore():Resolve(FWWEBEX_DBSTUDIO_HIST_KEY, ""))
+
+method SaveFavorites(jState) class WebExDBStudioModel
+    paramtype 1 var jState as json
+return(::EnsureStore():Save(FWWEBEX_DBSTUDIO_FAV_KEY, jState, "USER", ""))
+
+method LoadFavorites() class WebExDBStudioModel
+return(::EnsureStore():Resolve(FWWEBEX_DBSTUDIO_FAV_KEY, ""))
+
+
+method ResolvePersistedAccess(jEffective) class WebExDBStudioModel
+    local jAccess as json
+    local jOut    := JSONObject():New() as json
+    local lHasExp := .F. as logical
+
+    paramtype 1 var jEffective as json optional
+
+    lHasExp := (ValType(jEffective) == "J" .and. Len(jEffective:GetNames()) > 0)
+    jAccess := WebExPermissions():ResolveUserAccess("", {}, nil, "dbStudio")
+
+    jOut["userId"]       := jAccess["userId"]
+    jOut["isSuperAdmin"] := jAccess["isSuperAdmin"]
+    if (lHasExp)
+        // Respeita override explicito programatico (SetPermissions) quando informado pelo chamador
+        jOut["allowed"]         := .T.
+        jOut["source"]          := "EXPLICIT_OVERRIDE"
+        jOut["effectivePolicy"] := jEffective
+    else
+        jOut["allowed"]         := jAccess["allowed"]
+        jOut["source"]          := jAccess["source"]
+        jOut["effectivePolicy"] := jAccess["policy"]
+    endif
+    FreeObj(@jAccess)
+return(jOut)
 
 method Clean() class WebExDBStudioModel
     if (ValType(::oEngine) == "O")

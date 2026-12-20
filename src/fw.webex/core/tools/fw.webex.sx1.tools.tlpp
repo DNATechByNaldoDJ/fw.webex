@@ -1,0 +1,176 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+    FWWebEx SX1 Tools (Ponte SX1 / MV_PAR <-> WebExParamBox / JSON)
+    Le perguntas SX1 via WebExTableTools (sem FWAliasInDic em SX*), converte
+    para especificacoes JSON do WebExParamBox e sincroniza MV_PAR*.
+    Inspirado e aprimorado de dna.tech.sx1.tools.tlpp e dna.tech.parambox.tools.tlpp.
+    Released to Public Domain.
+*/
+
+#include "fw.webex.th"
+
+namespace FWWebEx
+
+class WebExSX1Tools
+
+    static method GetGroupQuestions(cPerg as character) as array
+    static method ToParamBoxConfig(cPerg as character) as array
+    static method SetMVParFromJson(jParams as json, cPrefix as character) as numeric
+    static method GetMVParAsJson(nCount as numeric, cPrefix as character) as json
+
+end class
+
+static method GetGroupQuestions(cPerg) class WebExSX1Tools
+    local aOptions := {} as array
+    local aQuestions := {} as array
+    local aRaw     := {} as array
+    local cDef     := "" as character
+    local cGroup   := "" as character
+    local cQuery   := "" as character
+    local cSx1Tbl  := "" as character
+    local jQ       as json
+    local nI       := 0 as numeric
+    local nOpt     := 0 as numeric
+    local oError   as object
+
+    paramtype 1 var cPerg as character
+
+    cGroup := Upper(AllTrim(cPerg))
+    if (Empty(cGroup))
+        return(aQuestions)
+    endif
+
+    cSx1Tbl := WebExTableTools():GetDictionaryTableName("SX1")
+    if (Empty(cSx1Tbl))
+        return(aQuestions)
+    endif
+
+    cQuery := "SELECT X1_ORDEM, X1_PERGUNT, X1_VARIAVL, X1_TIPO, X1_TAMANHO, X1_DECIMAL, X1_GSC, X1_F3, X1_PICTURE, X1_DEF01, X1_DEF02, X1_DEF03, X1_DEF04, X1_DEF05, X1_CNT01, X1_PRESEL " + ;
+        "FROM " + cSx1Tbl + " WHERE D_E_L_E_T_ = ' ' AND X1_GRUPO = '" + StrTran(cGroup, "'", "''") + "' ORDER BY X1_ORDEM"
+
+    try
+        if (TCSQLToArr(cQuery, @aRaw) == 0)
+            for nI := 1 to Len(aRaw)
+                if (Len(aRaw[nI]) < 16)
+                    loop
+                endif
+                jQ := JSONObject():New()
+                jQ["group"]   := cGroup
+                jQ["order"]   := AllTrim(cValToChar(aRaw[nI][1]))
+                jQ["title"]   := AllTrim(cValToChar(aRaw[nI][2]))
+                jQ["varName"] := Upper(AllTrim(cValToChar(aRaw[nI][3])))
+                if (Empty(jQ["varName"]))
+                    jQ["varName"] := "MV_PAR" + StrZero(nI, 2)
+                endif
+                jQ["type"]    := Upper(AllTrim(cValToChar(aRaw[nI][4])))
+                jQ["size"]    := Val(cValToChar(aRaw[nI][5]))
+                jQ["dec"]     := Val(cValToChar(aRaw[nI][6]))
+                jQ["gsc"]     := Upper(AllTrim(cValToChar(aRaw[nI][7])))
+                jQ["f3"]      := Upper(AllTrim(cValToChar(aRaw[nI][8])))
+                jQ["picture"] := AllTrim(cValToChar(aRaw[nI][9]))
+
+                aOptions := {}
+                for nOpt := 10 to 14
+                    cDef := AllTrim(cValToChar(aRaw[nI][nOpt]))
+                    if (!Empty(cDef))
+                        aAdd(aOptions, cDef)
+                    endif
+                next nOpt
+                jQ["options"]    := aOptions
+                jQ["defaultVal"] := AllTrim(cValToChar(aRaw[nI][15]))
+                jQ["presel"]     := Val(cValToChar(aRaw[nI][16]))
+                aAdd(aQuestions, jQ)
+            next nI
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            ConOut("[FWWebEx][SX1Tools] Erro ao consultar SX1 (" + cGroup + "): " + cValToChar(oError:Description))
+            FreeObj(@oError)
+        endif
+    endtry
+
+    FWFreeArray(@aRaw)
+return(aQuestions)
+
+static method ToParamBoxConfig(cPerg) class WebExSX1Tools
+    local aFields    := {} as array
+    local aQuestions := {} as array
+    local jFld       as json
+    local jQ         as json
+    local nI         := 0 as numeric
+
+    paramtype 1 var cPerg as character
+
+    aQuestions := WebExSX1Tools():GetGroupQuestions(cPerg)
+    for nI := 1 to Len(aQuestions)
+        jQ   := aQuestions[nI]
+        jFld := JSONObject():New()
+        jFld["id"]       := jQ["varName"]
+        jFld["name"]     := jQ["varName"]
+        jFld["label"]    := jQ["title"]
+        jFld["type"]     := if(jQ["gsc"] == "C", "select", if(jQ["type"] == "D", "date", if(jQ["type"] == "N", "number", "text")))
+        jFld["protheusType"] := jQ["type"]
+        jFld["size"]     := jQ["size"]
+        jFld["dec"]      := jQ["dec"]
+        jFld["picture"]  := jQ["picture"]
+        jFld["f3"]       := jQ["f3"]
+        jFld["options"]  := jQ["options"]
+        jFld["value"]    := if(jQ["gsc"] == "C" .and. jQ["presel"] > 0, jQ["presel"], jQ["defaultVal"])
+        aAdd(aFields, jFld)
+    next nI
+    FWFreeArray(@aQuestions)
+return(aFields)
+
+static method SetMVParFromJson(jParams, cPrefix) class WebExSX1Tools
+    local aNames   := {} as array
+    local cKey     := "" as character
+    local cPref    := "" as character
+    local nApplied := 0 as numeric
+    local nI       := 0 as numeric
+    local oError   as object
+
+    paramtype 1 var jParams as json
+    paramtype 2 var cPrefix as character optional default "MV_PAR"
+
+    cPref  := Upper(AllTrim(cPrefix))
+    aNames := jParams:GetNames()
+    for nI := 1 to Len(aNames)
+        cKey := Upper(AllTrim(aNames[nI]))
+        if (Left(cKey, Len(cPref)) == cPref)
+            try
+                &(cKey) := jParams[aNames[nI]]
+                nApplied++
+            catch oError
+                if (ValType(oError) == "O")
+                    FreeObj(@oError)
+                endif
+            endtry
+        endif
+    next nI
+    FWFreeArray(@aNames)
+return(nApplied)
+
+static method GetMVParAsJson(nCount, cPrefix) class WebExSX1Tools
+    local cKey  := "" as character
+    local cPref := "" as character
+    local jOut  := JSONObject():New() as json
+    local nI    := 0 as numeric
+    local nMax  := 0 as numeric
+
+    paramtype 1 var nCount  as numeric optional default 20
+    paramtype 2 var cPrefix as character optional default "MV_PAR"
+
+    cPref := Upper(AllTrim(cPrefix))
+    nMax  := Min(99, Max(1, Int(nCount)))
+    for nI := 1 to nMax
+        cKey := cPref + StrZero(nI, 2)
+        if (Type(cKey) != "U")
+            jOut[cKey] := &(cKey)
+        endif
+    next nI
+return(jOut)
