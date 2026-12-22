@@ -1,0 +1,148 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExPictureLabView (Camada View - MVC - Fase 22.2 / NX-007):
+  Composicao visual do PictureLab (WebExFormView + WebExBrowse de auditoria + WebExLayer).
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+class WebExPictureLabView from ClassBase
+
+    public method New() as object
+    public method BuildStruct() as object
+    public method BuildAuditBrowse(xPermissions as variant) as object
+    public method BuildPage(oModel as object, bCommit as codeblock, xPermissions as variant, oBrowseOut as object) as object
+
+endclass
+
+method New() class WebExPictureLabView
+return(self)
+
+method BuildStruct() class WebExPictureLabView
+    local oStruct as object
+
+    oStruct := WebExFormViewStruct():New("PIC")
+    oStruct:AddFolder("TEXTO","Texto & Documentos (@!, @R, @S, @K, @A)")
+    oStruct:AddFolder("SX3",  "Templates SX3 Reais (Colados, UUID, Cartao)")
+    oStruct:AddFolder("NUM",  "Numericas SX3 (@E, @EZ, Sufixos, @EC)")
+    oStruct:AddGroup("GRP_TXT","Modificadores de Texto e Documentos","TEXTO",12)
+    oStruct:AddGroup("GRP_SX3","Casos Reais do Dicionario SX3","SX3",12)
+    oStruct:AddGroup("GRP_NUM","Modificadores Numericos (Padrao pt-BR)","NUM",12)
+
+    oStruct:AddField("P_UPPER",  "01","Razao Social (@!)",              "Maiusculas automaticas",           {},"C","@!",                     NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.T.,6)
+    oStruct:AddField("P_S20",    "02","Descricao (@!S20)",              "Largura visual 20ch sem truncar",  {},"C","@!S20",                  NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,6)
+    oStruct:AddField("P_CPF",    "03","CPF (@R 999.999.999-99)",        "Grava somente 11 digitos",         {},"C","@R 999.999.999-99",      NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,4)
+    oStruct:AddField("P_CNPJ",   "04","CNPJ (@R 99.999.999/9999-99)",   "Grava somente 14 digitos",         {},"C","@R 99.999.999/9999-99",  NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,4)
+    oStruct:AddField("P_CNPJALF","05","CNPJ Alfanum (@!R NN.NNN...)",   "Novo padrao CNPJ 2026",            {},"C","@!R NN.NNN.NNN/NNNN-99", NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,4)
+    oStruct:AddField("P_CEP",    "06","CEP (@R 99999-999)",             "Grava somente 8 digitos",          {},"C","@R 99999-999",           NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,3)
+    oStruct:AddField("P_FONE",   "07","Celular (@R (99) 99999-9999)",   "Grava somente 11 digitos",         {},"C","@R (99) 99999-9999",     NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,3)
+    oStruct:AddField("P_PLACA",  "08","Placa Mercosul (@R! AAA-9N99)",  "A=letra 9=digito N=alfanum",       {},"C","@R! AAA-9N99",           NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,2)
+    oStruct:AddField("P_KEY",    "09","Codigo Rapido (@K!)",            "Seleciona tudo ao receber foco",   {},"C","@K!",                    NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,2)
+    oStruct:AddField("P_UF",     "10","UF (@A!)",                       "Somente letras maiusculas",        {},"C","@A!",                    NIL,"",.T.,"TEXTO","GRP_TXT",{},0,"",.F.,2)
+
+    oStruct:AddField("P_HORA",   "11","Hora Colada (@R99:99:99)",       "Sem espaco apos @R",               {},"C","@R99:99:99",             NIL,"",.T.,"SX3",  "GRP_SX3",{},0,"",.F.,3)
+    oStruct:AddField("P_TS",     "12","Timestamp (@R 9999-99-99 ...)",  "Data e hora compactas no banco",   {},"C","@R 9999-99-99 99:99:99", NIL,"",.T.,"SX3",  "GRP_SX3",{},0,"",.F.,4)
+    oStruct:AddField("P_UUID",   "13","UUID (@R NNNNNNNN-NNNN-...)",    "32 chars alfanumericos no banco",  {},"C","@R NNNNNNNN-NNNN-NNNN-NNNN-NNNNNNNNNNNN",NIL,"",.T.,"SX3","GRP_SX3",{},0,"",.F.,5)
+    oStruct:AddField("P_CARD",   "14","Cartao (@R****.****.****.9999)", "Literais fixos * + 4 digitos",     {},"C","@R****.****.****.9999",  NIL,"",.T.,"SX3",  "GRP_SX3",{},0,"",.F.,4)
+    oStruct:AddField("P_PURE",   "15","Sem @ (AA.999.999999)",          "Template puro grava literais",     {},"C","AA.999.999999",          NIL,"",.T.,"SX3",  "GRP_SX3",{},0,"",.F.,4)
+    oStruct:AddField("P_RCOL",   "16","Colado (@R!.!!!)",               "Token ! colado em @R",             {},"C","@R!.!!!",                NIL,"",.T.,"SX3",  "GRP_SX3",{},0,"",.F.,4)
+
+    oStruct:AddField("P_VALOR",  "17","Valor Monetario (@E)",           "Separador milhar e 2 decimais",    {},"N","@E 999,999,999,999.99",  NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.T.,4)
+    oStruct:AddField("P_ZERO",   "18","Desconto (@EZ - zero branco)",   "Exibe vazio quando valor e 0",     {},"N","@EZ 999,999.99",         NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+    oStruct:AddField("P_PERC",   "19","Aliquota (@E 999.99%)",          "Sufixo % visual, grava numero",    {},"N","@E 999.99%",             NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+    oStruct:AddField("P_METRO",  "20","Metragem (@E 99.99 m)",          "Sufixo m visual, grava numero",    {},"N","@E 99.99 m",             NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+    oStruct:AddField("P_ECOL",   "21","Colado (@E999,999.99)",          "Sem espaco apos @E",               {},"N","@E999,999.99",           NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+    oStruct:AddField("P_CONTAB", "22","Saldo Contabil (@EC)",           "Exibe CR em positivo",             {},"N","@EC 999,999.99",         NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+    oStruct:AddField("P_DEBITO", "23","Debito Contabil (@EX)",          "Exibe DB em negativo",             {},"N","@EX 999,999.99",         NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+    oStruct:AddField("P_PAREN",  "24","Negativo Parenteses (@E))",      "Exibe (1.250,50) em negativo",     {},"N","@E) 999,999.99",         NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+    oStruct:AddField("P_LEFT",   "25","Alinhado Esquerda (@EB)",        "Numero alinhado a esquerda",       {},"N","@EB 999,999.99",         NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+    oStruct:AddField("P_CHEQUE", "26","Protecao Cheque (*)",            "Preenche espacos com *",           {},"N","@E ***,**9.99",          NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+    oStruct:AddField("P_DOLAR",  "27","Protecao Moeda ($)",             "Preenche espacos com $",           {},"N","@E $$$,$$9.99",          NIL,"",.T.,"NUM",  "GRP_NUM",{},0,"",.F.,4)
+    oStruct:AddField("P_LOG_L",  "28","Token Logico (L)",               "Aceita apenas T, F, Y ou N",       {},"C","L",                      NIL,"",.T.,"SX3",  "GRP_SX3",{},0,"",.F.,2)
+    oStruct:AddField("P_LOG_Y",  "29","Token Sim/Nao (Y)",              "Aceita apenas Y ou N",             {},"C","Y",                      NIL,"",.T.,"SX3",  "GRP_SX3",{},0,"",.F.,2)
+return(oStruct)
+
+method BuildAuditBrowse(xPermissions) class WebExPictureLabView
+    local oBrowse as object
+
+    paramtype 1 var xPermissions as character,json optional
+
+    oBrowse := WebExBrowse():New("Auditoria de Valores Recebidos no AppServer (TL++ ValType e Valor Cru)")
+    oBrowse:SetStateId("fwwebex_picturelab_audit")
+    oBrowse:SetDataArray()
+    oBrowse:SetArray({})
+    oBrowse:SetPageLength(25)
+    oBrowse:SetServerSide(.T.)
+    oBrowse:AddColumn({"Campo",           {|oB,aR| aR[1] },"C","@!",FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
+    oBrowse:AddColumn({"Descricao",       {|oB,aR| aR[2] },"C","",  FWWEBEX_BROWSE_ALIGN_LEFT,  22,0})
+    oBrowse:AddColumn({"Picture SX3",     {|oB,aR| aR[3] },"C","",  FWWEBEX_BROWSE_ALIGN_LEFT,  32,0})
+    oBrowse:AddColumn({"ValType TL++",    {|oB,aR| aR[4] },"C","@!",FWWEBEX_BROWSE_ALIGN_CENTER,12,0})
+    oBrowse:AddColumn({"Valor no Server", {|oB,aR| aR[5] },"C","",  FWWEBEX_BROWSE_ALIGN_LEFT,  40,0})
+    if (ValType(xPermissions) $ "C|J")
+        oBrowse:SetPermissions(xPermissions)
+    endif
+return(oBrowse)
+
+method BuildPage(oModel, bCommit, xPermissions, oBrowseOut) class WebExPictureLabView
+    local oBrowse   as object
+    local oFormView as object
+    local oLayer    as object
+    local oPage     as object
+    local oStruct   as object
+    local oWinForm  as object
+    local oWinGrid  as object
+
+    paramtype 1 var oModel       as object
+    paramtype 2 var bCommit      as codeblock
+    paramtype 3 var xPermissions as character,json optional
+    paramtype 4 var oBrowseOut   as object optional
+
+    oStruct   := ::BuildStruct()
+    oBrowse   := if(ValType(oBrowseOut) == "O", oBrowseOut, ::BuildAuditBrowse(xPermissions))
+    oFormView := WebExFormView():New("Validacao Interativa de Pictures SX3 (Edite e clique em Confirmar)")
+    oFormView:SetOperation(FWWEBEX_OP_UPDATE)
+    oFormView:SetFeedbackMode("HEADER")
+    oFormView:AddField("VIEW_PIC",oStruct,"PICMASTER")
+    oFormView:SetValues(oModel:jInit)
+    if (ValType(xPermissions) $ "C|J")
+        oFormView:SetPermissions(xPermissions)
+    endif
+    oFormView:SetCommitAction(bCommit)
+    oFormView:Activate()
+    oBrowse:Activate()
+
+    BEGIN FWWEBEX oPage CLASS WebExPage ARGS oModel:cTitle
+        WITH WEBEXOBJECT CLASS WebExBody
+            WITH WEBEXOBJECT CLASS WebExMain
+                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                    .:AddClass("px-2 py-2")
+                    WITH WEBEXOBJECT CLASS WebExDiv
+                        .:AddClass("d-flex align-items-center gap-2 mb-2 px-1")
+                        .:SetContent('<svg width="34" height="34" viewBox="0 0 80 80" role="img" aria-label="FWWebEx" style="flex-shrink:0;"><polygon points="40,5 70,22 70,58 40,75 10,58 10,22" fill="#0f172a" stroke="#1f7480" stroke-width="3.2"/><polygon points="40,11 64,25 64,55 40,69 16,55 16,25" fill="none" stroke="#38bdf8" stroke-width="1.2" stroke-opacity="0.55"/><text x="40" y="47" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="22" font-weight="800" fill="#f8fafc">FW</text></svg><div><h4 class="mb-0">FWWebEx PictureLab</h4><div class="small text-body-secondary">Laboratorio interativo de mascaras SX3 Protheus / Clipper 5.3 com validacao em tempo real no AppServer.</div></div>')
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT oLayer CLASS WebExLayer
+                        .:AddLine("LIN_FORM",55,.F.)
+                        .:AddCollumn("COL_FORM",100,.F.,"LIN_FORM")
+                        oWinForm := .:AddWindow("COL_FORM","WIN_FORM","Formulario de Teste de Pictures Protheus / Clipper (SX3)",100,.T.,.T.,"LIN_FORM")
+                        oWinForm:AddChild(oFormView)
+
+                        .:AddLine("LIN_AUD",45,.F.)
+                        .:AddCollumn("COL_AUD",100,.F.,"LIN_AUD")
+                        oWinGrid := .:AddWindow("COL_AUD","WIN_AUD","Valores Recebidos no AppServer apos Confirmar",100,.T.,.T.,"LIN_AUD")
+                        oWinGrid:AddChild(oBrowse)
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END FWWEBEX
+return(oPage)

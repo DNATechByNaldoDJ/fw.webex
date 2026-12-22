@@ -1,0 +1,99 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExLabelStudioModel (Camada Model - MVC - Fase 22.2 / NX-007):
+  Gerencia estado do LabelStudio (aba inicial, titulo, layout/registros padrao
+  e resolucao de permissoes labelStudio.allowDesigner / allowGenerate).
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExLabelStudioModel
+
+    public data cInitTab      as character
+    public data cTitle        as character
+    public data cLayoutJSON   as character
+    public data cRecordsJSON  as character
+    public data cDesignerOpts as character
+
+    public method New(cTab as character,cTitle as character,cLayoutJSON as character,cRecordsJSON as character) as object
+    public method DefaultLayout() as character
+    public method DefaultRecords() as character
+    public method ResolveAccess(xPermissions as variant) as json
+    public method Clean() as variant
+
+endclass
+
+method New(cTab,cTitle,cLayoutJSON,cRecordsJSON) class WebExLabelStudioModel
+    paramtype 1 var cTab         as character optional default "DESIGNER"
+    paramtype 2 var cTitle       as character optional default "FWWebEx LabelStudio (Designer & Gerador de Rotulos)"
+    paramtype 3 var cLayoutJSON  as character optional default ""
+    paramtype 4 var cRecordsJSON as character optional default ""
+
+    ::cInitTab      := if(Empty(cTab),"DESIGNER",Upper(AllTrim(cTab)))
+    ::cTitle        := if(Empty(cTitle),"FWWebEx LabelStudio (Designer & Gerador de Rotulos)",AllTrim(cTitle))
+    ::cLayoutJSON   := if(Empty(cLayoutJSON),::DefaultLayout(),cLayoutJSON)
+    ::cRecordsJSON  := if(Empty(cRecordsJSON),::DefaultRecords(),cRecordsJSON)
+    ::cDesignerOpts := '{"fileName":"rotulos-fwwebex.pdf","showToolbar":true,"showLayers":true,"showInspector":true,"showDrawers":true,"autoValidate":true,"tabs":{"sidebar":"add"}}'
+return(self)
+
+method DefaultLayout() class WebExLabelStudioModel
+    local cJson as character
+    beginContent var cJson
+{
+  "schema": "fwwebex.labels",
+  "version": "2.0",
+  "page": {"widthMm": 100, "heightMm": 60, "marginMm": 3},
+  "elements": [
+    {"id": "el_title", "type": "text", "x": 5, "y": 5, "w": 90, "h": 10, "text": "{{produto}}", "fontSize": 12, "fontWeight": "bold"},
+    {"id": "el_code",  "type": "text", "x": 5, "y": 17, "w": 55, "h": 8,  "text": "Cod: {{codigo}} | Lote: {{lote}}", "fontSize": 9},
+    {"id": "el_qr",    "type": "qrcode", "x": 68, "y": 18, "w": 26, "h": 26, "value": "{{codigo}}|{{lote}}"}
+  ]
+}
+    endContent
+return(cJson)
+
+method DefaultRecords() class WebExLabelStudioModel
+    local cJson as character
+    beginContent var cJson
+[
+  {"codigo": "PROD-001", "produto": "ETIQUETA PADRAO FWWEBEX", "lote": "L2026-01"},
+  {"codigo": "PROD-002", "produto": "ETIQUETA EXPEDICAO 100X60", "lote": "L2026-02"}
+]
+    endContent
+return(cJson)
+
+method ResolveAccess(xPermissions) class WebExLabelStudioModel
+    local jAccess   := JSONObject():New() as json
+    local jPolicy   as json
+    local lAllowDes := .T. as logical
+    local lAllowGen := .T. as logical
+
+    paramtype 1 var xPermissions as character,json optional
+
+    if (ValType(xPermissions) $ "C|J")
+        jPolicy := WebExPermissions():Resolve(xPermissions)
+    else
+        jPolicy := WebExPermissions():GetGlobal()
+    endif
+    if (ValType(jPolicy) == "J" .and. Len(jPolicy:GetNames()) > 0)
+        lAllowDes := WebExPermissions():Can(jPolicy,"labelStudio.allowDesigner",.T.)
+        lAllowGen := WebExPermissions():Can(jPolicy,"labelStudio.allowGenerate",.T.)
+    endif
+
+    jAccess["allowDesigner"] := lAllowDes
+    jAccess["allowGenerate"] := lAllowGen
+return(jAccess)
+
+method Clean() class WebExLabelStudioModel
+    ::cLayoutJSON  := ""
+    ::cRecordsJSON := ""
+return(nil)

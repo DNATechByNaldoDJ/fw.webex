@@ -1,0 +1,98 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExImportWizardController (Camada Controller - MVC - Fase 22.2 / NX-007):
+  Orquestra WebExImportWizardModel e WebExImportWizardView, roteando operacoes
+  FWWEBEX_IMPORT_ACTION (UPLOAD_CHUNK / SQLITE_* / RECONCILE / DRY_RUN / COMMIT).
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExImportWizardController
+
+    private data oModel as object
+    private data oView  as object
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method GetModel() as object
+    public method GetView() as object
+    public method HandleRequest(jRequest as json) as json
+    public method RenderHTML(cID as character, cStateKey as character) as character
+    public method Clean() as variant
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExImportWizardController
+    paramtype 1 var cTitle    as character optional default "Importador & Conciliador Visual"
+    paramtype 2 var cSubtitle as character optional default "XLSX, CSV, XML, JSON, DBF e SQLite com Diff Antes x Depois"
+    ::oModel := WebExImportWizardModel():New(cTitle,cSubtitle)
+    ::oView  := WebExImportWizardView():New()
+return(self)
+
+method GetModel() class WebExImportWizardController
+return(::oModel)
+
+method GetView() class WebExImportWizardController
+return(::oView)
+
+method HandleRequest(jRequest) class WebExImportWizardController
+    local cOp  := "" as character
+    local jRes as json
+
+    paramtype 1 var jRequest as json
+    cOp := Upper(AllTrim(if(jRequest:HasProperty("op") .and. ValType(jRequest["op"]) == "C",jRequest["op"],"")))
+
+    do case
+        case (cOp == "UPLOAD_CHUNK")
+            jRes := ::oModel:HandleUploadChunk(jRequest)
+        case (cOp == "SQLITE_TABLES")
+            jRes := ::oModel:HandleSqliteTables(jRequest)
+        case (cOp == "SQLITE_READ")
+            jRes := ::oModel:HandleSqliteRead(jRequest)
+        case (cOp == "RECONCILE")
+            jRes := ::oModel:HandleReconcile(jRequest)
+        case (cOp == "DRY_RUN")
+            jRes := ::oModel:HandleExecute(jRequest,.T.)
+        case (cOp == "COMMIT")
+            jRes := ::oModel:HandleExecute(jRequest,.F.)
+        otherwise
+            jRes := JSONObject():New()
+            jRes["ok"]    := .F.
+            jRes["error"] := "Operacao nao suportada em WebExImportWizard: " + cOp
+    endcase
+
+    if (jRequest:HasProperty("reqId"))
+        jRes["reqId"] := jRequest["reqId"]
+    endif
+return(jRes)
+
+method RenderHTML(cID, cStateKey) class WebExImportWizardController
+    local cHTML as character
+    local jCfg  as json
+
+    paramtype 1 var cID       as character
+    paramtype 2 var cStateKey as character optional default ""
+
+    jCfg  := ::oModel:BuildViewConfig(cID, cStateKey)
+    cHTML := ::oView:RenderWizardHTML(cID, jCfg)
+    FreeObj(@jCfg)
+return(cHTML)
+
+method Clean() class WebExImportWizardController
+    if (ValType(::oView) == "O")
+        ::oView:Clean()
+        FreeObj(@::oView)
+    endif
+    if (ValType(::oModel) == "O")
+        ::oModel:Clean()
+        FreeObj(@::oModel)
+    endif
+return(nil)

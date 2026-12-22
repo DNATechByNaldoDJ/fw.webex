@@ -8,18 +8,7 @@
 Released to Public Domain.
 --------------------------------------------------------------------------------------
 WebExDataStudioApp - Programa Principal de Producao (U_FWWebExDataStudio)
-Aplicacao standalone de BI Instantaneo, Auto-Dashboard e Conversao do FWWebEx:
-- Suporta .xlsx, .csv, .txt, .json, .xml, .dbf e .sqlite (100% offline + SQLite Protheus)
-- Wizard 3 passos de configuracao BI (Metricas, Dimensoes/Graficos e Colunas/Preset)
-- Abas analiticas: Auto-Dashboard, Agrupar (GroupGrid) e Pivot (Tabela Dinamica)
-- Modo Dados Reais ou Homologacao Anonimizada + Geracao de Codigo TL++ + Exportacao .ZIP
-- Integrado ao motor global WebExPermissions (dataStudio.*)
-
-Chamada via Menu Protheus / SmartClient / WebApp:
-    FWWebEx.U_FWWebExDataStudio()
-    FWWebEx.U_FWWebExDataStudio("REAL", "FWWebEx DataStudio", "ANALYST")
-Ou via TL++:
-    FWWebEx.WebExDataStudioApp():Run("REAL", nil, "ANALYST")
+Bootstrap declarativo MVC sobre WebExAppRunner():Run (Fase 22.2 / NX-007).
 */
 
 namespace FWWebEx
@@ -31,41 +20,19 @@ using namespace FWWebEx.Tools
 #include "fw.webex.object.context.th"
 
 procedure U_FWWebExDataStudio(cMode as character,cTitle as character,xPermissions as variant)
-
-    local bExecute as codeblock
-    local cRunMode := "REAL" as character
-    local cWinTit  := "FWWebEx DataStudio (BI Instantaneo & Conversao)" as character
-
-    if (ValType(cMode) == "C" .and. !Empty(cMode))
-        cRunMode := Upper(AllTrim(cMode))
-    endif
-    if (ValType(cTitle) == "C" .and. !Empty(cTitle))
-        cWinTit := AllTrim(cTitle)
-    endif
-
-    bExecute := {|| FWMsgRun(nil,{|| WebExDataStudioApp():Run(cRunMode,cWinTit,xPermissions) },"FWWebEx DataStudio","Preparando WebExDataStudio (Auto-Dashboard + Wizard BI + Pivot)...") }
-    if (Select("SX2") == 0 .and. !FWIsInCallStack("Execute"))
-        WebExAppRunner():Execute(bExecute,cWinTit,.T.)
-    else
-        Eval(bExecute)
-    endif
+    WebExDataStudioApp():Run(cMode,cTitle,xPermissions)
 return
 
 class WebExDataStudioApp from ClassBase
     static method Run(cMode as character,cTitle as character,xPermissions as variant) as logical
+    static method BuildPage(cMode as character,cTitle as character,xPermissions as variant) as object
 endclass
 
-method Run(cMode,cTitle,xPermissions) class WebExDataStudioApp
-    local bPrevious as codeblock
-    local cFile     := "" as character
-    local cHTML     := "" as character
-    local cRunMode  := "REAL" as character
-    local cWinTit   := "FWWebEx DataStudio (BI Instantaneo & Conversao)" as character
-    local lOk       := .F. as logical
-    local oChannel  as object
-    local oError    as object
-    local oPage     as object
-    local oStudio   as object
+static method Run(cMode,cTitle,xPermissions) class WebExDataStudioApp
+    local bBuilder as codeblock
+    local cRunMode := "REAL" as character
+    local cWinTit  := "FWWebEx DataStudio (BI Instantaneo & Conversao)" as character
+    local lPrepEnv := .F. as logical
 
     paramtype 1 var cMode        as character optional default "REAL"
     paramtype 2 var cTitle       as character optional default "FWWebEx DataStudio (BI Instantaneo & Conversao)"
@@ -73,56 +40,37 @@ method Run(cMode,cTitle,xPermissions) class WebExDataStudioApp
 
     cRunMode := if(Empty(cMode),"REAL",Upper(AllTrim(cMode)))
     cWinTit  := if(Empty(cTitle),"FWWebEx DataStudio (BI Instantaneo & Conversao)",AllTrim(cTitle))
+    lPrepEnv := (Select("SX2") == 0 .and. !FWIsInCallStack("Execute"))
 
-    oChannel := WebApp():GetTWebChannel(.T.)
-    if (ValType(oChannel) != "O" .or. !oChannel:lConnected)
-        MsgStop("Nao foi possivel conectar o TWebChannel.",cWinTit)
-        return(.F.)
+    bBuilder := {|| WebExDataStudioApp():BuildPage(cRunMode,cWinTit,xPermissions) }
+
+    WebExAppRunner():Run(bBuilder,cWinTit,lPrepEnv)
+return(.T.)
+
+static method BuildPage(cMode,cTitle,xPermissions) class WebExDataStudioApp
+    local oPage   as object
+    local oStudio as object
+
+    paramtype 1 var cMode        as character optional default "REAL"
+    paramtype 2 var cTitle       as character optional default "FWWebEx DataStudio (BI Instantaneo & Conversao)"
+    paramtype 3 var xPermissions as character,json optional
+
+    oStudio := WebExDataStudio():New("FWWebEx DataStudio (Auto-Dashboard + Conversao)")
+    oStudio:SetFixedID("fwwebex_datastudio_app")
+    oStudio:SetMode(cMode)
+    if (ValType(xPermissions) $ "C|J")
+        oStudio:SetPermissions(xPermissions)
     endif
+    oStudio:Activate()
 
-    bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
-
-    try
-        oStudio := WebExDataStudio():New("FWWebEx DataStudio (Auto-Dashboard + Conversao)")
-        oStudio:SetFixedID("fwwebex_datastudio_app")
-        oStudio:SetMode(cRunMode)
-        if (ValType(xPermissions) $ "C|J")
-            oStudio:SetPermissions(xPermissions)
-        endif
-        oStudio:Activate()
-
-        BEGIN FWWEBEX oPage CLASS WebExPage ARGS cWinTit
-            WITH WEBEXOBJECT CLASS WebExBody
-                WITH WEBEXOBJECT CLASS WebExMain
-                    WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
-                        .:AddClass("px-2 py-2")
-                        .:AddChild(oStudio)
-                    END WEBEXOBJECT
+    BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+        WITH WEBEXOBJECT CLASS WebExBody
+            WITH WEBEXOBJECT CLASS WebExMain
+                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                    .:AddClass("px-2 py-2")
+                    .:AddChild(oStudio)
                 END WEBEXOBJECT
             END WEBEXOBJECT
-        END FWWEBEX
-
-        if (WebFileTools():HTMLFromControl(oPage,oPage:GetFWWebExTmpPath(),@cFile,@cHTML,.T.))
-            if (!Empty(cFile) .and. File(cFile))
-                WebExAppRunner():ShowHtml(cHTML,cWinTit,cFile,oChannel,oChannel:bJSToAdvPL)
-                lOk := .T.
-            endif
-        endif
-    catch oError
-        WebExBrowseDispatcher():LogError(ProcName(0),oError)
-        MsgStop("Erro ao executar FWWebEx DataStudio: " + oError:Description,cWinTit)
-        FreeObj(@oError)
-    finally
-        if (ValType(oChannel) == "O")
-            oChannel:bJSToAdvPL := bPrevious
-        endif
-        if (ValType(oStudio) == "O")
-            oStudio:Clean()
-            FreeObj(@oStudio)
-        endif
-        if (ValType(oPage) == "O")
-            oPage:Clean()
-            FreeObj(@oPage)
-        endif
-    endtry
-return(lOk)
+        END WEBEXOBJECT
+    END FWWEBEX
+return(oPage)

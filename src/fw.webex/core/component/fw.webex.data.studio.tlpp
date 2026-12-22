@@ -7,10 +7,12 @@
 
 Released to Public Domain.
 --------------------------------------------------------------------------------------
-WebExDataStudio - Fase 19.6 / 21.2
-Analise Instantanea + Auto-Schema + Wizard BI 3 Passos + GroupGrid + Pivot +
-Dados Reais/Homologacao + Auto-Dashboard + Relatorios + Carrossel + Conversao + TL++ +
-Permissoes Globais (WebExPermissions).
+WebExDataStudio (Fachada MVC - Fase 22.2 / NX-007):
+  Mantem 100% de compatibilidade com todos os chamadores e testes existentes,
+  delegando para:
+  - Model:      WebExDataStudioModel      (mvc/datastudio/model/)
+  - View:       WebExDataStudioView       (mvc/datastudio/view/)
+  - Controller: WebExDataStudioController (mvc/datastudio/controller/)
 */
 
 namespace FWWebEx
@@ -21,12 +23,13 @@ static __lHasBrowseDispatcher := FindClass("FWWebEx.WebExBrowseDispatcher") as l
 
 class WebExDataStudio from WebExControl
 
-    protected data cMode     as character
-    protected data cTitle    as character
-    protected data cSubtitle as character
-    protected data oConv     as object
+    protected data oController as object
 
     public method New(cTitle as character) as object
+    public method GetController() as object
+    public method GetModel() as object
+    public method GetView() as object
+
     public method SetMode(cMode as character) as object
     public method SetTitle(cTitle as character) as object
     public method SetSubtitle(cSubtitle as character) as object
@@ -44,91 +47,42 @@ end class
 method New(cTitle) class WebExDataStudio
     paramtype 1 var cTitle as character optional default "FWWebEx DataStudio (BI & Conversao)"
     _Super:New("div")
-    ::cMode     := "REAL"
-    ::cTitle    := cTitle
-    ::cSubtitle := "Dados Reais para BI/Apresentacao ou Homologacao Anonimizada + Wizard BI + GroupGrid + Pivot + Carrossel + TL++"
-    ::oConv     := WebExFileConverter():New(cTitle)
+    ::oController := WebExDataStudioController():New(cTitle)
 return(self)
 
+method GetController() class WebExDataStudio
+return(::oController)
+
+method GetModel() class WebExDataStudio
+return(::oController:GetModel())
+
+method GetView() class WebExDataStudio
+return(::oController:GetView())
+
 method SetMode(cMode) class WebExDataStudio
-    local cNorm := "" as character
     paramtype 1 var cMode as character
-    cNorm := Upper(AllTrim(cMode))
-    if (cNorm == "HOMOLOG" .or. cNorm == "ANON" .or. cNorm == "ANONYMIZE")
-        ::cMode := "HOMOLOG"
-    else
-        ::cMode := "REAL"
-    endif
+    ::oController:GetModel():SetMode(cMode)
 return(self)
 
 method SetTitle(cTitle) class WebExDataStudio
     paramtype 1 var cTitle as character
-    ::cTitle := cTitle
+    ::oController:GetModel():SetTitle(cTitle)
 return(self)
 
 method SetSubtitle(cSubtitle) class WebExDataStudio
     paramtype 1 var cSubtitle as character
-    ::cSubtitle := cSubtitle
+    ::oController:GetModel():SetSubtitle(cSubtitle)
 return(self)
 
 method SetPermissions(xPolicy) class WebExDataStudio
-    local jResolved as json
-    local jWrapped  as json
-    local lHasLocal := .F. as logical
-
     paramtype 1 var xPolicy as character,json optional
-
-    if (ValType(xPolicy) == "U")
-        return(_Super:SetPermissions(nil))
-    endif
-
-    jResolved := WebExPermissions():Resolve(xPolicy)
-    if (ValType(jResolved) == "J" .and. !jResolved:HasProperty("dataStudio"))
-        lHasLocal := (jResolved:HasProperty("allowRealData") .or.;
-                      jResolved:HasProperty("allowAnonymize") .or.;
-                      jResolved:HasProperty("allowExport") .or.;
-                      jResolved:HasProperty("allowCodeGen") .or.;
-                      jResolved:HasProperty("allowBi"))
-        if (lHasLocal)
-            jWrapped := JSONObject():New()
-            jWrapped["dataStudio"] := jResolved
-            return(_Super:SetPermissions(jWrapped))
-        endif
-    endif
-return(_Super:SetPermissions(jResolved))
+return(_Super:SetPermissions(::oController:GetModel():WrapLocalPermissions(xPolicy)))
 
 method GetDataStudioPermissions() class WebExDataStudio
-    local jBase     as json
-    local jDef      as json
-    local jEff      as json
-    local jOverride as json
-
-    jDef  := WebExPermissions():Preset("DBA")
-    jBase := if(ValType(jDef) == "J" .and. jDef:HasProperty("dataStudio"), jDef["dataStudio"], JSONObject():New())
-    jEff  := ::GetPermissions()
-
-    if (ValType(jEff) == "J" .and. jEff:HasProperty("dataStudio") .and. ValType(jEff["dataStudio"]) == "J")
-        jOverride := jEff["dataStudio"]
-        return(WebExPermissions():DeepMerge(jBase, jOverride))
-    endif
-return(WebExPermissions():DeepClone(jBase))
+return(::oController:GetModel():GetDataStudioPermissions(::GetPermissions()))
 
 method GetRequiredResources() class WebExDataStudio
-    local aRes := {} as array
-    aAdd(aRes,"fw.webex.form.view.js")
-    aAdd(aRes,"fw.webex.import.parsers.js")
-    aAdd(aRes,"fw.webex.file.converter.js")
-    aAdd(aRes,"fw.webex.report.js")
-    aAdd(aRes,"fw.webex.report.css")
-    aAdd(aRes,"fw.webex.dashboard.js")
-    aAdd(aRes,"fw.webex.dashboard.css")
-    aAdd(aRes,"fw.webex.group.grid.js")
-    aAdd(aRes,"fw.webex.group.grid.css")
-    aAdd(aRes,"fw.webex.pivot.js")
-    aAdd(aRes,"fw.webex.data.studio.js")
-    aAdd(aRes,"fw.webex.data.studio.css")
-    aAdd(aRes,"fwwebex_loading_lockup.svg")
-return(aRes)
+return(::oController:GetView():GetRequiredResources())
 
 method RegisterDispatcher() class WebExDataStudio
     if (__lHasBrowseDispatcher)
@@ -142,59 +96,17 @@ return(self)
 
 method HandleStudioRequest(jRequest) class WebExDataStudio
     paramtype 1 var jRequest as json
-    if (ValType(::oConv) != "O")
-        ::oConv := WebExFileConverter():New(::cTitle)
-    endif
-return(::oConv:HandleConverterRequest(jRequest))
+return(::oController:HandleRequest(jRequest))
 
 method RenderHTML() class WebExDataStudio
-    local aScripts    := {"fw.webex.form.view.js","fw.webex.import.parsers.js","fw.webex.file.converter.js","fw.webex.report.js","fw.webex.dashboard.js","fw.webex.group.grid.js","fw.webex.pivot.js","fw.webex.data.studio.js"} as array
-    local aStyles     := {"fw.webex.report.css","fw.webex.dashboard.css","fw.webex.group.grid.css","fw.webex.data.studio.css"} as array
-    local cContent    := "" as character
-    local cHTML       := "" as character
-    local cLoadingSvg := "" as character
-    local cID         := ::GetFixedID() as character
-    local jCfg        := JSONObject():New() as json
-    local nI          := 0 as numeric
-
-    jCfg["id"]                := cID
-    jCfg["mode"]              := ::cMode
-    jCfg["title"]             := ::cTitle
-    jCfg["subtitle"]          := ::cSubtitle
-    jCfg["permissions"]       := ::GetDataStudioPermissions()
-    jCfg["globalPermissions"] := ::GetPermissions()
-
-    cLoadingSvg := ::GetResourceContent("fwwebex_loading_lockup.svg")
-    if (!Empty(cLoadingSvg))
-        jCfg["loadingLogoDataUri"] := "data:image/svg+xml;base64," + Encode64(cLoadingSvg)
-    endif
-
-    for nI := 1 to Len(aStyles)
-        cContent := ::GetResourceContent(aStyles[nI])
-        if (!Empty(cContent))
-            cHTML += '<style id="' + cID + '_css_' + AllTrim(Str(nI)) + '">' + cContent + '</style>'
-        endif
-    next nI
-
-    cHTML += '<div id="' + cID + '" class="fwwebex-studio-host"></div>'
-    cHTML += '<script type="application/json" data-fwwebex-studio-for="' + cID + '">' + jCfg:ToJSON() + '</script>'
-
-    for nI := 1 to Len(aScripts)
-        cContent := ::GetResourceContent(aScripts[nI])
-        if (!Empty(cContent))
-            cHTML += '<script>' + cContent + '</script>'
-        endif
-    next nI
-
-    FreeObj(@jCfg)
-return(cHTML)
+return(::oController:RenderHTML(::GetFixedID(), ::GetPermissions()))
 
 method Clean() class WebExDataStudio
     if (__lHasBrowseDispatcher .and. !Empty(::GetFixedID()))
         WebExBrowseDispatcher():Unregister(::GetFixedID())
     endif
-    if (ValType(::oConv) == "O")
-        ::oConv:Clean()
-        FreeObj(@::oConv)
+    if (ValType(::oController) == "O")
+        ::oController:Clean()
+        FreeObj(@::oController)
     endif
 return(_Super:Clean())

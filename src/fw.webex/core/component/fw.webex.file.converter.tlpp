@@ -7,10 +7,12 @@
 
 Released to Public Domain.
 --------------------------------------------------------------------------------------
-WebExFileConverter - Fase 19.5
-Conversor Universal de Arquivos 100% offline no navegador + SQLite nativo no Protheus.
-Suporta Tabular (.xlsx, .csv, .txt, .xml, .json, .jsonl, .dbf, .sqlite) e Documentos
-(.md, .html, .txt, .pdf), alem de conversao em lote (.zip).
+WebExFileConverter (Fachada MVC - Fase 22.2 / NX-007):
+  Mantem 100% de compatibilidade com todos os chamadores e testes existentes,
+  delegando para:
+  - Model:      WebExFileConverterModel      (mvc/fileconverter/model/)
+  - View:       WebExFileConverterView       (mvc/fileconverter/view/)
+  - Controller: WebExFileConverterController (mvc/fileconverter/controller/)
 */
 
 namespace FWWebEx
@@ -19,11 +21,13 @@ namespace FWWebEx
 
 class WebExFileConverter from WebExControl
 
-    protected data cTitle          as character
-    protected data cSubtitle       as character
-    protected data jUploadSessions as json
+    protected data oController as object
 
     public method New(cTitle as character) as object
+    public method GetController() as object
+    public method GetModel() as object
+    public method GetView() as object
+
     public method SetTitle(cTitle as character) as object
     public method SetSubtitle(cSubtitle as character) as object
     public method GetRequiredResources() as array
@@ -34,51 +38,38 @@ class WebExFileConverter from WebExControl
     public method RenderHTML() as character
     public method Clean() as variant
 
-    protected method __HandleUploadChunk(jRequest as json) as json
-    protected method __HandleSqliteTables(jRequest as json) as json
-    protected method __HandleSqliteRead(jRequest as json) as json
-    protected method __HandleSqliteExport(jRequest as json) as json
-
 end class
 
 method New(cTitle) class WebExFileConverter
     paramtype 1 var cTitle as character optional default "Conversor Universal de Arquivos"
     _Super:New("div")
-    ::cTitle          := cTitle
-    ::cSubtitle       := "Tabular (.xlsx, .csv, .txt, .xml, .json, .dbf, .sqlite) + Documentos (.md, .html, .txt, .pdf)"
-    ::jUploadSessions := JSONObject():New()
+    ::oController := WebExFileConverterController():New(cTitle)
 return(self)
+
+method GetController() class WebExFileConverter
+return(::oController)
+
+method GetModel() class WebExFileConverter
+return(::oController:GetModel())
+
+method GetView() class WebExFileConverter
+return(::oController:GetView())
 
 method SetTitle(cTitle) class WebExFileConverter
     paramtype 1 var cTitle as character
-    ::cTitle := cTitle
+    ::oController:GetModel():SetTitle(cTitle)
 return(self)
 
 method SetSubtitle(cSubtitle) class WebExFileConverter
     paramtype 1 var cSubtitle as character
-    ::cSubtitle := cSubtitle
+    ::oController:GetModel():SetSubtitle(cSubtitle)
 return(self)
 
 method GetRequiredResources() class WebExFileConverter
-    local aRes := {} as array
-    aAdd(aRes,"fw.webex.form.view.js")
-    aAdd(aRes,"fw.webex.import.parsers.js")
-    aAdd(aRes,"fw.webex.file.converter.js")
-    aAdd(aRes,"fw.webex.file.converter.css")
-return(aRes)
+return(::oController:GetView():GetRequiredResources())
 
 method GetWorkDir() class WebExFileConverter
-    local cDir := "\fwwebex\converter\" as character
-    if (Type("cEmpAnt") == "C" .and. !Empty(cEmpAnt))
-        cDir += AllTrim(cEmpAnt) + "\"
-    endif
-    if (Type("cFilAnt") == "C" .and. !Empty(cFilAnt))
-        cDir += AllTrim(cFilAnt) + "\"
-    endif
-    if (!ExistDir(cDir))
-        FWMakeDir(cDir,.F.)
-    endif
-return(cDir)
+return(::oController:GetModel():GetWorkDir())
 
 method RegisterDispatcher() class WebExFileConverter
     if (WebExHelper():HasClass("FWWebEx.WebExBrowseDispatcher"))
@@ -90,432 +81,19 @@ method Activate() class WebExFileConverter
     ::RegisterDispatcher()
 return(self)
 
-method __HandleUploadChunk(jRequest) class WebExFileConverter
-    local cBase64    := "" as character
-    local cBytes     := "" as character
-    local cDir       := ::GetWorkDir() as character
-    local cFile      := "" as character
-    local cSafeName  := "" as character
-    local cSessionId := "" as character
-    local jRes       := JSONObject():New() as json
-    local nChunkIdx  := 0 as numeric
-    local nHandle    := -1 as numeric
-
-    cSessionId := if(jRequest:HasProperty("sessionId"),AllTrim(cValToChar(jRequest["sessionId"])),"conv_" + DtoS(Date()))
-    cSafeName  := if(jRequest:HasProperty("fileName"),AllTrim(cValToChar(jRequest["fileName"])),"upload.sqlite")
-    cSafeName  := StrTran(StrTran(cSafeName,"/","_"),"\","_")
-    nChunkIdx  := if(jRequest:HasProperty("chunkIndex"),Val(cValToChar(jRequest["chunkIndex"])),0)
-    cBase64    := if(jRequest:HasProperty("dataBase64"),cValToChar(jRequest["dataBase64"]),"")
-    cFile      := cDir + cSessionId + "_" + cSafeName
-    cBytes     := Decode64(cBase64)
-
-    if (nChunkIdx == 0)
-        if (File(cFile))
-            FErase(cFile)
-        endif
-        nHandle := FCreate(cFile)
-    else
-        nHandle := FOpen(cFile,2)
-        if (nHandle >= 0)
-            FSeek(nHandle,0,2)
-        endif
-    endif
-
-    if (nHandle < 0)
-        jRes["ok"]    := .F.
-        jRes["error"] := "Falha ao gravar arquivo temporario SQLite: " + cFile
-        return(jRes)
-    endif
-
-    FWrite(nHandle,cBytes)
-    FClose(nHandle)
-
-    jRes["ok"]         := .T.
-    jRes["serverPath"] := cFile
-return(jRes)
-
-method __HandleSqliteTables(jRequest) class WebExFileConverter
-    local aTables    := {} as array
-    local cAliasTmp  := GetNextAlias() as character
-    local cPath      := "" as character
-    local cQuery     := "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name" as character
-    local jRes       := JSONObject():New() as json
-    local oErr       as object
-
-    cPath := if(jRequest:HasProperty("serverPath"),AllTrim(cValToChar(jRequest["serverPath"])),"")
-    if (Empty(cPath) .or. !File(cPath))
-        jRes["ok"]    := .F.
-        jRes["error"] := "Arquivo SQLite nao encontrado no servidor: " + cPath
-        return(jRes)
-    endif
-
-    try
-        DBUseArea(.T.,"SQLITE_SYS",cPath,cAliasTmp,.F.,.T.)
-        if (Select(cAliasTmp) > 0)
-            (cAliasTmp)->(DBCloseArea())
-        endif
-        if (WebExHelper():HasFunction("DBSqlExec"))
-            if (DBSqlExec(cAliasTmp,cQuery,"SQLITE_SYS"))
-                while (!(cAliasTmp)->(Eof()))
-                    aAdd(aTables,AllTrim((cAliasTmp)->name))
-                    (cAliasTmp)->(DBSkip())
-                enddo
-                (cAliasTmp)->(DBCloseArea())
-            endif
-        endif
-        jRes["ok"]         := .T.
-        jRes["serverPath"] := cPath
-        jRes["tables"]     := aTables
-    catch oErr
-        jRes["ok"]    := .F.
-        jRes["error"] := "Erro ao listar tabelas SQLite: " + oErr:Description
-        FreeObj(@oErr)
-    endtry
-return(jRes)
-
-method __HandleSqliteRead(jRequest) class WebExFileConverter
-    local aCols      := {} as array
-    local aRows      := {} as array
-    local aStruct    := {} as array
-    local cAliasTmp  := GetNextAlias() as character
-    local cPath      := "" as character
-    local cTable     := "" as character
-    local jRes       := JSONObject():New() as json
-    local jRow       as json
-    local nF         := 0 as numeric
-    local oErr       as object
-
-    cPath  := if(jRequest:HasProperty("serverPath"),AllTrim(cValToChar(jRequest["serverPath"])),"")
-    cTable := if(jRequest:HasProperty("table"),AllTrim(cValToChar(jRequest["table"])),"")
-
-    if (Empty(cPath) .or. !File(cPath) .or. Empty(cTable))
-        jRes["ok"]    := .F.
-        jRes["error"] := "Caminho ou tabela SQLite invalidos."
-        return(jRes)
-    endif
-
-    try
-        DBUseArea(.T.,"SQLITE_SYS",cPath + ":" + cTable,cAliasTmp,.F.,.T.)
-        if (Select(cAliasTmp) > 0)
-            aStruct := (cAliasTmp)->(DBStruct())
-            for nF := 1 to Len(aStruct)
-                aAdd(aCols,AllTrim(aStruct[nF][1]))
-            next nF
-            (cAliasTmp)->(DBGoTop())
-            while (!(cAliasTmp)->(Eof()))
-                jRow := JSONObject():New()
-                for nF := 1 to Len(aCols)
-                    jRow[aCols[nF]] := (cAliasTmp)->(FieldGet(nF))
-                next nF
-                aAdd(aRows,jRow)
-                (cAliasTmp)->(DBSkip())
-            enddo
-            (cAliasTmp)->(DBCloseArea())
-        endif
-        jRes["ok"]      := .T.
-        jRes["columns"] := aCols
-        jRes["rows"]    := aRows
-    catch oErr
-        if (Select(cAliasTmp) > 0)
-            (cAliasTmp)->(DBCloseArea())
-        endif
-        jRes["ok"]    := .F.
-        jRes["error"] := "Erro ao ler tabela SQLite: " + oErr:Description
-        FreeObj(@oErr)
-    endtry
-return(jRes)
-
-method __HandleSqliteExport(jRequest) class WebExFileConverter
-    local aCols      := {} as array
-    local aParts     := {} as array
-    local aRows      := {} as array
-    local aStruct    := {} as array
-    local cAliasTmp  := GetNextAlias() as character
-    local cBaseName  := "" as character
-    local cBytes     := "" as character
-    local cCol       := "" as character
-    local cCurDir    := "" as character
-    local cDir       := ::GetWorkDir() as character
-    local cDriver    := "SQLITE" as character
-    local cFile      := "" as character
-    local cFileName  := "" as character
-    local cRawCol    := "" as character
-    local cSaveTgt   := "local" as character
-    local cTable     := "DADOS" as character
-    local cType      := "C" as character
-    local cValStr    := "" as character
-    local jRes       := JSONObject():New() as json
-    local jRow       as json
-    local lAllBool   := .T. as logical
-    local lAllDate   := .T. as logical
-    local lAllNum    := .T. as logical
-    local lHasSample := .F. as logical
-    local lKeepSrv   := .F. as logical
-    local lRetB64    := .T. as logical
-    local nC         := 0 as numeric
-    local nDec       := 0 as numeric
-    local nHandle    := -1 as numeric
-    local nI         := 0 as numeric
-    local nLen       := 0 as numeric
-    local nMaxLen    := 0 as numeric
-    local nR         := 0 as numeric
-    local nSampleMax := 0 as numeric
-    local nSize      := 0 as numeric
-    local oErr       as object
-    local xVal       as variant
-
-    if (jRequest:HasProperty("columns") .and. ValType(jRequest["columns"]) == "A")
-        aCols := jRequest["columns"]
-    endif
-    if (jRequest:HasProperty("rows") .and. ValType(jRequest["rows"]) == "A")
-        aRows := jRequest["rows"]
-    endif
-    if (jRequest:HasProperty("tableName") .and. !Empty(jRequest["tableName"]))
-        cTable := Upper(StrTran(AllTrim(cValToChar(jRequest["tableName"]))," ","_"))
-    endif
-    if (jRequest:HasProperty("saveTarget") .and. !Empty(jRequest["saveTarget"]))
-        cSaveTgt := Lower(AllTrim(cValToChar(jRequest["saveTarget"])))
-    endif
-    if (jRequest:HasProperty("dir") .and. !Empty(jRequest["dir"]))
-        cDir := StrTran(AllTrim(cValToChar(jRequest["dir"])),"/","\")
-        if (".." $ cDir .or. ":" $ cDir)
-            jRes["ok"]    := .F.
-            jRes["error"] := "Diretorio invalido (fora do RootPath)."
-            return(jRes)
-        endif
-        if (Left(cDir,1) != "\")
-            cDir := "\" + cDir
-        endif
-        if (Right(cDir,1) != "\")
-            cDir += "\"
-        endif
-        aParts := StrTokArr2(cDir,"\",.F.)
-        cCurDir := ""
-        for nI := 1 to Len(aParts)
-            if (!Empty(aParts[nI]))
-                cCurDir += "\" + aParts[nI]
-                if (!ExistDir(cCurDir))
-                    MakeDir(cCurDir)
-                endif
-            endif
-        next nI
-    endif
-    if (jRequest:HasProperty("fileName") .and. !Empty(jRequest["fileName"]))
-        cFileName := AllTrim(cValToChar(jRequest["fileName"]))
-        cFileName := StrTran(StrTran(StrTran(cFileName,"\","_"),"/","_"),":","_")
-    endif
-    if (Empty(cFileName))
-        cFileName := "export_" + DtoS(Date()) + "_" + StrTran(Time(),":","") + ".sqlite"
-    endif
-    cBaseName := Lower(cFileName)
-    if (!(Right(cBaseName,7) == ".sqlite" .or. Right(cBaseName,4) == ".sdb" .or. Right(cBaseName,3) == ".db"))
-        cFileName += ".sqlite"
-    endif
-
-    lKeepSrv := (cSaveTgt == "server" .or. cSaveTgt == "both")
-    lRetB64  := (cSaveTgt == "local" .or. cSaveTgt == "both")
-
-    if (Len(aCols) == 0)
-        jRes["ok"]    := .F.
-        jRes["error"] := "Nenhuma coluna informada para gerar o banco SQLite."
-        return(jRes)
-    endif
-
-    nSampleMax := Min(Len(aRows),50)
-    for nC := 1 to Len(aCols)
-        cRawCol := AllTrim(cValToChar(aCols[nC]))
-        cCol := Upper(SubStr(StrTran(StrTran(cRawCol," ","_"),"-","_"),1,30))
-        if (Empty(cCol))
-            cCol := "COL_" + AllTrim(Str(nC))
-        endif
-        lAllNum    := .T.
-        lAllBool   := .T.
-        lAllDate   := .T.
-        lHasSample := .F.
-        nMaxLen    := 16
-        nDec       := 0
-        for nR := 1 to nSampleMax
-            jRow := aRows[nR]
-            if (ValType(jRow) != "J" .or. !jRow:HasProperty(cRawCol))
-                loop
-            endif
-            xVal := jRow[cRawCol]
-            if (ValType(xVal) == "U")
-                loop
-            endif
-            cValStr := AllTrim(cValToChar(xVal))
-            if (Empty(cValStr))
-                loop
-            endif
-            lHasSample := .T.
-            if (Len(cValStr) > nMaxLen)
-                nMaxLen := Len(cValStr)
-            endif
-            if (ValType(xVal) != "L" .and. !(Upper(cValStr) $ "TRUE|FALSE|.T.|.F."))
-                lAllBool := .F.
-            endif
-            if (ValType(xVal) != "N")
-                if (Val(StrTran(cValStr,",",".")) == 0 .and. !(StrTran(StrTran(cValStr,",","."),"-","") $ "0|0.0|0.00"))
-                    lAllNum := .F.
-                elseif ("." $ cValStr .or. "," $ cValStr)
-                    nDec := Max(nDec,2)
-                endif
-            elseif (Int(xVal) != xVal)
-                nDec := Max(nDec,2)
-            endif
-            if (ValType(xVal) != "D")
-                if (Len(StrTran(StrTran(cValStr,"-",""),"/","")) != 8 .or. Empty(SToD(StrTran(StrTran(cValStr,"-",""),"/",""))))
-                    lAllDate := .F.
-                endif
-            endif
-        next nR
-
-        if (lHasSample .and. lAllBool)
-            cType := "L"
-            nLen  := 1
-            nDec  := 0
-        elseif (lHasSample .and. lAllDate)
-            cType := "D"
-            nLen  := 8
-            nDec  := 0
-        elseif (lHasSample .and. lAllNum)
-            cType := "N"
-            nLen  := 16
-        else
-            cType := "C"
-            nLen  := Min(Max(nMaxLen + 16,60),254)
-            nDec  := 0
-        endif
-        aAdd(aStruct,{cCol,cType,nLen,nDec})
-    next nC
-
-    cFile := cDir + cFileName
-    if (File(cFile))
-        FErase(cFile)
-    endif
-
-    try
-        DBCreate(cFile,aStruct,cDriver)
-        DBUseArea(.T.,cDriver,cFile,cAliasTmp,.F.,.F.)
-        if (Select(cAliasTmp) > 0)
-            for nR := 1 to Len(aRows)
-                jRow := aRows[nR]
-                (cAliasTmp)->(DBAppend(.T.))
-                for nC := 1 to Len(aCols)
-                    cRawCol := AllTrim(cValToChar(aCols[nC]))
-                    if (ValType(jRow) == "J" .and. jRow:HasProperty(cRawCol))
-                        xVal := jRow[cRawCol]
-                        if (aStruct[nC][2] == "N")
-                            (cAliasTmp)->(FieldPut(nC,if(ValType(xVal) == "N",xVal,Val(StrTran(cValToChar(xVal),",",".")))))
-                        elseif (aStruct[nC][2] == "D")
-                            (cAliasTmp)->(FieldPut(nC,if(ValType(xVal) == "D",xVal,SToD(StrTran(StrTran(cValToChar(xVal),"-",""),"/","")))))
-                        elseif (aStruct[nC][2] == "L")
-                            (cAliasTmp)->(FieldPut(nC,if(ValType(xVal) == "L",xVal,Upper(AllTrim(cValToChar(xVal))) $ "T|.T.|TRUE|1|S")))
-                        else
-                            (cAliasTmp)->(FieldPut(nC,SubStr(AllTrim(cValToChar(xVal)),1,aStruct[nC][3])))
-                        endif
-                    endif
-                next nC
-                (cAliasTmp)->(DBUnlock())
-            next nR
-            (cAliasTmp)->(DBCloseArea())
-        endif
-
-        nHandle := FOpen(cFile,0)
-        if (nHandle >= 0)
-            nSize  := FSeek(nHandle,0,2)
-            if (lRetB64)
-                FSeek(nHandle,0,0)
-                cBytes := Space(nSize)
-                FRead(nHandle,@cBytes,nSize)
-                jRes["dataBase64"] := Encode64(cBytes)
-            endif
-            FClose(nHandle)
-            jRes["ok"]        := .T.
-            jRes["tableName"] := cTable
-            jRes["rowCount"]  := Len(aRows)
-            jRes["path"]      := cFile
-            jRes["fileName"]  := cFileName
-            jRes["bytes"]     := nSize
-        else
-            jRes["ok"]    := .F.
-            jRes["error"] := "Nao foi possivel ler o banco SQLite gerado."
-        endif
-        if (!lKeepSrv .and. File(cFile))
-            FErase(cFile)
-        endif
-    catch oErr
-        jRes["ok"]    := .F.
-        jRes["error"] := "Erro ao gerar banco SQLite no Protheus: " + oErr:Description
-        FreeObj(@oErr)
-    finally
-        if (Select(cAliasTmp) > 0)
-            (cAliasTmp)->(DBCloseArea())
-        endif
-    endtry
-return(jRes)
-
 method HandleConverterRequest(jRequest) class WebExFileConverter
-    local cOp  := "" as character
-    local jRes as json
-
     paramtype 1 var jRequest as json
-    cOp := Upper(AllTrim(if(jRequest:HasProperty("op") .and. ValType(jRequest["op"]) == "C",jRequest["op"],"")))
-
-    do case
-        case (cOp == "UPLOAD_CHUNK")
-            jRes := ::__HandleUploadChunk(jRequest)
-        case (cOp == "SQLITE_TABLES")
-            jRes := ::__HandleSqliteTables(jRequest)
-        case (cOp == "SQLITE_READ")
-            jRes := ::__HandleSqliteRead(jRequest)
-        case (cOp == "SQLITE_EXPORT")
-            jRes := ::__HandleSqliteExport(jRequest)
-        otherwise
-            jRes := JSONObject():New()
-            jRes["ok"]    := .F.
-            jRes["error"] := "Operacao nao suportada em WebExFileConverter: " + cOp
-    endcase
-
-    if (jRequest:HasProperty("reqId"))
-        jRes["reqId"] := jRequest["reqId"]
-    endif
-return(jRes)
+return(::oController:HandleRequest(jRequest))
 
 method RenderHTML() class WebExFileConverter
-    local cCSS       := ::GetResourceContent("fw.webex.file.converter.css") as character
-    local cConvJS    := ::GetResourceContent("fw.webex.file.converter.js") as character
-    local cHTML      := "" as character
-    local cID        := ::GetFixedID() as character
-    local cMsgJS     := ::GetResourceContent("fw.webex.form.view.js") as character
-    local cParsersJS := ::GetResourceContent("fw.webex.import.parsers.js") as character
-    local jCfg       := JSONObject():New() as json
-
-    jCfg["id"]       := cID
-    jCfg["title"]    := ::cTitle
-    jCfg["subtitle"] := ::cSubtitle
-
-    if (!Empty(cCSS))
-        cHTML += '<style id="' + cID + '_style">' + cCSS + '</style>'
-    endif
-    cHTML += '<div id="' + cID + '" class="fwwebex-converter-host"></div>'
-    cHTML += '<script type="application/json" data-fwwebex-converter-for="' + cID + '">' + jCfg:ToJSON() + '</script>'
-    if (!Empty(cMsgJS))
-        cHTML += '<script>' + cMsgJS + '</script>'
-    endif
-    if (!Empty(cParsersJS))
-        cHTML += '<script>' + cParsersJS + '</script>'
-    endif
-    if (!Empty(cConvJS))
-        cHTML += '<script>' + cConvJS + '</script>'
-    endif
-
-    FreeObj(@jCfg)
-return(cHTML)
+return(::oController:RenderHTML(::GetFixedID()))
 
 method Clean() class WebExFileConverter
     if (WebExHelper():HasClass("FWWebEx.WebExBrowseDispatcher") .and. !Empty(::GetFixedID()))
         WebExBrowseDispatcher():Unregister(::GetFixedID())
     endif
-    FreeObj(@::jUploadSessions)
+    if (ValType(::oController) == "O")
+        ::oController:Clean()
+        FreeObj(@::oController)
+    endif
 return(_Super:Clean())

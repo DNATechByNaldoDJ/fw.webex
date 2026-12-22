@@ -1,0 +1,85 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExLabelStudioView (Camada View - MVC - Fase 22.2 / NX-007):
+  Composicao visual do LabelStudio (WebExTabs com Designer + Gerador e cabecalho FWWebEx).
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+
+class WebExLabelStudioView from ClassBase
+
+    public method New() as object
+    public method BuildPage(oModel as object, jAccess as json, xPermissions as variant) as object
+
+endclass
+
+method New() class WebExLabelStudioView
+return(self)
+
+method BuildPage(oModel, jAccess, xPermissions) class WebExLabelStudioView
+    local lAllowDes  := .T. as logical
+    local lAllowGen  := .T. as logical
+    local oDesigner  as object
+    local oGenerator as object
+    local oPage      as object
+    local oTabs      as object
+
+    paramtype 1 var oModel       as object
+    paramtype 2 var jAccess      as json
+    paramtype 3 var xPermissions as character,json optional
+
+    lAllowDes := jAccess["allowDesigner"]
+    lAllowGen := jAccess["allowGenerate"]
+
+    oTabs := WebExTabs():New("fwwebex_labelstudio_tabs","tabs")
+
+    if (lAllowDes)
+        oDesigner := WebExLabelDesigner():New(100,60)
+        oDesigner:SetFixedID("fwwebex_labelstudio_designer")
+        oDesigner:SetLayout(oModel:cLayoutJSON)
+        oDesigner:SetRecords(oModel:cRecordsJSON)
+        oDesigner:SetOptions(oModel:cDesignerOpts)
+        if (ValType(xPermissions) $ "C|J")
+            oDesigner:SetPermissions(xPermissions)
+        endif
+        oTabs:AddTab("DESIGNER","Designer de Rotulos",oDesigner,(oModel:cInitTab != "GENERATOR" .or. !lAllowGen))
+    endif
+
+    if (lAllowGen)
+        oGenerator := WebExLabelGeneratorPanel():New()
+        oGenerator:SetFixedID("fwwebex_labelstudio_generator")
+        oGenerator:SetLayout(oModel:cLayoutJSON)
+        oGenerator:SetRecords(oModel:cRecordsJSON)
+        oGenerator:SetFileName("rotulos-fwwebex.pdf")
+        oGenerator:SetOptions('{"rotation":0}')
+        if (ValType(xPermissions) $ "C|J")
+            oGenerator:SetPermissions(xPermissions)
+        endif
+        oTabs:AddTab("GENERATOR","Gerador de PDF & Impressao",oGenerator,(oModel:cInitTab == "GENERATOR" .or. !lAllowDes))
+    endif
+
+    BEGIN FWWEBEX oPage CLASS WebExPage ARGS oModel:cTitle
+        WITH WEBEXOBJECT CLASS WebExBody
+            WITH WEBEXOBJECT CLASS WebExMain
+                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                    .:AddClass("py-3")
+                    WITH WEBEXOBJECT CLASS WebExDiv
+                        .:AddClass("d-flex align-items-center gap-2 mb-3")
+                        .:SetContent('<svg width="34" height="34" viewBox="0 0 80 80" role="img" aria-label="FWWebEx" style="flex-shrink:0;"><polygon points="40,5 70,22 70,58 40,75 10,58 10,22" fill="#0f172a" stroke="#1f7480" stroke-width="3.2"/><polygon points="40,11 64,25 64,55 40,69 16,55 16,25" fill="none" stroke="#38bdf8" stroke-width="1.2" stroke-opacity="0.55"/><text x="40" y="47" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="22" font-weight="800" fill="#f8fafc">FW</text></svg><div><h4 class="mb-0">FWWebEx LabelStudio</h4><div class="small text-body-secondary">Studio unificado de etiquetas: edite layouts visuais no Designer ou valide e gere PDFs vetoriais no Gerador.</div></div>')
+                    END WEBEXOBJECT
+                    .:AddChild(oTabs)
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END FWWEBEX
+return(oPage)

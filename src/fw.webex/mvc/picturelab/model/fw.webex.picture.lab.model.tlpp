@@ -1,0 +1,137 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExPictureLabModel (Camada Model - MVC - Fase 22.2 / NX-007):
+  Concentra catalogo de pictures SX3/Clipper 5.3, valores iniciais e auditoria
+  de ValType/valor cru recebido no AppServer.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExPictureLabModel
+
+    public data cTitle   as character
+    public data aCatalog as array
+    public data jInit    as json
+
+    public method New(cTitle as character) as object
+    public method BuildCatalog() as array
+    public method BuildInitialValues() as json
+    public method Audit(jVals as json, oBrowse as object) as json
+    public method Clean() as variant
+
+endclass
+
+method New(cTitle) class WebExPictureLabModel
+    paramtype 1 var cTitle as character optional default "FWWebEx PictureLab (Laboratorio de Pictures SX3)"
+    ::cTitle   := if(Empty(cTitle),"FWWebEx PictureLab (Laboratorio de Pictures SX3)",AllTrim(cTitle))
+    ::aCatalog := ::BuildCatalog()
+    ::jInit    := ::BuildInitialValues()
+return(self)
+
+method BuildCatalog() class WebExPictureLabModel
+    local aCatalog := { ;
+        {"P_UPPER",   "Razao Social",       "@!",                                        "C"}, ;
+        {"P_S20",     "Descricao (@!S20)",  "@!S20",                                     "C"}, ;
+        {"P_CPF",     "CPF",                "@R 999.999.999-99",                         "C"}, ;
+        {"P_CNPJ",    "CNPJ Numerico",      "@R 99.999.999/9999-99",                     "C"}, ;
+        {"P_CNPJALF", "CNPJ Alfanumerico",  "@!R NN.NNN.NNN/NNNN-99",                    "C"}, ;
+        {"P_CEP",     "CEP",                "@R 99999-999",                              "C"}, ;
+        {"P_FONE",    "Celular",            "@R (99) 99999-9999",                        "C"}, ;
+        {"P_PLACA",   "Placa Mercosul",     "@R! AAA-9N99",                              "C"}, ;
+        {"P_KEY",     "Codigo (@K!)",       "@K!",                                       "C"}, ;
+        {"P_UF",      "Sigla UF (@A!)",     "@A!",                                       "C"}, ;
+        {"P_HORA",    "Hora (@R99:99:99)",  "@R99:99:99",                                "C"}, ;
+        {"P_TS",      "Timestamp ISO",      "@R 9999-99-99 99:99:99",                    "C"}, ;
+        {"P_UUID",    "UUID 32 chars",      "@R NNNNNNNN-NNNN-NNNN-NNNN-NNNNNNNNNNNN",   "C"}, ;
+        {"P_CARD",    "Cartao Mascarado",   "@R****.****.****.9999",                     "C"}, ;
+        {"P_PURE",    "Template sem @",     "AA.999.999999",                             "C"}, ;
+        {"P_RCOL",    "Colado (@R!.!!!)",   "@R!.!!!",                                   "C"}, ;
+        {"P_VALOR",   "Valor Monetario",    "@E 999,999,999,999.99",                     "N"}, ;
+        {"P_ZERO",    "Desconto (@EZ)",     "@EZ 999,999.99",                            "N"}, ;
+        {"P_PERC",    "Aliquota (%)",       "@E 999.99%",                                "N"}, ;
+        {"P_METRO",   "Metragem (m)",       "@E 99.99 m",                                "N"}, ;
+        {"P_ECOL",    "Colado (@E999...)",  "@E999,999.99",                              "N"}, ;
+        {"P_CONTAB",  "Saldo (@EC)",        "@EC 999,999.99",                            "N"}, ;
+        {"P_DEBITO",  "Debito (@EX)",       "@EX 999,999.99",                            "N"}, ;
+        {"P_PAREN",   "Negativo (@E))",     "@E) 999,999.99",                            "N"}, ;
+        {"P_LEFT",    "Esquerda (@EB)",     "@EB 999,999.99",                            "N"}, ;
+        {"P_CHEQUE",  "Cheque (*)",         "@E ***,**9.99",                             "N"}, ;
+        {"P_DOLAR",   "Valor ($)",          "@E $$$,$$9.99",                             "N"}, ;
+        {"P_LOG_L",   "Logico (L)",         "L",                                         "C"}, ;
+        {"P_LOG_Y",   "Sim/Nao (Y)",        "Y",                                         "C"} ;
+    } as array
+return(aCatalog)
+
+method BuildInitialValues() class WebExPictureLabModel
+    local jInit := JSONObject():New() as json
+    jInit["P_UPPER"]   := "DNATECH ENGENHARIA LTDA"
+    jInit["P_S20"]     := "TEXTO LONGO MAIOR QUE VINTE CARACTERES PARA TESTAR SCROLL"
+    jInit["P_CPF"]     := "12345678901"
+    jInit["P_CNPJ"]    := "12345678000199"
+    jInit["P_CNPJALF"] := "12ABC345000199"
+    jInit["P_CEP"]     := "29165000"
+    jInit["P_FONE"]    := "27999887766"
+    jInit["P_PLACA"]   := "ABC1D23"
+    jInit["P_KEY"]     := "PROTHEUS01"
+    jInit["P_UF"]      := "ES"
+    jInit["P_HORA"]    := "143520"
+    jInit["P_TS"]      := "20261201160530"
+    jInit["P_UUID"]    := "550E8400E29B41D4A716446655440000"
+    jInit["P_CARD"]    := "4829"
+    jInit["P_PURE"]    := "SP123456789"
+    jInit["P_RCOL"]    := "A123"
+    jInit["P_VALOR"]   := 450000.00
+    jInit["P_ZERO"]    := 0
+    jInit["P_PERC"]    := 18.50
+    jInit["P_METRO"]   := 12.75
+    jInit["P_ECOL"]    := 98765.43
+    jInit["P_CONTAB"]  := 15400.00
+    jInit["P_DEBITO"]  := -2350.40
+    jInit["P_PAREN"]   := -1250.50
+    jInit["P_LEFT"]    := 3450.00
+    jInit["P_CHEQUE"]  := 125.50
+    jInit["P_DOLAR"]   := 89.90
+    jInit["P_LOG_L"]   := "T"
+    jInit["P_LOG_Y"]   := "Y"
+return(jInit)
+
+method Audit(jVals, oBrowse) class WebExPictureLabModel
+    local aRows  := Array(0) as array
+    local cField as character
+    local cType  as character
+    local cVal   as character
+    local jRet   := JSONObject():New() as json
+    local nI     as numeric
+    local xVal   as variant
+
+    paramtype 1 var jVals   as json
+    paramtype 2 var oBrowse as object
+
+    for nI := 1 to Len(::aCatalog)
+        cField := ::aCatalog[nI][1]
+        xVal   := if(jVals:HasProperty(cField),jVals[cField],Nil)
+        cType  := ValType(xVal)
+        cVal   := if(cType == "N",AllTrim(Str(xVal,18,2)),AllTrim(cValToChar(xVal)))
+        aAdd(aRows,{cField,::aCatalog[nI][2],::aCatalog[nI][3],cType,cVal})
+    next nI
+
+    oBrowse:SetArray(aRows)
+    jRet["ok"]            := .T.
+    jRet["feedbackType"]  := "success"
+    jRet["reloadTargets"] := {oBrowse:GetFixedID()}
+    jRet["message"]       := "Pictures SX3 validadas! Confira abaixo o ValType e o valor cru recebido no AppServer."
+return(jRet)
+
+method Clean() class WebExPictureLabModel
+    FWFreeArray(@::aCatalog)
+    FreeObj(@::jInit)
+return(nil)

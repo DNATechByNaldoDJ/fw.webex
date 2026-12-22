@@ -1,0 +1,92 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExFileConverterController (Camada Controller - MVC - Fase 22.2 / NX-007):
+  Orquestra WebExFileConverterModel e WebExFileConverterView, roteando operacoes
+  do protocolo do conversor (UPLOAD_CHUNK / SQLITE_*).
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExFileConverterController
+
+    private data oModel as object
+    private data oView  as object
+
+    public method New(cTitle as character) as object
+    public method GetModel() as object
+    public method GetView() as object
+    public method HandleRequest(jRequest as json) as json
+    public method RenderHTML(cID as character) as character
+    public method Clean() as variant
+
+endclass
+
+method New(cTitle) class WebExFileConverterController
+    paramtype 1 var cTitle as character optional default "Conversor Universal de Arquivos"
+    ::oModel := WebExFileConverterModel():New(cTitle)
+    ::oView  := WebExFileConverterView():New()
+return(self)
+
+method GetModel() class WebExFileConverterController
+return(::oModel)
+
+method GetView() class WebExFileConverterController
+return(::oView)
+
+method HandleRequest(jRequest) class WebExFileConverterController
+    local cOp  := "" as character
+    local jRes as json
+
+    paramtype 1 var jRequest as json
+    cOp := Upper(AllTrim(if(jRequest:HasProperty("op") .and. ValType(jRequest["op"]) == "C",jRequest["op"],"")))
+
+    do case
+        case (cOp == "UPLOAD_CHUNK")
+            jRes := ::oModel:HandleUploadChunk(jRequest)
+        case (cOp == "SQLITE_TABLES")
+            jRes := ::oModel:HandleSqliteTables(jRequest)
+        case (cOp == "SQLITE_READ")
+            jRes := ::oModel:HandleSqliteRead(jRequest)
+        case (cOp == "SQLITE_EXPORT")
+            jRes := ::oModel:HandleSqliteExport(jRequest)
+        otherwise
+            jRes := JSONObject():New()
+            jRes["ok"]    := .F.
+            jRes["error"] := "Operacao nao suportada em WebExFileConverter: " + cOp
+    endcase
+
+    if (jRequest:HasProperty("reqId"))
+        jRes["reqId"] := jRequest["reqId"]
+    endif
+return(jRes)
+
+method RenderHTML(cID) class WebExFileConverterController
+    local cHTML as character
+    local jCfg  as json
+
+    paramtype 1 var cID as character
+
+    jCfg  := ::oModel:BuildViewConfig(cID)
+    cHTML := ::oView:RenderConverterHTML(cID, jCfg)
+    FreeObj(@jCfg)
+return(cHTML)
+
+method Clean() class WebExFileConverterController
+    if (ValType(::oView) == "O")
+        ::oView:Clean()
+        FreeObj(@::oView)
+    endif
+    if (ValType(::oModel) == "O")
+        ::oModel:Clean()
+        FreeObj(@::oModel)
+    endif
+return(nil)

@@ -1,0 +1,67 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExPictureLabController (Camada Controller - MVC - Fase 22.2 / NX-007):
+  Orquestra WebExPictureLabModel e WebExPictureLabView, mantendo o callback
+  de auditoria isolado fora do arquivo .app.tlpp.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExPictureLabController
+
+    private data oModel  as object
+    private data oView   as object
+    private data oBrowse as object
+
+    public method New(cTitle as character) as object
+    public method GetModel() as object
+    public method GetView() as object
+    public method HandleCommit(jVals as json) as json
+    public method BuildPage(xPermissions as variant) as object
+    public method Clean() as variant
+
+endclass
+
+method New(cTitle) class WebExPictureLabController
+    paramtype 1 var cTitle as character optional default "FWWebEx PictureLab (Laboratorio de Pictures SX3)"
+    ::oModel := WebExPictureLabModel():New(cTitle)
+    ::oView  := WebExPictureLabView():New()
+return(self)
+
+method GetModel() class WebExPictureLabController
+return(::oModel)
+
+method GetView() class WebExPictureLabController
+return(::oView)
+
+method HandleCommit(jVals) class WebExPictureLabController
+    paramtype 1 var jVals as json
+return(::oModel:Audit(jVals, ::oBrowse))
+
+method BuildPage(xPermissions) class WebExPictureLabController
+    local bCommit as codeblock
+    local oSelf   := self as object
+
+    paramtype 1 var xPermissions as character,json optional
+
+    ::oBrowse := ::oView:BuildAuditBrowse(xPermissions)
+    bCommit   := {|oFV,jVals,nOp| oSelf:HandleCommit(jVals) }
+return(::oView:BuildPage(::oModel, bCommit, xPermissions, ::oBrowse))
+
+method Clean() class WebExPictureLabController
+    if (ValType(::oModel) == "O")
+        ::oModel:Clean()
+        FreeObj(@::oModel)
+    endif
+    FreeObj(@::oView)
+    ::oBrowse := nil
+return(nil)

@@ -1,0 +1,553 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExImportWizardModel (Camada Model - MVC - Fase 22.2 / NX-007):
+  Gerencia estado do wizard de importacao (alias destino, campos SX3, chaves,
+  amostras, callbacks de conciliacao/commit), sessoes de upload e leitura SQLite.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+static __lHasGetSX3Cache := FindFunction("GetSX3Cache") as logical
+
+class WebExImportWizardModel
+
+    public data aKeyFields      as array
+    public data aSampleRows     as array
+    public data aTargetFields   as array
+    public data bCommit         as codeblock
+    public data bReconcile      as codeblock
+    public data cSubtitle       as character
+    public data cTargetAlias    as character
+    public data cTitle          as character
+    public data jUploadSessions as json
+
+    public method New(cTitle as character,cSubtitle as character) as object
+    public method SetTargetAlias(cAlias as character) as object
+    public method AddTargetField(cField as character,cTitle as character,cType as character,nSize as numeric,lRequired as logical) as object
+    public method LoadFieldsFromSX3(cAlias as character,aFields as array) as object
+    public method SetKeyFields(aKeys as array) as object
+    public method SetSampleRows(aRows as array) as object
+    public method SetReconcileBlock(bBlock as codeblock) as object
+    public method SetCommitBlock(bBlock as codeblock) as object
+    public method BuildViewConfig(cID as character, cStateKey as character) as json
+
+    public method HandleUploadChunk(jRequest as json) as json
+    public method HandleSqliteTables(jRequest as json) as json
+    public method HandleSqliteRead(jRequest as json) as json
+    public method HandleReconcile(jRequest as json) as json
+    public method HandleExecute(jRequest as json,lDryRun as logical) as json
+    public method SanitizeFileName(cName as character) as character
+    public method EnsureImportDir(cFullDir as character) as logical
+    public method Clean() as variant
+
+endclass
+
+method New(cTitle,cSubtitle) class WebExImportWizardModel
+    paramtype 1 var cTitle    as character optional default "Importador & Conciliador Visual"
+    paramtype 2 var cSubtitle as character optional default "XLSX, CSV, XML, JSON, DBF e SQLite com Diff Antes x Depois"
+    ::cTitle          := cTitle
+    ::cSubtitle       := cSubtitle
+    ::cTargetAlias    := ""
+    ::aTargetFields   := {}
+    ::aKeyFields      := {}
+    ::aSampleRows     := {}
+    ::jUploadSessions := JSONObject():New()
+return(self)
+
+method BuildViewConfig(cID, cStateKey) class WebExImportWizardModel
+    local jCfg := JSONObject():New() as json
+    paramtype 1 var cID       as character
+    paramtype 2 var cStateKey as character optional default ""
+    jCfg["id"]           := cID
+    jCfg["title"]        := ::cTitle
+    jCfg["subtitle"]     := ::cSubtitle
+    jCfg["targetAlias"]  := ::cTargetAlias
+    jCfg["targetFields"] := ::aTargetFields
+    jCfg["keyFields"]    := ::aKeyFields
+    jCfg["sampleRows"]   := ::aSampleRows
+    jCfg["stateKey"]     := cStateKey
+return(jCfg)
+
+method SetTargetAlias(cAlias) class WebExImportWizardModel
+    paramtype 1 var cAlias as character
+    ::cTargetAlias := Upper(AllTrim(cAlias))
+return(self)
+
+method AddTargetField(cField,cTitle,cType,nSize,lRequired) class WebExImportWizardModel
+    local jFld := JSONObject():New() as json
+    paramtype 1 var cField    as character
+    paramtype 2 var cTitle    as character optional default cField
+    paramtype 3 var cType     as character optional default "C"
+    paramtype 4 var nSize     as numeric   optional default 40
+    paramtype 5 var lRequired as logical   optional default .F.
+
+    jFld["field"]    := Upper(AllTrim(cField))
+    jFld["title"]    := AllTrim(cTitle)
+    jFld["type"]     := Upper(AllTrim(cType))
+    jFld["size"]     := nSize
+    jFld["required"] := lRequired
+    aAdd(::aTargetFields,jFld)
+return(self)
+
+method LoadFieldsFromSX3(cAlias,aFields) class WebExImportWizardModel
+    local cField := "" as character
+    local cTit   := "" as character
+    local cTyp   := "C" as character
+    local lReq   := .F. as logical
+    local nIdx   := 0 as numeric
+    local nSiz   := 40 as numeric
+    local oErr   as object
+    local xVal   as variant
+
+    paramtype 1 var cAlias  as character
+    paramtype 2 var aFields as array
+
+    ::SetTargetAlias(cAlias)
+    for nIdx := 1 to Len(aFields)
+        cField := Upper(AllTrim(aFields[nIdx]))
+        cTit   := cField
+        cTyp   := "C"
+        nSiz   := 40
+        lReq   := .F.
+        if (__lHasGetSX3Cache)
+            try
+                xVal := GetSX3Cache(cField,"X3_TITULO")
+                if (!Empty(xVal))
+                    cTit := AllTrim(xVal)
+                endif
+                xVal := GetSX3Cache(cField,"X3_TIPO")
+                if (!Empty(xVal))
+                    cTyp := Upper(AllTrim(xVal))
+                endif
+                xVal := GetSX3Cache(cField,"X3_TAMANHO")
+                if (ValType(xVal) == "N" .and. xVal > 0)
+                    nSiz := xVal
+                endif
+            catch oErr
+                FreeObj(@oErr)
+            endtry
+        endif
+        ::AddTargetField(cField,cTit,cTyp,nSiz,lReq)
+    next nIdx
+return(self)
+
+method SetKeyFields(aKeys) class WebExImportWizardModel
+    paramtype 1 var aKeys as array
+    ::aKeyFields := aClone(aKeys)
+return(self)
+
+method SetSampleRows(aRows) class WebExImportWizardModel
+    paramtype 1 var aRows as array
+    ::aSampleRows := aClone(aRows)
+return(self)
+
+method SetReconcileBlock(bBlock) class WebExImportWizardModel
+    paramtype 1 var bBlock as block
+    ::bReconcile := bBlock
+return(self)
+
+method SetCommitBlock(bBlock) class WebExImportWizardModel
+    paramtype 1 var bBlock as block
+    ::bCommit := bBlock
+return(self)
+
+method SanitizeFileName(cName) class WebExImportWizardModel
+    local cOut := "" as character
+    local cCh  := "" as character
+    local nI   := 0 as numeric
+    local nAsc := 0 as numeric
+    paramtype 1 var cName as character
+
+    for nI := 1 to Len(cName)
+        cCh  := SubStr(cName,nI,1)
+        nAsc := Asc(cCh)
+        if ((nAsc >= 48 .and. nAsc <= 57) .or.;
+            (nAsc >= 65 .and. nAsc <= 90) .or.;
+            (nAsc >= 97 .and. nAsc <= 122) .or.;
+            cCh == "_" .or. cCh == "-" .or. cCh == ".")
+            cOut += cCh
+        else
+            cOut += "_"
+        endif
+    next nI
+    cOut := StrTran(cOut,"..","_")
+    if (Empty(cOut))
+        cOut := "import_data.bin"
+    endif
+return(cOut)
+
+method EnsureImportDir(cFullDir) class WebExImportWizardModel
+    local aParts  := StrTokArr2(cFullDir,"\",.F.) as array
+    local cCur    := "" as character
+    local lOk     := .T. as logical
+    local nI      := 0 as numeric
+    paramtype 1 var cFullDir as character
+
+    for nI := 1 to Len(aParts)
+        if (!Empty(aParts[nI]))
+            cCur += "\" + aParts[nI]
+            if (!ExistDir(cCur))
+                if (!FWMakeDir(cCur,.F.) .and. !ExistDir(cCur))
+                    lOk := .F.
+                endif
+            endif
+        endif
+    next nI
+return(lOk)
+
+method HandleUploadChunk(jRequest) class WebExImportWizardModel
+    local cBase64    := "" as character
+    local cBytes     := "" as character
+    local cDir       := "" as character
+    local cEmp       := "00" as character
+    local cFile      := "" as character
+    local cFil       := "00" as character
+    local cPath      := "" as character
+    local cSess      := "" as character
+    local jRes       := JSONObject():New() as json
+    local nChunk     := 0 as numeric
+    local nHandle    := -1 as numeric
+    local nTotal     := 1 as numeric
+
+    if (Type("cEmpAnt") == "C" .and. !Empty(cEmpAnt))
+        cEmp := ::SanitizeFileName(AllTrim(cEmpAnt))
+    endif
+    if (Type("cFilAnt") == "C" .and. !Empty(cFilAnt))
+        cFil := ::SanitizeFileName(AllTrim(cFilAnt))
+    endif
+
+    cSess   := ::SanitizeFileName(if(jRequest:HasProperty("sessionId"),AllTrim(jRequest["sessionId"]),"sess"))
+    cFile   := ::SanitizeFileName(if(jRequest:HasProperty("fileName"),AllTrim(jRequest["fileName"]),"upload.db"))
+    nChunk  := if(jRequest:HasProperty("chunkIndex") .and. ValType(jRequest["chunkIndex"]) == "N",jRequest["chunkIndex"],0)
+    nTotal  := if(jRequest:HasProperty("totalChunks") .and. ValType(jRequest["totalChunks"]) == "N",jRequest["totalChunks"],1)
+    cBase64 := if(jRequest:HasProperty("dataBase64") .and. ValType(jRequest["dataBase64"]) == "C",jRequest["dataBase64"],"")
+
+    cDir  := FWWEBEX_IMPORTS_PATH + cEmp + "\" + cFil + "\"
+    cPath := cDir + cSess + "_" + cFile
+
+    if (!::EnsureImportDir(cDir))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Nao foi possivel criar o diretorio " + cDir
+        return(jRes)
+    endif
+
+    cBytes := Decode64(cBase64)
+    if (nChunk == 0)
+        nHandle := FCreate(cPath)
+    else
+        nHandle := FOpen(cPath,2)
+        if (nHandle >= 0)
+            FSeek(nHandle,0,2)
+        endif
+    endif
+
+    if (nHandle < 0)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Falha ao gravar arquivo temporario em " + cPath
+        return(jRes)
+    endif
+
+    FWrite(nHandle,cBytes)
+    FClose(nHandle)
+
+    jRes["ok"]         := .T.
+    jRes["serverPath"] := cPath
+    jRes["chunkIndex"] := nChunk
+    jRes["completed"]  := ((nChunk + 1) >= nTotal)
+return(jRes)
+
+method HandleSqliteTables(jRequest) class WebExImportWizardModel
+    local aTables := Array(0) as array
+    local cAlias  := GetNextAlias() as character
+    local cPath   := "" as character
+    local jRes    := JSONObject():New() as json
+    local oErr    as object
+
+    cPath := if(jRequest:HasProperty("serverPath") .and. ValType(jRequest["serverPath"]) == "C",AllTrim(jRequest["serverPath"]),"")
+    if (Empty(cPath) .or. !File(cPath))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Arquivo SQLite nao encontrado no servidor: " + cPath
+        return(jRes)
+    endif
+
+    try
+        DBUseArea(.T.,"SQLITE_SYS",cPath + ":sqlite_master",cAlias,.F.,.T.)
+        while (!(cAlias)->(EoF()))
+            if (Lower(AllTrim((cAlias)->TYPE)) == "table" .and. Left(Lower(AllTrim((cAlias)->NAME)),7) != "sqlite_")
+                aAdd(aTables,AllTrim((cAlias)->NAME))
+            endif
+            (cAlias)->(DBSkip())
+        enddo
+        (cAlias)->(DBCloseArea())
+        jRes["ok"]         := .T.
+        jRes["serverPath"] := cPath
+        jRes["tables"]     := aTables
+    catch oErr
+        if (Select(cAlias) > 0)
+            (cAlias)->(DBCloseArea())
+        endif
+        jRes["ok"]    := .F.
+        jRes["error"] := "Driver SQLITE_SYS indisponivel ou arquivo invalido: " + oErr:Description
+        FreeObj(@oErr)
+    endtry
+return(jRes)
+
+method HandleSqliteRead(jRequest) class WebExImportWizardModel
+    local aCols  := Array(0) as array
+    local aRows  := Array(0) as array
+    local cAlias := GetNextAlias() as character
+    local cPath  := "" as character
+    local cTable := "" as character
+    local jRes   := JSONObject():New() as json
+    local jRow   as json
+    local nCol   := 0 as numeric
+    local nCols  := 0 as numeric
+    local oErr   as object
+
+    cPath  := if(jRequest:HasProperty("serverPath") .and. ValType(jRequest["serverPath"]) == "C",AllTrim(jRequest["serverPath"]),"")
+    cTable := ::SanitizeFileName(if(jRequest:HasProperty("table") .and. ValType(jRequest["table"]) == "C",AllTrim(jRequest["table"]),""))
+
+    if (Empty(cPath) .or. !File(cPath) .or. Empty(cTable))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Parametros SQLite invalidos."
+        return(jRes)
+    endif
+
+    try
+        DBUseArea(.T.,"SQLITE_SYS",cPath + ":" + cTable,cAlias,.F.,.T.)
+        nCols := (cAlias)->(FCount())
+        for nCol := 1 to nCols
+            aAdd(aCols,(cAlias)->(FieldName(nCol)))
+        next nCol
+        while (!(cAlias)->(EoF()) .and. Len(aRows) < 2000)
+            jRow := JSONObject():New()
+            for nCol := 1 to nCols
+                jRow[aCols[nCol]] := (cAlias)->(FieldGet(nCol))
+            next nCol
+            aAdd(aRows,jRow)
+            (cAlias)->(DBSkip())
+        enddo
+        (cAlias)->(DBCloseArea())
+        jRes["ok"]      := .T.
+        jRes["columns"] := aCols
+        jRes["rows"]    := aRows
+    catch oErr
+        if (Select(cAlias) > 0)
+            (cAlias)->(DBCloseArea())
+        endif
+        jRes["ok"]    := .F.
+        jRes["error"] := "Erro ao ler tabela SQLite: " + oErr:Description
+        FreeObj(@oErr)
+    endtry
+return(jRes)
+
+method HandleReconcile(jRequest) class WebExImportWizardModel
+    local aInRows  := Array(0) as array
+    local aOutRows := Array(0) as array
+    local aErrors  := Array(0) as array
+    local cField   := "" as character
+    local cType    := "" as character
+    local jAfter   as json
+    local jField   as json
+    local jItem    as json
+    local jRec     as json
+    local jRes     := JSONObject():New() as json
+    local nF       := 0 as numeric
+    local nI       := 0 as numeric
+    local xVal     as variant
+
+    if (jRequest:HasProperty("rows") .and. ValType(jRequest["rows"]) == "A")
+        aInRows := jRequest["rows"]
+    endif
+
+    if (ValType(::bReconcile) == "B")
+        aOutRows := Eval(::bReconcile,aInRows,jRequest,self)
+        if (ValType(aOutRows) != "A")
+            aOutRows := Array(0)
+        endif
+    else
+        for nI := 1 to Len(aInRows)
+            jAfter  := aInRows[nI]
+            aErrors := Array(0)
+
+            for nF := 1 to Len(::aTargetFields)
+                jField := ::aTargetFields[nF]
+                cField := jField["field"]
+                cType  := jField["type"]
+                xVal   := if(jAfter:HasProperty(cField),jAfter[cField],"")
+                if (jField["required"] .and. Empty(xVal))
+                    aAdd(aErrors,cField + ": campo obrigatorio")
+                endif
+                if (cType == "C" .and. ValType(xVal) == "C" .and. Len(AllTrim(xVal)) > jField["size"])
+                    aAdd(aErrors,cField + ": excede tamanho (" + AllTrim(Str(Len(AllTrim(xVal)))) + "/" + AllTrim(Str(jField["size"])) + ")")
+                endif
+            next nF
+
+            jRec := JSONObject():New()
+            jRec["rowIndex"] := if(jAfter:HasProperty("__rowIndex"),jAfter["__rowIndex"],nI)
+            jRec["status"]   := if(Len(aErrors) > 0,"ERROR","NEW")
+            jRec["selected"] := (Len(aErrors) == 0)
+            jRec["before"]   := JSONObject():New()
+            jRec["after"]    := jAfter
+            jRec["changes"]  := JSONObject():New()
+            jRec["errors"]   := aErrors
+
+            jItem := jRec
+            aAdd(aOutRows,jItem)
+        next nI
+    endif
+
+    jRes["ok"]   := .T.
+    jRes["rows"] := aOutRows
+return(jRes)
+
+method HandleExecute(jRequest,lDryRun) class WebExImportWizardModel
+    local aAffected := Array(0) as array
+    local aRej      := Array(0) as array
+    local aRows     := Array(0) as array
+    local cAct       := "" as character
+    local cAuditDir  := "" as character
+    local cAuditFile := "" as character
+    local cAuditLine := "" as character
+    local cFileName  := "" as character
+    local cMsg       := "" as character
+    local cUserId    := "" as character
+    local jAud       as json
+    local jAuditLog  as json
+    local jOne       as json
+    local jRes       := JSONObject():New() as json
+    local jRow       as json
+    local jSummary   := JSONObject():New() as json
+    local nFail      := 0 as numeric
+    local nHandle    := -1 as numeric
+    local nI         := 0 as numeric
+    local nIns       := 0 as numeric
+    local nSkip      := 0 as numeric
+    local nUpd       := 0 as numeric
+    local oErr       as object
+
+    if (jRequest:HasProperty("rows") .and. ValType(jRequest["rows"]) == "A")
+        aRows := jRequest["rows"]
+    endif
+
+    for nI := 1 to Len(aRows)
+        jRow := aRows[nI]
+        cAct := "INSERTED"
+        cMsg := ""
+        try
+            if (ValType(::bCommit) == "B")
+                jOne := Eval(::bCommit,jRow,lDryRun,self)
+            else
+                jOne := JSONObject():New()
+                jOne["ok"]     := .T.
+                jOne["action"] := if(jRow:HasProperty("status") .and. jRow["status"] == "UPDATE","UPDATED","INSERTED")
+            endif
+
+            if (ValType(jOne) == "J" .and. jOne:HasProperty("ok") .and. jOne["ok"])
+                cMsg := if(jOne:HasProperty("message"),AllTrim(cValToChar(jOne["message"])),"Processado com sucesso")
+                if ((jOne:HasProperty("action") .and. jOne["action"] == "UPDATED") .or. (jRow:HasProperty("status") .and. Upper(AllTrim(cValToChar(jRow["status"]))) == "UPDATE"))
+                    cAct := "UPDATED"
+                    nUpd++
+                elseif (jOne:HasProperty("action") .and. jOne["action"] == "SKIPPED")
+                    cAct := "SKIPPED"
+                    nSkip++
+                else
+                    cAct := "INSERTED"
+                    nIns++
+                endif
+            else
+                cAct := "FAILED"
+                nFail++
+                cMsg := if(ValType(jOne) == "J" .and. jOne:HasProperty("error"),AllTrim(cValToChar(jOne["error"])),"Erro ao processar registro")
+                jRow["error"] := cMsg
+                aAdd(aRej,jRow)
+            endif
+        catch oErr
+            cAct := "FAILED"
+            nFail++
+            cMsg := oErr:Description
+            jRow["error"] := cMsg
+            aAdd(aRej,jRow)
+            FreeObj(@oErr)
+        endtry
+
+        jAud := JSONObject():New()
+        jAud["rowIndex"]    := if(jRow:HasProperty("rowIndex"),jRow["rowIndex"],nI)
+        jAud["action"]      := cAct
+        jAud["message"]     := cMsg
+        jAud["after"]       := if(jRow:HasProperty("after"),jRow["after"],jRow)
+        jAud["changes"]     := if(jRow:HasProperty("changes"),jRow["changes"],JSONObject():New())
+        jAud["manualEdits"] := if(jRow:HasProperty("manualEdits") .and. ValType(jRow["manualEdits"]) == "J",jRow["manualEdits"],JSONObject():New())
+        aAdd(aAffected,jAud)
+    next nI
+
+    jSummary["inserted"] := nIns
+    jSummary["updated"]  := nUpd
+    jSummary["skipped"]  := nSkip
+    jSummary["failed"]   := nFail
+
+    if (!lDryRun .and. Len(aAffected) > 0)
+        try
+            cAuditDir := ::GetUploadDir() + "audit\"
+            if (!ExistDir(cAuditDir))
+                FWMakeDir(cAuditDir,.F.)
+            endif
+            cFileName  := if(jRequest:HasProperty("fileName") .and. ValType(jRequest["fileName"]) == "C",AllTrim(jRequest["fileName"]),"")
+            cUserId    := if(Type("cUserName") == "C",AllTrim(cUserName),if(WebExHelper():HasFunction("RetCodUsr"),AllTrim(RetCodUsr()),""))
+            cAuditFile := cAuditDir + "audit_" + Lower(AllTrim(::cTargetAlias)) + "_" + DtoS(Date()) + ".jsonl"
+            jAuditLog  := JSONObject():New()
+            jAuditLog["timestamp"] := Transform(DtoS(Date()),"@R 9999-99-99") + " " + Time()
+            jAuditLog["user"]      := cUserId
+            jAuditLog["company"]   := if(Type("cEmpAnt") == "C",AllTrim(cEmpAnt),"")
+            jAuditLog["branch"]    := if(Type("cFilAnt") == "C",AllTrim(cFilAnt),"")
+            jAuditLog["alias"]     := AllTrim(::cTargetAlias)
+            jAuditLog["fileName"]  := cFileName
+            jAuditLog["summary"]   := jSummary
+            jAuditLog["affected"]  := aAffected
+            cAuditLine := jAuditLog:ToJSON() + CRLF
+            if (File(cAuditFile))
+                nHandle := FOpen(cAuditFile,2)
+                if (nHandle >= 0)
+                    FSeek(nHandle,0,2)
+                endif
+            else
+                nHandle := FCreate(cAuditFile)
+            endif
+            if (nHandle >= 0)
+                FWrite(nHandle,cAuditLine)
+                FClose(nHandle)
+            else
+                cAuditFile := ""
+            endif
+            FreeObj(@jAuditLog)
+        catch oErr
+            cAuditFile := ""
+            FreeObj(@oErr)
+        endtry
+    endif
+
+    jRes["ok"]        := (nFail == 0)
+    jRes["dryRun"]    := lDryRun
+    jRes["summary"]   := jSummary
+    jRes["affected"]  := aAffected
+    jRes["rejected"]  := aRej
+    jRes["auditFile"] := cAuditFile
+    jRes["message"]   := if(lDryRun,"Simulacao (Dry-Run) concluida: ","Importacao concluida: ") +;
+        AllTrim(Str(nIns)) + " incluido(s), " + AllTrim(Str(nUpd)) + " atualizado(s), " + AllTrim(Str(nFail)) + " rejeitado(s)."
+return(jRes)
+
+method Clean() class WebExImportWizardModel
+    FWFreeArray(@::aKeyFields)
+    FWFreeArray(@::aSampleRows)
+    FWFreeArray(@::aTargetFields)
+    FreeObj(@::jUploadSessions)
+return(nil)

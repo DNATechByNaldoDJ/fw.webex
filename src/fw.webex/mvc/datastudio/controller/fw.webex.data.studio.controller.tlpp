@@ -1,0 +1,83 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExDataStudioController (Camada Controller - MVC - Fase 22.2 / NX-007):
+  Orquestra WebExDataStudioModel, WebExDataStudioView e delega operacoes de
+  conversao/SQLite ao WebExFileConverter.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExDataStudioController
+
+    private data oModel as object
+    private data oView  as object
+    private data oConv  as object
+
+    public method New(cTitle as character) as object
+    public method GetModel() as object
+    public method GetView() as object
+    public method EnsureConverter() as object
+    public method HandleRequest(jRequest as json) as json
+    public method RenderHTML(cID as character, jEffective as json) as character
+    public method Clean() as variant
+
+endclass
+
+method New(cTitle) class WebExDataStudioController
+    paramtype 1 var cTitle as character optional default "FWWebEx DataStudio (BI & Conversao)"
+    ::oModel := WebExDataStudioModel():New(cTitle)
+    ::oView  := WebExDataStudioView():New()
+    ::oConv  := WebExFileConverter():New(cTitle)
+return(self)
+
+method GetModel() class WebExDataStudioController
+return(::oModel)
+
+method GetView() class WebExDataStudioController
+return(::oView)
+
+method EnsureConverter() class WebExDataStudioController
+    if (ValType(::oConv) != "O")
+        ::oConv := WebExFileConverter():New(::oModel:cTitle)
+    endif
+return(::oConv)
+
+method HandleRequest(jRequest) class WebExDataStudioController
+    paramtype 1 var jRequest as json
+return(::EnsureConverter():HandleConverterRequest(jRequest))
+
+method RenderHTML(cID, jEffective) class WebExDataStudioController
+    local cHTML as character
+    local jCfg  as json
+
+    paramtype 1 var cID        as character
+    paramtype 2 var jEffective as json optional
+
+    jCfg  := ::oModel:BuildViewConfig(cID, jEffective)
+    cHTML := ::oView:RenderStudioHTML(cID, jCfg)
+    FreeObj(@jCfg)
+return(cHTML)
+
+method Clean() class WebExDataStudioController
+    if (ValType(::oConv) == "O")
+        ::oConv:Clean()
+        FreeObj(@::oConv)
+    endif
+    if (ValType(::oView) == "O")
+        ::oView:Clean()
+        FreeObj(@::oView)
+    endif
+    if (ValType(::oModel) == "O")
+        ::oModel:Clean()
+        FreeObj(@::oModel)
+    endif
+return(nil)

@@ -1,0 +1,72 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExImportWizardView (Camada View - MVC - Fase 22.2 / NX-007):
+  Composicao 100% visual e declaracao de resources RPO do WebExImportWizard.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExImportWizardView from WebExControl
+
+    public method New() as object
+    public method GetRequiredResources() as array
+    public method RenderWizardHTML(cID as character, jCfg as json) as character
+    public method Clean() as variant
+
+endclass
+
+method New() class WebExImportWizardView
+    _Super:New("div")
+return(self)
+
+method GetRequiredResources() class WebExImportWizardView
+return({"fw.webex.form.view.js","fw.webex.import.parsers.js","fw.webex.import.wizard.js","fw.webex.import.wizard.css"})
+
+method RenderWizardHTML(cID, jCfg) class WebExImportWizardView
+    local cCSS       := ::GetResourceContent("fw.webex.import.wizard.css") as character
+    local cHTML      := "" as character
+    local cMsgJS     := ::GetResourceContent("fw.webex.form.view.js") as character
+    local cParsersJS := ::GetResourceContent("fw.webex.import.parsers.js") as character
+    local cWizardJS  := ::GetResourceContent("fw.webex.import.wizard.js") as character
+
+    paramtype 1 var cID  as character
+    paramtype 2 var jCfg as json
+
+    if (!Empty(cCSS))
+        cHTML += '<style id="' + cID + '_style">' + cCSS + '</style>'
+    else
+        ConOut("[FWWebEx.ImportWizard][WARN] Resource fw.webex.import.wizard.css nao encontrado no RPO.")
+    endif
+
+    cHTML += '<div id="' + cID + '" class="fwwebex-import-host">'
+    if (Empty(cParsersJS) .or. Empty(cWizardJS))
+        ConOut("[FWWebEx.ImportWizard][ERROR] Resources fw.webex.import.parsers.js / fw.webex.import.wizard.js nao encontrados no RPO.")
+        cHTML += '<div class="alert alert-danger m-3" role="alert">' +;
+            '<strong>WebExImportWizard:</strong> Resources <code>fw.webex.import.parsers.js</code> / <code>fw.webex.import.wizard.js</code> nao encontrados no RPO.' +;
+        '</div>'
+    endif
+    cHTML += '</div>'
+    cHTML += '<script type="application/json" data-fwwebex-import-for="' + cID + '">' + jCfg:ToJSON() + '</script>'
+
+    if (!Empty(cMsgJS))
+        cHTML += '<script>' + cMsgJS + '</script>'
+    endif
+    if (!Empty(cParsersJS))
+        cHTML += '<script>' + cParsersJS + '</script>'
+    endif
+    if (!Empty(cWizardJS))
+        cHTML += '<script>' + cWizardJS + '</script>'
+    endif
+return(cHTML)
+
+method Clean() class WebExImportWizardView
+return(_Super:Clean())

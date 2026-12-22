@@ -1,0 +1,124 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExDataStudioModel (Camada Model - MVC - Fase 22.2 / NX-007):
+  Gerencia estado de sessao do DataStudio (modo REAL/HOMOLOG, titulo, subtitulo),
+  politicas WebExPermissions (dataStudio.*) e configuracao enviada para a View.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExDataStudioModel
+
+    public data cMode     as character
+    public data cTitle    as character
+    public data cSubtitle as character
+
+    public method New(cTitle as character) as object
+    public method SetMode(cMode as character) as object
+    public method SetTitle(cTitle as character) as object
+    public method SetSubtitle(cSubtitle as character) as object
+    public method WrapLocalPermissions(xPolicy as variant) as json
+    public method GetDataStudioPermissions(jEffective as json) as json
+    public method BuildViewConfig(cID as character, jEffective as json) as json
+    public method Clean() as variant
+
+endclass
+
+method New(cTitle) class WebExDataStudioModel
+    paramtype 1 var cTitle as character optional default "FWWebEx DataStudio (BI & Conversao)"
+    ::cMode     := "REAL"
+    ::cTitle    := cTitle
+    ::cSubtitle := "Dados Reais para BI/Apresentacao ou Homologacao Anonimizada + Wizard BI + GroupGrid + Pivot + Carrossel + TL++"
+return(self)
+
+method SetMode(cMode) class WebExDataStudioModel
+    local cNorm := "" as character
+    paramtype 1 var cMode as character
+    cNorm := Upper(AllTrim(cMode))
+    if (cNorm == "HOMOLOG" .or. cNorm == "ANON" .or. cNorm == "ANONYMIZE")
+        ::cMode := "HOMOLOG"
+    else
+        ::cMode := "REAL"
+    endif
+return(self)
+
+method SetTitle(cTitle) class WebExDataStudioModel
+    paramtype 1 var cTitle as character
+    ::cTitle := cTitle
+return(self)
+
+method SetSubtitle(cSubtitle) class WebExDataStudioModel
+    paramtype 1 var cSubtitle as character
+    ::cSubtitle := cSubtitle
+return(self)
+
+method WrapLocalPermissions(xPolicy) class WebExDataStudioModel
+    local jResolved as json
+    local jWrapped  as json
+    local lHasLocal := .F. as logical
+
+    paramtype 1 var xPolicy as character,json optional
+
+    if (ValType(xPolicy) == "U")
+        return(nil)
+    endif
+
+    jResolved := WebExPermissions():Resolve(xPolicy)
+    if (ValType(jResolved) == "J" .and. !jResolved:HasProperty("dataStudio"))
+        lHasLocal := (jResolved:HasProperty("allowRealData") .or.;
+                      jResolved:HasProperty("allowAnonymize") .or.;
+                      jResolved:HasProperty("allowExport") .or.;
+                      jResolved:HasProperty("allowCodeGen") .or.;
+                      jResolved:HasProperty("allowBi"))
+        if (lHasLocal)
+            jWrapped := JSONObject():New()
+            jWrapped["dataStudio"] := jResolved
+            return(jWrapped)
+        endif
+    endif
+return(jResolved)
+
+method GetDataStudioPermissions(jEffective) class WebExDataStudioModel
+    local jBase     as json
+    local jDef      as json
+    local jOverride as json
+
+    paramtype 1 var jEffective as json optional
+
+    jDef  := WebExPermissions():Preset("DBA")
+    jBase := if(ValType(jDef) == "J" .and. jDef:HasProperty("dataStudio"), jDef["dataStudio"], JSONObject():New())
+
+    if (ValType(jEffective) == "J" .and. jEffective:HasProperty("dataStudio") .and. ValType(jEffective["dataStudio"]) == "J")
+        jOverride := jEffective["dataStudio"]
+        return(WebExPermissions():DeepMerge(jBase, jOverride))
+    endif
+return(WebExPermissions():DeepClone(jBase))
+
+method BuildViewConfig(cID, jEffective) class WebExDataStudioModel
+    local jCfg := JSONObject():New() as json
+
+    paramtype 1 var cID        as character
+    paramtype 2 var jEffective as json optional
+
+    jCfg["id"]                := cID
+    jCfg["mode"]              := ::cMode
+    jCfg["title"]             := ::cTitle
+    jCfg["subtitle"]          := ::cSubtitle
+    jCfg["permissions"]       := ::GetDataStudioPermissions(jEffective)
+    jCfg["globalPermissions"] := jEffective
+return(jCfg)
+
+method Clean() class WebExDataStudioModel
+    ::cMode     := ""
+    ::cTitle    := ""
+    ::cSubtitle := ""
+return(nil)
