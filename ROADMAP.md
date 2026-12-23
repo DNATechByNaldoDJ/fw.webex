@@ -159,12 +159,12 @@ Pilares estruturais para consolidar o **FWWebEx** como plataforma pronta para es
 
 | Etapa | Item | Objetivo Principal | Impacto |
 | :--- | :--- | :--- | :--- |
-| **1** | `NX-036` (FWWebEx REST Gateway — Single-EntryPoint Seguro) | Gateway TL++ stateless (`/rest/fwwebex/v1/rpc`) baseado no legado `dna.tech` com RBAC (`WebExPermissions`), allowlist, filtro AST e auditoria (ver `REST_GATEWAY.md`) | Prioridade máxima de plataforma e integração |
-| **2** | `NX-034` (Fase 21.5 — DBStudio Governança, SX9 & Profiling) | Auditoria JSONL com rollback assistido, navegação pai→filho SX9 e Data Profiling por coluna | Evolução direta do DBStudio |
-| **2** | `NX-007` (Fase 22.2 — Expansão MVC dos Apps) | Migrar `DataStudio`, `FileConverter`, `ImportWizard`, `LabelStudio` e `PictureLab` para `src/fw.webex/mvc/<modulo>/{model,view,controller}/` | Padronização arquitetural da suíte de produção |
-| **3** | `NX-014` (Fase 20 — Cockpit ERP) | App ponta a ponta unindo Browse, ExecAuto, GroupGrid, Dashboard, ImportWizard e Report | Showcase definitivo de produção ERP |
-| **4** | `NX-017` (Offline-First & Manifesto) | Eliminar dependência silenciosa de CDN nas features legadas | Confiabilidade em 100% dos ambientes ERP |
-| **5** | `NX-013` / `NX-015` | Catálogo automático (`000`) e consolidação de CI (`NX-016` e `NX-029` concluídos) | Governança e release sem atrito |
+| **1** | `NX-036` (FWWebEx REST Gateway — Single-EntryPoint Seguro) | Gateway TL++ MVC (`/rest/fwwebex/v1/rpc`) baseado no legado `dna.tech` com RBAC (`WebExPermissions`), allowlist, filtro AST, `JsonView`/`ConsoleView` e auditoria (ver `REST_GATEWAY.md`) | Prioridade máxima de plataforma e integração |
+| **2** | `NX-037` (Runtime Compiler & Runner — Gerador de Código AdvPL/TL++) | Compilar e executar em *runtime* os códigos gerados no modal do `WebExDBStudio` (`Example 082`) usando RPO efêmero isolado (`RPO():New()`, `PreComp`, `Compile`, `ChkSum`), inspirado em `dna.tech.rpo.tools.tlpp` / `dna.tech.sqltools.tlpp` | Fecha o ciclo Gerar → Validar → Executar no próprio WebApp |
+| **3** | `NX-034` (Fase 21.5 — DBStudio Governança, SX9 & Profiling) | Auditoria JSONL com rollback assistido, navegação pai→filho SX9 e Data Profiling por coluna | Evolução direta do DBStudio |
+| **4** | `NX-014` (Fase 20 — Cockpit ERP) | App ponta a ponta unindo Browse, ExecAuto, GroupGrid, Dashboard, ImportWizard e Report | Showcase definitivo de produção ERP |
+| **5** | `NX-017` (Offline-First & Manifesto) | Eliminar dependência silenciosa de CDN nas features legadas | Confiabilidade em 100% dos ambientes ERP |
+| **6** | `NX-013` / `NX-015` | Catálogo automático (`000`) e consolidação de CI (`NX-016` e `NX-029` concluídos) | Governança e release sem atrito |
 
 ## 5) Backlog Priorizado (Conciliado — Fases 1 a 22.1)
 
@@ -177,6 +177,7 @@ Legenda: **Prioridade** `P0` (crítico), `P1` (alto), `P2` (médio) · **Status*
 | NX-005 | P0 | core/bootstrap | Criar inicializador de DOM configurável com hooks (`FWWebEx.init`) | Sim | DONE |
 | NX-023 | P0 | core/twebchannel | Isolar `FWWebEx.TWebChannel`, remover scripts privados do WebApp e validar em WebApp real | Sim | DONE |
 | NX-036 | P0 | core/rest-gateway | **FWWebEx REST Gateway (`REST_GATEWAY.md`):** single-entrypoint TL++ stateless (`/rest/fwwebex/v1/rpc`) evoluindo `dna.tech`/`ExecIn` com allowlist, RBAC (`WebExPermissions`), filtro AST sem SQLi, auth apenas por header, envelope único e auditoria | Sim | TODO |
+| NX-037 | P1 | core/runtime-compiler | **Runtime Compiler & Runner (Gerador AdvPL/TL++):** compilação e execução em *runtime* dos códigos gerados no `WebExDBStudio` (`Example 082`) via RPO efêmero isolado (`RPO():New()`, `PreComp`, `Compile` + `ChkSum`), baseado em `dna.tech.rpo.tools.tlpp` e `dna.tech.sqltools.tlpp`, com RBAC estrito e limpeza via `WebExMutex` | Sim | TODO |
 | NX-009 | P1 | core/assets | Externalizar 100% do JS/CSS em `src/resource/` como resources RPO (Fase 17) | Não | DONE |
 | NX-024 | P1 | core/analytics | `WebExGroupGrid` multinível + `WebExReport` vetorial/OOXML/Carrossel (Fase 14 — Ex. `072`–`074`) | Sim | DONE |
 | NX-025 | P1 | core/analytics | `WebExDashboard` BI Executivo + Cross-Filtering + Carrossel (Fase 15 — Ex. `075`) | Sim | DONE |
@@ -256,3 +257,15 @@ Todos os novos componentes e revisões do **FWWebEx** devem seguir este contrato
 - **Estrutura MVC (`src/fw.webex/mvc/restgateway/`):** **View** como camada de representação/projeção do Model (não restrita a HTML/GUI): `model/` independente de formato, `controller/` para parsing/orquestração/content negotiation e `view/` com projeções dedicadas (`WebExRestJsonView` na Fase 1; `WebExRestCsvView`/`WebExRestXmlView` sob demanda; `WebExRestConsoleView` HTML na Fase 2).
 - **Escopo Fase 1 (MVP):** `model/` (`WebExRestGatewayModel`, `WebExRestPolicy`, `WebExRestRegistry`) + `view/` (`WebExRestJsonView`) + `controller/` (`WebExRestGatewayController`), actions seguras (`system.info`, `sm0.companies`, `sm0.branches`, `sx3.struct`, `sx3.fields`, `alias.query`, `record.get`, `rpc.call` allowlisted), TestSuite CLI + Node.js e Collection Postman v2.1.
 - **Escopo Fase 2 (Hardening & Console View):** `WebExRestConsoleView` (Playground HTML), Views opcionais (`CsvView`/`XmlView`), adaptador legado opcional (`lLegacyCompat := .F.`), HMAC/nonce anti-replay, rate limit por token/IP, OpenAPI 3.0 e painel de auditoria no `WebExAccessAdmin`.
+
+### 7.5) `NX-037` — Runtime Compiler & Runner (Gerador de Código AdvPL / TL++)
+
+- **Motivação:** permitir **compilar, validar e executar em *runtime*** os códigos gerados no modal *Gerador de Codigo AdvPL / TL++* do `WebExDBStudio` (`Example 082` — abas `BeginSql`, `FWPreparedStatement`, `TCGenQry`, `WebExBrowse`, `WebExFormView`, `WebExReport`, `INSERT`/`UPDATE`).
+- **Referências técnicas (`naldodj-tlpp`):**
+  - `dna.tech.rpo.tools.tlpp` (`RPOTools`): ciclo completo com **`RPO():New()`** → `:Open(<rpo_efemero>)` → `MainHeader := "prtopdef.ch"`, `Defines := {"PROTHEUS","AP-101","TOP"}`, `Includes` → `:StartBuild(.T.)` → **`:PreComp()`** (gera `cPPO`) → **`:Compile(cFile, cPPO, 0, :ChkSum(cPPO))`** → `:EndBuild()` → `:Close()`, com captura de `ErrStr`, `ErrLine` e `ErrCol`, além do modo rápido **`__CompStr()`** para expressões simples.
+  - `dna.tech.sqltools.tlpp` (`DNATechPlayTools:ExecAdvPL`): orquestração da execução direta a partir do Query Builder.
+- **Diretrizes de segurança e arquitetura no FWWebEx (`WebExRpoCompiler`):**
+  - **RPO efêmero isolado (nunca tocar no RPO oficial):** arquivo único por sessão/UUID (ex.: `\fwwebex\runtime_rpo\fwx_<data>_<hora>_<uuid>.rpo`), com limpeza automática protegida por `WebExMutex`.
+  - **RBAC estrito (`WebExPermissions`):** permissões dedicadas `dbStudio.dev.compile` e `dbStudio.dev.execute`, desabilitadas nos presets `READONLY`/`ANALYST`/`OPERATOR` e restritas a `DBA`/Super Admin (`000000`) ou modo desenvolvimento explícito.
+  - **UX no modal do `WebExDBStudio`:** botões **`Compilar (Validar)`** e **`Compilar e Executar`** ao lado de `Baixar Arquivo` / `Copiar Codigo`, exibindo console de saída, tempo em ms e diagnóstico exato de `PreComp`/`Compile` (`ErrStr`, `ErrLine`, `ErrCol`).
+  - **Auditoria:** log via `WebExFileLogger` + `WebExMessaging` (`nLogSessionDepth` + `EndSessionTo`) com usuário, hash do código, modo (`rpo`/`compstr`), status e erro.
