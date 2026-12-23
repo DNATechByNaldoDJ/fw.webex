@@ -21,11 +21,21 @@ Comparado ao fluxo legado (`callProcRestCrudTLPP` / `JSONCoreFunction` / `ExecIn
 - **`POST /rest/fwwebex/v1/rpc`** — Entrypoint único para todas as operações autorizadas.
 - **`GET /rest/fwwebex/v1/health`** — Healthcheck leve (opcional, sem exposição de dados sensíveis).
 
-## 3) Arquitetura (Módulos Previstos)
+## 3) Arquitetura MVC (`src/fw.webex/mvc/restgateway/`)
 
-- `WebExRestGateway`: controller TL++ (`@Post("/fwwebex/v1/rpc")` via `tlpp-rest.th`), parsing seguro, validação de headers/limite de payload, contexto local e envelope de resposta.
-- `WebExRestPolicy`: integração direta com `FWWebEx.WebExPermissions` (`Can`, `IsResourceAllowed`, wildcards por tabela/campo/action, presets `READONLY`/`ANALYST`/`OPERATOR`/`DBA` e checagem de tenant `cEmp`/`cFil`).
-- `WebExRestRegistry`: catálogo/allowlist explícito de `actions` e serviços `rpc.call` permitidos (com cache de `FindClass`/`FindFunction` via `WebExHelper`).
+Seguindo o padrão estabelecido no `NX-007` (`mvc/<modulo>/{model,view,controller}/`), o Gateway separa explicitamente o **hot-path HTTP (headless)** do **console administrativo (visual)**:
+
+- **`model/` (`WebExRestGatewayModel`, `WebExRestPolicy`, `WebExRestRegistry`):**
+  - 100% *headless* e reutilizável fora do REST (TestSuite CLI, `TWebChannel`, `Job`).
+  - `WebExRestPolicy`: integração direta com `FWWebEx.WebExPermissions` (`Can`, `IsResourceAllowed`, wildcards por tabela/campo/action, presets `READONLY`/`ANALYST`/`OPERATOR`/`DBA` e checagem de tenant `cEmp`/`cFil`).
+  - `WebExRestRegistry`: catálogo/allowlist explícito de `actions` e serviços `rpc.call` permitidos (com cache de `FindClass`/`FindFunction` via `WebExHelper`).
+  - Execução dos handlers com AST de filtro estruturado, limites de paginação e contexto local sem `static` mutável.
+- **`controller/` (`WebExRestGatewayController` / endpoint TL++):**
+  - Camada fina com `@Post("/fwwebex/v1/rpc")` e `@Get("/fwwebex/v1/health")` (`tlpp-rest.th`).
+  - Parsing seguro, rejeição de token em query string (`400`), limite de payload, invocação do Model e serialização do envelope JSON + HTTP status semântico.
+  - **Zero `View`/HTML no hot-path REST.**
+- **`view/` (`WebExRestGatewayView` — opcional, Fase 2):**
+  - Console / Playground REST administrativo no Protheus (estilo `WebExDBStudio` / `WebExAccessAdmin`) para listar `actions` do `WebExRestRegistry`, disparar requests de teste direto via Model e inspecionar trilha de auditoria (`requestId`, `durationMs`, usuário, status e erro).
 - **Observabilidade:** `WebExFileLogger` + `WebExMessaging` com ownership por profundidade (`nLogSessionDepth` + `EndSessionTo`) e correlação por `requestId`.
 - **Resiliência:** rate limiting e idempotência opcional via `WebExMutex` / `WebExCache`.
 
@@ -83,8 +93,8 @@ Adaptador desligado por padrão (`lLegacyCompat := .F.`) para traduzir gradualme
 
 ## 7) Fases de Entrega
 
-1. **Fase 1 (MVP Seguro):** `WebExRestGateway`, `WebExRestPolicy`, `WebExRestRegistry`, handlers iniciais, TestSuite CLI + testes Node.js e Collection Postman v2.1 sem tokens chumbados.
-2. **Fase 2 (Hardening & Observabilidade):** adaptador legado opcional, HMAC/nonce anti-replay, rate limit por token/IP, OpenAPI 3.0 gerado pelo catálogo e painel de auditoria no `WebExAccessAdmin`.
+1. **Fase 1 (MVP Seguro — Headless MVC):** `src/fw.webex/mvc/restgateway/{model,controller}/` (`WebExRestGatewayModel`, `WebExRestPolicy`, `WebExRestRegistry`, `WebExRestGatewayController`), handlers iniciais, TestSuite CLI + testes Node.js e Collection Postman v2.1 sem tokens chumbados.
+2. **Fase 2 (Hardening & Console View):** `src/fw.webex/mvc/restgateway/view/` (`WebExRestGatewayView` — Playground/Console administrativo), adaptador legado opcional (`lLegacyCompat := .F.`), HMAC/nonce anti-replay, rate limit por token/IP, OpenAPI 3.0 gerado pelo catálogo e painel de auditoria integrado ao `WebExAccessAdmin`.
 
 ## 8) Critérios de Aceite
 

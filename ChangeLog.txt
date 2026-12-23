@@ -5,6 +5,15 @@
    (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.22-22.2.1.8.9)"
  */
 
+2026-12-23 00:42 UTC naldodj (Docs NX-036: Arquitetura MVC headless + Console View)
+
+  * REST_GATEWAY.md
+  * ROADMAP.md
+    + Define estrutura src/fw.webex/mvc/restgateway/{model,controller,view}/:
+      model/ e controller/ headless na Fase 1 (zero View no hot-path REST,
+      reutilizavel via CLI/TWebChannel/Job) e view/ opcional (Console/Playground
+      administrativo) na Fase 2.
+
 2026-12-23 00:32 UTC naldodj (Docs NX-036: FWWebEx REST Gateway Specification)
 
   * REST_GATEWAY.md
