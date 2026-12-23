@@ -277,10 +277,10 @@ static function LoadMenu(oTDlg as object,jFWWebExExamples as json,aMenuIndex as 
 
     MENU oTMenu IMAGE "" OF oTDlg
         MENU
+            MENUITEM oTMenuItem PROMPT "Pesquisar / Executar Exemplo (F3)"
+            oTMenuItem:bAction:={||QkFind(aMenuIndex)}
             MENUITEM oTMenuItem PROMPT "FWWebEx :: Config"
                 MENU
-                    MENUITEM oTMenuItem PROMPT "Pesquisar / Executar Exemplo (F3)"
-                    oTMenuItem:bAction:={||QkFind(aMenuIndex)}
                     MENUITEM oTMenuItem PROMPT "Parameters"
                     oTMenuItem:bAction:={||FWWebEx.Tools.FWExampleTools():GetRESTCredential()}
                     MENUITEM oTMenuItem PROMPT "Change Company"
