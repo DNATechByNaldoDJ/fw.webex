@@ -5,6 +5,15 @@
    (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.22-22.2.1.8.9)"
  */
 
+2026-12-23 11:32 UTC naldodj (Docs NX-036: Refina conceito de View MVC - JsonView/ConsoleView)
+
+  * REST_GATEWAY.md
+  * ROADMAP.md
+    + Refina a camada view/ de src/fw.webex/mvc/restgateway/ adotando View como
+      representacao/projecao do Model (nao restrita a HTML/GUI): WebExRestJsonView
+      ja na Fase 1, CsvView/XmlView sob demanda (content negotiation) e
+      WebExRestConsoleView (HTML) na Fase 2.
+
 2026-12-23 00:42 UTC naldodj (Docs NX-036: Arquitetura MVC headless + Console View)
 
   * REST_GATEWAY.md
