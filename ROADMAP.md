@@ -159,7 +159,8 @@ Pilares estruturais para consolidar o **FWWebEx** como plataforma pronta para es
 
 | Etapa | Item | Objetivo Principal | Impacto |
 | :--- | :--- | :--- | :--- |
-| **1** | `NX-033` (Fase 21.4 — DBStudio Dev AdvPL/TL++) | Gerador de código (`BeginSql`/`FWPreparedStatement`, esqueletos `WebEx*`), queries favoritas com `:PARAM` e Command Palette `Ctrl+K` | Próximo ciclo de produto (após Fase 22.1) |
+| **1** | `NX-036` (FWWebEx REST Gateway — Single-EntryPoint Seguro) | Gateway TL++ stateless (`/rest/fwwebex/v1/rpc`) baseado no legado `dna.tech` com RBAC (`WebExPermissions`), allowlist, filtro AST e auditoria (ver `REST_GATEWAY.md`) | Prioridade máxima de plataforma e integração |
+| **2** | `NX-034` (Fase 21.5 — DBStudio Governança, SX9 & Profiling) | Auditoria JSONL com rollback assistido, navegação pai→filho SX9 e Data Profiling por coluna | Evolução direta do DBStudio |
 | **2** | `NX-007` (Fase 22.2 — Expansão MVC dos Apps) | Migrar `DataStudio`, `FileConverter`, `ImportWizard`, `LabelStudio` e `PictureLab` para `src/fw.webex/mvc/<modulo>/{model,view,controller}/` | Padronização arquitetural da suíte de produção |
 | **3** | `NX-014` (Fase 20 — Cockpit ERP) | App ponta a ponta unindo Browse, ExecAuto, GroupGrid, Dashboard, ImportWizard e Report | Showcase definitivo de produção ERP |
 | **4** | `NX-017` (Offline-First & Manifesto) | Eliminar dependência silenciosa de CDN nas features legadas | Confiabilidade em 100% dos ambientes ERP |
@@ -175,6 +176,7 @@ Legenda: **Prioridade** `P0` (crítico), `P1` (alto), `P2` (médio) · **Status*
 | NX-002 | P0 | contrib/datatable | Finalizar fluxo do datatable form e estabilizar uso | Sim | DONE |
 | NX-005 | P0 | core/bootstrap | Criar inicializador de DOM configurável com hooks (`FWWebEx.init`) | Sim | DONE |
 | NX-023 | P0 | core/twebchannel | Isolar `FWWebEx.TWebChannel`, remover scripts privados do WebApp e validar em WebApp real | Sim | DONE |
+| NX-036 | P0 | core/rest-gateway | **FWWebEx REST Gateway (`REST_GATEWAY.md`):** single-entrypoint TL++ stateless (`/rest/fwwebex/v1/rpc`) evoluindo `dna.tech`/`ExecIn` com allowlist, RBAC (`WebExPermissions`), filtro AST sem SQLi, auth apenas por header, envelope único e auditoria | Sim | TODO |
 | NX-009 | P1 | core/assets | Externalizar 100% do JS/CSS em `src/resource/` como resources RPO (Fase 17) | Não | DONE |
 | NX-024 | P1 | core/analytics | `WebExGroupGrid` multinível + `WebExReport` vetorial/OOXML/Carrossel (Fase 14 — Ex. `072`–`074`) | Sim | DONE |
 | NX-025 | P1 | core/analytics | `WebExDashboard` BI Executivo + Cross-Filtering + Carrossel (Fase 15 — Ex. `075`) | Sim | DONE |
@@ -247,3 +249,9 @@ Todos os novos componentes e revisões do **FWWebEx** devem seguir este contrato
 - **Respeito ao case real do dicionário e do usuário:** proibido `text-transform: uppercase` forçado em cabeçalhos de tabela (`thead th`), grupos ou grades, e proibida transformação de dados (`Upper()`/`Lower()`/`"@!"` hardcoded) fora da `X3_PICTURE` real do `SX3`.
 - **Ergonomia de teclado ERP:** `Ctrl+S` / `Ctrl+Enter` confirma formulários, `Enter` / `Shift+Enter` navega entre campos e células editáveis, `F1` abre Ajuda/Validação, `F3` aciona Consulta Padrão direto da célula da grade e `Esc` fecha popovers/drawers sem perder o contexto.
 - **Fluidez e densidade limpa:** barra de ações atracada no cabeçalho do modal (com agrupamento em *Outras Ações*), toolbar compacta em 1 linha com botão `Exportar`, scrollbar dark discreta, spinner `Gravando...` no submit e rolagem/foco automático no campo com erro.
+
+### 7.4) `NX-036` — FWWebEx REST Gateway (Single-EntryPoint Seguro)
+
+- **Especificação completa:** [REST_GATEWAY.md](REST_GATEWAY.md).
+- **Escopo Fase 1 (MVP):** `WebExRestGateway`, `WebExRestPolicy`, `WebExRestRegistry`, actions seguras (`system.info`, `sm0.companies`, `sm0.branches`, `sx3.struct`, `sx3.fields`, `alias.query`, `record.get`, `rpc.call` allowlisted), TestSuite CLI + Node.js e Collection Postman v2.1.
+- **Escopo Fase 2 (Hardening):** adaptador legado opcional (`lLegacyCompat := .F.`), HMAC/nonce anti-replay, rate limit por token/IP, OpenAPI 3.0 e painel de auditoria no `WebExAccessAdmin`.
