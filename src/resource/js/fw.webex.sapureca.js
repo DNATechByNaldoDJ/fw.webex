@@ -291,8 +291,8 @@
     var bgWasPlaying = false;
 
     function isHostVisible() {
-      if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Lifecycle) {
-        return window.FWWebEx.Lifecycle.isHostVisible(host);
+      if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Lifecycle && typeof window.FWWebEx.Lifecycle.isHostVisible === 'function') {
+        return window.FWWebEx.Lifecycle.isHostVisible(el);
       }
       if (!el.isConnected) return false;
       if (typeof el.closest === "function") {

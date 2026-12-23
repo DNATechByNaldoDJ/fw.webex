@@ -1745,7 +1745,7 @@ function FWWebExAllTrim(str) {
 * - Inicializador configuravel do runtime
 * - Hooks: beforeInit, afterInit, onError
 **********************************************************************/
-FWWebEx.Lifecycle = (() => {
+FWWebEx.Lifecycle = Object.assign(FWWebEx.Lifecycle || {}, (() => {
 
     const DEFAULT_CONFIG = {
         ready: {
@@ -1957,7 +1957,7 @@ FWWebEx.Lifecycle = (() => {
 
     return { init, getConfig, isInitialized };
 
-})();
+})());
 
 FWWebEx.init = FWWebEx.Lifecycle.init;
 FWWebEx.getConfig = FWWebEx.Lifecycle.getConfig;
@@ -2113,8 +2113,550 @@ FWWebEx.Permissions = (() => {
 })();
 
 /***********************************************************************
+* FWWebEx.WebAppHostFit
+* - Ajusta <wa-dialog> (da propria pagina e pais: twindow / menu tdialog),
+*   <wa-panel>, <wa-image>, <wa-menu>, <wa-toolbar> e <wa-webview>
+*   (TWebEngine) do TOTVS WebApp ao viewport em zoom (Ctrl+/-) e resize.
+* - Ignora dialogs pequenos (ex.: Login, popups, alertas).
+* - Atua somente em contexto same-origin dentro de wa-dialog/wa-webview.
+**********************************************************************/
+FWWebEx.WebAppHostFit = (() => {
+    let enabled = false;
+    let attached = false;
+    let isApplying = false;
+    let rafId = null;
+    let burstTimers = [];
+    let observers = [];
+    let resizeObserver = null;
+    let dprQuery = null;
+    let targets = null;
+    const originalsMap = new WeakMap();
+    const modifiedEls = new Set();
+    const headerCache = new WeakMap();
+    let lastW = 0;
+    let lastH = 0;
+
+    function getParentContext() {
+        try {
+            if (typeof window === 'undefined' || !window.parent || window.parent === window) {
+                return null;
+            }
+            const pWin = window.parent;
+            const pDoc = pWin.document;
+            if (!pDoc || !pDoc.documentElement) {
+                return null;
+            }
+            return { win: pWin, doc: pDoc };
+        } catch (_err) {
+            return null;
+        }
+    }
+
+    function snapshotStyle(el) {
+        if (!el || !el.style || originalsMap.has(el)) return;
+        originalsMap.set(el, {
+            left: el.style.getPropertyValue('left'),
+            top: el.style.getPropertyValue('top'),
+            width: el.style.getPropertyValue('width'),
+            height: el.style.getPropertyValue('height'),
+            boxSizing: el.style.getPropertyValue('box-sizing'),
+            leftPrio: el.style.getPropertyPriority('left'),
+            topPrio: el.style.getPropertyPriority('top'),
+            widthPrio: el.style.getPropertyPriority('width'),
+            heightPrio: el.style.getPropertyPriority('height'),
+            boxSizingPrio: el.style.getPropertyPriority('box-sizing')
+        });
+    }
+
+    function restoreStyle(el) {
+        if (!el || !el.style || !originalsMap.has(el)) return;
+        const snap = originalsMap.get(el);
+        const props = [
+            ['left', snap.left, snap.leftPrio],
+            ['top', snap.top, snap.topPrio],
+            ['width', snap.width, snap.widthPrio],
+            ['height', snap.height, snap.heightPrio],
+            ['box-sizing', snap.boxSizing, snap.boxSizingPrio]
+        ];
+        props.forEach(([k, v, pr]) => {
+            if (v) {
+                el.style.setProperty(k, v, pr || '');
+            } else {
+                el.style.removeProperty(k);
+            }
+        });
+    }
+
+    function parsePx(v) {
+        const n = parseFloat(v);
+        return Number.isFinite(n) ? n : 0;
+    }
+
+    function setImportant(el, prop, val) {
+        if (!el || !el.style) return false;
+        snapshotStyle(el);
+        modifiedEls.add(el);
+        const curVal = el.style.getPropertyValue(prop);
+        const curPrio = el.style.getPropertyPriority(prop);
+        if (curVal === val && curPrio === 'important') {
+            return false;
+        }
+        el.style.setProperty(prop, val, 'important');
+        return true;
+    }
+
+    function getViewportSize(pCtx) {
+        const vv = pCtx.win.visualViewport;
+        const useVV = vv && (!vv.scale || Math.abs(vv.scale - 1) < 0.01) && vv.width > 0 && vv.height > 0;
+        const vw = Math.round(useVV ? vv.width : (pCtx.win.innerWidth || pCtx.doc.documentElement.clientWidth || 0));
+        const vh = Math.round(useVV ? vv.height : (pCtx.win.innerHeight || pCtx.doc.documentElement.clientHeight || 0));
+        return { vw, vh };
+    }
+
+    function measureHeaderHeight(dialog, isTWindow) {
+        if (isTWindow) return 0;
+        if (dialog && dialog.shadowRoot && typeof dialog.shadowRoot.querySelector === 'function') {
+            const hdr = dialog.shadowRoot.querySelector('wa-dialog-header');
+            if (hdr && typeof hdr.getBoundingClientRect === 'function') {
+                const h = Math.round(hdr.getBoundingClientRect().height);
+                if (h > 0) {
+                    headerCache.set(dialog, h);
+                    return h;
+                }
+            }
+        }
+        if (dialog && headerCache.has(dialog)) {
+            return headerCache.get(dialog);
+        }
+        if (dialog && typeof dialog.querySelector === 'function') {
+            const dh = parsePx(dialog.style && dialog.style.height);
+            const wv = dialog.querySelector('wa-webview[data-advpl="twebengine"], wa-webview');
+            const tb = dialog.querySelector('wa-toolbar[data-advpl="tbar"], wa-toolbar');
+            const pn = dialog.querySelector('wa-panel[data-advpl="tpanel"], wa-panel');
+            const ref = wv || pn;
+            if (dh > 0 && ref) {
+                const rh = parsePx(ref.style && ref.style.height);
+                const th = (wv && tb) ? parsePx(tb.style && tb.style.height) : 0;
+                const diff = Math.round(dh - rh - th);
+                if (diff >= 0 && diff <= 80) {
+                    headerCache.set(dialog, diff);
+                    return diff;
+                }
+            }
+        }
+        return 28;
+    }
+
+    function measureToolbarHeight(toolbar) {
+        if (!toolbar) return 0;
+        if (typeof toolbar.getBoundingClientRect === 'function') {
+            const h = Math.round(toolbar.getBoundingClientRect().height);
+            if (h > 0) return h;
+        }
+        return Math.round(parsePx(toolbar.style && toolbar.style.height)) || 24;
+    }
+
+    function findHostTargets(pDoc) {
+        let webview = null;
+        try {
+            const fe = window.frameElement;
+            if (fe && typeof fe.getRootNode === 'function') {
+                const rn = fe.getRootNode();
+                if (rn && rn.host && String(rn.host.tagName || '').toLowerCase() === 'wa-webview') {
+                    webview = rn.host;
+                }
+            }
+        } catch (_err) {}
+
+        if (!webview && typeof pDoc.querySelectorAll === 'function') {
+            const list = pDoc.querySelectorAll('wa-webview[data-advpl="twebengine"], wa-webview');
+            for (let i = 0; i < list.length; i++) {
+                const wv = list[i];
+                const sr = wv && wv.shadowRoot;
+                const ifr = sr && typeof sr.querySelector === 'function' ? sr.querySelector('iframe') : null;
+                if (ifr && ifr.contentWindow === window) {
+                    webview = wv;
+                    break;
+                }
+            }
+        }
+
+        if (!webview || typeof webview.closest !== 'function') {
+            return null;
+        }
+        const dialog = webview.closest('wa-dialog[data-advpl="tdialog"], wa-dialog');
+        if (!dialog) {
+            return null;
+        }
+        const toolbar = typeof dialog.querySelector === 'function'
+            ? dialog.querySelector('wa-toolbar[data-advpl="tbar"], wa-toolbar')
+            : null;
+        return { dialog, webview, toolbar };
+    }
+
+    function shouldFitDialog(dlg, ownDialog) {
+        if (!dlg) return false;
+        if (dlg.getAttribute && dlg.getAttribute('state') === 'minimized') return false;
+        if (dlg === ownDialog) return true;
+        const advpl = String(dlg.getAttribute ? (dlg.getAttribute('data-advpl') || '') : '').toLowerCase();
+        if (advpl === 'twindow') return true;
+        if (typeof dlg.querySelector === 'function') {
+            if (dlg.querySelector('wa-webview[data-advpl="twebengine"], wa-menu[data-advpl="tmenu"]')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function fitDialogShell(dlg, vw, vh, ownDialog) {
+        if (!shouldFitDialog(dlg, ownDialog)) return false;
+        const advpl = String(dlg.getAttribute ? (dlg.getAttribute('data-advpl') || '') : '').toLowerCase();
+        const isTWindow = advpl === 'twindow';
+        const headerH = measureHeaderHeight(dlg, isTWindow);
+        const bodyH = Math.max(120, vh - headerH);
+
+        let changed = false;
+        changed = setImportant(dlg, 'left', '0px') || changed;
+        changed = setImportant(dlg, 'top', '0px') || changed;
+        changed = setImportant(dlg, 'width', vw + 'px') || changed;
+        changed = setImportant(dlg, 'height', vh + 'px') || changed;
+        changed = setImportant(dlg, 'box-sizing', 'border-box') || changed;
+
+        if (typeof dlg.querySelectorAll !== 'function') {
+            return changed;
+        }
+
+        const toolbar = dlg.querySelector('wa-toolbar[data-advpl="tbar"], wa-toolbar');
+        const toolbarH = toolbar ? measureToolbarHeight(toolbar) : 0;
+        if (toolbar) {
+            changed = setImportant(toolbar, 'left', '0px') || changed;
+            changed = setImportant(toolbar, 'top', '0px') || changed;
+            changed = setImportant(toolbar, 'width', vw + 'px') || changed;
+        }
+
+        const webviews = dlg.querySelectorAll('wa-webview[data-advpl="twebengine"], wa-webview');
+        for (let i = 0; i < webviews.length; i++) {
+            const wv = webviews[i];
+            const wvH = Math.max(120, bodyH - toolbarH);
+            changed = setImportant(wv, 'left', '0px') || changed;
+            changed = setImportant(wv, 'top', toolbarH + 'px') || changed;
+            changed = setImportant(wv, 'width', vw + 'px') || changed;
+            changed = setImportant(wv, 'height', wvH + 'px') || changed;
+        }
+
+        // Fit background panels, bitmaps and menus in parent/twindow dialogs
+        const panels = dlg.querySelectorAll('wa-panel[data-advpl="tpanel"]');
+        for (let i = 0; i < panels.length; i++) {
+            const pn = panels[i];
+            if (pn.parentElement && pn.parentElement !== dlg) continue;
+            changed = setImportant(pn, 'left', '0px') || changed;
+            changed = setImportant(pn, 'top', '0px') || changed;
+            changed = setImportant(pn, 'width', vw + 'px') || changed;
+            changed = setImportant(pn, 'height', bodyH + 'px') || changed;
+
+            if (typeof pn.querySelectorAll === 'function') {
+                const imgs = pn.querySelectorAll('wa-image[data-advpl="tbitmap"]');
+                for (let j = 0; j < imgs.length; j++) {
+                    const img = imgs[j];
+                    changed = setImportant(img, 'left', '0px') || changed;
+                    changed = setImportant(img, 'top', '0px') || changed;
+                    changed = setImportant(img, 'width', vw + 'px') || changed;
+                    changed = setImportant(img, 'height', bodyH + 'px') || changed;
+                }
+            }
+        }
+
+        const menus = dlg.querySelectorAll('wa-menu[data-advpl="tmenu"]');
+        for (let i = 0; i < menus.length; i++) {
+            const mn = menus[i];
+            changed = setImportant(mn, 'left', '0px') || changed;
+            changed = setImportant(mn, 'top', '0px') || changed;
+            changed = setImportant(mn, 'width', vw + 'px') || changed;
+            changed = setImportant(mn, 'height', bodyH + 'px') || changed;
+        }
+
+        return changed;
+    }
+
+    function fit() {
+        if (!enabled || isApplying) return false;
+        const pCtx = getParentContext();
+        if (!pCtx) return false;
+
+        if (!targets || !targets.dialog || !targets.dialog.isConnected) {
+            targets = findHostTargets(pCtx.doc);
+            if (!targets) return false;
+        }
+
+        const { vw, vh } = getViewportSize(pCtx);
+        if (vw <= 0 || vh <= 0) return false;
+
+        let changed = false;
+        isApplying = true;
+        try {
+            const allDialogs = typeof pCtx.doc.querySelectorAll === 'function'
+                ? pCtx.doc.querySelectorAll('wa-dialog[data-advpl="twindow"], wa-dialog[data-advpl="tdialog"]')
+                : [targets.dialog];
+            for (let i = 0; i < allDialogs.length; i++) {
+                changed = fitDialogShell(allDialogs[i], vw, vh, targets.dialog) || changed;
+            }
+        } finally {
+            isApplying = false;
+        }
+
+        if (changed && (vw !== lastW || vh !== lastH)) {
+            lastW = vw;
+            lastH = vh;
+            try {
+                window.dispatchEvent(new Event('resize'));
+            } catch (_err) {}
+        }
+        return changed;
+    }
+
+    function scheduleFit() {
+        if (!enabled) return;
+        const pCtx = getParentContext();
+        const raf = (pCtx && pCtx.win && typeof pCtx.win.requestAnimationFrame === 'function')
+            ? pCtx.win.requestAnimationFrame.bind(pCtx.win)
+            : (typeof requestAnimationFrame === 'function' ? requestAnimationFrame : null);
+        if (raf) {
+            if (rafId !== null) return;
+            rafId = 0;
+            const id = raf(() => {
+                rafId = null;
+                fit();
+            });
+            if (rafId === 0) {
+                rafId = id;
+            }
+        } else {
+            fit();
+        }
+    }
+
+    function clearBurstTimers() {
+        while (burstTimers.length) {
+            clearTimeout(burstTimers.pop());
+        }
+    }
+
+    function scheduleFitBurst() {
+        if (!enabled) return;
+        scheduleFit();
+        clearBurstTimers();
+        [40, 120, 260].forEach((ms) => {
+            const t = setTimeout(() => {
+                if (enabled) fit();
+            }, ms);
+            burstTimers.push(t);
+        });
+    }
+
+    function onZoomKeyDown(ev) {
+        if (!ev || !(ev.ctrlKey || ev.metaKey)) return;
+        const k = String(ev.key || '');
+        if (k === '-' || k === '_' || k === '+' || k === '=' || k === '0') {
+            scheduleFitBurst();
+        }
+    }
+
+    function onZoomWheel(ev) {
+        if (ev && (ev.ctrlKey || ev.metaKey)) {
+            scheduleFitBurst();
+        }
+    }
+
+    function onDprChange() {
+        watchDpr();
+        scheduleFitBurst();
+    }
+
+    function watchDpr() {
+        const pCtx = getParentContext();
+        if (!pCtx || typeof pCtx.win.matchMedia !== 'function') return;
+        if (dprQuery) {
+            try {
+                if (typeof dprQuery.removeEventListener === 'function') {
+                    dprQuery.removeEventListener('change', onDprChange);
+                } else if (typeof dprQuery.removeListener === 'function') {
+                    dprQuery.removeListener(onDprChange);
+                }
+            } catch (_err) {}
+            dprQuery = null;
+        }
+        const dpr = pCtx.win.devicePixelRatio || 1;
+        try {
+            dprQuery = pCtx.win.matchMedia(`(resolution: ${dpr}dppx)`);
+            if (typeof dprQuery.addEventListener === 'function') {
+                dprQuery.addEventListener('change', onDprChange);
+            } else if (typeof dprQuery.addListener === 'function') {
+                dprQuery.addListener(onDprChange);
+            }
+        } catch (_err) {}
+    }
+
+    function observeDialogs(pCtx) {
+        const MO = pCtx.win.MutationObserver || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
+        if (!MO || typeof pCtx.doc.querySelectorAll !== 'function') return;
+        const allDialogs = pCtx.doc.querySelectorAll('wa-dialog[data-advpl="twindow"], wa-dialog[data-advpl="tdialog"]');
+        for (let i = 0; i < allDialogs.length; i++) {
+            const dlg = allDialogs[i];
+            if (!shouldFitDialog(dlg, targets && targets.dialog)) continue;
+            const obs = new MO(() => {
+                if (!isApplying && enabled) {
+                    scheduleFit();
+                }
+            });
+            obs.observe(dlg, { attributes: true, attributeFilter: ['style', 'state'] });
+            observers.push(obs);
+        }
+    }
+
+    function onUnload() {
+        detachListeners();
+    }
+
+    function attachListeners() {
+        if (attached) return;
+        const pCtx = getParentContext();
+        if (!pCtx || !targets) return;
+        attached = true;
+        pCtx.win.addEventListener('resize', scheduleFitBurst);
+        pCtx.win.addEventListener('keydown', onZoomKeyDown, { passive: true, capture: true });
+        pCtx.win.addEventListener('wheel', onZoomWheel, { passive: true, capture: true });
+        if (pCtx.win.visualViewport && typeof pCtx.win.visualViewport.addEventListener === 'function') {
+            pCtx.win.visualViewport.addEventListener('resize', scheduleFitBurst);
+        }
+        const RO = pCtx.win.ResizeObserver || (typeof ResizeObserver !== 'undefined' ? ResizeObserver : null);
+        if (RO && pCtx.doc.documentElement) {
+            resizeObserver = new RO(() => {
+                if (!isApplying && enabled) {
+                    scheduleFitBurst();
+                }
+            });
+            try {
+                resizeObserver.observe(pCtx.doc.documentElement);
+                if (pCtx.doc.body) {
+                    resizeObserver.observe(pCtx.doc.body);
+                }
+            } catch (_err) {}
+        }
+        watchDpr();
+        observeDialogs(pCtx);
+        if (typeof window.addEventListener === 'function') {
+            window.addEventListener('resize', scheduleFitBurst);
+            window.addEventListener('keydown', onZoomKeyDown, { passive: true, capture: true });
+            window.addEventListener('wheel', onZoomWheel, { passive: true, capture: true });
+            window.addEventListener('pagehide', onUnload);
+            window.addEventListener('beforeunload', onUnload);
+        }
+    }
+
+    function detachListeners() {
+        if (!attached) return;
+        attached = false;
+        clearBurstTimers();
+        const pCtx = getParentContext();
+        if (pCtx) {
+            pCtx.win.removeEventListener('resize', scheduleFitBurst);
+            pCtx.win.removeEventListener('keydown', onZoomKeyDown, true);
+            pCtx.win.removeEventListener('wheel', onZoomWheel, true);
+            if (pCtx.win.visualViewport && typeof pCtx.win.visualViewport.removeEventListener === 'function') {
+                pCtx.win.visualViewport.removeEventListener('resize', scheduleFitBurst);
+            }
+        }
+        if (dprQuery) {
+            try {
+                if (typeof dprQuery.removeEventListener === 'function') {
+                    dprQuery.removeEventListener('change', onDprChange);
+                } else if (typeof dprQuery.removeListener === 'function') {
+                    dprQuery.removeListener(onDprChange);
+                }
+            } catch (_err) {}
+            dprQuery = null;
+        }
+        if (resizeObserver) {
+            resizeObserver.disconnect();
+            resizeObserver = null;
+        }
+        while (observers.length) {
+            observers.pop().disconnect();
+        }
+        if (typeof window.removeEventListener === 'function') {
+            window.removeEventListener('resize', scheduleFitBurst);
+            window.removeEventListener('keydown', onZoomKeyDown, true);
+            window.removeEventListener('wheel', onZoomWheel, true);
+            window.removeEventListener('pagehide', onUnload);
+            window.removeEventListener('beforeunload', onUnload);
+        }
+    }
+
+    function restore() {
+        isApplying = true;
+        try {
+            modifiedEls.forEach((el) => restoreStyle(el));
+            modifiedEls.clear();
+        } finally {
+            isApplying = false;
+        }
+        lastW = 0;
+        lastH = 0;
+    }
+
+    function isOptedOut() {
+        try {
+            if (window.FWWEBEX_DISABLE_HOST_FIT === true) return true;
+            const meta = document && typeof document.querySelector === 'function'
+                ? document.querySelector('meta[name="fwwebex-host-fit"]')
+                : null;
+            if (meta && String(meta.getAttribute('content') || '').toLowerCase() === 'off') {
+                return true;
+            }
+        } catch (_err) {}
+        return false;
+    }
+
+    function enable() {
+        if (isOptedOut()) return false;
+        const pCtx = getParentContext();
+        if (!pCtx) return false;
+        const found = findHostTargets(pCtx.doc);
+        if (!found) return false;
+        targets = found;
+        enabled = true;
+        fit();
+        attachListeners();
+        return true;
+    }
+
+    function disable() {
+        enabled = false;
+        detachListeners();
+        restore();
+    }
+
+    function isActive() {
+        return enabled && attached;
+    }
+
+    return {
+        enable,
+        disable,
+        fit,
+        restore,
+        isActive
+    };
+})();
+
+/***********************************************************************
 * Bootstrap do runtime
 **********************************************************************/
 FWWebEx.ready(function () {
     FWWebEx.init();
+    try {
+        if (FWWebEx.WebAppHostFit && typeof FWWebEx.WebAppHostFit.enable === 'function') {
+            FWWebEx.WebAppHostFit.enable();
+        }
+    } catch (_err) {}
 });

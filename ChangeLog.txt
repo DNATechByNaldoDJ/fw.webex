@@ -2,40 +2,38 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.22-22.2.1.8.8)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.22-22.2.1.8.9)"
  */
 
-2026-12-22 22:24 UTC naldodj (Release fw.webex-v2026.12.22-22.2.1.8.8)
+2026-12-22 23:59 UTC naldodj (Release fw.webex-v2026.12.22-22.2.1.8.9)
 
   * include/fw.webex.th
   * README.md
   * ROADMAP.md
-    + Bump versao FWWEBEX_VERSION="2026.12.22-fase22.2" /
-      Tag fw.webex-v2026.12.22-22.2.1.8.8 (TestSuite 1.8.8 mantida).
-    + NX-007 (Fase 22.2) concluido: expansao MVC dos 5 apps de producao.
+    + Bump versao FWWEBEX_VERSION 2026.12.22-fase22.2 / Tag fw.webex-v2026.12.22-22.2.1.8.9.
 
-  * src/fw.webex/mvc/datastudio/{model,view,controller}/fw.webex.data.studio.{model,view,controller}.tlpp
-  * src/fw.webex/mvc/fileconverter/{model,view,controller}/fw.webex.file.converter.{model,view,controller}.tlpp
-  * src/fw.webex/mvc/importwizard/{model,view,controller}/fw.webex.import.wizard.{model,view,controller}.tlpp
-  * src/fw.webex/mvc/labelstudio/{model,view,controller}/fw.webex.label.studio.{model,view,controller}.tlpp
-  * src/fw.webex/mvc/picturelab/{model,view,controller}/fw.webex.picture.lab.{model,view,controller}.tlpp
-    + Migracao estrita para arquitetura MVC de 1a classe seguindo o blueprint
-      de src/fw.webex/mvc/dbstudio/ (Fase 22.0), preservando integralmente
-      upload em chunks, leitura/exportacao SQLite, LoadFieldsFromSX3,
-      conciliacao/execucao e auditoria de pictures SX3.
+  * src/resource/js/fw.webex.page.js
+    ! Corrige sobrescrita de FWWebEx.Lifecycle preservando todos os exports
+      (getConfig, init, isHostVisible, isInitialized, onVisibilityChange) via
+      Object.assign.
+    + Adiciona FWWebEx.WebAppHostFit v3: ajusta proporcionalmente ao
+      zoom/viewport o stack pai do TOTVS WebApp (wa-dialog[data-advpl="twindow"]
+      como COMP3000, wa-dialog[data-advpl="tdialog"] contendo twebengine ou
+      tmenu como COMP4500, paineis, bitmaps, menu, toolbar e webview),
+      descontando a altura real do wa-dialog-header (fallback 28px) e ignorando
+      modais pequenos (ex.: Login) e dialogs minimizados.
+    + Adiciona opt-out (window.FWWEBEX_DISABLE_HOST_FIT / meta fwwebex-host-fit=off),
+      burst de resize em Ctrl+/Ctrl-/Ctrl+0/wheel, DPR watcher, reversao
+      completa via disable()/restore() e limpeza em pagehide/beforeunload.
 
-  * src/fw.webex/core/component/fw.webex.data.studio.tlpp
-  * src/fw.webex/core/component/fw.webex.file.converter.tlpp
-  * src/fw.webex/core/component/fw.webex.import.wizard.tlpp
-    * Fachadas 100% compativeis delegando para Controller/Model/View e expondo
-      GetController(), GetModel() e GetView().
+  * src/resource/js/fw.webex.game15.js
+  * src/resource/js/fw.webex.sapureca.js
+  * src/resource/js/fw.webex.sudoku.js
+    ! Corrige ReferenceError (host is not defined) usando el e adiciona guarda
+      defensiva typeof window.FWWebEx.Lifecycle.isHostVisible === 'function'.
 
-  * src/fw.webex/apps/fw.webex.datastudio.app.tlpp
-  * src/fw.webex/apps/fw.webex.fileconverter.app.tlpp
-  * src/fw.webex/apps/fw.webex.labelstudio.app.tlpp
-  * src/fw.webex/apps/fw.webex.picturelab.app.tlpp
-    * Bootstrap declarativo unificado com BuildPage(...) sobre
-      WebExAppRunner():Run(...).
+  * src/resource/js/fw.webex.pacman.js
+    ! Adiciona guarda defensiva typeof window.FWWebEx.Lifecycle.isHostVisible === 'function'.
 
 2026-12-20 17:56 UTC naldodj (Release fw.webex-v2026.12.20-21.4.1.8.8)
 

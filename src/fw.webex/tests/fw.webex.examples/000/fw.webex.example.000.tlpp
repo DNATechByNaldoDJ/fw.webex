@@ -55,6 +55,10 @@ return
 
 static procedure FWWebExExample_000()
 
+    local aMenuIndex:={} as array
+
+    local bOldF3 as codeblock
+
     local cRight as character
     local cExample:="" as character
 
@@ -214,15 +218,20 @@ static procedure FWWebExExample_000()
         oTBitMap:Align:=CONTROL_ALIGN_ALLCLIENT
         oTBitMap:SetCSS("{background-size: 100% 100%;}")
 
-        FWMsgRun(nil,{||oTMenu:=LoadMenu(@oTDlg,jFWWebExExamples)},"Wait! Loading Menu",cCadastro)
+        FWMsgRun(nil,{||oTMenu:=LoadMenu(@oTDlg,jFWWebExExamples,@aMenuIndex)},"Wait! Loading Menu",cCadastro)
+
+        bOldF3:=SetKey(VK_F3,{||QkFind(aMenuIndex)})
 
         oTDlg:SetMenu(oTMenu)
         oTDlg:lCentered:=(lRedefineBottom)
 
     ACTIVATE DIALOG oTDlg ON INIT (if(!FWWebExLogin(),oTDlg:End(),.T.))
 
+    SetKey(VK_F3,bOldF3)
+
     WebFileTools():ObliterateFWWebExTmpFiles(.T.)
 
+    FWFreeArray(@aMenuIndex)
     FreeObj(@jFWWebExExamples)
 
     FreeObj(@oFWDefSize)
@@ -236,7 +245,7 @@ static procedure FWWebExExample_000()
 
 return
 
-static function LoadMenu(oTDlg as object,jFWWebExExamples as json) as object
+static function LoadMenu(oTDlg as object,jFWWebExExamples as json,aMenuIndex as array) as object
 
     local aNames as array
     local aOwners as array
@@ -270,6 +279,8 @@ static function LoadMenu(oTDlg as object,jFWWebExExamples as json) as object
         MENU
             MENUITEM oTMenuItem PROMPT "FWWebEx :: Config"
                 MENU
+                    MENUITEM oTMenuItem PROMPT "Pesquisar / Executar Exemplo (F3)"
+                    oTMenuItem:bAction:={||QkFind(aMenuIndex)}
                     MENUITEM oTMenuItem PROMPT "Parameters"
                     oTMenuItem:bAction:={||FWWebEx.Tools.FWExampleTools():GetRESTCredential()}
                     MENUITEM oTMenuItem PROMPT "Change Company"
@@ -303,6 +314,9 @@ static function LoadMenu(oTDlg as object,jFWWebExExamples as json) as object
                                             bTMenuAction:=jFWWebExExamples[cOwner][cCategory][cName][cSubName]
                                             MENUITEM oTMenuItem PROMPT cSubName
                                             oTMenuItem:bAction:=bTMenuAction
+                                            if (ValType(aMenuIndex)=="A" .and. ValType(bTMenuAction)=="B")
+                                                aAdd(aMenuIndex,{cOwner+" > "+cCategory+" > "+cName,cSubName,GetCbSrc(bTMenuAction),bTMenuAction})
+                                            endif
                                         next nSubName
                                         FWFreeArray(@aSubNames)
                                     ENDMENU
@@ -310,6 +324,9 @@ static function LoadMenu(oTDlg as object,jFWWebExExamples as json) as object
                                     bTMenuAction:=jFWWebExExamples[cOwner][cCategory][cName]
                                     MENUITEM oTMenuItem PROMPT cName
                                     oTMenuItem:bAction:=bTMenuAction
+                                    if (ValType(aMenuIndex)=="A" .and. ValType(bTMenuAction)=="B")
+                                        aAdd(aMenuIndex,{cOwner+" > "+cCategory,cName,GetCbSrc(bTMenuAction),bTMenuAction})
+                                    endif
                                 endif
                             next nName
                             FWFreeArray(@aNames)
@@ -710,3 +727,121 @@ static function FWWebExLogin() as logical
     endif
 
 return(lRet)
+
+static function GetCbSrc(bAction as codeblock) as character
+
+    local cSrc:="" as character
+
+    if (ValType(bAction)=="B" .and. WebExHelper():HasFunction("GetCBSource"))
+        cSrc:=AllTrim(GetCBSource(bAction))
+        if (Left(cSrc,3)=="{||")
+            cSrc:=AllTrim(SubStr(cSrc,4))
+        endif
+        if (Right(cSrc,1)=="}")
+            cSrc:=AllTrim(Left(cSrc,Len(cSrc)-1))
+        endif
+    endif
+
+return(cSrc)
+
+static function QkFilter(aSource as array,cQuery as character) as array
+
+    local aResult:={} as array
+    local aTokens as array
+
+    local cHaystack as character
+    local cQry:=Upper(AllTrim(cQuery)) as character
+
+    local lMatch as logical
+
+    local nI as numeric
+    local nJ as numeric
+
+    if (Empty(cQry))
+        aResult:=aClone(aSource)
+        return(aResult)
+    endif
+
+    aTokens:=StrTokArr2(cQry," ",.F.)
+
+    for nI:=1 to Len(aSource)
+        cHaystack:=Upper(aSource[nI][1]+" "+aSource[nI][2]+" "+aSource[nI][3])
+        lMatch:=.T.
+        for nJ:=1 to Len(aTokens)
+            if (!Empty(aTokens[nJ]) .and. !(aTokens[nJ]$cHaystack))
+                lMatch:=.F.
+                exit
+            endif
+        next nJ
+        if (lMatch)
+            aAdd(aResult,aClone(aSource[nI]))
+        endif
+    next nI
+
+    FWFreeArray(@aTokens)
+
+return(aResult)
+
+static function QkFind(aMenuIndex as array) as logical
+
+    local aView as array
+
+    local bExec as codeblock
+
+    local cQuery:=Space(80) as character
+
+    local lRun:=.F. as logical
+
+    local oBtnClose as object
+    local oBtnFind as object
+    local oBtnRun as object
+    local oDlg as object
+    local oGet as object
+    local oList as object
+
+    if (ValType(aMenuIndex)!="A" .or. Len(aMenuIndex)==0)
+        MsgInfo("Nenhum exemplo indexado no menu.","Pesquisar Exemplo")
+        return(.F.)
+    endif
+
+    aView:=QkFilter(aMenuIndex,"")
+
+    DEFINE MSDIALOG oDlg TITLE "FWWebEx :: Pesquisar e Executar Exemplo (F3)" FROM 0,0 TO 460,760 PIXEL
+
+        @ 010,010 SAY "Buscar por nome, numero, categoria ou funcao:" SIZE 220,010 PIXEL OF oDlg
+        @ 021,010 MSGET oGet VAR cQuery SIZE 255,013 PIXEL OF oDlg
+        @ 020,270 BUTTON oBtnFind PROMPT "Filtrar" SIZE 048,015 PIXEL OF oDlg ;
+            ACTION (aView:=QkFilter(aMenuIndex,cQuery),oList:SetArray(aView),oList:bLine:={||if(Len(aView)>0,{aView[oList:nAt][2],aView[oList:nAt][1],aView[oList:nAt][3]},{"","",""})},oList:Refresh())
+
+        @ 040,010 LISTBOX oList FIELDS HEADER "Exemplo","Caminho no Menu","Funcao / Acao" ;
+            SIZE 360,168 PIXEL OF oDlg ;
+            COLSIZES 110,130,120
+
+        oList:SetArray(aView)
+        oList:bLine:={||if(Len(aView)>0,{aView[oList:nAt][2],aView[oList:nAt][1],aView[oList:nAt][3]},{"","",""})}
+        oList:bLDblClick:={||if(Len(aView)>0,(bExec:=aView[oList:nAt][4],lRun:=.T.,oDlg:End()),.F.)}
+
+        @ 020,322 BUTTON oBtnRun PROMPT "Executar" SIZE 048,015 PIXEL OF oDlg ;
+            ACTION if(Len(aView)>0,(bExec:=aView[oList:nAt][4],lRun:=.T.,oDlg:End()),.F.)
+
+        @ 213,010 SAY "Dica: separe termos por espaco (ex.: 'mvc 081', 'tax', 'forms 01'). Duplo-clique ou Executar abre o exemplo." SIZE 290,010 PIXEL OF oDlg
+        @ 211,322 BUTTON oBtnClose PROMPT "Fechar" SIZE 048,015 PIXEL OF oDlg ACTION oDlg:End()
+
+        oGet:bChange:={||aView:=QkFilter(aMenuIndex,oGet:cText),oList:SetArray(aView),oList:bLine:={||if(Len(aView)>0,{aView[oList:nAt][2],aView[oList:nAt][1],aView[oList:nAt][3]},{"","",""})},oList:Refresh(),.T.}
+
+    ACTIVATE MSDIALOG oDlg CENTERED ON INIT oGet:SetFocus()
+
+    FreeObj(@oList)
+    FreeObj(@oGet)
+    FreeObj(@oBtnFind)
+    FreeObj(@oBtnRun)
+    FreeObj(@oBtnClose)
+    FreeObj(@oDlg)
+
+    aSize(aView,0)
+
+    if (lRun .and. ValType(bExec)=="B")
+        Eval(bExec)
+    endif
+
+return(lRun)

@@ -113,7 +113,7 @@ No TOTVS Protheus com **FWWebEx**, essa diversidade de UI deixa de ser um proble
 
 * **FWWebEx Games Arcade MVC (`src/fw.webex/extras/games/`):** recriação 100% Web em MVC dos clássicos [Game 15](src/fw.webex/extras/games/game15/README.md) (tema completo em madeira + `Tone(3000,1)` + DBFCDX Top 10), [SapuReCa](src/fw.webex/extras/games/sapureca/README.md) (saltos animados com GIFs e áudio do RPO) [Sudoku](src/fw.webex/extras/games/sudoku/README.md) (8 níveis, digitação *keyboard-first* e DBFCDX Top 10) e [Pac-Man](src/fw.webex/extras/games/pacman/README.md) (baseado em `daleharvey/pacman` / `naldodj-html5-pacman`, Web Audio API, Tema Arcade Neon e DBFCDX Top 10), reunidos no Hub `U_FWWebExGames()` com Modo Foco e isolamento de abas — veja [extras/games/README.md](src/fw.webex/extras/games/README.md).
 
-* **Qualidade automatizada (`FWWebEx 2026.12.22-fase22.2` / TestSuite `v1.8.8` / Tag `fw.webex-v2026.12.22-22.2.1.8.8`):**
+* **Qualidade automatizada (`FWWebEx 2026.12.22-fase22.2` / TestSuite `v1.8.8` / Tag `fw.webex-v2026.12.22-22.2.1.8.9`):**
   * `node scripts/check-fwwebex.mjs`: valida `100%` ASCII 7-bit nos fontes `.tlpp`/`.th`, `0` warnings `W0003`/`W0004`, limite `<= 4096 bytes/linha`, uso correto do bridge `FWWebEx.TWebChannel` e **203/203 testes automatizados em Node.js**.
   * **TestSuite Headless Protheus + Python (`src/fw.webex/tests/fw.webex.testsuite/`):** `73` casos CLI headless (`U_FWWebExHtmlTestCli`), `53` HTMLs validados (HTML5/DOM/JSON/Snapshots) e `0` avisos de acessibilidade (A11y).
 

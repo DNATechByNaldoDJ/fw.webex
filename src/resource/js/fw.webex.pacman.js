@@ -305,7 +305,7 @@ Released to Public Domain.
         var keyHandler = null;
 
         function isHostVisible() {
-          if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Lifecycle) {
+          if (typeof window !== 'undefined' && window.FWWebEx && window.FWWebEx.Lifecycle && typeof window.FWWebEx.Lifecycle.isHostVisible === 'function') {
             return window.FWWebEx.Lifecycle.isHostVisible(host);
           }
             if (!host || host.isConnected === false) {
