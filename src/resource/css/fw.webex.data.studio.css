@@ -70,7 +70,7 @@
     color: #111827;
 }
 .fwwebex-studio-schema-grid {
-    max-height: 280px;
+    max-height: clamp(200px, calc(var(--fwwebex-inner-vh, 100vh) - 280px), 1600px);
     overflow: auto;
     border: 1px solid var(--bs-border-color, #30363d);
     border-radius: 8px;
@@ -88,7 +88,7 @@
     padding: 12px;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 0.8rem;
-    max-height: 360px;
+    max-height: clamp(240px, calc(var(--fwwebex-inner-vh, 100vh) - 260px), 1800px);
     overflow: auto;
     white-space: pre;
 }

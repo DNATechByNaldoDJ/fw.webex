@@ -23,8 +23,8 @@ import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
-FWWEBEX_VERSION = "2026.12.20-fase21.4"
-TESTSUITE_VERSION = "1.8.8"
+FWWEBEX_VERSION = "2026.12.26-fase22.2"
+TESTSUITE_VERSION = "1.8.10"
 FORBIDDEN_TOKENS = ("totvstec.js", "fwprotheus.js")
 
 VOID_TAGS = {
@@ -561,7 +561,8 @@ function filterRows(){{
 </html>
 """
     html_path = report_dir / "testsuite-report.html"
-    html_path.write_text(html_doc, encoding="utf-8")
+    html_clean = "\n".join(line.rstrip(" \t") for line in html_doc.splitlines()) + "\n"
+    html_path.write_text(html_clean, encoding="utf-8")
     return html_path, md_path
 
 
@@ -698,7 +699,7 @@ def main() -> int:
             "testSuiteVersion": TESTSUITE_VERSION,
             "files": current_snaps,
         }
-        snap_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+        snap_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"FWWebEx Snapshots UPDATED: {snap_path} ({len(current_snaps)} files)")
     elif args.check_snapshots:
         if not snap_path.is_file():

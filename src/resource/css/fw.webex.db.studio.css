@@ -21,21 +21,25 @@
 }
 .fwwebex-dbsdu-layout > .fwwebex-dbsdu-card {
     margin-bottom: 0;
-    min-height: 540px;
+    min-height: clamp(280px, calc(var(--fwwebex-inner-vh, 100vh) - 148px), 2400px);
+    height: clamp(280px, calc(var(--fwwebex-inner-vh, 100vh) - 148px), 2400px);
     display: flex;
     flex-direction: column;
+    overflow: hidden;
 }
 .fwwebex-dbsdu-sidebar {
     background: var(--bs-tertiary-bg, var(--bs-body-bg));
     border: 1px solid var(--bs-border-color);
     border-radius: 10px;
     padding: 12px;
-    min-height: 540px;
+    min-height: clamp(280px, calc(var(--fwwebex-inner-vh, 100vh) - 148px), 2400px);
+    height: clamp(280px, calc(var(--fwwebex-inner-vh, 100vh) - 148px), 2400px);
     align-self: stretch;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 8px;
+    overflow: hidden;
 }
 .fwwebex-dbsdu-table-list {
     overflow: auto;
@@ -49,6 +53,11 @@
 @media (max-width: 991.98px) {
     .fwwebex-dbsdu-layout {
         grid-template-columns: 1fr;
+    }
+    .fwwebex-dbsdu-layout > .fwwebex-dbsdu-card {
+        height: auto;
+        min-height: 360px;
+        overflow: visible;
     }
     .fwwebex-dbsdu-sidebar {
         min-height: 0;
@@ -101,7 +110,9 @@
     font-size: 0.78rem;
 }
 .fwwebex-dbsdu-grid-wrap {
-    max-height: 520px;
+    flex: 1 1 0;
+    min-height: 150px;
+    max-height: none;
     overflow: auto;
     border: 1px solid var(--bs-border-color);
     border-radius: 8px;
@@ -626,7 +637,7 @@
     background: var(--bs-tertiary-bg, rgba(148, 163, 184, 0.08));
     display: flex;
     flex-direction: column;
-    max-height: 62vh;
+    max-height: clamp(260px, calc(var(--fwwebex-inner-vh, 100vh) - 220px), 2000px);
 }
 .fwwebex-dbsdu-bi-kanban-hdr {
     display: flex;
@@ -875,7 +886,7 @@
     flex: 1 1 240px;
 }
 .fwwebex-bi-wiz-list {
-    max-height: 46vh;
+    max-height: clamp(220px, calc(var(--fwwebex-inner-vh, 100vh) - 260px), 1600px);
     min-height: 220px;
     overflow-y: auto;
     border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));

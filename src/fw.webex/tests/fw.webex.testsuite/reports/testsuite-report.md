@@ -1,8 +1,8 @@
-# FWWebEx TestSuite Report — v1.8.8
+# FWWebEx TestSuite Report — v1.8.10
 
 - **Status**: **ALL GREEN**
-- **FWWebEx**: `2026.12.20-fase21.4` | **TestSuite**: `1.8.8`
-- **Gerado em**: `2026-12-22 21:20:23`
+- **FWWebEx**: `2026.12.26-fase22.2` | **TestSuite**: `1.8.10`
+- **Gerado em**: `2026-12-26 10:37:53`
 
 ## Resumo Executivo
 
@@ -11,7 +11,7 @@
 | Protheus Headless CLI | **74/74** casos PASS (454 assercoes, 0 falhas) |
 | Python HTML5/DOM/JSON | **53/53** arquivos PASS (0 falhas) |
 | Acessibilidade (A11y) | **0** avisos |
-| Snapshots Estruturais | **PASS (53/53 identicos)** |
+| Snapshots Estruturais | **UPDATED (53 arquivos)** |
 
 ## Cobertura por Suite
 
@@ -66,7 +66,7 @@
 | `forms_webexinputgroupcheckboxlabel.html` | Forms | **PASS** | 6 | 0 | 0 | 0 |
 | `forms_webexparambox.html` | Forms | **PASS** | 10 | 0 | 0 | 0 |
 | `nav_webexcommandpalette.html` | Nav | **PASS** | 20 | 1 | 0 | 0 |
-| `nav_webexdatatablefilters.html` | Nav | **PASS** | 39 | 0 | 0 | 0 |
+| `nav_webexdatatablefilters.html` | Nav | **PASS** | 43 | 0 | 0 | 0 |
 | `nav_webexnavtopsidebar.html` | Nav | **PASS** | 11 | 0 | 0 | 0 |
 | `nav_webextable.html` | Nav | **PASS** | 4 | 0 | 0 | 0 |
 | `nav_webextabs.html` | Nav | **PASS** | 4 | 1 | 0 | 0 |

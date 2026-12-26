@@ -37,7 +37,7 @@
             --fwwebex-gg-chip-bg: rgba(59, 130, 246, 0.18);
             --fwwebex-gg-chip-border: rgba(96, 165, 250, 0.45);
         }
-        .fwwebex-groupgrid .fwwebex-gg-host { max-height: 62vh; overflow: auto; scrollbar-width: thin; scrollbar-color: #94a3b8 #f1f5f9; }
+        .fwwebex-groupgrid .fwwebex-gg-host { max-height: clamp(240px, calc(var(--fwwebex-inner-vh, 100vh) - 240px), 1800px); overflow: auto; scrollbar-width: thin; scrollbar-color: #94a3b8 #f1f5f9; }
         [data-bs-theme="dark"] .fwwebex-groupgrid .fwwebex-gg-host { scrollbar-color: #475569 #0f172a; }
         .fwwebex-groupgrid .card-header h6, .fwwebex-groupgrid .card-title { color: var(--fwwebex-gg-thead-fg) !important; }
         .fwwebex-groupgrid .dropdown-menu { background-color: var(--fwwebex-gg-bg); color: var(--fwwebex-gg-fg); border-color: var(--fwwebex-gg-border); }

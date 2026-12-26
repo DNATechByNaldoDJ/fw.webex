@@ -1544,24 +1544,55 @@ test("Fase 20.5 FWWebEx.Modal unificado: renderHeaderControls, renderWindow e bi
     assert.ok(winMaxHtml.includes("fwwebex-win-max") && winMaxHtml.includes("&#x2750;"), "renderWindow maximizado deve aplicar .fwwebex-win-max e icone Restaurar");
 });
 
-test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, run-testsuite.ps1 e validate_html.py coincidem", async () => {
-    const thSrc = await readFile(resolve(repoRoot, "include/fw.webex.th"), "utf8");
-    const psSrc = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1"), "utf8");
-    const pySrc = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py"), "utf8");
+test("Fase 20.5 Sincronizacao de versoes: include/fw.webex.th, scripts do TestSuite e docs coincidem", async () => {
+    const thSrc     = await readFile(resolve(repoRoot, "include/fw.webex.th"), "utf8");
+    const psSrc     = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1"), "utf8");
+    const pySrc     = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py"), "utf8");
+    const readmeSrc = await readFile(resolve(repoRoot, "README.md"), "utf8");
+    const roadSrc   = await readFile(resolve(repoRoot, "ROADMAP.md"), "utf8");
+    const logSrc    = await readFile(resolve(repoRoot, "ChangeLog.txt"), "utf8");
 
     const thVer = (thSrc.match(/#define\s+FWWEBEX_VERSION\s+"([^"]+)"/) || [])[1];
     const thTs  = (thSrc.match(/#define\s+FWWEBEX_TESTSUITE_VERSION\s+"([^"]+)"/) || [])[1];
+    const thGit = (thSrc.match(/#define\s+FWWEBEX_GIT_VERSION\s+"([^"]+)"/) || [])[1];
     const psVer = (psSrc.match(/\$FWWebExVersion\s*=\s*"([^"]+)"/) || [])[1];
     const psTs  = (psSrc.match(/\$TestSuiteVersion\s*=\s*"([^"]+)"/) || [])[1];
     const pyVer = (pySrc.match(/FWWEBEX_VERSION\s*=\s*"([^"]+)"/) || [])[1];
     const pyTs  = (pySrc.match(/TESTSUITE_VERSION\s*=\s*"([^"]+)"/) || [])[1];
 
-    assert.equal(thVer, "2026.12.20-fase21.4", "include/fw.webex.th deve declarar FWWEBEX_VERSION 2026.12.20-fase21.4");
-    assert.equal(thTs, "1.8.7", "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION 1.8.7");
+    assert.ok(thVer, "include/fw.webex.th deve declarar FWWEBEX_VERSION");
+    assert.ok(thTs, "include/fw.webex.th deve declarar FWWEBEX_TESTSUITE_VERSION");
+    assert.ok(thGit, "include/fw.webex.th deve declarar FWWEBEX_GIT_VERSION");
+
+    // Consistencia interna do proprio include/fw.webex.th: fw.webex-v<data>-<fase>.<testsuite>
+    const mVer = thVer.match(/^(\d{4}\.\d{2}\.\d{2})-fase(.+)$/);
+    assert.ok(mVer, `FWWEBEX_VERSION deve seguir o padrao YYYY.MM.DD-faseX.Y (encontrado: ${thVer})`);
+    const expectedGit = `fw.webex-v${mVer[1]}-${mVer[2]}.${thTs}`;
+    assert.equal(thGit, expectedGit, `FWWEBEX_GIT_VERSION (${thGit}) deve coincidir com ${expectedGit}`);
+
+    // Fonte unica da verdade: include/fw.webex.th
     assert.equal(psVer, thVer, "run-testsuite.ps1 $FWWebExVersion deve coincidir com include/fw.webex.th");
     assert.equal(psTs, thTs, "run-testsuite.ps1 $TestSuiteVersion deve coincidir com include/fw.webex.th");
     assert.equal(pyVer, thVer, "validate_html.py FWWEBEX_VERSION deve coincidir com include/fw.webex.th");
     assert.equal(pyTs, thTs, "validate_html.py TESTSUITE_VERSION deve coincidir com include/fw.webex.th");
+
+    // README.md: bloco de qualidade automatizada
+    const readmeLine = (readmeSrc.match(/\*\*Qualidade automatizada[^\n]+/) || [])[0] || "";
+    assert.ok(readmeLine.includes(thVer), `README.md deve citar FWWEBEX_VERSION (${thVer})`);
+    assert.ok(readmeLine.includes(`v${thTs}`), `README.md deve citar TestSuite v${thTs}`);
+    assert.ok(readmeLine.includes(thGit), `README.md deve citar FWWEBEX_GIT_VERSION (${thGit})`);
+
+    // ROADMAP.md: cabecalho de ultima conciliacao
+    const roadLine = (roadSrc.match(/>\s*\*\*[^\n]*concilia[^\n]+/i) || [])[0] || "";
+    assert.ok(roadLine.includes(`FWWEBEX_VERSION = ${thVer}`), `ROADMAP.md deve citar FWWEBEX_VERSION = ${thVer}`);
+    assert.ok(roadLine.includes(`FWWEBEX_TESTSUITE_VERSION = ${thTs}`), `ROADMAP.md deve citar FWWEBEX_TESTSUITE_VERSION = ${thTs}`);
+    assert.ok(roadLine.includes(`FWWEBEX_GIT_VERSION = ${thGit}`), `ROADMAP.md deve citar FWWEBEX_GIT_VERSION = ${thGit}`);
+
+    // ChangeLog.txt: primeira entrada de release no topo do arquivo
+    const logHead = logSrc.split(/\r?\n/).slice(0, 30).join("\n");
+    const firstRel = (logHead.match(/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+UTC\s+[^\n]*Release\s+([^)\s]+)/m) || [])[1] || "";
+    assert.equal(firstRel, thGit, `ChangeLog.txt topo deve referenciar Release ${thGit} (encontrado: ${firstRel})`);
+    assert.ok(logHead.includes(thVer), `ChangeLog.txt topo deve referenciar FWWEBEX_VERSION ${thVer}`);
 });
 
 test("Fase 20.6 Navegacao celula a celula por teclado (setas, Home/End, scroll) em WebExBrowse e WebExDBStudio", async () => {

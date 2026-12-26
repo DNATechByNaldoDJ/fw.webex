@@ -232,7 +232,7 @@
 .fwwebex-label-form-grid label{display:flex;flex-direction:column;gap:.12rem;color:var(--fw-label-muted);font-size:10px}
 .fwwebex-label-form-grid .is-wide{grid-column:1/-1}
 .fwwebex-label-drawers{
-    margin-top:.5rem;min-height:205px;max-height:58vh;overflow:auto;resize:vertical
+    margin-top:.5rem;min-height:205px;max-height:clamp(220px,calc(var(--fwwebex-inner-vh,100vh) - 260px),1800px);overflow:auto;resize:vertical
 }
 .fwwebex-label-drawers[data-collapsed=true]{min-height:0;height:auto!important;resize:none}
 .fwwebex-label-drawers[data-collapsed=true] .fwwebex-label-drawer-content{display:none}

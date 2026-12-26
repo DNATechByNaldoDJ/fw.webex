@@ -58,6 +58,8 @@ method New(cTitle,cTargetTableID,jTargetTableFields,jInternalFilter,jInternalFie
 
     local cScript as character
     local cIDPanel as character
+    local oModalScript as object
+    local oModalStyle as object
     local cIDContainer as character
 
     paramtype 1 var cTitle as character optional default "Advanced Filter"
@@ -76,10 +78,21 @@ method New(cTitle,cTargetTableID,jTargetTableFields,jInternalFilter,jInternalFie
 
     ::oPanel:=self
 
+    oModalStyle := WebExStyle():New()
+    oModalStyle:SetFixedID("fwwebex_core_modal_style")
+    oModalStyle:SetContent(::GetResourceContent("fw.webex.modal.css"))
+    ::AddInHeader(oModalStyle)
+    oModalScript := WebExScript():New()
+    oModalScript:SetFixedID("fwwebex_core_modal_drag_script")
+    oModalScript:SetContent(::GetResourceContent("fw.webex.modal.js"))
+    ::AddInHeader(oModalScript)
+
     WITH WEBEXOBJECT ::oPanel
         cIDPanel:=.:GetID()
         .:SetAttr("tabindex","-1")
-        .:AddClass("modal fade")
+        .:AddClass("modal fade fwwebex-modal")
+        .:SetAttr("data-fwwebex-draggable","true")
+        .:SetAttr("data-fwwebex-expandable","true")
         WITH WEBEXOBJECT ::oPanelContainer CLASS WebExDiv
             .:AddClass("modal-dialog modal-lg")
             WITH WEBEXOBJECT ::oPanelContent CLASS WebExDiv
@@ -93,10 +106,21 @@ method New(cTitle,cTargetTableID,jTargetTableFields,jInternalFilter,jInternalFie
                         .:AddClass("modal-title")
                         .:SetContent(::cTitle)
                     END WEBEXOBJECT
-                    WITH WEBEXOBJECT ::oPanelHeaderButtonClose CLASS WebExButton ARGS "","button"
-                        .:SetAttr("data-bs-dismiss","modal")
-                        .:AddClass("btn-close")
-                .:SetAttr("aria-label","Close")
+                    WITH WEBEXOBJECT CLASS WebExDiv
+                        .:AddClass("d-flex align-items-center gap-2 ms-auto")
+                        WITH WEBEXOBJECT CLASS WebExControl ARGS "button"
+                            .:SetAttr("type","button")
+                            .:SetAttr("data-fwwebex-modal-expand","true")
+                            .:SetAttr("title","Expandir / Restaurar")
+                            .:SetAttr("aria-label","Expandir")
+                            .:AddClass("btn btn-sm btn-link p-1 fwwebex-modal-expand-btn")
+                            .:SetContent("&#x26F6;")
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT ::oPanelHeaderButtonClose CLASS WebExButton ARGS "","button"
+                            .:SetAttr("data-bs-dismiss","modal")
+                            .:AddClass("btn-close m-0")
+                            .:SetAttr("aria-label","Close")
+                        END WEBEXOBJECT
                     END WEBEXOBJECT
                 END WEBEXOBJECT
                 WITH WEBEXOBJECT ::oPanelBody CLASS WebExDiv

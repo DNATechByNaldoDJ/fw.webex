@@ -2378,6 +2378,19 @@ FWWebEx.WebAppHostFit = (() => {
         return changed;
     }
 
+    function syncInnerViewportVars() {
+        try {
+            if (!document || !document.documentElement || !document.documentElement.style) return;
+            const vv = window.visualViewport;
+            const w = Math.round((vv && vv.width && (!vv.scale || vv.scale === 1)) ? vv.width : (window.innerWidth || document.documentElement.clientWidth || 0));
+            const h = Math.round((vv && vv.height && (!vv.scale || vv.scale === 1)) ? vv.height : (window.innerHeight || document.documentElement.clientHeight || 0));
+            if (w > 0 && h > 0) {
+                document.documentElement.style.setProperty('--fwwebex-inner-vw', w + 'px');
+                document.documentElement.style.setProperty('--fwwebex-inner-vh', h + 'px');
+            }
+        } catch (_err) {}
+    }
+
     function fit() {
         if (!enabled || isApplying) return false;
         const pCtx = getParentContext();
@@ -2618,6 +2631,16 @@ FWWebEx.WebAppHostFit = (() => {
     }
 
     function enable() {
+        syncInnerViewportVars();
+        try {
+            if (!window.__fwwebexInnerVhBound) {
+                window.__fwwebexInnerVhBound = true;
+                window.addEventListener('resize', syncInnerViewportVars, { passive: true });
+                if (window.visualViewport) {
+                    window.visualViewport.addEventListener('resize', syncInnerViewportVars, { passive: true });
+                }
+            }
+        } catch (_err) {}
         if (isOptedOut()) return false;
         const pCtx = getParentContext();
         if (!pCtx) return false;

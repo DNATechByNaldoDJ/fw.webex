@@ -35,17 +35,9 @@ static procedure FWWebExRelationModal043()
     local oBrwItens as object
     local oBrwPed as object
     local oChannel as object
-    local oCloseBtn as object
-    local oCloseFooter as object
     local oContainer as object
-    local oContent as object
-    local oDialog as object
     local oError as object
-    local oFooter as object
-    local oHeader as object
     local oModal as object
-    local oModalBody as object
-    local oModalTitle as object
     local oPage as object
 
     aPedidos := {;
@@ -124,54 +116,13 @@ static procedure FWWebExRelationModal043()
             END WEBEXOBJECT
         END FWWEBEX
 
-        // Monta o Dialog Modal Bootstrap 5 contendo o Browse de Itens
-        oModal := WebExDiv():New()
-        oModal:SetFixedID(cModalID)
-        oModal:AddClass("modal fade")
-        oModal:SetAttr("tabindex","-1")
-        oModal:SetAttr("aria-hidden","true")
-
-        oDialog := WebExDiv():New()
-        oDialog:AddClass("modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable")
-
-        oContent := WebExDiv():New()
-        oContent:AddClass("modal-content")
-
-        oHeader := WebExDiv():New()
-        oHeader:AddClass("modal-header py-2")
-
-        oModalTitle := WebExH5():New()
-        oModalTitle:AddClass("modal-title")
-        oModalTitle:SetAttr("data-fwwebex-modal-title",cModalID)
-        oModalTitle:SetContent("Itens do Pedido")
-        oHeader:AddChild(oModalTitle)
-
-        oCloseBtn := WebExControl():New("button")
-        oCloseBtn:SetAttr("type","button")
-        oCloseBtn:SetAttr("data-bs-dismiss","modal")
-        oCloseBtn:SetAttr("aria-label","Fechar")
-        oCloseBtn:AddClass("btn-close")
-        oHeader:AddChild(oCloseBtn)
-
-        oModalBody := WebExDiv():New()
-        oModalBody:AddClass("modal-body p-2")
-        oModalBody:AddChild(oBrwItens)
-
-        oFooter := WebExDiv():New()
-        oFooter:AddClass("modal-footer py-2")
-
-        oCloseFooter := WebExControl():New("button")
-        oCloseFooter:SetAttr("type","button")
-        oCloseFooter:SetAttr("data-bs-dismiss","modal")
-        oCloseFooter:AddClass("btn btn-sm btn-secondary")
-        oCloseFooter:SetContent("Fechar")
-        oFooter:AddChild(oCloseFooter)
-
-        oContent:AddChild(oHeader)
-        oContent:AddChild(oModalBody)
-        oContent:AddChild(oFooter)
-        oDialog:AddChild(oContent)
-        oModal:AddChild(oDialog)
+        // Usa WebExModal (arrastavel, redimensionavel e expansivel/fullscreen)
+        oModal := WebExModal():New(cModalID,"Itens do Pedido","xl",.T.,.T.)
+        oModal:SetDraggable(.T.)
+        oModal:SetExpandable(.T.)
+        oModal:GetBody():AddClass("p-2")
+        oModal:AddBodyChild(oBrwItens)
+        oModal:EnableDefaultCloseFooter("Fechar")
 
         oContainer:AddChild(oModal)
 

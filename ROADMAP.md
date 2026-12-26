@@ -4,7 +4,7 @@
 >
 > **Linha evolutiva ativa:** `main` única permanente, branches temporárias e releases por tags (`CONTRIBUTING.md`).
 >
-> **Última conciliação:** `2026-12-22` (`FWWEBEX_VERSION = 2026.12.22-fase22.2` | `FWWEBEX_TESTSUITE_VERSION = 1.8.8` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.22-22.2.1.8.9`).
+> **Última conciliação:** `2026-12-26` (`FWWEBEX_VERSION = 2026.12.26-fase22.2` | `FWWEBEX_TESTSUITE_VERSION = 1.8.10` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.26-22.2.1.8.10`).
 >
 > **Qualidade atual:** `203/203` testes Node.js aprovados (`22` bridge + `118` browse/features + `63` enterprise — incluindo **FWWebEx Games Arcade MVC** com Game 15, SapuReCa, Sudoku e **Pac-Man**) + **TestSuite Headless Protheus v1.7.9 ALL GREEN** (`73` casos CLI, `53` HTMLs validados, `0` avisos A11y), `0 W0003`, `0 W0004`, `0 non-ASCII`, `0 RemoveClass`, `0` erros JS/CSS, limite `<= 4096 bytes/linha` validado, todos os bridges operando sobre `FWWebEx.TWebChannel`.
 
@@ -98,6 +98,7 @@ Esta geração consolida o **FWWebEx** como plataforma completa de interface web
 - **Escaping e Sanitização Centralizados (`NX-019` — Concluído):** classe TL++ `WebExEscape` (`src/fw.webex/core/control/fw.webex.escape.tlpp`) com `Html()`, `Attr()`, `JsString()`, `Url()` (bloqueio de `javascript:`/`vbscript:`/`data:text/html` preservando `data:image/`) e `StripTags()`; runtime JS `FWWebEx.Safe` (`escHtml`, `escAttr`, `escJs`, `safeUrl`, `sanitizeHtml`) em `fw.webex.page.js` com delegação unificada nos 28 runtimes JS do framework.
 - **Core Tab Lifecycle & Focus Mode (`NX-035` — Concluído):** promoção dos padrões validados no Games Arcade para o core — `FWWebEx.Lifecycle` (`isHostVisible`, `onVisibilityChange`), evento `fwwebex:tab-change` em `fw.webex.tabs.js`, `FWWebEx.FocusMode.attach()` (atalho `P` com guarda de inputs/abas ocultas + `localStorage`) e classes CSS utilitárias `.fwwebex-focus-layout` / `.fwwebex-focus-side` em `fw.webex.page.theme.css`.
 - **WebApp Zoom Host Fit & Fix `isHostVisible` (`fw.webex-v2026.12.22-22.2.1.8.9` — Concluído):** correção da sobrescrita de `FWWebEx.Lifecycle` via `Object.assign`, guardas defensivas de `isHostVisible` nos jogos (`game15`, `pacman`, `sapureca`, `sudoku`) e adição do `FWWebEx.WebAppHostFit` v3 em `fw.webex.page.js` para ajuste proporcional ao zoom/viewport da pilha pai do TOTVS WebApp (`twindow`, menu `tdialog`, `tpanel`, `tbitmap`, `tmenu`, `toolbar` e `twebengine`).
+- **Fluid Zoom Layout & All Expandable Modals (`fw.webex-v2026.12.26-22.2.1.8.10` — Concluído):** variáveis CSS dinâmicas `--fwwebex-inner-vw`/`--fwwebex-inner-vh` em `fw.webex.page.js`, shell flex-column em `fw.webex.page.theme.css`, redimensionamento proporcional de containers/grades/sidebars em `fw.webex.{db.studio,file.converter,import.wizard,data.studio,file.browser,group.grid,labels,access.admin}.css` e padronização de todos os modais manuais restantes (`Example 043`, `028`, `029`, `WebExDataTableFilterPanel` e `WebExDataTableFilterPanelEx`) como arrastáveis, redimensionáveis e expansíveis (`WebExModal`).
 
 ### 2.13) Fase 21.3 (`NX-032`) — `WebExDBStudio` ETL & Diff Multi-Conector
 

@@ -274,7 +274,7 @@
 }
 
 .fwwebex-acl-denied-wrap {
-    min-height: 62vh;
+    min-height: clamp(260px, calc(var(--fwwebex-inner-vh, 100vh) - 220px), 1800px);
     display: flex;
     align-items: center;
     justify-content: center;

@@ -136,7 +136,7 @@
 }
 .fwwebex-conv-preview-wrap {
     margin-top: 12px;
-    max-height: 310px;
+    max-height: clamp(220px, calc(var(--fwwebex-inner-vh, 100vh) - 260px), 1800px);
     overflow: auto;
     border: 1px solid var(--bs-border-color, #30363d);
     border-radius: 8px;

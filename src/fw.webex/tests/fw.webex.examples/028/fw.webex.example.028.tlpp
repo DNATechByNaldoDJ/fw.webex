@@ -63,6 +63,8 @@ static function FWWebExExample_028(cHTML as character) as character
     local oEditForm as object
     local oEditFormPage as object
     local oFWWebExPage as object
+    local oTmpFrame as object
+    local oTmpModal as object
     local oViewForm as object
     local oViewFormPage as object
 
@@ -155,70 +157,30 @@ static function FWWebExExample_028(cHTML as character) as character
                         END WEBEXOBJECT
                     END WEBEXOBJECT
                     WITH WEBEXOBJECT CLASS WebExDiv
-                        .:SetFixedID(cViewModalID)
-                        .:SetAttr("tabindex","-1")
-                        .:AddClass("modal fade")
-                        WITH WEBEXOBJECT CLASS WebExDiv
-                            .:AddClass("modal-dialog modal-xl modal-dialog-scrollable")
-                            WITH WEBEXOBJECT CLASS WebExDiv
-                                .:AddClass("modal-content")
-                                WITH WEBEXOBJECT CLASS WebExDiv
-                                    .:AddClass("modal-header")
-                                    WITH WEBEXOBJECT CLASS WebExH5
-                                        .:AddClass("modal-title")
-                                        .:SetContent("Visualizar registro")
-                                    END WEBEXOBJECT
-                                    WITH WEBEXOBJECT CLASS WebExButton ARGS "","button"
-                                        .:DelClassRegex("^btn-.+")
-                                        .:AddClass("btn-close")
-                                        .:SetAttr("data-bs-dismiss","modal")
-                                        .:SetAttr("aria-label","Close")
-                                    END WEBEXOBJECT
-                                END WEBEXOBJECT
-                                WITH WEBEXOBJECT CLASS WebExDiv
-                                    .:AddClass("modal-body p-0")
-                                    WITH WEBEXOBJECT CLASS WebExIFrame
-                                        .:SetFixedID(cViewFrameID)
-                                        .:SetAttr("src",cViewFormPageExternalAssetsFilePath)
-                                        .:SetAttr("title","Visualizar registro")
-                                        .:SetAttr("style","width: 100%; height: 70vh; border: none; display: block;")
-                                    END WEBEXOBJECT
-                                END WEBEXOBJECT
-                            END WEBEXOBJECT
-                        END WEBEXOBJECT
+                        oTmpModal := WebExModal():New(cViewModalID,"Visualizar registro","xl",.T.,.T.)
+                        oTmpModal:SetDraggable(.T.)
+                        oTmpModal:SetExpandable(.T.)
+                        oTmpModal:GetBody():AddClass("p-0")
+                        oTmpFrame := WebExIFrame():New()
+                        oTmpFrame:SetFixedID(cViewFrameID)
+                        oTmpFrame:SetAttr("src",cViewFormPageExternalAssetsFilePath)
+                        oTmpFrame:SetAttr("title","Visualizar registro")
+                        oTmpFrame:SetAttr("style","width: 100%; height: 70vh; border: none; display: block;")
+                        oTmpModal:AddBodyChild(oTmpFrame)
+                        .:AddChild(oTmpModal)
                     END WEBEXOBJECT
                     WITH WEBEXOBJECT CLASS WebExDiv
-                        .:SetFixedID(cEditModalID)
-                        .:SetAttr("tabindex","-1")
-                        .:AddClass("modal fade")
-                        WITH WEBEXOBJECT CLASS WebExDiv
-                            .:AddClass("modal-dialog modal-xl modal-dialog-scrollable")
-                            WITH WEBEXOBJECT CLASS WebExDiv
-                                .:AddClass("modal-content")
-                                WITH WEBEXOBJECT CLASS WebExDiv
-                                    .:AddClass("modal-header")
-                                    WITH WEBEXOBJECT CLASS WebExH5
-                                        .:AddClass("modal-title")
-                                        .:SetContent("Editar registro")
-                                    END WEBEXOBJECT
-                                    WITH WEBEXOBJECT CLASS WebExButton ARGS "","button"
-                                        .:DelClassRegex("^btn-.+")
-                                        .:AddClass("btn-close")
-                                        .:SetAttr("data-bs-dismiss","modal")
-                                        .:SetAttr("aria-label","Close")
-                                    END WEBEXOBJECT
-                                END WEBEXOBJECT
-                                WITH WEBEXOBJECT CLASS WebExDiv
-                                    .:AddClass("modal-body p-0")
-                                    WITH WEBEXOBJECT CLASS WebExIFrame
-                                        .:SetFixedID(cEditFrameID)
-                                        .:SetAttr("src",cEditFormPageExternalAssetsFilePath)
-                                        .:SetAttr("title","Editar registro")
-                                        .:SetAttr("style","width: 100%; height: 70vh; border: none; display: block;")
-                                    END WEBEXOBJECT
-                                END WEBEXOBJECT
-                            END WEBEXOBJECT
-                        END WEBEXOBJECT
+                        oTmpModal := WebExModal():New(cEditModalID,"Editar registro","xl",.T.,.T.)
+                        oTmpModal:SetDraggable(.T.)
+                        oTmpModal:SetExpandable(.T.)
+                        oTmpModal:GetBody():AddClass("p-0")
+                        oTmpFrame := WebExIFrame():New()
+                        oTmpFrame:SetFixedID(cEditFrameID)
+                        oTmpFrame:SetAttr("src",cEditFormPageExternalAssetsFilePath)
+                        oTmpFrame:SetAttr("title","Editar registro")
+                        oTmpFrame:SetAttr("style","width: 100%; height: 70vh; border: none; display: block;")
+                        oTmpModal:AddBodyChild(oTmpFrame)
+                        .:AddChild(oTmpModal)
                     END WEBEXOBJECT
                 END WEBEXOBJECT
             END WEBEXOBJECT

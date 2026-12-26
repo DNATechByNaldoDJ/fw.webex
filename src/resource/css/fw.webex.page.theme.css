@@ -146,3 +146,23 @@ html[data-bs-theme] code:not(pre code) {
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+/* Fluid viewport-proportional shell (Ctrl+ / Ctrl- / Resize) */
+html,
+body {
+    min-height: 100%;
+}
+body {
+    min-height: var(--fwwebex-inner-vh, 100vh);
+    display: flex;
+    flex-direction: column;
+}
+body > main,
+body > .container-fluid,
+body > .fwwebex-page-main {
+    flex: 1 0 auto;
+}
+body > footer,
+footer.fwwebex-footer {
+    margin-top: auto;
+}

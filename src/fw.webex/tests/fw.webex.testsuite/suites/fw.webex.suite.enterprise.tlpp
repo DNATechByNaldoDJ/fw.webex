@@ -661,7 +661,7 @@ method TestImportWizardResources(oAssert) class WebExSuiteEnterprise
     aReq     := oWiz:GetRequiredResources()
     aMissing := oWiz:GetMissingResources()
     oAssert:AssertTrue(oWiz:HasRequiredResources(),"WebExImportWizard deve declarar resources obrigatorios")
-    oAssert:AssertTrue(Len(aReq) == 3,"WebExImportWizard deve declarar 3 resources (parsers + wizard + css)")
+    oAssert:AssertTrue(Len(aReq) == 4,"WebExImportWizard deve declarar 4 resources (parsers + wizard + css + form.view)")
     oAssert:AssertTrue(Empty(aMissing),"Resources faltantes no RPO: " + if(Empty(aMissing),"nenhum",cValToChar(aMissing[1])))
     oAssert:AssertTrue(oWiz:HasCompiledResources(),"WebExImportWizard:HasCompiledResources() deve retornar .T.")
 

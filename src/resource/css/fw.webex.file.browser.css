@@ -67,7 +67,7 @@
     background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.65));
     overflow: auto;
     min-height: 240px;
-    max-height: 55vh;
+    max-height: clamp(220px, calc(var(--fwwebex-inner-vh, 100vh) - 240px), 1800px);
 }
 .fwwebex-fb-modal.fwwebex-fb-modal-max .fwwebex-fb-pane {
     max-height: none;
