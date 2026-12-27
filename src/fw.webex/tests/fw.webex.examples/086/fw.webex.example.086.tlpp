@@ -1,0 +1,804 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+Example 086 - FWWebEx REST Gateway Playground (Single-EntryPoint NX-036)
+Demonstra na pratica o consumo completo do EntryPoint unico do FWWebEx REST Gateway:
+  - POST /fwwebex/v1/rpc  (actions: system.info, sm0.companies, sm0.branches,
+                           sx3.struct, sx3.fields, alias.query, record.get, rpc.call)
+  - GET  /fwwebex/v1/health
+Recursos demonstrados:
+  1) Modo In-Process via TWebChannel -> WebExCustomDispatcher -> DispatchRaw()
+     (executa imediatamente no SmartClient sem precisar subir servidor HTTP)
+  2) Modo HTTP REST real via fetch() apontando para o AppServer REST
+  3) Politica RBAC/Tenant (WebExRestPolicy) com bloqueio de campos sensiveis
+  4) Allowlist de RPCs (WebExRestRegistry): DEMO.ECHO, DEMO.SERVER_TIME, DEMO.SOMA
+  5) Testes de seguranca ao vivo: 400 Token na Query, 401 Sem Auth, 400 SQLi AST, 404 RPC
+  6) Auditoria em tempo real capturada via WebExMessaging("WebExRestGateway")
+*/
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.rest.gateway.th"
+
+procedure U_FWWebExExample_086()
+    local bExecute := {|| FWMsgRun(nil,{|| Ex086Run() },"REST Gateway (086)","Iniciando Playground do EntryPoint Unico...") } as codeblock
+    if (!FWIsInCallStack("Execute"))
+        FWExampleTools():Execute(bExecute,"Example 086 - REST Gateway Single-EntryPoint",.T.)
+    else
+        Eval(bExecute)
+    endif
+return
+
+static procedure Ex086Run()
+    local aAuditBuf  := Array(0) as array
+    local bPrevious  as codeblock
+    local cEmpNow    := if(Type("cEmpAnt") == "C" .and. !Empty(cEmpAnt), AllTrim(cEmpAnt), "99") as character
+    local cFilNow    := if(Type("cFilAnt") == "C" .and. !Empty(cFilAnt), AllTrim(cFilAnt), "01") as character
+    local cFile      := "" as character
+    local cHTML      := "" as character
+    local cSubId     := "Ex086.RestAudit" as character
+    local cTitle     := "FWWebEx :: Example 086 - REST Gateway Single-EntryPoint" as character
+    local jPolCfg    := JSONObject():New() as json
+    local jRestPol   := JSONObject():New() as json
+    local oChannel   as object
+    local oCtrl      as object
+    local oError     as object
+    local oModel     as object
+    local oPage      as object
+    local oPolicy    as object
+    local oRegistry  as object
+
+    oChannel := WebApp():GetTWebChannel(.T.)
+
+    try
+        // 1. Politica RBAC/Tenant demonstrativa (permite tenant atual + aliases comuns, bloqueia campos sensiveis)
+        jRestPol["enabled"]          := .T.
+        jRestPol["allowedCompanies"] := { cEmpNow }
+        jRestPol["allowedBranches"]  := { cFilNow }
+        jRestPol["allowedTables"]    := { "SA1", "SA2", "SB1", "SRA", "SX5", "SM0" }
+        jRestPol["blockedFields"]    := { "RA_SALARIO", "A2_CGC", "USR_PSW" }
+        jRestPol["maxPageSize"]      := 50
+        jPolCfg["restGateway"]       := jRestPol
+
+        oPolicy   := WebExRestPolicy():New(jPolCfg, RetCodUsr(), { "000000" })
+        oRegistry := Ex086BuildRegistry()
+        oModel    := WebExRestGatewayModel():New(oPolicy, oRegistry)
+        oCtrl     := WebExRestGatewayController():New(.T.)
+
+        // 2. Assinante local de auditoria no WebExMessaging (sem variaveis static/private)
+        WebExMessaging():Subscribe("WebExRestGateway", "*", cSubId, {|jEnv| Ex086CaptureAudit(aAuditBuf, jEnv) })
+
+        // 3. Registra rotas customizadas no WebExCustomDispatcher
+        WebExCustomDispatcher():RegisterRoute("EX086_RESTGW_DISPATCH", {|jReq| Ex086HandleDispatch(jReq, oCtrl, oModel) })
+        WebExCustomDispatcher():RegisterRoute("EX086_RESTGW_HEALTH",   {|jReq| Ex086HandleHealth(jReq) })
+        WebExCustomDispatcher():RegisterRoute("EX086_RESTGW_AUDIT",    {|jReq| Ex086HandleAudit(jReq, aAuditBuf) })
+
+        // 4. Monta pagina FWWebEx interativa
+        oPage := Ex086BuildPage(cTitle, cEmpNow, cFilNow, oRegistry)
+
+        if (WebFileTools():HTMLFromControl(oPage, oPage:GetFWWebExTmpPath(), @cFile, @cHTML, .T.))
+            if (!Empty(cFile) .and. File(cFile))
+                bPrevious := WebExBrowseDispatcher():BindChannel(oChannel)
+                FWExampleTools():HtmlFileShow(cHTML, cTitle, cFile, oChannel, oChannel:bJSToAdvPL)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0), oError)
+        MsgStop("Erro no Example 086: " + oError:Description, cTitle)
+        FreeObj(@oError)
+    finally
+        if (ValType(bPrevious) == "B")
+            oChannel:bJSToAdvPL := bPrevious
+        endif
+        WebExCustomDispatcher():UnregisterRoute("EX086_RESTGW_DISPATCH")
+        WebExCustomDispatcher():UnregisterRoute("EX086_RESTGW_HEALTH")
+        WebExCustomDispatcher():UnregisterRoute("EX086_RESTGW_AUDIT")
+        WebExMessaging():Unsubscribe("WebExRestGateway", "*", cSubId)
+        if (ValType(oModel) == "O")
+            oModel:Clean()
+            FreeObj(@oModel)
+        endif
+        if (ValType(oCtrl) == "O")
+            FreeObj(@oCtrl)
+        endif
+        if (ValType(oPage) == "O")
+            oPage:Clean()
+            FreeObj(@oPage)
+        endif
+        if (!Empty(cFile) .and. File(cFile))
+            fErase(cFile)
+        endif
+        FreeObj(@jPolCfg)
+        FreeObj(@jRestPol)
+        FWFreeArray(@aAuditBuf)
+    endtry
+
+return
+
+static function Ex086BuildRegistry() as object
+    local jMeta1    := JSONObject():New() as json
+    local jMeta2    := JSONObject():New() as json
+    local jMeta3    := JSONObject():New() as json
+    local oRegistry := WebExRestRegistry():New() as object
+
+    jMeta1["description"] := "Devolve os argumentos recebidos + usuario e timestamp do servidor"
+    oRegistry:RegisterRpc("DEMO.ECHO", {|jArgs, jCtx| Ex086RpcEcho(jArgs, jCtx) }, jMeta1)
+
+    jMeta2["description"] := "Retorna data, hora, empresa, filial e ambiente do AppServer"
+    oRegistry:RegisterRpc("DEMO.SERVER_TIME", {|jArgs, jCtx| Ex086RpcServerTime(jArgs, jCtx) }, jMeta2)
+
+    jMeta3["description"] := "Soma segura de dois numeros (params.args.a + params.args.b)"
+    oRegistry:RegisterRpc("DEMO.SOMA", {|jArgs, jCtx| Ex086RpcSoma(jArgs, jCtx) }, jMeta3)
+
+return(oRegistry)
+
+static function Ex086RpcEcho(jArgs as json, jCtx as json) as json
+    local jRes := JSONObject():New() as json
+    jRes["echo"]      := jArgs
+    jRes["userId"]    := RetCodUsr()
+    jRes["serverIso"] := FWTimeStamp(3)
+return(jRes)
+
+static function Ex086RpcServerTime(jArgs as json, jCtx as json) as json
+    local jRes := JSONObject():New() as json
+    jRes["date"]        := DToS(Date())
+    jRes["time"]        := Time()
+    jRes["environment"] := GetEnvServer()
+    jRes["emp"]         := if(Type("cEmpAnt") == "C", AllTrim(cEmpAnt), "")
+    jRes["fil"]         := if(Type("cFilAnt") == "C", AllTrim(cFilAnt), "")
+return(jRes)
+
+static function Ex086RpcSoma(jArgs as json, jCtx as json) as json
+    local jRes := JSONObject():New() as json
+    local nA   := 0 as numeric
+    local nB   := 0 as numeric
+    if (ValType(jArgs) == "J")
+        if (ValType(jArgs["a"]) == "N")
+            nA := jArgs["a"]
+        endif
+        if (ValType(jArgs["b"]) == "N")
+            nB := jArgs["b"]
+        endif
+    endif
+    jRes["a"]   := nA
+    jRes["b"]   := nB
+    jRes["sum"] := nA + nB
+return(jRes)
+
+static procedure Ex086CaptureAudit(aAuditBuf as array, jEnv as json)
+    local jItem := JSONObject():New() as json
+    jItem["ts"] := Time()
+    if (ValType(jEnv) == "J")
+        jItem["sender"]  := cValToChar(jEnv["sender"])
+        jItem["event"]   := cValToChar(jEnv["event"])
+        jItem["message"] := jEnv["message"]
+    else
+        jItem["sender"]  := "WebExRestGateway"
+        jItem["event"]   := "*"
+        jItem["message"] := jEnv
+    endif
+    aAdd(aAuditBuf, jItem)
+    if (Len(aAuditBuf) > 40)
+        aDel(aAuditBuf, 1)
+        aSize(aAuditBuf, 40)
+    endif
+return
+
+static function Ex086HandleDispatch(jReq as json, oCtrl as object, oModel as object) as json
+    local cAuth    := "" as character
+    local cBody    := "" as character
+    local cPath    := "" as character
+    local cQToken  := "" as character
+    local cVerb    := "" as character
+    local jHeaders := JSONObject():New() as json
+    local jOut     as json
+    local jQuery   := JSONObject():New() as json
+    local jReply   := JSONObject():New() as json
+
+    if (ValType(jReq) == "J")
+        if (ValType(jReq["verb"]) == "C")
+            cVerb := Upper(AllTrim(jReq["verb"]))
+        endif
+        if (ValType(jReq["path"]) == "C")
+            cPath := Lower(AllTrim(jReq["path"]))
+        endif
+        if (ValType(jReq["body"]) == "C")
+            cBody := jReq["body"]
+        endif
+        if (ValType(jReq["authHeader"]) == "C")
+            cAuth := AllTrim(jReq["authHeader"])
+        endif
+        if (ValType(jReq["queryToken"]) == "C")
+            cQToken := AllTrim(jReq["queryToken"])
+        endif
+    endif
+
+    if (cVerb == "GET" .or. cPath == "/fwwebex/v1/health")
+        FreeObj(@jHeaders)
+        FreeObj(@jQuery)
+        FreeObj(@jReply)
+        return(Ex086HandleHealth(jReq))
+    endif
+
+    if (!Empty(cAuth))
+        jHeaders["Authorization"] := cAuth
+    endif
+    if (!Empty(cQToken))
+        jQuery["token"] := cQToken
+    endif
+
+    jOut := oCtrl:DispatchRaw(cBody, jHeaders, jQuery, oModel)
+
+    jReply["ok"]       := .T.
+    jReply["status"]   := jOut["status"]
+    jReply["headers"]  := jOut["headers"]
+    jReply["envelope"] := jOut["envelope"]
+    jReply["mode"]     := "TWebChannel (DispatchRaw)"
+
+    FreeObj(@jHeaders)
+    FreeObj(@jQuery)
+return(jReply)
+
+static function Ex086HandleHealth(jReq as json) as json
+    local jData    := JSONObject():New() as json
+    local jEnv     as json
+    local jReply   := JSONObject():New() as json
+    local jRes     := JSONObject():New() as json
+    local oView    := WebExRestJsonView():New() as object
+
+    jData["service"] := "FWWebEx REST Gateway"
+    jData["version"] := FWWEBEX_REST_GW_VERSION
+    jData["status"]  := "UP"
+    jData["mode"]    := "In-Process Single-EntryPoint"
+
+    jRes["ok"]         := .T.
+    jRes["status"]     := 200
+    jRes["requestId"]  := "health-" + AllTrim(Str(Int(Seconds() * 1000)))
+    jRes["durationMs"] := 0
+    jRes["action"]     := "health"
+    jRes["data"]       := jData
+
+    jEnv := oView:BuildEnvelope(jRes)
+
+    jReply["ok"]       := .T.
+    jReply["status"]   := 200
+    jReply["headers"]  := oView:GetResponseHeaders(jRes["requestId"])
+    jReply["envelope"] := jEnv
+    jReply["mode"]     := "TWebChannel (Health)"
+
+    FreeObj(@oView)
+    FreeObj(@jRes)
+return(jReply)
+
+static function Ex086HandleAudit(jReq as json, aAuditBuf as array) as json
+    local jReply := JSONObject():New() as json
+    jReply["ok"]     := .T.
+    jReply["events"] := aAuditBuf
+    jReply["count"]  := Len(aAuditBuf)
+return(jReply)
+
+static function Ex086DetectRestBaseUrl() as character
+    local aBinds   := Array(0) as array
+    local aUris    := Array(0) as array
+    local cBind    := "" as character
+    local cHost    := "localhost" as character
+    local cIniFile := "" as character
+    local cPort    := "" as character
+    local cUriPath := "/rest" as character
+    local cUriSec  := "HTTPURI" as character
+    local cUris    := "" as character
+
+    if (WebExHelper():HasFunction("GetSrvIniName") .and. WebExHelper():HasFunction("GetPvProfString"))
+        cIniFile := AllTrim(GetSrvIniName())
+        cPort    := AllTrim(GetPvProfString("HTTPREST", "Port", "", cIniFile))
+        cBind    := AllTrim(GetPvProfString("HTTPREST", "IPsBind", "", cIniFile))
+        cUris    := AllTrim(GetPvProfString("HTTPREST", "URIs", "HTTPURI", cIniFile))
+
+        if (!Empty(cBind))
+            aBinds := StrTokArr2(cBind, ",")
+            if (Len(aBinds) > 0 .and. !Empty(AllTrim(aBinds[1])) .and. !(AllTrim(aBinds[1]) $ "0.0.0.0|*"))
+                cHost := AllTrim(aBinds[1])
+            endif
+        endif
+
+        if (!Empty(cUris))
+            aUris := StrTokArr2(cUris, ",")
+            if (Len(aUris) > 0 .and. !Empty(AllTrim(aUris[1])))
+                cUriSec := AllTrim(aUris[1])
+            endif
+        endif
+
+        cUriPath := AllTrim(GetPvProfString(cUriSec, "URL", "/rest", cIniFile))
+    endif
+
+    if (Empty(cPort))
+        cPort := "8080"
+    endif
+    if (Empty(cUriPath))
+        cUriPath := "/rest"
+    endif
+    if (Left(cUriPath, 1) != "/")
+        cUriPath := "/" + cUriPath
+    endif
+    while (Len(cUriPath) > 1 .and. Right(cUriPath, 1) == "/")
+        cUriPath := Left(cUriPath, Len(cUriPath) - 1)
+    enddo
+
+    FWFreeArray(@aBinds)
+    FWFreeArray(@aUris)
+return("http://" + cHost + ":" + cPort + cUriPath)
+
+static function Ex086BuildPage(cTitle as character, cEmpNow as character, cFilNow as character, oRegistry as object) as object
+    local aActions  := oRegistry:ListActions() as array
+    local aRpcs     := oRegistry:ListRpcs() as array
+    local cBaseUrl  := Ex086DetectRestBaseUrl() as character
+    local cCSS      := Ex086BuildCSS() as character
+    local cHTML     := Ex086BuildHTML(cEmpNow, cFilNow, cBaseUrl, aActions, aRpcs) as character
+    local cJS       := Ex086BuildJS(cEmpNow, cFilNow) as character
+    local oContent  as object
+    local oPage     as object
+    local oScript   as object
+    local oStyle    as object
+
+    oStyle := WebExStyle():New()
+    oStyle:SetContent(cCSS)
+
+    oContent := WebExDiv():New()
+    oContent:SetFixedID("ex086_restgw_root")
+    oContent:SetContent(cHTML)
+
+    oScript := WebExScript():New()
+    oScript:SetContent(cJS)
+
+    BEGIN FWWEBEX oPage CLASS WebExPage ARGS cTitle
+        WITH WEBEXOBJECT CLASS WebExBody
+            WITH WEBEXOBJECT CLASS WebExMain
+                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.
+                    .:AddClass("px-2 py-2")
+                    .:AddChild(oStyle)
+                    .:AddChild(oContent)
+                    .:AddChild(oScript)
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END FWWEBEX
+
+    FWFreeArray(@aActions)
+    FWFreeArray(@aRpcs)
+return(oPage)
+
+static function Ex086BuildCSS() as character
+    local cCSS := "" as character
+
+    beginContent var cCSS
+.ex086-shell{display:grid;grid-template-columns:300px 1fr;gap:14px;font-family:system-ui,-apple-system,Segoe UI,sans-serif;}
+@media(max-width:960px){.ex086-shell{grid-template-columns:1fr;}}
+.ex086-card{background:var(--bs-body-bg,#161b22);border:1px solid var(--bs-border-color,#30363d);border-radius:10px;padding:12px 14px;margin-bottom:12px;}
+.ex086-hdr{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;}
+.ex086-pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.74rem;font-weight:700;background:rgba(88,166,255,.15);color:#58a6ff;}
+.ex086-pill.ok{background:rgba(63,185,80,.15);color:#3fb950;}
+.ex086-pill.err{background:rgba(248,81,73,.15);color:#f85149;}
+.ex086-pill.warn{background:rgba(210,153,34,.18);color:#d29922;}
+.ex086-preset{width:100%;text-align:left;background:transparent;border:1px solid var(--bs-border-color,#30363d);color:inherit;border-radius:8px;padding:7px 10px;margin-bottom:6px;cursor:pointer;font-size:.82rem;transition:border-color .15s,background .15s;}
+.ex086-preset:hover,.ex086-preset.active{border-color:#58a6ff;background:rgba(88,166,255,.10);}
+.ex086-preset small{display:block;opacity:.7;font-size:.72rem;}
+.ex086-nav{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;}
+.ex086-nav-row{display:flex;align-items:center;gap:6px;}
+.ex086-nav-btn{border:1px solid var(--bs-border-color,#30363d);background:transparent;color:inherit;border-radius:6px;padding:2px 8px;font-size:.76rem;cursor:pointer;line-height:1.4;}
+.ex086-nav-btn:hover,.ex086-nav-btn.active{border-color:#58a6ff;background:rgba(88,166,255,.15);color:#58a6ff;}
+.ex086-nav-cnt{margin-left:auto;font-size:.74rem;opacity:.75;font-variant-numeric:tabular-nums;}
+.ex086-presets-scroll{max-height:calc(100vh - 300px);min-height:220px;overflow-y:auto;padding-right:4px;scrollbar-width:thin;scrollbar-color:#30363d transparent;}
+.ex086-presets-scroll::-webkit-scrollbar{width:6px;}
+.ex086-presets-scroll::-webkit-scrollbar-track{background:transparent;}
+.ex086-presets-scroll::-webkit-scrollbar-thumb{background:#30363d;border-radius:999px;}
+.ex086-presets-scroll::-webkit-scrollbar-thumb:hover{background:#58a6ff;}
+.ex086-code{width:100%;min-height:190px;font-family:ui-monospace,Consolas,monospace;font-size:.82rem;background:var(--bs-tertiary-bg,#0d1117);color:inherit;border:1px solid var(--bs-border-color,#30363d);border-radius:8px;padding:10px;resize:vertical;}
+.ex086-pre{margin:0;max-height:360px;overflow:auto;font-family:ui-monospace,Consolas,monospace;font-size:.80rem;background:var(--bs-tertiary-bg,#0d1117);border:1px solid var(--bs-border-color,#30363d);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-word;}
+.ex086-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;}
+.ex086-input{background:var(--bs-tertiary-bg,#0d1117);color:inherit;border:1px solid var(--bs-border-color,#30363d);border-radius:6px;padding:5px 8px;font-size:.82rem;}
+.ex086-tabs{display:flex;gap:6px;border-bottom:1px solid var(--bs-border-color,#30363d);padding-bottom:8px;margin-bottom:10px;}
+.ex086-tab{border:1px solid var(--bs-border-color,#30363d);background:transparent;color:inherit;border-radius:6px;padding:4px 10px;font-size:.80rem;cursor:pointer;}
+.ex086-tab.active{background:#58a6ff;color:#0d1117;border-color:#58a6ff;font-weight:700;}
+.ex086-tbl{width:100%;border-collapse:collapse;font-size:.79rem;}
+.ex086-tbl th,.ex086-tbl td{padding:5px 8px;border-bottom:1px solid var(--bs-border-color,#30363d);text-align:left;}
+    endContent
+
+return(cCSS)
+
+static function Ex086BuildHTML(cEmpNow as character, cFilNow as character, cBaseUrl as character, aActions as array, aRpcs as array) as character
+    local cHTML := "" as character
+
+    beginContent var cHTML
+<div class="ex086-card ex086-hdr">
+  <div>
+    <h5 style="margin:0">FWWebEx REST Gateway &mdash; Single-EntryPoint Playground (Example 086)</h5>
+    <div style="font-size:.82rem;opacity:.8">POST <code>/fwwebex/v1/rpc</code> &middot; GET <code>/fwwebex/v1/health</code> &middot; Tenant ativo: <code>{{EMP}}/{{FIL}}</code> &middot; {{ACTIONS_COUNT}} actions &middot; {{RPCS_COUNT}} RPCs demo</div>
+  </div>
+  <div class="ex086-row" style="margin:0">
+    <select id="ex086_mode" class="ex086-input" title="Modo de execucao">
+      <option value="channel" selected>In-Process (TWebChannel &rarr; DispatchRaw)</option>
+      <option value="http">HTTP REST Real (fetch)</option>
+    </select>
+    <input id="ex086_baseurl" class="ex086-input" style="width:250px" value="{{BASE_URL}}" placeholder="Base URL REST (appserver.ini)" />
+  </div>
+</div>
+<div class="ex086-shell">
+  <div>
+    <div class="ex086-card">
+      <div class="ex086-nav">
+        <div style="display:flex;align-items:center;gap:6px">
+          <div style="font-weight:700;font-size:.84rem">Cenarios do EntryPoint Unico</div>
+          <span id="ex086_nav_cnt" class="ex086-nav-cnt">1 / 13</span>
+        </div>
+        <div class="ex086-nav-row">
+          <input id="ex086_preset_q" class="ex086-input" style="flex:1;min-width:0;padding:4px 8px;font-size:.78rem" placeholder="Filtrar cenario..." aria-label="Filtrar cenario" />
+          <button id="ex086_nav_prev" type="button" class="ex086-nav-btn" title="Cenario anterior" aria-label="Cenario anterior">&lt;</button>
+          <button id="ex086_nav_next" type="button" class="ex086-nav-btn" title="Proximo cenario" aria-label="Proximo cenario">&gt;</button>
+        </div>
+        <div class="ex086-nav-row" id="ex086_nav_cats">
+          <button type="button" class="ex086-nav-btn active" data-cat="ALL">Todos</button>
+          <button type="button" class="ex086-nav-btn" data-cat="API">API</button>
+          <button type="button" class="ex086-nav-btn" data-cat="RPC">RPC</button>
+          <button type="button" class="ex086-nav-btn" data-cat="SEC">SEC</button>
+        </div>
+      </div>
+      <div id="ex086_presets" class="ex086-presets-scroll"></div>
+    </div>
+    <div class="ex086-card" style="font-size:.78rem">
+      <div style="font-weight:700;margin-bottom:6px">Politica Ativa (WebExRestPolicy)</div>
+      <div>Tenant: <code>{{EMP}}/{{FIL}}</code></div>
+      <div>Aliases: <code>SA1, SA2, SB1, SRA, SX5, SM0</code></div>
+      <div>Campos ocultos: <code>RA_SALARIO, A2_CGC, USR_PSW</code></div>
+      <div>RPCs allowlist: <code>DEMO.ECHO, DEMO.SERVER_TIME, DEMO.SOMA</code></div>
+    </div>
+  </div>
+  <div>
+    <div class="ex086-card">
+      <div class="ex086-row">
+        <span id="ex086_verb" class="ex086-pill">POST</span>
+        <code id="ex086_endpoint">/fwwebex/v1/rpc</code>
+        <input id="ex086_auth" class="ex086-input" style="flex:1;min-width:200px" value="Bearer demo-fwwebex-session-token" placeholder="Header Authorization (ex: Bearer ...)" />
+        <input id="ex086_qtok" class="ex086-input" style="width:155px" value="" placeholder="Query ?token= (teste 400)" />
+      </div>
+      <textarea id="ex086_payload" class="ex086-code" spellcheck="false"></textarea>
+      <div class="ex086-row" style="margin-top:8px;margin-bottom:0">
+        <button id="ex086_run" type="button" class="btn btn-primary btn-sm">Executar Requisicao</button>
+        <button id="ex086_curl" type="button" class="btn btn-outline-secondary btn-sm">Copiar cURL</button>
+        <button id="ex086_audit_btn" type="button" class="btn btn-outline-info btn-sm">Atualizar Auditoria</button>
+        <span id="ex086_hint" style="font-size:.78rem;opacity:.75;margin-left:auto"></span>
+      </div>
+    </div>
+    <div class="ex086-card">
+      <div class="ex086-row">
+        <span id="ex086_status" class="ex086-pill">AGUARDANDO</span>
+        <span id="ex086_meta" style="font-size:.80rem;opacity:.8">Selecione um cenario e clique em Executar.</span>
+        <button id="ex086_copy_res" type="button" class="btn btn-outline-secondary btn-sm" style="margin-left:auto">Copiar Resultado</button>
+      </div>
+      <div class="ex086-tabs">
+        <button type="button" class="ex086-tab active" data-tab="json">JSON Envelope</button>
+        <button type="button" class="ex086-tab" data-tab="table">Tabela de Dados</button>
+        <button type="button" class="ex086-tab" data-tab="headers">Headers HTTP</button>
+        <button type="button" class="ex086-tab" data-tab="audit">Auditoria (WebExMessaging)</button>
+      </div>
+      <div id="ex086_pane_json"><pre id="ex086_out_json" class="ex086-pre">{}</pre></div>
+      <div id="ex086_pane_table" style="display:none;overflow:auto;max-height:360px"></div>
+      <div id="ex086_pane_headers" style="display:none"><pre id="ex086_out_headers" class="ex086-pre">{}</pre></div>
+      <div id="ex086_pane_audit" style="display:none"><pre id="ex086_out_audit" class="ex086-pre">[]</pre></div>
+    </div>
+  </div>
+</div>
+    endContent
+
+    cHTML := WebExHelper():StrReplaceEx( ;
+        cHTML, ;
+        { "{{EMP}}",           cEmpNow }, ;
+        { "{{FIL}}",           cFilNow }, ;
+        { "{{BASE_URL}}",      cBaseUrl }, ;
+        { "{{ACTIONS_COUNT}}", AllTrim(Str(Len(aActions))) }, ;
+        { "{{RPCS_COUNT}}",    AllTrim(Str(Len(aRpcs))) } ;
+    )
+
+return(cHTML)
+
+static function Ex086BuildJS(cEmpNow as character, cFilNow as character) as character
+    local cJS := "" as character
+
+    beginContent var cJS
+(function(){
+  var EMP = '{{EMP}}', FIL = '{{FIL}}';
+  var PRESETS = [
+    { id:'health', verb:'GET', path:'/fwwebex/v1/health', title:'GET /health', sub:'Healthcheck do Gateway', auth:'Bearer demo-fwwebex-session-token', qtok:'', body:'' },
+    { id:'sys', verb:'POST', path:'/fwwebex/v1/rpc', title:'1. system.info', sub:'Metadados seguros do Protheus', auth:'Bearer demo-fwwebex-session-token', qtok:'', body:{ version:'1.0', requestId:'ex086-sys-01', action:'system.info', tenant:{ emp:EMP, fil:FIL }, params:{} } },
+    { id:'comp', verb:'POST', path:'/fwwebex/v1/rpc', title:'2. sm0.companies', sub:'Empresas permitidas (SM0)', auth:'Bearer demo-fwwebex-session-token', qtok:'', body:{ version:'1.0', requestId:'ex086-sm0-01', action:'sm0.companies', tenant:{ emp:EMP, fil:FIL }, params:{} } },
+    { id:'brn', verb:'POST', path:'/fwwebex/v1/rpc', title:'3. sm0.branches', sub:'Filiais permitidas (SM0)', auth:'Bearer demo-fwwebex-session-token', qtok:'', body:{ version:'1.0', requestId:'ex086-sm0-02', action:'sm0.branches', tenant:{ emp:EMP, fil:FIL }, params:{ company:EMP } } },
+    { id:'sx3s', verb:'POST', path:'/fwwebex/v1/rpc', title:'4. sx3.struct (SRA)', sub:'Estrutura filtrando RA_SALARIO', auth:'Bearer demo-fwwebex-session-token', qtok:'', body:{ version:'1.0', requestId:'ex086-sx3-01', action:'sx3.struct', tenant:{ emp:EMP, fil:FIL }, params:{ alias:'SRA' } } },
+    { id:'sx3f', verb:'POST', path:'/fwwebex/v1/rpc', title:'5. sx3.fields (SX5)', sub:'Dicionario detalhado SX3', auth:'Bearer demo-fwwebex-session-token', qtok:'', body:{ version:'1.0', requestId:'ex086-sx3-02', action:'sx3.fields', tenant:{ emp:EMP, fil:FIL }, params:{ alias:'SX5' } } },
+    { id:'qry', verb:'POST', path:'/fwwebex/v1/rpc', title:'6. alias.query (SX5)', sub:'Consulta paginada + AST filter', auth:'Bearer demo-fwwebex-session-token', qtok:'', body:{ version:'1.0', requestId:'ex086-qry-01', action:'alias.query', tenant:{ emp:EMP, fil:FIL }, params:{ alias:'SX5', fields:['X5_TABELA','X5_CHAVE','X5_DESCRI'], filter:[{ field:'X5_TABELA', op:'eq', value:'00' }], page:1, pageSize:10 } } },
+    { id:'rec', verb:'POST', path:'/fwwebex/v1/rpc', title:'7. record.get (SX5)', sub:'Leitura por RecNo (recno=1)', auth:'Bearer demo-fwwebex-session-token', qtok:'', body:{ version:'1.0', requestId:'ex086-rec-01', action:'record.get', tenant:{ emp:EMP, fil:FIL }, params:{ alias:'SX5', recno:1, fields:['X5_TABELA','X5_CHAVE','X5_DESCRI'] } } },
+    { id:'rpc1', verb:'POST', path:'/fwwebex/v1/rpc', title:'8. rpc.call (DEMO.SOMA)', sub:'Servico allowlist registrado', auth:'Bearer demo-fwwebex-session-token', qtok:'', body:{ version:'1.0', requestId:'ex086-rpc-01', action:'rpc.call', tenant:{ emp:EMP, fil:FIL }, params:{ name:'DEMO.SOMA', args:{ a:42, b:58 } } } },
+    { id:'rpc2', verb:'POST', path:'/fwwebex/v1/rpc', title:'9. rpc.call (DEMO.SERVER_TIME)', sub:'Hora e ambiente via RPC seguro', auth:'Bearer demo-fwwebex-session-token', qtok:'', body:{ version:'1.0', requestId:'ex086-rpc-02', action:'rpc.call', tenant:{ emp:EMP, fil:FIL }, params:{ name:'DEMO.SERVER_TIME', args:{} } } },
+    { id:'sec400', verb:'POST', path:'/fwwebex/v1/rpc', title:'[SEC] Token na Query (400)', sub:'Bloqueia ?token= na URL', auth:'', qtok:'vazado-na-url', body:{ version:'1.0', requestId:'ex086-sec-400', action:'system.info', params:{} } },
+    { id:'sec401', verb:'POST', path:'/fwwebex/v1/rpc', title:'[SEC] Sem Auth Header (401)', sub:'Exige Authorization Bearer', auth:'', qtok:'', body:{ version:'1.0', requestId:'ex086-sec-401', action:'system.info', params:{} } },
+    { id:'sec404', verb:'POST', path:'/fwwebex/v1/rpc', title:'[SEC] RPC nao registrado (404)', sub:'Bloqueia __EXECMACRO / Eval', auth:'Bearer demo-fwwebex-session-token', qtok:'', body:{ version:'1.0', requestId:'ex086-sec-404', action:'rpc.call', tenant:{ emp:EMP, fil:FIL }, params:{ name:'__EXECMACRO', args:{} } } }
+  ];
+
+  var currentPreset = PRESETS[1];
+  var elPresets = document.getElementById('ex086_presets');
+  var elPayload = document.getElementById('ex086_payload');
+  var elAuth = document.getElementById('ex086_auth');
+  var elQtok = document.getElementById('ex086_qtok');
+  var elVerb = document.getElementById('ex086_verb');
+  var elEndp = document.getElementById('ex086_endpoint');
+  var elMode = document.getElementById('ex086_mode');
+  var elBase = document.getElementById('ex086_baseurl');
+  var elStatus = document.getElementById('ex086_status');
+  var elMeta = document.getElementById('ex086_meta');
+  var elHint = document.getElementById('ex086_hint');
+
+  function sendChannel(evName, payload){
+    return new Promise(function(resolve, reject){
+      if(!window.FWWebEx || !window.FWWebEx.TWebChannel){ reject(new Error('TWebChannel indisponivel (use modo HTTP REST)')); return; }
+      var id = 'ex086_' + Date.now() + '_' + Math.floor(Math.random()*9999);
+      var rep = evName + '_RESULT';
+      var off = FWWebEx.TWebChannel.onAdvplToJs(function(ev, raw){
+        if(ev !== rep) return;
+        try{
+          var d = (typeof raw === 'string') ? JSON.parse(raw) : raw;
+          if(d && d.id === id){ if(typeof off === 'function') off(); resolve(d); }
+        }catch(e){}
+      });
+      FWWebEx.TWebChannel.send(evName, JSON.stringify(Object.assign({ id:id, targetId:'EX086' }, payload || {})));
+    });
+  }
+
+  function presetCategory(p){
+    if(p.id.indexOf('sec') === 0) return 'SEC';
+    if(p.id.indexOf('rpc') === 0) return 'RPC';
+    return 'API';
+  }
+
+  var activeCat = 'ALL';
+  var elNavCnt = document.getElementById('ex086_nav_cnt');
+  var elPresetQ = document.getElementById('ex086_preset_q');
+
+  function getFilteredPresets(){
+    var q = String(elPresetQ && elPresetQ.value || '').trim().toLowerCase();
+    return PRESETS.filter(function(p){
+      if(activeCat !== 'ALL' && presetCategory(p) !== activeCat) return false;
+      if(!q) return true;
+      return (p.title + ' ' + p.sub + ' ' + p.path).toLowerCase().indexOf(q) >= 0;
+    });
+  }
+
+  function updateNavCounter(){
+    if(!elNavCnt) return;
+    var list = getFilteredPresets();
+    var idx = list.findIndex(function(p){ return currentPreset && p.id === currentPreset.id; });
+    elNavCnt.textContent = (idx >= 0 ? (idx + 1) : 0) + ' / ' + list.length;
+  }
+
+  function selectPreset(p){
+    currentPreset = p;
+    elVerb.textContent = p.verb;
+    elEndp.textContent = p.path;
+    elAuth.value = p.auth || '';
+    elQtok.value = p.qtok || '';
+    elPayload.value = p.body ? JSON.stringify(p.body, null, 2) : '';
+    elHint.textContent = p.sub;
+    var activeBtn = null;
+    elPresets.querySelectorAll('.ex086-preset').forEach(function(b){
+      var isAct = b.getAttribute('data-id') === p.id;
+      b.classList.toggle('active', isAct);
+      if(isAct) activeBtn = b;
+    });
+    if(activeBtn && typeof activeBtn.scrollIntoView === 'function'){
+      activeBtn.scrollIntoView({ block: 'nearest' });
+    }
+    updateNavCounter();
+  }
+
+  function renderPresetList(){
+    elPresets.innerHTML = '';
+    var list = getFilteredPresets();
+    if(!list.length){
+      elPresets.innerHTML = '<div style="font-size:.78rem;opacity:.65;padding:8px 4px">Nenhum cenario encontrado.</div>';
+      updateNavCounter();
+      return;
+    }
+    list.forEach(function(p){
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ex086-preset' + (currentPreset && currentPreset.id === p.id ? ' active' : '');
+      btn.setAttribute('data-id', p.id);
+      btn.innerHTML = '<strong>' + esc(p.title) + '</strong><small>' + esc(p.sub) + '</small>';
+      btn.addEventListener('click', function(){ selectPreset(p); });
+      elPresets.appendChild(btn);
+    });
+    updateNavCounter();
+  }
+
+  function esc(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  function renderTable(env){
+    var pane = document.getElementById('ex086_pane_table');
+    var data = env && env.data ? env.data : null;
+    var rows = null;
+    if(Array.isArray(data)) rows = data;
+    else if(data && Array.isArray(data.items)) rows = data.items;
+    else if(data && Array.isArray(data.rows)) rows = data.rows;
+    else if(data && Array.isArray(data.fields)) rows = data.fields;
+    else if(data && Array.isArray(data.companies)) rows = data.companies;
+    else if(data && Array.isArray(data.branches)) rows = data.branches;
+    else if(data && data.record && typeof data.record === 'object' && !Array.isArray(data.record)) rows = [data.record];
+    if(!rows || !rows.length){ pane.innerHTML = '<div style="opacity:.7;font-size:.82rem">Nenhum array tabular em data para exibir.</div>'; return; }
+    var first = rows[0];
+    if(first === null || typeof first !== 'object' || Array.isArray(first)){
+      var hp = '<table class="ex086-tbl"><thead><tr><th>#</th><th>value</th></tr></thead><tbody>';
+      hp += rows.slice(0, 200).map(function(r, i){ return '<tr><td>' + (i + 1) + '</td><td>' + esc(typeof r === 'object' && r !== null ? JSON.stringify(r) : r) + '</td></tr>'; }).join('');
+      pane.innerHTML = hp + '</tbody></table>';
+      return;
+    }
+    var cols = Object.keys(first || {});
+    var h = '<table class="ex086-tbl"><thead><tr>' + cols.map(function(c){ return '<th>'+esc(c)+'</th>'; }).join('') + '</tr></thead><tbody>';
+    h += rows.slice(0, 200).map(function(r){ return '<tr>' + cols.map(function(c){ var v = r[c]; return '<td>'+esc(typeof v === 'object' && v !== null ? JSON.stringify(v) : v)+'</td>'; }).join('') + '</tr>'; }).join('');
+    pane.innerHTML = h + '</tbody></table>';
+  }
+
+  function showResult(status, env, headers, mode){
+    elStatus.textContent = 'HTTP ' + status;
+    elStatus.className = 'ex086-pill ' + (status >= 200 && status < 300 ? 'ok' : (status >= 400 && status < 500 ? 'warn' : 'err'));
+    var rid = env && env.requestId ? env.requestId : '-';
+    var dur = env && env.durationMs != null ? env.durationMs + 'ms' : '-';
+    elMeta.textContent = 'requestId: ' + rid + ' | duration: ' + dur + ' | modo: ' + mode;
+    document.getElementById('ex086_out_json').textContent = JSON.stringify(env, null, 2);
+    document.getElementById('ex086_out_headers').textContent = JSON.stringify(headers || {}, null, 2);
+    renderTable(env);
+  }
+
+  var activeTab = 'json';
+
+  function copyText(txt, msgOk){
+    function fallback(){
+      try{
+        var ta = document.createElement('textarea');
+        ta.value = txt;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        elHint.textContent = msgOk;
+      }catch(e){
+        elHint.textContent = 'Falha ao copiar';
+      }
+    }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(function(){ elHint.textContent = msgOk; }, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function getActiveTabText(){
+    if(activeTab === 'headers') return document.getElementById('ex086_out_headers').textContent || '';
+    if(activeTab === 'audit') return document.getElementById('ex086_out_audit').textContent || '';
+    if(activeTab === 'table'){
+      var pane = document.getElementById('ex086_pane_table');
+      return pane ? (pane.innerText || pane.textContent || '') : '';
+    }
+    return document.getElementById('ex086_out_json').textContent || '';
+  }
+
+  function activateTab(k){
+    activeTab = k;
+    document.querySelectorAll('.ex086-tab').forEach(function(x){ x.classList.toggle('active', x.getAttribute('data-tab') === k); });
+    ['json','table','headers','audit'].forEach(function(n){ document.getElementById('ex086_pane_'+n).style.display = (n === k ? '' : 'none'); });
+  }
+
+  async function refreshAudit(openTab){
+    if(openTab) activateTab('audit');
+    if(elMode.value !== 'channel'){
+      elHint.textContent = 'Auditoria em memoria disponivel apenas no modo In-Process (TWebChannel).';
+      return;
+    }
+    try{
+      var a = await sendChannel('EX086_RESTGW_AUDIT', {});
+      var evts = Array.isArray(a.events) ? a.events : [];
+      document.getElementById('ex086_out_audit').textContent = JSON.stringify(evts, null, 2);
+      if(openTab) elHint.textContent = 'Auditoria atualizada (' + evts.length + ' evento(s)).';
+    }catch(e){
+      if(openTab) elHint.textContent = 'Erro ao ler auditoria.';
+    }
+  }
+
+  async function executeRequest(){
+    elStatus.textContent = 'EXECUTANDO...'; elStatus.className = 'ex086-pill';
+    var verb = String(elVerb.textContent || currentPreset.verb || 'POST').trim().toUpperCase();
+    var path = String(elEndp.textContent || currentPreset.path || '/fwwebex/v1/rpc').trim();
+    var isHealth = (verb === 'GET' || path.toLowerCase() === '/fwwebex/v1/health');
+    try{
+      if(elMode.value === 'channel'){
+        var r = isHealth
+          ? await sendChannel('EX086_RESTGW_HEALTH', { verb: verb, path: path })
+          : await sendChannel('EX086_RESTGW_DISPATCH', { verb: verb, path: path, body: elPayload.value, authHeader: elAuth.value, queryToken: elQtok.value });
+        showResult(r.status || 500, r.envelope || r, r.headers || {}, r.mode || 'TWebChannel');
+        refreshAudit(false);
+      } else {
+        var url = elBase.value.replace(/\/+$/, '') + path + (elQtok.value ? ('?token=' + encodeURIComponent(elQtok.value)) : '');
+        var hdrs = { 'Accept': 'application/json' };
+        if(elAuth.value.trim()) hdrs['Authorization'] = elAuth.value.trim();
+        var opts = { method: verb, headers: hdrs };
+        if(verb === 'POST'){ hdrs['Content-Type'] = 'application/json'; opts.body = elPayload.value; }
+        var resp = await fetch(url, opts);
+        var env = await resp.json();
+        var hObj = {}; resp.headers.forEach(function(v, k){ hObj[k] = v; });
+        showResult(resp.status, env, hObj, 'HTTP fetch (' + url + ')');
+      }
+    }catch(err){
+      showResult(500, { ok:false, error:{ code:'CLIENT_ERROR', message: String(err && err.message ? err.message : err) } }, {}, elMode.value);
+    }
+  }
+
+  renderPresetList();
+  if(elPresetQ) elPresetQ.addEventListener('input', renderPresetList);
+  document.querySelectorAll('#ex086_nav_cats .ex086-nav-btn').forEach(function(cb){
+    cb.addEventListener('click', function(){
+      activeCat = cb.getAttribute('data-cat') || 'ALL';
+      document.querySelectorAll('#ex086_nav_cats .ex086-nav-btn').forEach(function(x){ x.classList.toggle('active', x === cb); });
+      renderPresetList();
+    });
+  });
+  function stepPreset(delta){
+    var list = getFilteredPresets();
+    if(!list.length) return;
+    var idx = list.findIndex(function(p){ return currentPreset && p.id === currentPreset.id; });
+    var next = (idx < 0 ? 0 : (idx + delta + list.length) % list.length);
+    selectPreset(list[next]);
+  }
+  document.getElementById('ex086_nav_prev').addEventListener('click', function(){ stepPreset(-1); });
+  document.getElementById('ex086_nav_next').addEventListener('click', function(){ stepPreset(1); });
+
+  document.querySelectorAll('.ex086-tab').forEach(function(t){
+    t.addEventListener('click', function(){
+      var k = t.getAttribute('data-tab');
+      activateTab(k);
+      if(k === 'audit') refreshAudit(false);
+    });
+  });
+
+  document.getElementById('ex086_run').addEventListener('click', executeRequest);
+  document.getElementById('ex086_audit_btn').addEventListener('click', function(){ refreshAudit(true); });
+  document.getElementById('ex086_copy_res').addEventListener('click', function(){
+    copyText(getActiveTabText(), 'Resultado (' + activeTab + ') copiado!');
+  });
+  document.getElementById('ex086_curl').addEventListener('click', function(){
+    var verb = String(elVerb.textContent || currentPreset.verb || 'POST').trim().toUpperCase();
+    var path = String(elEndp.textContent || currentPreset.path || '/fwwebex/v1/rpc').trim();
+    var url = elBase.value.replace(/\/+$/, '') + path + (elQtok.value ? ('?token=' + encodeURIComponent(elQtok.value)) : '');
+    var cmd = 'curl -X ' + verb + ' "' + url + '"';
+    if(elAuth.value.trim()) cmd += ' -H "Authorization: ' + elAuth.value.trim() + '"';
+    if(verb === 'POST') cmd += ' -H "Content-Type: application/json" -d ' + JSON.stringify(elPayload.value);
+    copyText(cmd, 'cURL copiado!');
+  });
+
+  selectPreset(PRESETS[1]);
+})();
+    endContent
+
+    cJS := WebExHelper():StrReplaceEx( ;
+        cJS, ;
+        { "{{EMP}}", cEmpNow }, ;
+        { "{{FIL}}", cFilNow } ;
+    )
+
+return(cJS)

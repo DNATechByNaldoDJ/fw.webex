@@ -1,0 +1,286 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExRestPolicy (Camada Model - MVC / NX-036):
+  Avaliacao RBAC e isolamento de tenant (cEmp/cFil), actions, tabelas, campos e RPCs
+  sobre FWWebEx.WebExPermissions. 100% stateless por requisicao (zero static mutavel).
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+#include "fw.webex.rest.gateway.th"
+
+class WebExRestPolicy
+
+    public data jPolicy     as json
+    public data cUserId     as character
+    public data aUserGroups as array
+    public data lSuperAdmin as logical
+
+    public method New(xPolicy as variant, cUserId as character, aUserGroups as array) as object
+    public method ValidateAction(cAction as character) as json
+    public method ValidateTenant(cEmp as character, cFil as character) as json
+    public method ValidateAlias(cAlias as character) as json
+    public method FilterFields(cAlias as character, aFields as array) as array
+    public method ValidateRpc(cRpcName as character) as json
+    public method GetMaxPageSize() as numeric
+    public method GetMaxPayloadBytes() as numeric
+    public method Clean() as object
+
+    private method __Decision(lAllowed as logical, nStatus as numeric, cCode as character, cMessage as character) as json
+    private method __NormalizeActionKey(cAction as character) as character
+
+endclass
+
+method New(xPolicy, cUserId, aUserGroups) class WebExRestPolicy
+    local jBase as json
+
+    jBase := WebExPermissions():Preset("READONLY")
+    if (ValType(xPolicy) == "J" .or. ValType(xPolicy) == "C")
+        ::jPolicy := WebExPermissions():Resolve(xPolicy, jBase)
+    else
+        ::jPolicy := jBase
+    endif
+
+    if (ValType(cUserId) == "C" .and. !Empty(AllTrim(cUserId)))
+        ::cUserId := AllTrim(cUserId)
+    else
+        ::cUserId := WebExPermissions():GetCurrentUserId()
+    endif
+
+    if (ValType(aUserGroups) == "A")
+        ::aUserGroups := aClone(aUserGroups)
+    else
+        ::aUserGroups := WebExPermissions():GetCurrentUserGroups(::cUserId)
+    endif
+
+    ::lSuperAdmin := WebExPermissions():IsSuperAdmin(::cUserId, ::aUserGroups)
+return(self)
+
+method __Decision(lAllowed, nStatus, cCode, cMessage) class WebExRestPolicy
+    local jRes := JSONObject():New() as json
+    jRes["allowed"] := lAllowed
+    jRes["status"]  := nStatus
+    jRes["code"]    := cCode
+    jRes["message"] := cMessage
+return(jRes)
+
+method __NormalizeActionKey(cAction) class WebExRestPolicy
+    local cKey := Lower(AllTrim(cValToChar(cAction))) as character
+    cKey := StrTran(cKey, ".", "_")
+return(cKey)
+
+method ValidateAction(cAction) class WebExRestPolicy
+    local aAllowed as array
+    local aBlocked as array
+    local cKey     as character
+    local cNorm    as character
+    local lEnabled as logical
+
+    cNorm := Lower(AllTrim(cValToChar(cAction)))
+    if (Empty(cNorm))
+        return(::__Decision(.F., 400, FWWEBEX_REST_ERR_INVALID_PARAMS, "Action obrigatoria."))
+    endif
+
+    lEnabled := WebExPermissions():Can(::jPolicy, "restGateway.enabled", .T.)
+    if (!lEnabled)
+        return(::__Decision(.F., 403, FWWEBEX_REST_ERR_FORBIDDEN, "REST Gateway desabilitado pela politica."))
+    endif
+
+    aAllowed := WebExPermissions():GetValue(::jPolicy, "restGateway.allowedActions", Array(0))
+    aBlocked := WebExPermissions():GetValue(::jPolicy, "restGateway.blockedActions", Array(0))
+    if (ValType(aAllowed) != "A")
+        aAllowed := Array(0)
+    endif
+    if (ValType(aBlocked) != "A")
+        aBlocked := Array(0)
+    endif
+
+    if (!WebExPermissions():IsResourceAllowed(cNorm, aAllowed, aBlocked))
+        return(::__Decision(.F., 403, FWWEBEX_REST_ERR_FORBIDDEN, "Action bloqueada pela politica: " + cNorm))
+    endif
+
+    cKey := ::__NormalizeActionKey(cNorm)
+    if (!WebExPermissions():Can(::jPolicy, "restGateway.actions." + cKey, .T.))
+        return(::__Decision(.F., 403, FWWEBEX_REST_ERR_FORBIDDEN, "Permissao negada para action: " + cNorm))
+    endif
+
+return(::__Decision(.T., 200, "", ""))
+
+method ValidateTenant(cEmp, cFil) class WebExRestPolicy
+    local aAllowEmp as array
+    local aAllowFil as array
+    local aBlockEmp as array
+    local aBlockFil as array
+    local cEmpNorm  := Upper(AllTrim(cValToChar(cEmp))) as character
+    local cFilNorm  := Upper(AllTrim(cValToChar(cFil))) as character
+    local cPair     as character
+
+    if (Empty(cEmpNorm) .and. Empty(cFilNorm))
+        return(::__Decision(.T., 200, "", ""))
+    endif
+
+    aAllowEmp := WebExPermissions():GetValue(::jPolicy, "restGateway.allowedCompanies", Array(0))
+    aBlockEmp := WebExPermissions():GetValue(::jPolicy, "restGateway.blockedCompanies", Array(0))
+    if (ValType(aAllowEmp) != "A")
+        aAllowEmp := Array(0)
+    endif
+    if (ValType(aBlockEmp) != "A")
+        aBlockEmp := Array(0)
+    endif
+
+    if (!Empty(cEmpNorm) .and. !WebExPermissions():IsResourceAllowed(cEmpNorm, aAllowEmp, aBlockEmp))
+        return(::__Decision(.F., 403, FWWEBEX_REST_ERR_TENANT_FORBIDDEN, "Empresa nao autorizada: " + cEmpNorm))
+    endif
+
+    aAllowFil := WebExPermissions():GetValue(::jPolicy, "restGateway.allowedBranches", Array(0))
+    aBlockFil := WebExPermissions():GetValue(::jPolicy, "restGateway.blockedBranches", Array(0))
+    if (ValType(aAllowFil) != "A")
+        aAllowFil := Array(0)
+    endif
+    if (ValType(aBlockFil) != "A")
+        aBlockFil := Array(0)
+    endif
+
+    if (!Empty(cFilNorm))
+        cPair := if(!Empty(cEmpNorm), cEmpNorm + ":" + cFilNorm, cFilNorm)
+        if (!WebExPermissions():IsResourceAllowed(cFilNorm, aAllowFil, aBlockFil) .and. ;
+            !WebExPermissions():IsResourceAllowed(cPair, aAllowFil, aBlockFil))
+            return(::__Decision(.F., 403, FWWEBEX_REST_ERR_TENANT_FORBIDDEN, "Filial nao autorizada: " + cPair))
+        endif
+    endif
+
+return(::__Decision(.T., 200, "", ""))
+
+method ValidateAlias(cAlias) class WebExRestPolicy
+    local aAllowed as array
+    local aBlocked as array
+    local cNorm    := Upper(AllTrim(cValToChar(cAlias))) as character
+
+    if (Empty(cNorm) .or. Len(cNorm) > 10)
+        return(::__Decision(.F., 400, FWWEBEX_REST_ERR_INVALID_PARAMS, "Alias invalido."))
+    endif
+
+    aAllowed := WebExPermissions():GetValue(::jPolicy, "restGateway.allowedTables", NIL)
+    if (ValType(aAllowed) != "A")
+        aAllowed := WebExPermissions():GetValue(::jPolicy, "dbStudio.allowedTables", Array(0))
+    endif
+    if (ValType(aAllowed) != "A")
+        aAllowed := Array(0)
+    endif
+
+    aBlocked := WebExPermissions():GetValue(::jPolicy, "restGateway.blockedTables", NIL)
+    if (ValType(aBlocked) != "A")
+        aBlocked := WebExPermissions():GetValue(::jPolicy, "dbStudio.blockedTables", Array(0))
+    endif
+    if (ValType(aBlocked) != "A")
+        aBlocked := Array(0)
+    endif
+
+    if (!WebExPermissions():IsResourceAllowed(cNorm, aAllowed, aBlocked))
+        return(::__Decision(.F., 403, FWWEBEX_REST_ERR_FORBIDDEN, "Alias nao autorizado pela politica: " + cNorm))
+    endif
+
+return(::__Decision(.T., 200, "", ""))
+
+method FilterFields(cAlias, aFields) class WebExRestPolicy
+    local aAllowed as array
+    local aBlocked as array
+    local aOut     := Array(0) as array
+    local cAliasUp := Upper(AllTrim(cValToChar(cAlias))) as character
+    local cField   as character
+    local cQual    as character
+    local nI       as numeric
+
+    if (ValType(aFields) != "A" .or. Empty(aFields))
+        return(aOut)
+    endif
+
+    aAllowed := WebExPermissions():GetValue(::jPolicy, "restGateway.allowedFields", Array(0))
+    aBlocked := WebExPermissions():GetValue(::jPolicy, "restGateway.blockedFields", Array(0))
+    if (ValType(aAllowed) != "A")
+        aAllowed := Array(0)
+    endif
+    if (ValType(aBlocked) != "A")
+        aBlocked := Array(0)
+    endif
+
+    for nI := 1 to Len(aFields)
+        cField := Upper(AllTrim(cValToChar(aFields[nI])))
+        if (Empty(cField))
+            loop
+        endif
+        cQual := if(!Empty(cAliasUp), cAliasUp + "." + cField, cField)
+        if (!WebExPermissions():IsResourceAllowed(cField, Array(0), aBlocked) .or. ;
+            !WebExPermissions():IsResourceAllowed(cQual, Array(0), aBlocked))
+            loop
+        endif
+        if (!Empty(aAllowed))
+            if (!WebExPermissions():IsResourceAllowed(cField, aAllowed, Array(0)) .and. ;
+                !WebExPermissions():IsResourceAllowed(cQual, aAllowed, Array(0)))
+                loop
+            endif
+        endif
+        aAdd(aOut, cField)
+    next nI
+
+return(aOut)
+
+method ValidateRpc(cRpcName) class WebExRestPolicy
+    local aAllowed as array
+    local aBlocked as array
+    local cNorm    := Upper(AllTrim(cValToChar(cRpcName))) as character
+
+    if (Empty(cNorm))
+        return(::__Decision(.F., 400, FWWEBEX_REST_ERR_INVALID_PARAMS, "Nome do servico RPC obrigatorio."))
+    endif
+
+    if (!WebExPermissions():Can(::jPolicy, "restGateway.actions.rpc_call", .T.))
+        return(::__Decision(.F., 403, FWWEBEX_REST_ERR_FORBIDDEN, "Permissao negada para rpc.call."))
+    endif
+
+    aAllowed := WebExPermissions():GetValue(::jPolicy, "restGateway.allowedRpcs", Array(0))
+    aBlocked := WebExPermissions():GetValue(::jPolicy, "restGateway.blockedRpcs", Array(0))
+    if (ValType(aAllowed) != "A")
+        aAllowed := Array(0)
+    endif
+    if (ValType(aBlocked) != "A")
+        aBlocked := Array(0)
+    endif
+
+    if (!WebExPermissions():IsResourceAllowed(cNorm, aAllowed, aBlocked))
+        return(::__Decision(.F., 403, FWWEBEX_REST_ERR_FORBIDDEN, "Servico RPC nao autorizado: " + cNorm))
+    endif
+
+return(::__Decision(.T., 200, "", ""))
+
+method GetMaxPageSize() class WebExRestPolicy
+    local nMax := WebExPermissions():GetValue(::jPolicy, "restGateway.maxPageSize", FWWEBEX_REST_GW_MAX_PAGE_SIZE) as numeric
+    if (ValType(nMax) != "N" .or. nMax < 1)
+        nMax := FWWEBEX_REST_GW_MAX_PAGE_SIZE
+    endif
+    if (nMax > FWWEBEX_REST_GW_MAX_PAGE_SIZE)
+        nMax := FWWEBEX_REST_GW_MAX_PAGE_SIZE
+    endif
+return(nMax)
+
+method GetMaxPayloadBytes() class WebExRestPolicy
+    local nMax := WebExPermissions():GetValue(::jPolicy, "restGateway.maxPayloadBytes", FWWEBEX_REST_GW_MAX_PAYLOAD_BYTES) as numeric
+    if (ValType(nMax) != "N" .or. nMax < 1024)
+        nMax := FWWEBEX_REST_GW_MAX_PAYLOAD_BYTES
+    endif
+return(nMax)
+
+method Clean() class WebExRestPolicy
+    if (ValType(::aUserGroups) == "A")
+        FWFreeArray(@::aUserGroups)
+    endif
+    ::jPolicy := NIL
+return(self)

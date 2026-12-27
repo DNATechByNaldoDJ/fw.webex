@@ -50,7 +50,7 @@ Todos os exemplos oficiais do **fw.webex** estão organizados por pasta numéric
 | **SBAdmin** | [019](./019/README.md) · [020](./020/README.md) · [021](./021/README.md) · [022](./022/README.md) |
 | **Markdown** | [024](./024/README.md) |
 | **ASCII Art & Loader** | [025](./025/README.md) · [026](./026/README.md) · [030 (ASCII Page Loader)](./030/README.md) |
-| **Runtime Bootstrap** | [027](./027/README.md) |
+| **Runtime Bootstrap** | [027](./027/README.md) · [085 (WebExMessaging + FileLogger)](./085/README.md) · [086 (REST Gateway Single-EntryPoint)](./086/README.md) |
 | **Labels (Rótulos & PDF)** | [031 (Designer)](./031/README.md) · [032 (Gerador PDF)](./032/README.md) · [033 (Diagnóstico CpyF2Web)](./033/README.md) · [034 (SVG e PDF Consolidado)](./034/README.md) |
 
 ## Convenção para Novos Exemplos
@@ -67,3 +67,4 @@ Todo novo exemplo adicionado em `src/fw.webex/tests/fw.webex.examples/<NNN>/` de
 - [Exemplo 069](069/README.md) — Pedidos de Venda (estilo `MATA410`) com buffer transacional real no `MPFormModel` (`SC5MASTER` + `SC6DETAIL`), consultas F3 (`WebExLookup`) e gravacao atomica via `WebExMVCAdapter`.
 - [Example 070](070/README.md) — Laboratorio de Mensagens, Feedback & Toasts Temporizados (`FWWebEx.Toast` + `SetToastOptions` + `SetFeedbackMode`).
 - [Example 071](071/README.md) — Pedidos de Venda (`MATA410`) via `WebExExecAutoAdapter` com modo duplo (Simulação Segura + `MSExecAuto` Real), `FWVetByDic`, `LINPOS`, `AUTDELETA`, F3 e parser estruturado de `GetAutoGRLog()`.
+- [Example 086](086/README.md) — FWWebEx REST Gateway Playground (Single-EntryPoint `POST /fwwebex/v1/rpc` e `GET /fwwebex/v1/health`, modo duplo `TWebChannel` + `fetch` com leitura de `[HTTPREST]` via `GetSrvIniName()`).

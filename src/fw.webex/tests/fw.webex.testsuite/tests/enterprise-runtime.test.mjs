@@ -19,6 +19,32 @@ async function readDBStudioMvcBundle() {
     return parts.join("\n");
 }
 
+async function readFileConverterMvcBundle() {
+    const parts = await Promise.all([
+        readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.file.converter.tlpp"), "utf8"),
+        readFile(resolve(repoRoot, "src/fw.webex/mvc/fileconverter/model/fw.webex.file.converter.model.tlpp"), "utf8"),
+        readFile(resolve(repoRoot, "src/fw.webex/mvc/fileconverter/controller/fw.webex.file.converter.controller.tlpp"), "utf8"),
+        readFile(resolve(repoRoot, "src/fw.webex/mvc/fileconverter/view/fw.webex.file.converter.view.tlpp"), "utf8")
+    ]);
+    return parts.join("\n");
+}
+
+function unrefSetTimeout(fn, ms, ...args) {
+    const t = setTimeout(fn, ms, ...args);
+    if (Number(ms) >= 1000 && t && typeof t.unref === "function") t.unref();
+    return t;
+}
+
+async function readDataStudioMvcBundle() {
+    const parts = await Promise.all([
+        readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.data.studio.tlpp"), "utf8"),
+        readFile(resolve(repoRoot, "src/fw.webex/mvc/datastudio/model/fw.webex.data.studio.model.tlpp"), "utf8"),
+        readFile(resolve(repoRoot, "src/fw.webex/mvc/datastudio/controller/fw.webex.data.studio.controller.tlpp"), "utf8"),
+        readFile(resolve(repoRoot, "src/fw.webex/mvc/datastudio/view/fw.webex.data.studio.view.tlpp"), "utf8")
+    ]);
+    return parts.join("\n");
+}
+
 const groupGridTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.group.grid.tlpp"), "utf8");
 const groupGridJS = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.group.grid.js"), "utf8");
 const groupGridCSS = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.group.grid.css"), "utf8");
@@ -185,7 +211,7 @@ function createEnterpriseSandbox(handler) {
         Uint8Array,
         DataView,
         ArrayBuffer,
-        setTimeout,
+        setTimeout: unrefSetTimeout,
         clearTimeout,
         setInterval: () => 0,
         clearInterval: () => {},
@@ -981,7 +1007,7 @@ test("Fase 18: WebExStateStore JS runtime sincroniza via TWebChannel com Optimis
     const vmMod = await import("node:vm");
     vmMod.default.runInNewContext(stateJs, {
         window: fakeWin, globalThis: fakeWin,
-        Map, Set, Object, Array, String, Number, JSON, Date, Promise, setTimeout, clearTimeout
+        Map, Set, Object, Array, String, Number, JSON, Date, Promise, setTimeout: unrefSetTimeout, clearTimeout
     });
 
     // 1) Optimistic UI save + flush imediato
@@ -1044,7 +1070,7 @@ test("Fase 18 Polish: WebExLookup decodifica entidades HTML nos cabecalhos e pos
     const vmMod = await import("node:vm");
     vmMod.default.runInNewContext(lkpJs, {
         window: fakeWin, globalThis: fakeWin, document: fakeWin.document,
-        Object, Array, String, Number, JSON, Date, Promise, Math, parseInt, setTimeout, clearTimeout
+        Object, Array, String, Number, JSON, Date, Promise, Math, parseInt, setTimeout: unrefSetTimeout, clearTimeout
     });
 
     const markup = fakeWin.FWWebEx.Lookup.buildTableMarkup(
@@ -1080,7 +1106,7 @@ function createImportSandbox() {
         globalThis: windowObj,
         TextEncoder, TextDecoder, Uint8Array, DataView, ArrayBuffer,
         Blob, URL, DecompressionStream: globalThis.DecompressionStream, Response: globalThis.Response,
-        setTimeout, clearTimeout, Promise, Date, Math, Map, Set, Object, Array,
+        setTimeout: unrefSetTimeout, clearTimeout, Promise, Date, Math, Map, Set, Object, Array,
         String, Number, Boolean, RegExp, Error, JSON, isNaN, isFinite, parseFloat, parseInt, console
     });
     return { ctx, windowObj };
@@ -1275,7 +1301,7 @@ test("Fase 19.5 FileConverter Documentos: Markdown <-> HTML <-> TXT <-> PDF veto
     const extracted = await FC.extractPdfTextAsync(pdfOut.bytes);
     assert.ok(extracted.includes("Titulo Demo"));
 
-    const tlppSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.file.converter.tlpp"), "utf8");
+    const tlppSrc = await readFileConverterMvcBundle();
     assert.ok(tlppSrc.includes("GetRequiredResources()"));
     assert.ok(tlppSrc.includes("fw.webex.file.converter.js"));
     const maxLine = Math.max(...tlppSrc.split(/\r?\n/).map((l) => Buffer.byteLength(l, "utf8")));
@@ -1324,7 +1350,7 @@ test("Fase 19.6 DataStudio: Auto-Schema, Modo Real vs Homologacao, Auto-Dashboar
 });
 
 test("Fase 19.6 DataStudio TL++ & RPO: GetRequiredResources, fw.webex.data.studio.js/css e limite <= 4096 bytes", async () => {
-    const tlppSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.data.studio.tlpp"), "utf8");
+    const tlppSrc = await readDataStudioMvcBundle();
     assert.ok(tlppSrc.includes("GetRequiredResources()"));
     assert.ok(tlppSrc.includes("fw.webex.data.studio.js"));
     assert.ok(tlppSrc.includes("fw.webex.data.studio.css"));
@@ -1442,7 +1468,7 @@ test("Fase 20.2 WebExDBStudio DOM mount: render() e bindEvents() executam sem Re
             addEventListener: (ev, fn) => { docListeners[ev] = fn; },
             removeEventListener() {}
         },
-        setTimeout,
+        setTimeout: unrefSetTimeout,
         clearTimeout,
         setInterval: () => 0,
         clearInterval: () => {},
@@ -1520,7 +1546,7 @@ test("Fase 20.5 FWWebEx.Modal unificado: renderHeaderControls, renderWindow e bi
     // Execucao real de FWWebEx.Modal.renderWindow em VM isolada
     const ctx = {
         document: { addEventListener() {}, removeEventListener() {}, querySelectorAll: () => [] },
-        setTimeout,
+        setTimeout: unrefSetTimeout,
         clearTimeout,
         Number
     };
@@ -1672,7 +1698,7 @@ test("Fase 20.6 Navegacao celula a celula por teclado (setas, Home/End, scroll) 
     const ctx = {
         document: { querySelector: () => null, querySelectorAll: () => [], addEventListener() {} },
         FWWebEx: { TWebChannel: { send: () => Promise.resolve(true), onAdvplToJs: () => () => {} } },
-        setTimeout, clearTimeout, Promise, Array, Object, String, Number, Math, JSON, Map, Set
+        setTimeout: unrefSetTimeout, clearTimeout, Promise, Array, Object, String, Number, Math, JSON, Map, Set
     };
     ctx.window = ctx;
     ctx.globalThis = ctx;
@@ -1816,7 +1842,7 @@ test("Fase 20.7 Temas Light/SUNSET, edicao segura de data no WebExBrowse e filtr
                 }
             }
         },
-        setTimeout, clearTimeout, Promise, Array, Object, String, Number, Math, JSON, Map, Set
+        setTimeout: unrefSetTimeout, clearTimeout, Promise, Array, Object, String, Number, Math, JSON, Map, Set
     };
     ctx.window = ctx;
     ctx.globalThis = ctx;
@@ -1987,7 +2013,7 @@ test("Fase 20.8 WebExDBStudio UX: sem auto-open, selecao 1 clique vs duplo cliqu
             addEventListener: () => {},
             removeEventListener: () => {}
         },
-        setTimeout,
+        setTimeout: unrefSetTimeout,
         clearTimeout,
         setInterval: () => 0,
         clearInterval: () => {},
@@ -2432,7 +2458,7 @@ test('Fase 21.1+ Motor global WebExPermissions (TL++ core + WebExControl + FWWeb
             querySelectorAll: () => []
         },
         CustomEvent: class CustomEvent { constructor(t, d) { this.type = t; this.detail = d?.detail; } },
-        setTimeout, clearTimeout, Promise, Array, Object, String, Number, Math, JSON, Map, Set, RegExp
+        setTimeout: unrefSetTimeout, clearTimeout, Promise, Array, Object, String, Number, Math, JSON, Map, Set, RegExp
     };
     ctx.window = ctx;
     ctx.globalThis = ctx;
@@ -2480,16 +2506,19 @@ test("57. Production Apps Suite (DataStudio, FileConverter, LabelStudio, Import,
     const ex031  = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/031/fw.webex.example.031.tlpp"), "utf8");
     const ex032  = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/032/fw.webex.example.032.tlpp"), "utf8");
 
-    const dsTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.data.studio.tlpp"), "utf8");
+    const dsTlpp = await readDataStudioMvcBundle();
     const dsJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.data.studio.js"), "utf8");
     const pTlpp  = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.permissions.tlpp"), "utf8");
 
+    const lsView = await readFile(resolve(repoRoot, "src/fw.webex/mvc/labelstudio/view/fw.webex.label.studio.view.tlpp"), "utf8");
+    const plView = await readFile(resolve(repoRoot, "src/fw.webex/mvc/picturelab/view/fw.webex.picture.lab.view.tlpp"), "utf8");
+
     // 1. Entry points e classes de producao em src/fw.webex/apps/
-    assert.ok(dsApp.includes("procedure U_FWWebExDataStudio(") && dsApp.includes("class WebExDataStudioApp from ClassBase") && dsApp.includes("WebExAppRunner():Execute("), "fw.webex.datastudio.app.tlpp deve expor U_FWWebExDataStudio e WebExDataStudioApp");
-    assert.ok(fcApp.includes("procedure U_FWWebExFileConverter(") && fcApp.includes("class WebExFileConverterApp from ClassBase") && fcApp.includes("WebExAppRunner():Execute("), "fw.webex.fileconverter.app.tlpp deve expor U_FWWebExFileConverter e WebExFileConverterApp");
-    assert.ok(lsApp.includes("procedure U_FWWebExLabelStudio(") && lsApp.includes("class WebExLabelStudioApp from ClassBase") && lsApp.includes("WebExTabs():New("), "fw.webex.labelstudio.app.tlpp deve unificar Designer e Generator em WebExTabs");
+    assert.ok(dsApp.includes("procedure U_FWWebExDataStudio(") && dsApp.includes("class WebExDataStudioApp from ClassBase") && (dsApp.includes("WebExAppRunner():Run(") || dsApp.includes("WebExAppRunner():Execute(")), "fw.webex.datastudio.app.tlpp deve expor U_FWWebExDataStudio e WebExDataStudioApp");
+    assert.ok(fcApp.includes("procedure U_FWWebExFileConverter(") && fcApp.includes("class WebExFileConverterApp from ClassBase") && (fcApp.includes("WebExAppRunner():Run(") || fcApp.includes("WebExAppRunner():Execute(")), "fw.webex.fileconverter.app.tlpp deve expor U_FWWebExFileConverter e WebExFileConverterApp");
+    assert.ok(lsApp.includes("procedure U_FWWebExLabelStudio(") && lsApp.includes("class WebExLabelStudioApp from ClassBase") && (lsApp + "\n" + lsView).includes("WebExTabs():New("), "fw.webex.labelstudio.app.tlpp deve unificar Designer e Generator em WebExTabs");
     assert.ok(imApp.includes("procedure U_FWWebExImport(") && imApp.includes("class WebExImportApp from ClassBase") && imApp.includes("FWSX3Util():GetAllFields("), "fw.webex.import.app.tlpp deve expor importador universal SX3");
-    assert.ok(plApp.includes("procedure U_FWWebExPictureLab(") && plApp.includes("class WebExPictureLabApp from ClassBase") && plApp.includes('WebExFormViewStruct():New("PIC")'), "fw.webex.picturelab.app.tlpp deve expor o Laboratorio de Pictures SX3");
+    assert.ok(plApp.includes("procedure U_FWWebExPictureLab(") && plApp.includes("class WebExPictureLabApp from ClassBase") && (plApp + "\n" + plView).includes('WebExFormViewStruct():New("PIC")'), "fw.webex.picturelab.app.tlpp deve expor o Laboratorio de Pictures SX3");
 
     // 2. Nenhum paramtype ... as variant nos novos apps
     for (const [name, content] of [["datastudio", dsApp], ["fileconverter", fcApp], ["labelstudio", lsApp], ["import", imApp], ["picturelab", plApp]]) {
@@ -2572,15 +2601,15 @@ test("58. Hardening Apps & Release Patch (NX-029 / NX-016): apps desacoplados de
         "src/resource/js/fw.webex.data.studio.js",
         "src/resource/js/fw.webex.file.converter.js",
         "src/resource/js/fw.webex.import.wizard.js",
-        "src/fw.webex/apps/fw.webex.labelstudio.app.tlpp",
-        "src/fw.webex/apps/fw.webex.picturelab.app.tlpp"
+        "src/fw.webex/mvc/labelstudio/view/fw.webex.label.studio.view.tlpp",
+        "src/fw.webex/mvc/picturelab/view/fw.webex.picture.lab.view.tlpp"
     ]) {
         const bSrc = await readFile(resolve(repoRoot, branded), "utf8");
         assert.ok(bSrc.includes('aria-label="FWWebEx"') && bSrc.includes(">FW</text>"), `${branded} deve exibir o logo hexagonal padrao FWWebEx`);
     }
 
     // Sincronismo entre WebExDataStudio:GetRequiredResources() e TestDataStudioResources
-    const dsTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.data.studio.tlpp"), "utf8");
+    const dsTlpp = await readDataStudioMvcBundle();
     const entSuite = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.testsuite/suites/fw.webex.suite.enterprise.tlpp"), "utf8");
     const dsResCount = (dsTlpp.match(/aAdd\(aRes,/g) || []).length;
     assert.ok(
@@ -2663,7 +2692,7 @@ test("59. FWWebEx Games Arcade MVC (Game 15, SapuReCa, Sudoku & Hub): runtimes J
     };
     const sandbox = {
         console,
-        setTimeout,
+        setTimeout: unrefSetTimeout,
         clearTimeout,
         setInterval: () => 1,
         clearInterval: () => {},
@@ -3107,7 +3136,7 @@ test("63. Fase 21.3 (NX-032): WebExDBStudio ETL (Auto-Match, Diff, Sync SQL, Bat
     assert.match(etlJs, /data-zip-name/);
 
     // 7. Exportacao SQLite via DBTblCopy (WebExDBEngine/WebExDBStudio + WebExFileConverter) e Barra Contextual por Workspace
-    const convTlpp = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.file.converter.tlpp"), "utf8");
+    const convTlpp = await readFileConverterMvcBundle();
     assert.match(engineSrc, /public method ExportToSqlite\s*\(\s*jParams as json\s*\)\s*as json/i);
     assert.match(engineSrc, /DBTblCopy\s*\(\s*cAliasOri\s*,\s*cAliasDst\s*\)/);
     assert.match(engineSrc, /TCSetField\s*\(/);
@@ -3214,7 +3243,7 @@ test("68. [FASE 22.1][REPORT] exportPdf gera Blob %PDF-1.4 vetorial offline sem 
         },
         URL: { createObjectURL: () => "blob:mock-pdf", revokeObjectURL: () => {} },
         Blob, Uint8Array, Array, Object, String, Number, Math, JSON, Date, RegExp, Promise,
-        setTimeout, clearTimeout,
+        setTimeout: unrefSetTimeout, clearTimeout,
         requestAnimationFrame: (fn) => setTimeout(fn, 0),
         print: () => { printCalled = true; }
     };
@@ -3665,4 +3694,77 @@ test("75. [CORE][COMPONENT] WebExOptionPicker (selecao unica, multipla, reversiv
     for (const f of ["fw.webex.option.picker.tlpp;", "fw.webex.option.picker.js;", "fw.webex.option.picker.css;", "fw.webex.example.084.tlpp;"]) {
         assert.ok(lstSrc.includes(f), "makepatch.lst deve conter " + f);
     }
+});
+
+test("76. [FASE 22.3][NX-036] FWWebEx REST Gateway MVC (Fase 1 MVP): stateless, RBAC, AST filter, JsonView e Postman v2.1", async () => {
+    const gwFiles = [
+        "include/fw.webex.rest.gateway.th",
+        "src/fw.webex/mvc/restgateway/model/fw.webex.rest.policy.tlpp",
+        "src/fw.webex/mvc/restgateway/model/fw.webex.rest.registry.tlpp",
+        "src/fw.webex/mvc/restgateway/model/fw.webex.rest.gateway.model.tlpp",
+        "src/fw.webex/mvc/restgateway/view/fw.webex.rest.json.view.tlpp",
+        "src/fw.webex/mvc/restgateway/controller/fw.webex.rest.gateway.controller.tlpp",
+    ];
+
+    for (const rel of gwFiles) {
+        const raw = await readFile(resolve(repoRoot, rel));
+        for (const b of raw) {
+            assert.ok(b < 128, `${rel} deve ser 100% ASCII 7-bit`);
+        }
+        const text = raw.toString("utf8");
+        const maxLine = Math.max(...text.split(/\r?\n/).map((l) => Buffer.byteLength(l, "utf8")));
+        assert.ok(maxLine <= 4096, `${rel} excedeu limite de 4096 bytes/linha (${maxLine})`);
+
+        if (rel.endsWith(".tlpp")) {
+            // Zero static mutavel de modulo nos arquivos do REST Gateway
+            assert.ok(!/^\s*static\s+(?!method\b|function\b)/im.test(text), `${rel} nao pode declarar variavel static mutavel`);
+            assert.ok(!/\b__ExecMacro\s*\(/i.test(text), `${rel} nao pode invocar __ExecMacro`);
+            assert.ok(!/\bMemoRead\s*\(/i.test(text), `${rel} nao pode invocar MemoRead`);
+            assert.ok(!/\bDirectory\s*\(/i.test(text), `${rel} nao pode invocar Directory`);
+        }
+    }
+
+    const ctrlSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/restgateway/controller/fw.webex.rest.gateway.controller.tlpp"), "utf8");
+    assert.ok(ctrlSrc.includes('@Post(endpoint="/fwwebex/v1/rpc"'), "Controller deve expor @Post /fwwebex/v1/rpc");
+    assert.ok(ctrlSrc.includes('@Get(endpoint="/fwwebex/v1/health"'), "Controller deve expor @Get /fwwebex/v1/health");
+    assert.ok(ctrlSrc.includes("TOKEN_IN_QUERY_FORBIDDEN") || ctrlSrc.includes("FWWEBEX_REST_ERR_TOKEN_IN_QUERY"), "Controller deve rejeitar token em query string");
+
+    const modelSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/restgateway/model/fw.webex.rest.gateway.model.tlpp"), "utf8");
+    assert.ok(modelSrc.includes("method BuildFilterSQL("), "Model deve implementar AST BuildFilterSQL");
+    assert.ok(modelSrc.includes("WebExFileLogger():BeginSession") && modelSrc.includes("EndSessionTo"), "Model deve auditar com WebExFileLogger ownership por profundidade");
+    assert.ok(modelSrc.includes("WebExMessaging():SendMessage"), "Model deve publicar auditoria no WebExMessaging");
+
+    const viewSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/restgateway/view/fw.webex.rest.json.view.tlpp"), "utf8");
+    assert.ok(viewSrc.includes("method BuildEnvelope(") && viewSrc.includes("X-Content-Type-Options"), "JsonView deve projetar envelope padrao e headers seguros");
+
+    const postmanRaw = await readFile(resolve(repoRoot, "docs/postman/fwwebex-rest-gateway.postman_collection.json"), "utf8");
+    const postman = JSON.parse(postmanRaw);
+    assert.ok(postman.info && postman.info.schema.includes("v2.1.0"), "Postman collection deve usar schema v2.1.0");
+    assert.ok(Array.isArray(postman.item) && postman.item.length >= 9, "Postman collection deve cobrir health e todas as 8 actions MVP");
+    const tokenVar = (postman.variable || []).find((v) => v.key === "bearerToken");
+    assert.ok(tokenVar && tokenVar.value === "", "Postman collection nao pode conter token chumbado");
+});
+
+test("77. [FASE 22.3][NX-036] Example 086 - REST Gateway Single-EntryPoint Playground (TWebChannel + HTTP REST)", async () => {
+    const rel = "src/fw.webex/tests/fw.webex.examples/086/fw.webex.example.086.tlpp";
+    const raw = await readFile(resolve(repoRoot, rel));
+    for (const b of raw) {
+        assert.ok(b < 128, `${rel} deve ser 100% ASCII 7-bit`);
+    }
+    const text = raw.toString("utf8");
+    const maxLine = Math.max(...text.split(/\r?\n/).map((l) => Buffer.byteLength(l, "utf8")));
+    assert.ok(maxLine <= 4096, `${rel} excedeu limite de 4096 bytes/linha (${maxLine})`);
+    assert.ok(!/^\s*static\s+(?!method\b|function\b|procedure\b)/im.test(text), `${rel} nao pode declarar static mutavel`);
+
+    assert.ok(text.includes("procedure U_FWWebExExample_086()"), "Example 086 deve expor U_FWWebExExample_086");
+    assert.ok(text.includes("WebExRestGatewayController():New("), "Example 086 deve instanciar WebExRestGatewayController");
+    assert.ok(text.includes("oCtrl:DispatchRaw("), "Example 086 deve despachar via DispatchRaw no modo In-Process");
+    assert.ok(text.includes("WebExCustomDispatcher():RegisterRoute("), "Example 086 deve registrar rotas no WebExCustomDispatcher");
+    assert.ok(text.includes('WebExMessaging():Subscribe("WebExRestGateway"'), "Example 086 deve assinar auditoria do WebExMessaging");
+    assert.ok(text.includes("DEMO.ECHO") && text.includes("DEMO.SERVER_TIME") && text.includes("DEMO.SOMA"), "Example 086 deve registrar RPCs demo na allowlist");
+    assert.ok(text.includes("/fwwebex/v1/rpc") && text.includes("/fwwebex/v1/health") && text.includes("fetch(url, opts)"), "Example 086 deve suportar modo HTTP REST real");
+    assert.ok(text.includes('GetPvProfString("HTTPREST"') && text.includes("GetSrvIniName()"), "Example 086 deve detectar Base URL REST via appserver.ini [HTTPREST]/[HTTPURI] usando GetSrvIniName()");
+
+    const ex000 = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp"), "utf8");
+    assert.ok(ex000.includes("086"), "Example 000 deve registrar o Example 086");
 });

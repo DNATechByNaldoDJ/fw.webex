@@ -52,6 +52,7 @@ class WebExSuiteEnterprise
     static method TestFileConverterResources(oAssert as object) as character
     static method TestDataStudio(oAssert as object) as character
     static method TestDataStudioResources(oAssert as object) as character
+    static method TestRestGateway(oAssert as object) as character
 endclass
 
 method Register(oRunner) class WebExSuiteEnterprise
@@ -86,6 +87,7 @@ method Register(oRunner) class WebExSuiteEnterprise
     oRunner:AddCase("Enterprise","WebExFileConverter",{|oA| WebExSuiteEnterprise():TestFileConverter(oA) })
     oRunner:AddCase("Enterprise","WebExDataStudioResources",{|oA| WebExSuiteEnterprise():TestDataStudioResources(oA) })
     oRunner:AddCase("Enterprise","WebExDataStudio",{|oA| WebExSuiteEnterprise():TestDataStudio(oA) })
+    oRunner:AddCase("Enterprise","WebExRestGateway",{|oA| WebExSuiteEnterprise():TestRestGateway(oA) })
 return(oRunner)
 
 method TestGroupGrid(oAssert) class WebExSuiteEnterprise
@@ -837,3 +839,113 @@ method TestDataStudio(oAssert) class WebExSuiteEnterprise
     FreeObj(@jBadReq)
     FreeObj(@jBadRes)
 return(cHtml)
+
+method TestRestGateway(oAssert) class WebExSuiteEnterprise
+    local aFilter   := Array(0) as array
+    local aStruct   := { ;
+        { "RA_FILIAL", "C", 2, 0 }, ;
+        { "RA_MAT",    "C", 6, 0 }, ;
+        { "RA_SEXO",   "C", 1, 0 }, ;
+        { "RA_SALARIO","N", 12, 2 } ;
+    } as array
+    local jBadNode  := JSONObject():New() as json
+    local jFltRes   as json
+    local jHeaders  := JSONObject():New() as json
+    local jNode     := JSONObject():New() as json
+    local jOut      as json
+    local jPolCfg   := JSONObject():New() as json
+    local jQuery    := JSONObject():New() as json
+    local jReq      := JSONObject():New() as json
+    local jRestPol  := JSONObject():New() as json
+    local jRpcOut   as json
+    local jRpcReq   := JSONObject():New() as json
+    local oCtrl     := WebExRestGatewayController():New(.T.) as object
+    local oModel    as object
+    local oPolicy   as object
+    local oRegistry := WebExRestRegistry():New() as object
+
+    // 1. Rejeicao de token em query string (400)
+    jQuery["Authorization"] := "Bearer leaked-in-url"
+    jOut := oCtrl:DispatchRaw('{"action":"system.info"}', jHeaders, jQuery, NIL)
+    oAssert:AssertTrue(jOut["status"] == 400, "RestGateway deve rejeitar token na query string com 400")
+    oAssert:AssertTrue(jOut["envelope"]["error"]["code"] == "TOKEN_IN_QUERY_FORBIDDEN", "Codigo de erro deve ser TOKEN_IN_QUERY_FORBIDDEN")
+
+    // 2. Rejeicao sem header de autenticacao (401)
+    jQuery := JSONObject():New()
+    jOut := oCtrl:DispatchRaw('{"action":"system.info"}', jHeaders, jQuery, NIL)
+    oAssert:AssertTrue(jOut["status"] == 401, "RestGateway deve exigir header de autenticacao com 401")
+    oAssert:AssertTrue(jOut["envelope"]["error"]["code"] == "AUTH_REQUIRED", "Codigo de erro deve ser AUTH_REQUIRED")
+
+    // 3. Politica RBAC + Tenant + Allowlist RPC
+    jRestPol["enabled"]          := .T.
+    jRestPol["allowedCompanies"] := { "99" }
+    jRestPol["allowedBranches"]  := { "01" }
+    jRestPol["allowedTables"]    := { "SRA" }
+    jRestPol["blockedFields"]    := { "RA_SALARIO" }
+    jPolCfg["restGateway"]       := jRestPol
+
+    oPolicy := WebExRestPolicy():New(jPolCfg, "000001", { "000001" })
+    oAssert:AssertTrue(!oRegistry:RegisterRpc("EVAL", {|jA, jC| jA }), "Registry deve bloquear identificador perigoso EVAL")
+    oAssert:AssertTrue(!oRegistry:RegisterRpc("__EXECMACRO", {|jA, jC| jA }), "Registry deve bloquear __EXECMACRO")
+    oAssert:AssertTrue(oRegistry:RegisterRpc("PING", {|jA, jC| jA }), "Registry deve registrar servico seguro PING")
+
+    oModel := WebExRestGatewayModel():New(oPolicy, oRegistry)
+
+    // 4. system.info via DispatchRaw com header Bearer (200)
+    jHeaders["Authorization"] := "Bearer test-header-token"
+    jOut := oCtrl:DispatchRaw('{"version":"1.0","requestId":"req-cli-01","action":"system.info","params":{}}', jHeaders, jQuery, oModel)
+    oAssert:AssertTrue(jOut["status"] == 200, "system.info autenticado deve retornar 200")
+    oAssert:AssertTrue(jOut["envelope"]["ok"], "Envelope system.info deve ter ok=.T.")
+    oAssert:AssertTrue(jOut["envelope"]["requestId"] == "req-cli-01", "Envelope deve preservar requestId")
+
+    // 5. Tenant nao autorizado (403)
+    jReq["requestId"] := "req-cli-02"
+    jReq["action"]    := "system.info"
+    jReq["tenant"]    := JSONObject():New()
+    jReq["tenant"]["emp"] := "01"
+    jReq["tenant"]["fil"] := "01"
+    jOut := oModel:Execute(jReq, NIL)
+    oAssert:AssertTrue(jOut["status"] == 403, "Tenant nao autorizado deve retornar 403")
+    oAssert:AssertTrue(jOut["error"]["code"] == "TENANT_FORBIDDEN", "Codigo de erro deve ser TENANT_FORBIDDEN")
+
+    // 6. rpc.call registrado (200) e nao registrado (404)
+    jRpcReq["requestId"] := "req-cli-03"
+    jRpcReq["action"]    := "rpc.call"
+    jRpcReq["params"]    := JSONObject():New()
+    jRpcReq["params"]["name"] := "PING"
+    jRpcReq["params"]["args"] := JSONObject():New()
+    jRpcReq["params"]["args"]["pong"] := .T.
+    jRpcOut := oModel:Execute(jRpcReq, NIL)
+    oAssert:AssertTrue(jRpcOut["status"] == 200, "rpc.call registrado PING deve retornar 200")
+    oAssert:AssertTrue(jRpcOut["data"]["pong"], "rpc.call PING deve devolver payload")
+
+    jRpcReq["params"]["name"] := "NAO_EXISTE"
+    jRpcOut := oModel:Execute(jRpcReq, NIL)
+    oAssert:AssertTrue(jRpcOut["status"] == 404, "rpc.call nao registrado deve retornar 404")
+
+    // 7. AST de filtro estruturado (valido vs SQLi)
+    jNode["field"] := "RA_SEXO"
+    jNode["op"]    := "eq"
+    jNode["value"] := "M"
+    aAdd(aFilter, jNode)
+    jFltRes := oModel:BuildFilterSQL("SRA", aFilter, aStruct, "MSSQL")
+    oAssert:AssertTrue(jFltRes["ok"], "AST de filtro valido deve compilar com sucesso")
+    oAssert:AssertTrue(jFltRes["sql"] == "RA_SEXO = 'M'", "SQL gerado deve corresponder a RA_SEXO = 'M'")
+
+    aSize(aFilter, 0)
+    jBadNode["field"] := "RA_SEXO OR 1=1--"
+    jBadNode["op"]    := "eq"
+    jBadNode["value"] := "M"
+    aAdd(aFilter, jBadNode)
+    jFltRes := oModel:BuildFilterSQL("SRA", aFilter, aStruct, "MSSQL")
+    oAssert:AssertTrue(!jFltRes["ok"], "AST de filtro deve rejeitar SQL injection no nome do campo")
+
+    // 8. Filtragem de campos sensiveis
+    oAssert:AssertTrue(Len(oPolicy:FilterFields("SRA", { "RA_MAT", "RA_SALARIO" })) == 1, "Policy deve remover campo bloqueado RA_SALARIO")
+
+    oModel:Clean()
+    FreeObj(@oModel)
+    FreeObj(@oCtrl)
+    FWFreeArray(@aFilter)
+    FWFreeArray(@aStruct)
+return("")

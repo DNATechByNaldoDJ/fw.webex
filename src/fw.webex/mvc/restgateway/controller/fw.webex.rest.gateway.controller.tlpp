@@ -1,0 +1,233 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExRestGatewayController (Camada Controller - MVC / NX-036):
+  Camada HTTP/REST fina (@Post /fwwebex/v1/rpc e @Get /fwwebex/v1/health).
+  Rejeita tokens em query string (400), exige credencial via header (401), valida
+  tamanho do payload, executa WebExRestGatewayModel stateless e renderiza via
+  WebExRestJsonView. Zero static mutavel.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+#include "tlpp-rest.th"
+#include "fw.webex.rest.gateway.th"
+
+class WebExRestGatewayController
+
+    public data lRequireAuth as logical
+
+    public method New(lRequireAuth as logical) as object
+
+    @Post(endpoint="/fwwebex/v1/rpc", description="FWWebEx Single-EntryPoint REST Gateway")
+    public method HandleRpc() as logical
+
+    @Get(endpoint="/fwwebex/v1/health", description="FWWebEx REST Gateway Healthcheck")
+    public method HandleHealth() as logical
+
+    public method DispatchRaw(cBody as character, jHeaders as json, jQuery as json, oModel as object) as json
+    public method HasTokenInQuery(jQuery as json) as logical
+    public method ExtractHeaderToken(jHeaders as json) as character
+
+    private method __ErrorResponse(nStatus as numeric, cCode as character, cMessage as character, cRequestId as character) as json
+
+endclass
+
+method New(lRequireAuth) class WebExRestGatewayController
+    ::lRequireAuth := if(ValType(lRequireAuth) == "L", lRequireAuth, .T.)
+return(self)
+
+method HasTokenInQuery(jQuery) class WebExRestGatewayController
+    local aKeys      as array
+    local aForbidden := { ;
+        "authorization", "setauthorization", "token", "access_token", ;
+        "x-dnatech-auth-token", "x-fwwebex-token", "apikey", "api_key" ;
+    } as array
+    local cKey       as character
+    local nI         as numeric
+    local nJ         as numeric
+
+    if (ValType(jQuery) != "J")
+        FWFreeArray(@aForbidden)
+        return(.F.)
+    endif
+
+    aKeys := jQuery:GetNames()
+    for nI := 1 to Len(aKeys)
+        cKey := Lower(AllTrim(cValToChar(aKeys[nI])))
+        for nJ := 1 to Len(aForbidden)
+            if (cKey == aForbidden[nJ])
+                FWFreeArray(@aKeys)
+                FWFreeArray(@aForbidden)
+                return(.T.)
+            endif
+        next nJ
+    next nI
+
+    FWFreeArray(@aKeys)
+    FWFreeArray(@aForbidden)
+return(.F.)
+
+method ExtractHeaderToken(jHeaders) class WebExRestGatewayController
+    local aKeys  as array
+    local cKey   as character
+    local cVal   as character
+    local nI     as numeric
+
+    if (ValType(jHeaders) != "J")
+        return("")
+    endif
+
+    aKeys := jHeaders:GetNames()
+    for nI := 1 to Len(aKeys)
+        cKey := Lower(AllTrim(cValToChar(aKeys[nI])))
+        if (cKey == "authorization")
+            cVal := AllTrim(cValToChar(jHeaders[aKeys[nI]]))
+            if (Lower(Left(cVal, 7)) == "bearer ")
+                FWFreeArray(@aKeys)
+                return(AllTrim(SubStr(cVal, 8)))
+            elseif (Lower(Left(cVal, 6)) == "basic ")
+                FWFreeArray(@aKeys)
+                return(AllTrim(SubStr(cVal, 7)))
+            endif
+        elseif (cKey == "x-fwwebex-token")
+            cVal := AllTrim(cValToChar(jHeaders[aKeys[nI]]))
+            if (!Empty(cVal))
+                FWFreeArray(@aKeys)
+                return(cVal)
+            endif
+        endif
+    next nI
+
+    FWFreeArray(@aKeys)
+return("")
+
+method __ErrorResponse(nStatus, cCode, cMessage, cRequestId) class WebExRestGatewayController
+    local jErr  := JSONObject():New() as json
+    local jMeta := JSONObject():New() as json
+    local jRes  := JSONObject():New() as json
+
+    jErr["code"]       := cCode
+    jErr["message"]    := cMessage
+    jMeta["version"]   := FWWEBEX_REST_GW_VERSION
+    jMeta["action"]    := ""
+
+    jRes["ok"]         := .F.
+    jRes["requestId"]  := if(ValType(cRequestId) == "C", cRequestId, "")
+    jRes["durationMs"] := 0
+    jRes["status"]     := nStatus
+    jRes["data"]       := NIL
+    jRes["error"]      := jErr
+    jRes["meta"]       := jMeta
+return(jRes)
+
+method DispatchRaw(cBody, jHeaders, jQuery, oModel) class WebExRestGatewayController
+    local cErrJson   as character
+    local cToken     as character
+    local jContext   := JSONObject():New() as json
+    local jEnvelope  as json
+    local jOut       := JSONObject():New() as json
+    local jReq       := JSONObject():New() as json
+    local jRes       as json
+    local lOwnModel  := .F. as logical
+    local nMaxBytes  as numeric
+    local oView      := WebExRestJsonView():New() as object
+
+    // 1. Rejeita token em query string (400)
+    if (::HasTokenInQuery(jQuery))
+        jRes := ::__ErrorResponse(400, FWWEBEX_REST_ERR_TOKEN_IN_QUERY, "Tokens na query string sao proibidos. Use header Authorization ou X-FWWebEx-Token.", "")
+    else
+        // 2. Exige token no header quando autenticado
+        cToken := ::ExtractHeaderToken(jHeaders)
+        if (::lRequireAuth .and. Empty(cToken))
+            jRes := ::__ErrorResponse(401, FWWEBEX_REST_ERR_AUTH_REQUIRED, "Header Authorization (Bearer) ou X-FWWebEx-Token obrigatorio.", "")
+        else
+            if (ValType(oModel) != "O")
+                oModel    := WebExRestGatewayModel():New()
+                lOwnModel := .T.
+            endif
+
+            // 3. Limite de tamanho do payload
+            nMaxBytes := oModel:oPolicy:GetMaxPayloadBytes()
+            if (ValType(cBody) != "C" .or. Empty(AllTrim(cBody)))
+                jRes := ::__ErrorResponse(400, FWWEBEX_REST_ERR_INVALID_JSON, "Corpo da requisicao vazio.", "")
+            elseif (Len(cBody) > nMaxBytes)
+                jRes := ::__ErrorResponse(413, FWWEBEX_REST_ERR_PAYLOAD_LARGE, "Payload excede o limite permitido.", "")
+            else
+                cErrJson := jReq:FromJson(cBody)
+                if (!Empty(cErrJson))
+                    jRes := ::__ErrorResponse(400, FWWEBEX_REST_ERR_INVALID_JSON, "JSON malformado.", "")
+                else
+                    jContext["authenticated"] := !Empty(cToken)
+                    jRes := oModel:Execute(jReq, jContext)
+                endif
+            endif
+
+            if (lOwnModel)
+                oModel:Clean()
+                FreeObj(@oModel)
+            endif
+        endif
+    endif
+
+    jEnvelope := oView:BuildEnvelope(jRes)
+    jOut["status"]   := jEnvelope["status"]
+    jOut["headers"]  := oView:GetResponseHeaders(jEnvelope["requestId"])
+    jOut["body"]     := jEnvelope:ToJSON()
+    jOut["envelope"] := jEnvelope
+    FreeObj(@oView)
+return(jOut)
+
+method HandleRpc() class WebExRestGatewayController
+    local cBody    := "" as character
+    local jHeaders as json
+    local jOut     as json
+    local jQuery   as json
+
+    if (Type("oRest") == "O")
+        cBody    := oRest:getBodyRequest()
+        jHeaders := oRest:getHeaderRequest()
+        jQuery   := oRest:getQueryRequest()
+
+        jOut := ::DispatchRaw(cBody, jHeaders, jQuery, NIL)
+        oRest:setStatusCode(jOut["status"])
+        oRest:setHeaderResponse(jOut["headers"])
+        oRest:setResponse(jOut["body"])
+    endif
+return(.T.)
+
+method HandleHealth() class WebExRestGatewayController
+    local jData    := JSONObject():New() as json
+    local jMeta    := JSONObject():New() as json
+    local jRes     := JSONObject():New() as json
+    local oView    := WebExRestJsonView():New() as object
+
+    jData["status"]         := "up"
+    jData["gatewayVersion"] := FWWEBEX_REST_GW_VERSION
+    jData["fwwebexVersion"] := FWWEBEX_VERSION
+
+    jMeta["version"]   := FWWEBEX_REST_GW_VERSION
+    jMeta["action"]    := "health"
+
+    jRes["ok"]         := .T.
+    jRes["requestId"]  := ""
+    jRes["durationMs"] := 0
+    jRes["status"]     := 200
+    jRes["data"]       := jData
+    jRes["error"]      := NIL
+    jRes["meta"]       := jMeta
+
+    if (Type("oRest") == "O")
+        oRest:setStatusCode(200)
+        oRest:setHeaderResponse(oView:GetResponseHeaders(""))
+        oRest:setResponse(oView:Render(jRes))
+    endif
+    FreeObj(@oView)
+return(.T.)

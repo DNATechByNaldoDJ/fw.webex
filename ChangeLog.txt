@@ -2,8 +2,45 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.26-22.2.1.8.10)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.27-22.3.1.8.11)"
  */
+
+2026-12-27 13:52 UTC naldodj (Release fw.webex-v2026.12.27-22.3.1.8.11)
+
+  * include/fw.webex.th
+  * README.md
+  * ROADMAP.md
+  * src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1
+  * src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py
+    + Bump versao FWWEBEX_VERSION 2026.12.27-fase22.3 / TestSuite 1.8.11 / Tag fw.webex-v2026.12.27-22.3.1.8.11.
+
+  + include/fw.webex.rest.gateway.th
+  + src/fw.webex/mvc/restgateway/model/fw.webex.rest.policy.tlpp
+  + src/fw.webex/mvc/restgateway/model/fw.webex.rest.registry.tlpp
+  + src/fw.webex/mvc/restgateway/model/fw.webex.rest.gateway.model.tlpp
+  + src/fw.webex/mvc/restgateway/controller/fw.webex.rest.gateway.controller.tlpp
+  + src/fw.webex/mvc/restgateway/view/fw.webex.rest.json.view.tlpp
+  + REST_GATEWAY.md
+    + [NX-036 Fase 1 MVP] Implementa o FWWebEx REST Gateway Single-EntryPoint
+      em arquitetura MVC com JsonView (POST /fwwebex/v1/rpc e GET /fwwebex/v1/health),
+      allowlist de actions e RPCs, bloqueio de token na query string, politica
+      por tenant SM0, filtro de campos sensiveis e observabilidade via WebExMessaging.
+
+  + src/fw.webex/tests/fw.webex.examples/086/fw.webex.example.086.tlpp
+  + src/fw.webex/tests/fw.webex.examples/086/README.md
+  * src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp
+  * src/fw.webex/tests/fw.webex.examples/README.md
+    + Adiciona Example 086 (REST Gateway Single-EntryPoint Playground) com deteccao
+      automatica de URL REST via GetSrvIniName(), templates beginContent/endContent,
+      captura de auditoria via WebExMessaging:Subscribe, botao Copiar Resultado,
+      renderizacao tabular de arrays/items/record e barra de navegacao de cenarios
+      com busca, Anterior/Proximo, contador e chips de filtro (Todos/API/RPC/SEC).
+
+  * src/fw.webex/tests/fw.webex.testsuite/suites/fw.webex.suite.enterprise.tlpp
+  * src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs
+    + Corrige TestRestGateway (AssertEqual -> AssertTrue), atualiza testes MVC
+      (19.5, 19.6, 57, 58, 63), evita hang do timer hb.Bridge no Node.js e adiciona
+      o teste 77 cobrindo Example 086 (77/77 PASS).
 
 2026-12-26 13:00 UTC naldodj (Release fw.webex-v2026.12.26-22.2.1.8.10)
 

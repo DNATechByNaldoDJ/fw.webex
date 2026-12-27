@@ -1,0 +1,143 @@
+{
+  "info": {
+    "name": "FWWebEx REST Gateway v1.0 (NX-036)",
+    "description": "Collection Postman v2.1 para o Single-EntryPoint REST Gateway do FWWebEx. Configure as variaveis de ambiente (baseUrl, bearerToken, emp, fil) antes de executar. Nenhum token real e armazenado neste arquivo.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080/rest" },
+    { "key": "bearerToken", "value": "" },
+    { "key": "emp", "value": "99" },
+    { "key": "fil", "value": "01" }
+  ],
+  "item": [
+    {
+      "name": "GET Healthcheck",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/fwwebex/v1/health"
+      }
+    },
+    {
+      "name": "RPC - system.info",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{bearerToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": \"1.0\",\n  \"requestId\": \"req-sys-001\",\n  \"action\": \"system.info\",\n  \"params\": {}\n}"
+        },
+        "url": "{{baseUrl}}/fwwebex/v1/rpc"
+      }
+    },
+    {
+      "name": "RPC - sm0.companies",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{bearerToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": \"1.0\",\n  \"requestId\": \"req-sm0-001\",\n  \"action\": \"sm0.companies\",\n  \"params\": {}\n}"
+        },
+        "url": "{{baseUrl}}/fwwebex/v1/rpc"
+      }
+    },
+    {
+      "name": "RPC - sm0.branches",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{bearerToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": \"1.0\",\n  \"requestId\": \"req-sm0-002\",\n  \"tenant\": { \"emp\": \"{{emp}}\", \"fil\": \"{{fil}}\" },\n  \"action\": \"sm0.branches\",\n  \"params\": { \"emp\": \"{{emp}}\" }\n}"
+        },
+        "url": "{{baseUrl}}/fwwebex/v1/rpc"
+      }
+    },
+    {
+      "name": "RPC - sx3.struct",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{bearerToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": \"1.0\",\n  \"requestId\": \"req-sx3-001\",\n  \"tenant\": { \"emp\": \"{{emp}}\", \"fil\": \"{{fil}}\" },\n  \"action\": \"sx3.struct\",\n  \"params\": { \"alias\": \"SRA\" }\n}"
+        },
+        "url": "{{baseUrl}}/fwwebex/v1/rpc"
+      }
+    },
+    {
+      "name": "RPC - sx3.fields",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{bearerToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": \"1.0\",\n  \"requestId\": \"req-sx3-002\",\n  \"tenant\": { \"emp\": \"{{emp}}\", \"fil\": \"{{fil}}\" },\n  \"action\": \"sx3.fields\",\n  \"params\": { \"alias\": \"SRA\" }\n}"
+        },
+        "url": "{{baseUrl}}/fwwebex/v1/rpc"
+      }
+    },
+    {
+      "name": "RPC - alias.query (AST Filter)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{bearerToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": \"1.0\",\n  \"requestId\": \"req-qry-001\",\n  \"tenant\": { \"emp\": \"{{emp}}\", \"fil\": \"{{fil}}\" },\n  \"action\": \"alias.query\",\n  \"params\": {\n    \"alias\": \"SRA\",\n    \"fields\": [\"RA_FILIAL\", \"RA_MAT\", \"RA_NOME\"],\n    \"filter\": [\n      { \"field\": \"RA_SEXO\", \"op\": \"eq\", \"value\": \"M\" }\n    ],\n    \"page\": 1,\n    \"pageSize\": 20,\n    \"orderBy\": [\"RA_FILIAL\", \"RA_MAT\"]\n  }\n}"
+        },
+        "url": "{{baseUrl}}/fwwebex/v1/rpc"
+      }
+    },
+    {
+      "name": "RPC - record.get",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{bearerToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": \"1.0\",\n  \"requestId\": \"req-rec-001\",\n  \"tenant\": { \"emp\": \"{{emp}}\", \"fil\": \"{{fil}}\" },\n  \"action\": \"record.get\",\n  \"params\": {\n    \"alias\": \"SRA\",\n    \"recno\": 1,\n    \"fields\": [\"RA_FILIAL\", \"RA_MAT\", \"RA_NOME\"]\n  }\n}"
+        },
+        "url": "{{baseUrl}}/fwwebex/v1/rpc"
+      }
+    },
+    {
+      "name": "RPC - rpc.call (Allowlisted)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{bearerToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": \"1.0\",\n  \"requestId\": \"req-rpc-001\",\n  \"tenant\": { \"emp\": \"{{emp}}\", \"fil\": \"{{fil}}\" },\n  \"action\": \"rpc.call\",\n  \"params\": {\n    \"name\": \"PING\",\n    \"args\": { \"echo\": \"fwwebex\" }\n  }\n}"
+        },
+        "url": "{{baseUrl}}/fwwebex/v1/rpc"
+      }
+    }
+  ]
+}

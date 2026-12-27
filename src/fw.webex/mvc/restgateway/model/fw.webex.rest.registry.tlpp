@@ -1,0 +1,188 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExRestRegistry (Camada Model - MVC / NX-036):
+  Catalogo/allowlist explicito de actions e servicos rpc.call permitidos.
+  Bloqueia identificadores perigosos (Eval, __ExecMacro, MemoRead, Directory, etc.)
+  e utiliza WebExHelper():HasFunction()/HasClass() com cache. Zero static mutavel.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+#include "fw.webex.rest.gateway.th"
+
+class WebExRestRegistry
+
+    public data jActions as json
+    public data jRpcs    as json
+
+    public method New() as object
+    public method RegisterDefaultActions() as object
+    public method RegisterAction(cAction as character, jMeta as json) as logical
+    public method HasAction(cAction as character) as logical
+    public method ListActions() as array
+    public method RegisterRpc(cRpcName as character, bHandler as codeblock, jMeta as json) as logical
+    public method HasRpc(cRpcName as character) as logical
+    public method GetRpc(cRpcName as character) as json
+    public method ListRpcs() as array
+    public method IsDangerousIdentifier(cName as character) as logical
+    public method HasRuntimeSymbol(cSymbol as character, lIsClass as logical) as logical
+    public method Clean() as object
+
+endclass
+
+method New() class WebExRestRegistry
+    ::jActions := JSONObject():New()
+    ::jRpcs    := JSONObject():New()
+    ::RegisterDefaultActions()
+return(self)
+
+method RegisterDefaultActions() class WebExRestRegistry
+    local aDefaults := { ;
+        { FWWEBEX_REST_ACT_SYSTEM_INFO,   "Metadados seguros do servico REST Gateway" }, ;
+        { FWWEBEX_REST_ACT_SM0_COMPANIES, "Listagem de empresas autorizadas" }, ;
+        { FWWEBEX_REST_ACT_SM0_BRANCHES,  "Listagem de filiais autorizadas" }, ;
+        { FWWEBEX_REST_ACT_SX3_STRUCT,    "Estrutura completa de campos SX3 de um alias" }, ;
+        { FWWEBEX_REST_ACT_SX3_FIELDS,    "Lista resumida de campos autorizados de um alias" }, ;
+        { FWWEBEX_REST_ACT_ALIAS_QUERY,   "Consulta paginada com AST de filtro estruturado" }, ;
+        { FWWEBEX_REST_ACT_RECORD_GET,    "Leitura de registro por RecNo ou chave" }, ;
+        { FWWEBEX_REST_ACT_RPC_CALL,      "Execucao de servico registrado na allowlist" } ;
+    } as array
+    local jMeta as json
+    local nI    as numeric
+
+    for nI := 1 to Len(aDefaults)
+        jMeta := JSONObject():New()
+        jMeta["action"]      := aDefaults[nI][1]
+        jMeta["description"] := aDefaults[nI][2]
+        jMeta["version"]     := FWWEBEX_REST_GW_VERSION
+        ::RegisterAction(aDefaults[nI][1], jMeta)
+    next nI
+
+    FWFreeArray(@aDefaults)
+return(self)
+
+method RegisterAction(cAction, jMeta) class WebExRestRegistry
+    local cNorm := Lower(AllTrim(cValToChar(cAction))) as character
+    local jEntry as json
+
+    if (Empty(cNorm) .or. ::IsDangerousIdentifier(cNorm))
+        return(.F.)
+    endif
+
+    if (ValType(jMeta) == "J")
+        jEntry := jMeta
+    else
+        jEntry := JSONObject():New()
+        jEntry["action"]  := cNorm
+        jEntry["version"] := FWWEBEX_REST_GW_VERSION
+    endif
+    ::jActions[cNorm] := jEntry
+return(.T.)
+
+method HasAction(cAction) class WebExRestRegistry
+    local cNorm := Lower(AllTrim(cValToChar(cAction))) as character
+    if (Empty(cNorm) .or. ValType(::jActions) != "J")
+        return(.F.)
+    endif
+return(::jActions:HasProperty(cNorm))
+
+method ListActions() class WebExRestRegistry
+    local aNames := Array(0) as array
+    if (ValType(::jActions) == "J")
+        aNames := ::jActions:GetNames()
+        aSort(aNames)
+    endif
+return(aNames)
+
+method IsDangerousIdentifier(cName) class WebExRestRegistry
+    local aBlocked := { ;
+        "EVAL", "__EXECMACRO", "EXECMACRO", "EXECIN", "CODEBLOCK", ;
+        "MEMOREAD", "MEMOWRIT", "DIRECTORY", "ADIR", "FERASE", ;
+        "FCREATE", "FWRITE", "FOPEN", "FRENAME", "MAKEDIR", ;
+        "SUPERGETMV", "GETMV", "PUTMV", "WAITRUN", "WAITRUNSRV", ;
+        "WINEXEC", "SHELLEXECUTE", "TCSQLEXEC", "DBUSEAREA" ;
+    } as array
+    local cNorm := Upper(AllTrim(cValToChar(cName))) as character
+    local nI    as numeric
+
+    if (Empty(cNorm))
+        return(.T.)
+    endif
+
+    // Rejeita macro substituicao ou caracteres de controle
+    if ("&" $ cNorm .or. "(" $ cNorm .or. ")" $ cNorm .or. ";" $ cNorm .or. Chr(0) $ cNorm)
+        return(.T.)
+    endif
+
+    for nI := 1 to Len(aBlocked)
+        if (cNorm == aBlocked[nI])
+            FWFreeArray(@aBlocked)
+            return(.T.)
+        endif
+    next nI
+
+    FWFreeArray(@aBlocked)
+return(.F.)
+
+method RegisterRpc(cRpcName, bHandler, jMeta) class WebExRestRegistry
+    local cNorm  := Upper(AllTrim(cValToChar(cRpcName))) as character
+    local jEntry := JSONObject():New() as json
+
+    if (Empty(cNorm) .or. ::IsDangerousIdentifier(cNorm))
+        return(.F.)
+    endif
+    if (ValType(bHandler) != "B")
+        return(.F.)
+    endif
+
+    jEntry["name"]        := cNorm
+    jEntry["handler"]     := bHandler
+    jEntry["description"] := if(ValType(jMeta) == "J" .and. jMeta:HasProperty("description"), cValToChar(jMeta["description"]), "")
+    jEntry["version"]     := if(ValType(jMeta) == "J" .and. jMeta:HasProperty("version"), cValToChar(jMeta["version"]), FWWEBEX_REST_GW_VERSION)
+    ::jRpcs[cNorm] := jEntry
+return(.T.)
+
+method HasRpc(cRpcName) class WebExRestRegistry
+    local cNorm := Upper(AllTrim(cValToChar(cRpcName))) as character
+    if (Empty(cNorm) .or. ::IsDangerousIdentifier(cNorm) .or. ValType(::jRpcs) != "J")
+        return(.F.)
+    endif
+return(::jRpcs:HasProperty(cNorm))
+
+method GetRpc(cRpcName) class WebExRestRegistry
+    local cNorm := Upper(AllTrim(cValToChar(cRpcName))) as character
+    if (!::HasRpc(cNorm))
+        return(NIL)
+    endif
+return(::jRpcs[cNorm])
+
+method ListRpcs() class WebExRestRegistry
+    local aNames := Array(0) as array
+    if (ValType(::jRpcs) == "J")
+        aNames := ::jRpcs:GetNames()
+        aSort(aNames)
+    endif
+return(aNames)
+
+method HasRuntimeSymbol(cSymbol, lIsClass) class WebExRestRegistry
+    local cNorm := AllTrim(cValToChar(cSymbol)) as character
+    if (Empty(cNorm) .or. ::IsDangerousIdentifier(cNorm))
+        return(.F.)
+    endif
+    if (ValType(lIsClass) == "L" .and. lIsClass)
+        return(WebExHelper():HasClass(cNorm))
+    endif
+return(WebExHelper():HasFunction(cNorm))
+
+method Clean() class WebExRestRegistry
+    ::jActions := NIL
+    ::jRpcs    := NIL
+return(self)

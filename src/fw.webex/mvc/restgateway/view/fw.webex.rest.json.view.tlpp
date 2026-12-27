@@ -1,0 +1,81 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExRestJsonView (Camada View - MVC / NX-036):
+  Projecao JSON canonica do WebExRestGatewayModel (Fase 1).
+  Garante o envelope unico (ok, requestId, durationMs, status, data, error, meta)
+  e cabecalhos HTTP seguros sem acoplamento a HTML/GUI.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+#include "fw.webex.rest.gateway.th"
+
+class WebExRestJsonView
+
+    public method New() as object
+    public method BuildEnvelope(jResult as json) as json
+    public method Render(jResult as json) as character
+    public method GetContentType() as character
+    public method GetResponseHeaders(cRequestId as character) as json
+
+endclass
+
+method New() class WebExRestJsonView
+return(self)
+
+method GetContentType() class WebExRestJsonView
+return("application/json; charset=utf-8")
+
+method GetResponseHeaders(cRequestId) class WebExRestJsonView
+    local jHeaders := JSONObject():New() as json
+    jHeaders["Content-Type"]           := ::GetContentType()
+    jHeaders["Cache-Control"]          := "no-store"
+    jHeaders["X-Content-Type-Options"] := "nosniff"
+    if (ValType(cRequestId) == "C" .and. !Empty(AllTrim(cRequestId)))
+        jHeaders["X-Request-Id"] := AllTrim(cRequestId)
+    endif
+return(jHeaders)
+
+method BuildEnvelope(jResult) class WebExRestJsonView
+    local jEnv  := JSONObject():New() as json
+    local jErr  as json
+    local jMeta as json
+
+    if (ValType(jResult) != "J")
+        jErr := JSONObject():New()
+        jErr["code"]    := FWWEBEX_REST_ERR_INTERNAL
+        jErr["message"] := "Resultado interno invalido."
+        jMeta := JSONObject():New()
+        jMeta["version"] := FWWEBEX_REST_GW_VERSION
+        jMeta["action"]  := ""
+
+        jEnv["ok"]         := .F.
+        jEnv["requestId"]  := ""
+        jEnv["durationMs"] := 0
+        jEnv["status"]     := 500
+        jEnv["data"]       := NIL
+        jEnv["error"]      := jErr
+        jEnv["meta"]       := jMeta
+        return(jEnv)
+    endif
+
+    jEnv["ok"]         := if(jResult:HasProperty("ok"), jResult["ok"], .F.)
+    jEnv["requestId"]  := if(jResult:HasProperty("requestId"), jResult["requestId"], "")
+    jEnv["durationMs"] := if(jResult:HasProperty("durationMs"), jResult["durationMs"], 0)
+    jEnv["status"]     := if(jResult:HasProperty("status"), jResult["status"], 500)
+    jEnv["data"]       := if(jResult:HasProperty("data"), jResult["data"], NIL)
+    jEnv["error"]      := if(jResult:HasProperty("error"), jResult["error"], NIL)
+    jEnv["meta"]       := if(jResult:HasProperty("meta"), jResult["meta"], JSONObject():New())
+return(jEnv)
+
+method Render(jResult) class WebExRestJsonView
+    local jEnv := ::BuildEnvelope(jResult) as json
+return(jEnv:ToJSON())

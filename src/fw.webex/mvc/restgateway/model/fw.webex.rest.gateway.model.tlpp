@@ -1,0 +1,898 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExRestGatewayModel (Camada Model - MVC / NX-036):
+  Motor stateless do Single-EntryPoint REST Gateway.
+  100% independente de HTTP/oRest/HTML (reutilizavel no TestSuite CLI, TWebChannel
+  e Jobs). Zero static mutavel, zero Eval/Macro/IO livre, AST de filtro estruturado,
+  RBAC via WebExRestPolicy e auditoria via WebExFileLogger + WebExMessaging.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+#include "fw.webex.rest.gateway.th"
+
+class WebExRestGatewayModel
+
+    public data oPolicy   as object
+    public data oRegistry as object
+
+    public method New(oPolicy as object, oRegistry as object) as object
+    public method Execute(jRequest as json, jContext as json) as json
+    public method BuildFilterSQL(cAlias as character, aFilter as array, aStruct as array, cTCGetDB as character) as json
+    public method IsSafeIdentifier(cIdent as character) as logical
+    public method EscapeSqlLiteral(cValue as character) as character
+    public method Clean() as object
+
+    private method __MakeResult(lOk as logical, nStatus as numeric, cRequestId as character, cAction as character, nStartMs as numeric, xData as variant, cErrCode as character, cErrMsg as character) as json
+    private method __LoadStruct(cAlias as character) as array
+    private method __FindStructField(aStruct as array, cField as character) as array
+    private method __HandleSystemInfo(jParams as json, jCtx as json) as json
+    private method __HandleSm0Companies(jParams as json, jCtx as json) as json
+    private method __HandleSm0Branches(jParams as json, jCtx as json) as json
+    private method __HandleSx3Struct(jParams as json, jCtx as json) as json
+    private method __HandleSx3Fields(jParams as json, jCtx as json) as json
+    private method __HandleAliasQuery(jParams as json, jCtx as json) as json
+    private method __HandleRecordGet(jParams as json, jCtx as json) as json
+    private method __HandleRpcCall(jParams as json, jCtx as json) as json
+
+endclass
+
+method New(oPolicy, oRegistry) class WebExRestGatewayModel
+    if (ValType(oPolicy) == "O")
+        ::oPolicy := oPolicy
+    else
+        ::oPolicy := WebExRestPolicy():New()
+    endif
+
+    if (ValType(oRegistry) == "O")
+        ::oRegistry := oRegistry
+    else
+        ::oRegistry := WebExRestRegistry():New()
+    endif
+return(self)
+
+method IsSafeIdentifier(cIdent) class WebExRestGatewayModel
+    local cNorm := Upper(AllTrim(cValToChar(cIdent))) as character
+    local cCh   as character
+    local nI    as numeric
+    local nAsc  as numeric
+
+    if (Empty(cNorm) .or. Len(cNorm) > 30)
+        return(.F.)
+    endif
+
+    for nI := 1 to Len(cNorm)
+        cCh  := SubStr(cNorm, nI, 1)
+        nAsc := Asc(cCh)
+        if (!((nAsc >= 65 .and. nAsc <= 90) .or. (nAsc >= 48 .and. nAsc <= 57) .or. cCh == "_"))
+            return(.F.)
+        endif
+    next nI
+
+    // Primeiro caractere deve ser letra ou underscore
+    nAsc := Asc(SubStr(cNorm, 1, 1))
+    if (!((nAsc >= 65 .and. nAsc <= 90) .or. SubStr(cNorm, 1, 1) == "_"))
+        return(.F.)
+    endif
+return(.T.)
+
+method EscapeSqlLiteral(cValue) class WebExRestGatewayModel
+    local cOut := cValToChar(cValue) as character
+    cOut := StrTran(cOut, Chr(0), "")
+    cOut := StrTran(cOut, "'", "''")
+return(cOut)
+
+method __FindStructField(aStruct, cField) class WebExRestGatewayModel
+    local cTarget := Upper(AllTrim(cField)) as character
+    local nI      as numeric
+
+    if (ValType(aStruct) != "A")
+        return(Array(0))
+    endif
+
+    for nI := 1 to Len(aStruct)
+        if (ValType(aStruct[nI]) == "A" .and. Len(aStruct[nI]) >= 2)
+            if (Upper(AllTrim(cValToChar(aStruct[nI][1]))) == cTarget)
+                return(aStruct[nI])
+            endif
+        endif
+    next nI
+return(Array(0))
+
+method BuildFilterSQL(cAlias, aFilter, aStruct, cTCGetDB) class WebExRestGatewayModel
+    local aClauses  := Array(0) as array
+    local aFieldDef as array
+    local aInVals   as array
+    local aInSql    as array
+    local cExpr     as character
+    local cField    as character
+    local cOp       as character
+    local cSql      := "" as character
+    local cType     as character
+    local cValStr   as character
+    local jNode     as json
+    local jOut      := JSONObject():New() as json
+    local nI        as numeric
+    local nJ        as numeric
+    local xVal      as variant
+
+    jOut["ok"]    := .T.
+    jOut["sql"]   := ""
+    jOut["error"] := ""
+
+    if (ValType(aFilter) != "A" .or. Empty(aFilter))
+        return(jOut)
+    endif
+
+    if (Len(aFilter) > FWWEBEX_REST_GW_MAX_FILTER_NODES)
+        jOut["ok"]    := .F.
+        jOut["error"] := "Numero maximo de filtros excedido (" + cValToChar(FWWEBEX_REST_GW_MAX_FILTER_NODES) + ")."
+        return(jOut)
+    endif
+
+    for nI := 1 to Len(aFilter)
+        jNode := aFilter[nI]
+        if (ValType(jNode) != "J")
+            jOut["ok"]    := .F.
+            jOut["error"] := "No de filtro invalido na posicao " + cValToChar(nI) + "."
+            return(jOut)
+        endif
+
+        cField := Upper(AllTrim(cValToChar(if(jNode:HasProperty("field"), jNode["field"], ""))))
+        cOp    := Lower(AllTrim(cValToChar(if(jNode:HasProperty("op"), jNode["op"], ""))))
+
+        if (!::IsSafeIdentifier(cField))
+            jOut["ok"]    := .F.
+            jOut["error"] := "Campo de filtro invalido: " + cField
+            return(jOut)
+        endif
+
+        aFieldDef := ::__FindStructField(aStruct, cField)
+        if (Empty(aFieldDef))
+            jOut["ok"]    := .F.
+            jOut["error"] := "Campo nao pertence a estrutura autorizada: " + cField
+            return(jOut)
+        endif
+        cType := Upper(AllTrim(cValToChar(aFieldDef[2])))
+
+        if (cOp == "isnull")
+            aAdd(aClauses, cField + " IS NULL")
+            loop
+        elseif (cOp == "isnotnull")
+            aAdd(aClauses, cField + " IS NOT NULL")
+            loop
+        endif
+
+        if (!jNode:HasProperty("value"))
+            jOut["ok"]    := .F.
+            jOut["error"] := "Valor obrigatorio para operador " + cOp + " no campo " + cField
+            return(jOut)
+        endif
+        xVal := jNode["value"]
+
+        if (cOp == "in")
+            if (ValType(xVal) != "A" .or. Empty(xVal) .or. Len(xVal) > 50)
+                jOut["ok"]    := .F.
+                jOut["error"] := "Operador 'in' exige array entre 1 e 50 itens no campo " + cField
+                return(jOut)
+            endif
+            aInVals := xVal
+            aInSql  := Array(0)
+            for nJ := 1 to Len(aInVals)
+                if (cType == "N")
+                    if (ValType(aInVals[nJ]) != "N")
+                        jOut["ok"]    := .F.
+                        jOut["error"] := "Valor nao numerico em 'in' para campo " + cField
+                        return(jOut)
+                    endif
+                    aAdd(aInSql, AllTrim(Str(aInVals[nJ])))
+                else
+                    aAdd(aInSql, "'" + ::EscapeSqlLiteral(aInVals[nJ]) + "'")
+                endif
+            next nJ
+            aAdd(aClauses, cField + " IN (" + ArrTokStr(aInSql, ", ") + ")")
+            FWFreeArray(@aInSql)
+            loop
+        endif
+
+        if (cOp == "like" .or. cOp == "startswith" .or. cOp == "endswith")
+            if (cType != "C" .and. cType != "M")
+                jOut["ok"]    := .F.
+                jOut["error"] := "Operador " + cOp + " suportado apenas para campos texto: " + cField
+                return(jOut)
+            endif
+            cValStr := ::EscapeSqlLiteral(xVal)
+            if (cOp == "like")
+                cExpr := cField + " LIKE '%" + cValStr + "%'"
+            elseif (cOp == "startswith")
+                cExpr := cField + " LIKE '" + cValStr + "%'"
+            else
+                cExpr := cField + " LIKE '%" + cValStr + "'"
+            endif
+            aAdd(aClauses, cExpr)
+            loop
+        endif
+
+        do case
+            case (cOp == "eq")
+                cOp := "="
+            case (cOp == "ne")
+                cOp := "<>"
+            case (cOp == "gt")
+                cOp := ">"
+            case (cOp == "ge")
+                cOp := ">="
+            case (cOp == "lt")
+                cOp := "<"
+            case (cOp == "le")
+                cOp := "<="
+            otherwise
+                jOut["ok"]    := .F.
+                jOut["error"] := "Operador de filtro nao permitido: " + cOp
+                return(jOut)
+        endcase
+
+        if (cType == "N")
+            if (ValType(xVal) != "N")
+                jOut["ok"]    := .F.
+                jOut["error"] := "Valor numerico esperado para campo " + cField
+                return(jOut)
+            endif
+            cExpr := cField + " " + cOp + " " + AllTrim(Str(xVal))
+        elseif (cType == "L")
+            cExpr := cField + " " + cOp + " '" + if(ValType(xVal) == "L" .and. xVal, "T", "F") + "'"
+        else
+            cExpr := cField + " " + cOp + " '" + ::EscapeSqlLiteral(xVal) + "'"
+        endif
+
+        aAdd(aClauses, cExpr)
+    next nI
+
+    if (!Empty(aClauses))
+        cSql := ArrTokStr(aClauses, " AND ")
+    endif
+    FWFreeArray(@aClauses)
+    jOut["sql"] := cSql
+return(jOut)
+
+method __MakeResult(lOk, nStatus, cRequestId, cAction, nStartMs, xData, cErrCode, cErrMsg) class WebExRestGatewayModel
+    local jErr  as json
+    local jMeta := JSONObject():New() as json
+    local jRes  := JSONObject():New() as json
+    local nDur  := Max(0, Int((Seconds() * 1000) - nStartMs)) as numeric
+
+    jMeta["version"] := FWWEBEX_REST_GW_VERSION
+    jMeta["action"]  := cAction
+
+    jRes["ok"]         := lOk
+    jRes["requestId"]  := cRequestId
+    jRes["durationMs"] := nDur
+    jRes["status"]     := nStatus
+    jRes["data"]       := xData
+    if (!lOk)
+        jErr := JSONObject():New()
+        jErr["code"]    := cErrCode
+        jErr["message"] := cErrMsg
+        jRes["error"]   := jErr
+    else
+        jRes["error"]   := NIL
+    endif
+    jRes["meta"] := jMeta
+return(jRes)
+
+method Execute(jRequest, jContext) class WebExRestGatewayModel
+    local cAction          := "" as character
+    local cEmp             := "" as character
+    local cFil             := "" as character
+    local cRequestId       := "" as character
+    local jActionDecision  as json
+    local jAudit           as json
+    local jCtx             as json
+    local jHandlerOut      as json
+    local jParams          as json
+    local jResult          as json
+    local jTenant          as json
+    local jTenantDecision  as json
+    local nLogSessionDepth := 0 as numeric
+    local nStartMs         := Seconds() * 1000 as numeric
+    local oError           as object
+
+    if (ValType(jRequest) != "J")
+        return(::__MakeResult(.F., 400, "req-invalid", "", nStartMs, NIL, FWWEBEX_REST_ERR_INVALID_JSON, "Corpo JSON obrigatorio."))
+    endif
+
+    cRequestId := AllTrim(cValToChar(if(jRequest:HasProperty("requestId"), jRequest["requestId"], "")))
+    if (Empty(cRequestId))
+        cRequestId := "req-" + AllTrim(StrTran(cValToChar(Seconds()), ".", ""))
+    endif
+
+    cAction := Lower(AllTrim(cValToChar(if(jRequest:HasProperty("action"), jRequest["action"], ""))))
+    if (Empty(cAction))
+        return(::__MakeResult(.F., 400, cRequestId, "", nStartMs, NIL, FWWEBEX_REST_ERR_INVALID_PARAMS, "Campo 'action' obrigatorio."))
+    endif
+
+    // 1. Verifica existencia na allowlist do Registry
+    if (!::oRegistry:HasAction(cAction))
+        return(::__MakeResult(.F., 404, cRequestId, cAction, nStartMs, NIL, FWWEBEX_REST_ERR_ACTION_NOT_FOUND, "Action nao registrada: " + cAction))
+    endif
+
+    // 2. Verifica RBAC da Action
+    jActionDecision := ::oPolicy:ValidateAction(cAction)
+    if (!jActionDecision["allowed"])
+        return(::__MakeResult(.F., jActionDecision["status"], cRequestId, cAction, nStartMs, NIL, jActionDecision["code"], jActionDecision["message"]))
+    endif
+
+    // 3. Valida Tenant (cEmp / cFil)
+    if (jRequest:HasProperty("tenant") .and. ValType(jRequest["tenant"]) == "J")
+        jTenant := jRequest["tenant"]
+        cEmp    := AllTrim(cValToChar(if(jTenant:HasProperty("emp"), jTenant["emp"], "")))
+        cFil    := AllTrim(cValToChar(if(jTenant:HasProperty("fil"), jTenant["fil"], "")))
+    endif
+
+    jTenantDecision := ::oPolicy:ValidateTenant(cEmp, cFil)
+    if (!jTenantDecision["allowed"])
+        return(::__MakeResult(.F., jTenantDecision["status"], cRequestId, cAction, nStartMs, NIL, jTenantDecision["code"], jTenantDecision["message"]))
+    endif
+
+    jParams := if(jRequest:HasProperty("params") .and. ValType(jRequest["params"]) == "J", jRequest["params"], JSONObject():New())
+
+    jCtx := JSONObject():New()
+    jCtx["requestId"] := cRequestId
+    jCtx["action"]    := cAction
+    jCtx["emp"]       := cEmp
+    jCtx["fil"]       := cFil
+    jCtx["userId"]    := ::oPolicy:cUserId
+    if (ValType(jContext) == "J")
+        if (jContext:HasProperty("remoteAddr"))
+            jCtx["remoteAddr"] := jContext["remoteAddr"]
+        endif
+    endif
+
+    nLogSessionDepth := WebExFileLogger():BeginSession("RESTGW")
+    try
+        do case
+            case (cAction == FWWEBEX_REST_ACT_SYSTEM_INFO)
+                jHandlerOut := ::__HandleSystemInfo(jParams, jCtx)
+            case (cAction == FWWEBEX_REST_ACT_SM0_COMPANIES)
+                jHandlerOut := ::__HandleSm0Companies(jParams, jCtx)
+            case (cAction == FWWEBEX_REST_ACT_SM0_BRANCHES)
+                jHandlerOut := ::__HandleSm0Branches(jParams, jCtx)
+            case (cAction == FWWEBEX_REST_ACT_SX3_STRUCT)
+                jHandlerOut := ::__HandleSx3Struct(jParams, jCtx)
+            case (cAction == FWWEBEX_REST_ACT_SX3_FIELDS)
+                jHandlerOut := ::__HandleSx3Fields(jParams, jCtx)
+            case (cAction == FWWEBEX_REST_ACT_ALIAS_QUERY)
+                jHandlerOut := ::__HandleAliasQuery(jParams, jCtx)
+            case (cAction == FWWEBEX_REST_ACT_RECORD_GET)
+                jHandlerOut := ::__HandleRecordGet(jParams, jCtx)
+            case (cAction == FWWEBEX_REST_ACT_RPC_CALL)
+                jHandlerOut := ::__HandleRpcCall(jParams, jCtx)
+            otherwise
+                jHandlerOut := JSONObject():New()
+                jHandlerOut["ok"]      := .F.
+                jHandlerOut["status"]  := 404
+                jHandlerOut["code"]    := FWWEBEX_REST_ERR_ACTION_NOT_FOUND
+                jHandlerOut["message"] := "Handler nao implementado para action: " + cAction
+        endcase
+
+        jResult := ::__MakeResult( ;
+            jHandlerOut["ok"], ;
+            jHandlerOut["status"], ;
+            cRequestId, ;
+            cAction, ;
+            nStartMs, ;
+            if(jHandlerOut:HasProperty("data"), jHandlerOut["data"], NIL), ;
+            if(jHandlerOut:HasProperty("code"), jHandlerOut["code"], ""), ;
+            if(jHandlerOut:HasProperty("message"), jHandlerOut["message"], "") ;
+        )
+    catch oError
+        WebExMessaging():PublishError("WebExRestGateway", oError, "requestId=" + cRequestId + " action=" + cAction)
+        jResult := ::__MakeResult(.F., 500, cRequestId, cAction, nStartMs, NIL, FWWEBEX_REST_ERR_INTERNAL, "Erro interno ao executar action.")
+    finally
+        jAudit := JSONObject():New()
+        jAudit["requestId"]  := cRequestId
+        jAudit["action"]     := cAction
+        jAudit["userId"]     := ::oPolicy:cUserId
+        jAudit["emp"]        := cEmp
+        jAudit["fil"]        := cFil
+        jAudit["status"]     := if(ValType(jResult) == "J", jResult["status"], 500)
+        jAudit["durationMs"] := if(ValType(jResult) == "J", jResult["durationMs"], 0)
+        WebExFileLogger():RecordSessionEvent("INFO", "RESTGW", jAudit:ToJSON())
+        WebExMessaging():SendMessage("WebExRestGateway", "audit", jAudit, .F.)
+        WebExFileLogger():EndSessionTo(.F., nLogSessionDepth)
+    endtry
+
+return(jResult)
+
+method __HandleSystemInfo(jParams, jCtx) class WebExRestGatewayModel
+    local jData := JSONObject():New() as json
+    local jOut  := JSONObject():New() as json
+
+    jData["gatewayVersion"] := FWWEBEX_REST_GW_VERSION
+    jData["fwwebexVersion"] := FWWEBEX_VERSION
+    jData["gitVersion"]     := FWWEBEX_GIT_VERSION
+    jData["actions"]        := ::oRegistry:ListActions()
+    jData["rpcs"]           := ::oRegistry:ListRpcs()
+    jData["maxPageSize"]    := ::oPolicy:GetMaxPageSize()
+
+    jOut["ok"]     := .T.
+    jOut["status"] := 200
+    jOut["data"]   := jData
+return(jOut)
+
+method __HandleSm0Companies(jParams, jCtx) class WebExRestGatewayModel
+    local aItems := Array(0) as array
+    local aSm0   as array
+    local cCode  as character
+    local jItem  as json
+    local jOut   := JSONObject():New() as json
+    local jSeen  := JSONObject():New() as json
+    local jData  := JSONObject():New() as json
+    local jDec   as json
+    local nI     as numeric
+
+    if (WebExHelper():HasFunction("FWLoadSM0"))
+        aSm0 := FWLoadSM0()
+        if (ValType(aSm0) == "A")
+            for nI := 1 to Len(aSm0)
+                if (Len(aSm0[nI]) >= 6)
+                    cCode := Upper(AllTrim(cValToChar(aSm0[nI][1])))
+                    if (Empty(cCode) .or. jSeen:HasProperty(cCode))
+                        loop
+                    endif
+                    jDec := ::oPolicy:ValidateTenant(cCode, "")
+                    if (!jDec["allowed"])
+                        loop
+                    endif
+                    jSeen[cCode] := .T.
+                    jItem := JSONObject():New()
+                    jItem["code"] := cCode
+                    jItem["name"] := AllTrim(cValToChar(aSm0[nI][6]))
+                    aAdd(aItems, jItem)
+                endif
+            next nI
+            FWFreeArray(@aSm0)
+        endif
+    endif
+
+    jData["items"] := aItems
+    jData["count"] := Len(aItems)
+
+    jOut["ok"]     := .T.
+    jOut["status"] := 200
+    jOut["data"]   := jData
+return(jOut)
+
+method __HandleSm0Branches(jParams, jCtx) class WebExRestGatewayModel
+    local aItems    := Array(0) as array
+    local aSm0      as array
+    local cEmp      as character
+    local cFil      as character
+    local cFilterEm := Upper(AllTrim(cValToChar(if(jParams:HasProperty("emp"), jParams["emp"], jCtx["emp"])))) as character
+    local jData     := JSONObject():New() as json
+    local jDec      as json
+    local jItem     as json
+    local jOut      := JSONObject():New() as json
+    local nI        as numeric
+
+    if (WebExHelper():HasFunction("FWLoadSM0"))
+        aSm0 := FWLoadSM0()
+        if (ValType(aSm0) == "A")
+            for nI := 1 to Len(aSm0)
+                if (Len(aSm0[nI]) >= 7)
+                    cEmp := Upper(AllTrim(cValToChar(aSm0[nI][1])))
+                    cFil := Upper(AllTrim(cValToChar(aSm0[nI][2])))
+                    if (!Empty(cFilterEm) .and. cEmp != cFilterEm)
+                        loop
+                    endif
+                    jDec := ::oPolicy:ValidateTenant(cEmp, cFil)
+                    if (!jDec["allowed"])
+                        loop
+                    endif
+                    jItem := JSONObject():New()
+                    jItem["emp"]  := cEmp
+                    jItem["fil"]  := cFil
+                    jItem["name"] := AllTrim(cValToChar(aSm0[nI][7]))
+                    aAdd(aItems, jItem)
+                endif
+            next nI
+            FWFreeArray(@aSm0)
+        endif
+    endif
+
+    jData["items"] := aItems
+    jData["count"] := Len(aItems)
+
+    jOut["ok"]     := .T.
+    jOut["status"] := 200
+    jOut["data"]   := jData
+return(jOut)
+
+method __LoadStruct(cAlias) class WebExRestGatewayModel
+    local aAllFields as array
+    local aAllowed   as array
+    local aStruct    := Array(0) as array
+    local cField     as character
+    local nI         as numeric
+
+    if (WebExHelper():HasClass("FWSX3Util"))
+        aAllFields := FWSX3Util():GetAllFields(cAlias, .F.)
+        if (ValType(aAllFields) == "A" .and. !Empty(aAllFields))
+            aAllowed := ::oPolicy:FilterFields(cAlias, aAllFields)
+            for nI := 1 to Len(aAllowed)
+                cField := aAllowed[nI]
+                aAdd(aStruct, { ;
+                    cField, ;
+                    FWSX3Util():GetFieldType(cField), ;
+                    TamSX3(cField)[1], ;
+                    TamSX3(cField)[2] ;
+                })
+            next nI
+            FWFreeArray(@aAllFields)
+            FWFreeArray(@aAllowed)
+            return(aStruct)
+        endif
+    endif
+
+    if (Select(cAlias) > 0)
+        aAllFields := (cAlias)->(DBStruct())
+        for nI := 1 to Len(aAllFields)
+            cField := Upper(AllTrim(aAllFields[nI][1]))
+            if (!Empty(::oPolicy:FilterFields(cAlias, { cField })))
+                aAdd(aStruct, aAllFields[nI])
+            endif
+        next nI
+        FWFreeArray(@aAllFields)
+    endif
+return(aStruct)
+
+method __HandleSx3Struct(jParams, jCtx) class WebExRestGatewayModel
+    local aFields := Array(0) as array
+    local aStruct as array
+    local cAlias  := Upper(AllTrim(cValToChar(if(jParams:HasProperty("alias"), jParams["alias"], "")))) as character
+    local jData   := JSONObject():New() as json
+    local jDec    as json
+    local jFld    as json
+    local jOut    := JSONObject():New() as json
+    local nI      as numeric
+
+    jDec := ::oPolicy:ValidateAlias(cAlias)
+    if (!jDec["allowed"])
+        jOut["ok"]      := .F.
+        jOut["status"]  := jDec["status"]
+        jOut["code"]    := jDec["code"]
+        jOut["message"] := jDec["message"]
+        return(jOut)
+    endif
+
+    aStruct := ::__LoadStruct(cAlias)
+    for nI := 1 to Len(aStruct)
+        jFld := JSONObject():New()
+        jFld["field"]    := aStruct[nI][1]
+        jFld["type"]     := aStruct[nI][2]
+        jFld["size"]     := aStruct[nI][3]
+        jFld["decimals"] := aStruct[nI][4]
+        aAdd(aFields, jFld)
+    next nI
+    FWFreeArray(@aStruct)
+
+    jData["alias"]  := cAlias
+    jData["fields"] := aFields
+    jData["count"]  := Len(aFields)
+
+    jOut["ok"]     := .T.
+    jOut["status"] := 200
+    jOut["data"]   := jData
+return(jOut)
+
+method __HandleSx3Fields(jParams, jCtx) class WebExRestGatewayModel
+    local aNames  := Array(0) as array
+    local aStruct as array
+    local cAlias  := Upper(AllTrim(cValToChar(if(jParams:HasProperty("alias"), jParams["alias"], "")))) as character
+    local jData   := JSONObject():New() as json
+    local jDec    as json
+    local jOut    := JSONObject():New() as json
+    local nI      as numeric
+
+    jDec := ::oPolicy:ValidateAlias(cAlias)
+    if (!jDec["allowed"])
+        jOut["ok"]      := .F.
+        jOut["status"]  := jDec["status"]
+        jOut["code"]    := jDec["code"]
+        jOut["message"] := jDec["message"]
+        return(jOut)
+    endif
+
+    aStruct := ::__LoadStruct(cAlias)
+    for nI := 1 to Len(aStruct)
+        aAdd(aNames, aStruct[nI][1])
+    next nI
+    FWFreeArray(@aStruct)
+
+    jData["alias"]  := cAlias
+    jData["fields"] := aNames
+    jData["count"]  := Len(aNames)
+
+    jOut["ok"]     := .T.
+    jOut["status"] := 200
+    jOut["data"]   := jData
+return(jOut)
+
+method __HandleAliasQuery(jParams, jCtx) class WebExRestGatewayModel
+    local aFields    := Array(0) as array
+    local aItems     := Array(0) as array
+    local aOrder     := Array(0) as array
+    local aOrderRaw  as array
+    local aReqFields as array
+    local aStruct    as array
+    local cAlias     := Upper(AllTrim(cValToChar(if(jParams:HasProperty("alias"), jParams["alias"], "")))) as character
+    local cOrdFld    as character
+    local cOrderSql  := "" as character
+    local cQryAlias  := "" as character
+    local cSql       as character
+    local cTable     as character
+    local cWhere     := "" as character
+    local jData      := JSONObject():New() as json
+    local jDec       as json
+    local jFilter    as json
+    local jOut       := JSONObject():New() as json
+    local jRow       as json
+    local lHasNext   := .F. as logical
+    local nCount     := 0 as numeric
+    local nI         as numeric
+    local nMaxPage   := ::oPolicy:GetMaxPageSize() as numeric
+    local nPage      := 1 as numeric
+    local nPageSize  := FWWEBEX_REST_GW_DEFAULT_PAGE_SIZE as numeric
+
+    jDec := ::oPolicy:ValidateAlias(cAlias)
+    if (!jDec["allowed"])
+        jOut["ok"]      := .F.
+        jOut["status"]  := jDec["status"]
+        jOut["code"]    := jDec["code"]
+        jOut["message"] := jDec["message"]
+        return(jOut)
+    endif
+
+    aStruct := ::__LoadStruct(cAlias)
+    if (Empty(aStruct))
+        jOut["ok"]      := .F.
+        jOut["status"]  := 404
+        jOut["code"]    := FWWEBEX_REST_ERR_NOT_FOUND
+        jOut["message"] := "Estrutura SX3 indisponivel para alias: " + cAlias
+        return(jOut)
+    endif
+
+    if (jParams:HasProperty("fields") .and. ValType(jParams["fields"]) == "A" .and. !Empty(jParams["fields"]))
+        aReqFields := ::oPolicy:FilterFields(cAlias, jParams["fields"])
+        for nI := 1 to Len(aReqFields)
+            if (!Empty(::__FindStructField(aStruct, aReqFields[nI])))
+                aAdd(aFields, aReqFields[nI])
+            endif
+        next nI
+        FWFreeArray(@aReqFields)
+    else
+        for nI := 1 to Min(Len(aStruct), 25)
+            aAdd(aFields, aStruct[nI][1])
+        next nI
+    endif
+
+    if (Empty(aFields))
+        FWFreeArray(@aStruct)
+        jOut["ok"]      := .F.
+        jOut["status"]  := 422
+        jOut["code"]    := FWWEBEX_REST_ERR_INVALID_PARAMS
+        jOut["message"] := "Nenhum campo autorizado selecionado."
+        return(jOut)
+    endif
+
+    if (jParams:HasProperty("filter"))
+        if (ValType(jParams["filter"]) != "A")
+            FWFreeArray(@aStruct)
+            FWFreeArray(@aFields)
+            jOut["ok"]      := .F.
+            jOut["status"]  := 422
+            jOut["code"]    := FWWEBEX_REST_ERR_INVALID_FILTER
+            jOut["message"] := "Filtro deve ser um array AST estruturado (string SQL livre nao e permitida)."
+            return(jOut)
+        endif
+        jFilter := ::BuildFilterSQL(cAlias, jParams["filter"], aStruct, if(WebExHelper():HasFunction("TCGetDB"), TCGetDB(), ""))
+        if (!jFilter["ok"])
+            FWFreeArray(@aStruct)
+            FWFreeArray(@aFields)
+            jOut["ok"]      := .F.
+            jOut["status"]  := 422
+            jOut["code"]    := FWWEBEX_REST_ERR_INVALID_FILTER
+            jOut["message"] := jFilter["error"]
+            return(jOut)
+        endif
+        cWhere := jFilter["sql"]
+    endif
+
+    if (jParams:HasProperty("orderBy") .and. ValType(jParams["orderBy"]) == "A")
+        aOrderRaw := jParams["orderBy"]
+        for nI := 1 to Len(aOrderRaw)
+            cOrdFld := Upper(AllTrim(cValToChar(aOrderRaw[nI])))
+            if (::IsSafeIdentifier(cOrdFld) .and. !Empty(::__FindStructField(aStruct, cOrdFld)))
+                aAdd(aOrder, cOrdFld)
+            endif
+        next nI
+        if (!Empty(aOrder))
+            cOrderSql := ArrTokStr(aOrder, ", ")
+        endif
+        FWFreeArray(@aOrder)
+    endif
+
+    if (jParams:HasProperty("page") .and. ValType(jParams["page"]) == "N" .and. jParams["page"] >= 1)
+        nPage := Int(jParams["page"])
+    endif
+    if (jParams:HasProperty("pageSize") .and. ValType(jParams["pageSize"]) == "N" .and. jParams["pageSize"] >= 1)
+        nPageSize := Min(Int(jParams["pageSize"]), nMaxPage)
+    endif
+
+    cTable := WebExTableTools():GetTableName(cAlias)
+    if (!Empty(cTable) .and. WebExHelper():HasFunction("MPSysOpenQuery"))
+        cSql := WebExTableTools():BuildPagedQuery(cTable, cAlias, aFields, cWhere, cOrderSql, nPage, nPageSize + 1, Array(0), .T., if(WebExHelper():HasFunction("TCGetDB"), TCGetDB(), ""))
+        cQryAlias := MPSysOpenQuery(cSql)
+        if (!Empty(cQryAlias) .and. Select(cQryAlias) > 0)
+            while (!(cQryAlias)->(Eof()))
+                if (nCount >= nPageSize)
+                    lHasNext := .T.
+                    exit
+                endif
+                jRow := JSONObject():New()
+                for nI := 1 to Len(aFields)
+                    jRow[aFields[nI]] := WebExTableTools():FieldGetCached(cQryAlias, aFields[nI], NIL)
+                next nI
+                aAdd(aItems, jRow)
+                nCount++
+                (cQryAlias)->(dbSkip())
+            enddo
+            (cQryAlias)->(dbCloseArea())
+        endif
+    endif
+
+    FWFreeArray(@aStruct)
+    FWFreeArray(@aFields)
+
+    jData["alias"]    := cAlias
+    jData["items"]    := aItems
+    jData["page"]     := nPage
+    jData["pageSize"] := nPageSize
+    jData["hasNext"]  := lHasNext
+
+    jOut["ok"]     := .T.
+    jOut["status"] := 200
+    jOut["data"]   := jData
+return(jOut)
+
+method __HandleRecordGet(jParams, jCtx) class WebExRestGatewayModel
+    local aFields    := Array(0) as array
+    local aReqFields as array
+    local aStruct    as array
+    local cAlias     := Upper(AllTrim(cValToChar(if(jParams:HasProperty("alias"), jParams["alias"], "")))) as character
+    local jData      := JSONObject():New() as json
+    local jDec       as json
+    local jOut       := JSONObject():New() as json
+    local jRec       as json
+    local nI         as numeric
+    local nRecNo     := 0 as numeric
+
+    jDec := ::oPolicy:ValidateAlias(cAlias)
+    if (!jDec["allowed"])
+        jOut["ok"]      := .F.
+        jOut["status"]  := jDec["status"]
+        jOut["code"]    := jDec["code"]
+        jOut["message"] := jDec["message"]
+        return(jOut)
+    endif
+
+    if (jParams:HasProperty("recno") .and. ValType(jParams["recno"]) == "N")
+        nRecNo := Int(jParams["recno"])
+    endif
+    if (nRecNo <= 0)
+        jOut["ok"]      := .F.
+        jOut["status"]  := 400
+        jOut["code"]    := FWWEBEX_REST_ERR_INVALID_PARAMS
+        jOut["message"] := "Parametro numerico positivo 'recno' obrigatorio."
+        return(jOut)
+    endif
+
+    aStruct := ::__LoadStruct(cAlias)
+    if (jParams:HasProperty("fields") .and. ValType(jParams["fields"]) == "A" .and. !Empty(jParams["fields"]))
+        aReqFields := ::oPolicy:FilterFields(cAlias, jParams["fields"])
+        for nI := 1 to Len(aReqFields)
+            if (!Empty(::__FindStructField(aStruct, aReqFields[nI])))
+                aAdd(aFields, aReqFields[nI])
+            endif
+        next nI
+        FWFreeArray(@aReqFields)
+    else
+        for nI := 1 to Len(aStruct)
+            aAdd(aFields, aStruct[nI][1])
+        next nI
+    endif
+    FWFreeArray(@aStruct)
+
+    jRec := WebExTableTools():RecToJson(cAlias, nRecNo, aFields)
+    FWFreeArray(@aFields)
+
+    if (ValType(jRec) != "J" .or. Empty(jRec:GetNames()))
+        jOut["ok"]      := .F.
+        jOut["status"]  := 404
+        jOut["code"]    := FWWEBEX_REST_ERR_NOT_FOUND
+        jOut["message"] := "Registro nao encontrado: " + cAlias + " #" + cValToChar(nRecNo)
+        return(jOut)
+    endif
+
+    jData["alias"]  := cAlias
+    jData["recno"]  := nRecNo
+    jData["record"] := jRec
+
+    jOut["ok"]     := .T.
+    jOut["status"] := 200
+    jOut["data"]   := jData
+return(jOut)
+
+method __HandleRpcCall(jParams, jCtx) class WebExRestGatewayModel
+    local bHandler as codeblock
+    local cRpcName := Upper(AllTrim(cValToChar(if(jParams:HasProperty("name"), jParams["name"], "")))) as character
+    local jArgs    as json
+    local jDec     as json
+    local jEntry   as json
+    local jOut     := JSONObject():New() as json
+    local xData    as variant
+
+    if (Empty(cRpcName) .or. ::oRegistry:IsDangerousIdentifier(cRpcName))
+        jOut["ok"]      := .F.
+        jOut["status"]  := 403
+        jOut["code"]    := FWWEBEX_REST_ERR_FORBIDDEN
+        jOut["message"] := "Identificador RPC invalido ou proibido."
+        return(jOut)
+    endif
+
+    jDec := ::oPolicy:ValidateRpc(cRpcName)
+    if (!jDec["allowed"])
+        jOut["ok"]      := .F.
+        jOut["status"]  := jDec["status"]
+        jOut["code"]    := jDec["code"]
+        jOut["message"] := jDec["message"]
+        return(jOut)
+    endif
+
+    jEntry := ::oRegistry:GetRpc(cRpcName)
+    if (ValType(jEntry) != "J")
+        jOut["ok"]      := .F.
+        jOut["status"]  := 404
+        jOut["code"]    := FWWEBEX_REST_ERR_RPC_NOT_FOUND
+        jOut["message"] := "Servico RPC nao registrado na allowlist: " + cRpcName
+        return(jOut)
+    endif
+
+    bHandler := jEntry["handler"]
+    jArgs    := if(jParams:HasProperty("args") .and. ValType(jParams["args"]) == "J", jParams["args"], JSONObject():New())
+    // Invoca exclusivamente o handler registrado no servidor (nunca codigo do payload)
+    xData    := Eval(bHandler, jArgs, jCtx)
+
+    jOut["ok"]     := .T.
+    jOut["status"] := 200
+    jOut["data"]   := xData
+return(jOut)
+
+method Clean() class WebExRestGatewayModel
+    if (ValType(::oPolicy) == "O")
+        ::oPolicy:Clean()
+        FreeObj(@::oPolicy)
+    endif
+    if (ValType(::oRegistry) == "O")
+        ::oRegistry:Clean()
+        FreeObj(@::oRegistry)
+    endif
+return(self)
