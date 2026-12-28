@@ -3762,9 +3762,83 @@ test("77. [FASE 22.3][NX-036] Example 086 - REST Gateway Single-EntryPoint Playg
     assert.ok(text.includes("WebExCustomDispatcher():RegisterRoute("), "Example 086 deve registrar rotas no WebExCustomDispatcher");
     assert.ok(text.includes('WebExMessaging():Subscribe("WebExRestGateway"'), "Example 086 deve assinar auditoria do WebExMessaging");
     assert.ok(text.includes("DEMO.ECHO") && text.includes("DEMO.SERVER_TIME") && text.includes("DEMO.SOMA"), "Example 086 deve registrar RPCs demo na allowlist");
-    assert.ok(text.includes("/fwwebex/v1/rpc") && text.includes("/fwwebex/v1/health") && text.includes("fetch(url, opts)"), "Example 086 deve suportar modo HTTP REST real");
-    assert.ok(text.includes('GetPvProfString("HTTPREST"') && text.includes("GetSrvIniName()"), "Example 086 deve detectar Base URL REST via appserver.ini [HTTPREST]/[HTTPURI] usando GetSrvIniName()");
+    const consoleSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/restgateway/view/fw.webex.rest.console.view.tlpp"), "utf8");
+    const bundle086 = text + "\n" + consoleSrc;
+    assert.ok(text.includes("WebExRestConsoleView():New()"), "Example 086 deve delegar a UI para WebExRestConsoleView");
+    assert.ok(bundle086.includes("/fwwebex/v1/rpc") && bundle086.includes("/fwwebex/v1/health") && bundle086.includes("/fwwebex/v1/openapi.json") && bundle086.includes("fetch(url, opts)"), "Example 086 / ConsoleView deve suportar modo HTTP REST real e OpenAPI");
+    assert.ok(bundle086.includes('GetPvProfString("HTTPREST"') && bundle086.includes("GetSrvIniName()"), "ConsoleView deve detectar Base URL REST via appserver.ini [HTTPREST]/[HTTPURI] usando GetSrvIniName()");
 
     const ex000 = await readFile(resolve(repoRoot, "src/fw.webex/tests/fw.webex.examples/000/fw.webex.example.000.tlpp"), "utf8");
     assert.ok(ex000.includes("086"), "Example 000 deve registrar o Example 086");
+});
+
+test("78. [FASE 22.4][NX-036 Fase 2] REST Gateway Hardening (RateLimit, HMAC/Nonce, Legacy, Content Negotiation CSV/XML, OpenAPI 3.0.3 e ConsoleView)", async () => {
+    const f2Files = [
+        "include/fw.webex.rest.gateway.th",
+        "src/fw.webex/mvc/restgateway/model/fw.webex.rest.policy.tlpp",
+        "src/fw.webex/mvc/restgateway/model/fw.webex.rest.registry.tlpp",
+        "src/fw.webex/mvc/restgateway/model/fw.webex.rest.security.tlpp",
+        "src/fw.webex/mvc/restgateway/model/fw.webex.rest.gateway.model.tlpp",
+        "src/fw.webex/mvc/restgateway/view/fw.webex.rest.json.view.tlpp",
+        "src/fw.webex/mvc/restgateway/view/fw.webex.rest.csv.view.tlpp",
+        "src/fw.webex/mvc/restgateway/view/fw.webex.rest.xml.view.tlpp",
+        "src/fw.webex/mvc/restgateway/view/fw.webex.rest.console.view.tlpp",
+        "src/fw.webex/mvc/restgateway/controller/fw.webex.rest.gateway.controller.tlpp",
+    ];
+
+    for (const rel of f2Files) {
+        const raw = await readFile(resolve(repoRoot, rel));
+        for (const b of raw) {
+            assert.ok(b < 128, `${rel} deve ser 100% ASCII 7-bit`);
+        }
+        const text = raw.toString("utf8");
+        const lines = text.split(/\r?\n/);
+        const maxLine = Math.max(...lines.map((l) => Buffer.byteLength(l, "utf8")));
+        assert.ok(maxLine <= 4096, `${rel} excedeu limite de 4096 bytes/linha (${maxLine})`);
+        assert.ok(text.endsWith("\n"), `${rel} deve terminar com EOL no EOF`);
+        const trailing = lines.findIndex((l) => /[ \t]+$/.test(l));
+        assert.equal(trailing, -1, `${rel} nao pode conter espacos a direita (linha ${trailing + 1})`);
+
+        if (rel.endsWith(".tlpp")) {
+            assert.ok(!/^\s*static\s+(?!method\b|function\b|procedure\b)/im.test(text), `${rel} nao pode declarar variavel static mutavel`);
+            assert.ok(!/\b__ExecMacro\s*\(/i.test(text), `${rel} nao pode invocar __ExecMacro`);
+            assert.ok(!/\bMemoRead\s*\(/i.test(text), `${rel} nao pode invocar MemoRead`);
+            assert.ok(!/\bDirectory\s*\(/i.test(text), `${rel} nao pode invocar Directory`);
+        }
+    }
+
+    const secSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/restgateway/model/fw.webex.rest.security.tlpp"), "utf8");
+    assert.ok(secSrc.includes("method CheckRateLimit(") && secSrc.includes("WebExMutex():WithLock") && secSrc.includes("WebExCache():Set"), "WebExRestSecurity deve implementar Rate Limit via WebExMutex + WebExCache");
+    assert.ok(secSrc.includes("method VerifyHmacAndNonce(") && secSrc.includes("FWWEBEX_REST_ERR_REPLAY_DETECTED"), "WebExRestSecurity deve validar HMAC + Nonce anti-replay");
+    assert.ok(secSrc.includes("method TranslateLegacyPayload(") && secSrc.includes("FWWEBEX_REST_ERR_LEGACY_FORBIDDEN"), "WebExRestSecurity deve bloquear primitivas legadas perigosas");
+
+    const polSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/restgateway/model/fw.webex.rest.policy.tlpp"), "utf8");
+    assert.ok(polSrc.includes("RA_SENHA") && polSrc.includes("RA_CIC") && polSrc.includes("RA_SALARIO"), "WebExRestPolicy deve bloquear RA_SALARIO, RA_SENHA e RA_CIC por padrao");
+
+    const ctrlSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/restgateway/controller/fw.webex.rest.gateway.controller.tlpp"), "utf8");
+    assert.ok(ctrlSrc.includes('@Get(endpoint="/fwwebex/v1/openapi.json"'), "Controller deve expor @Get /fwwebex/v1/openapi.json");
+    assert.ok(ctrlSrc.includes("method ResolveResponseFormat(") && ctrlSrc.includes("WebExRestCsvView") && ctrlSrc.includes("WebExRestXmlView"), "Controller deve implementar Content Negotiation (JSON/CSV/XML)");
+    assert.ok(ctrlSrc.includes("X-RateLimit-Limit") && ctrlSrc.includes("Retry-After"), "Controller deve emitir headers de Rate Limiting");
+
+    const modSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/restgateway/model/fw.webex.rest.gateway.model.tlpp"), "utf8");
+    assert.ok(modSrc.includes("method BuildOpenApiSpec(") && modSrc.includes('"3.0.3"'), "Model deve gerar especificacao OpenAPI 3.0.3");
+
+    const consoleSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/restgateway/view/fw.webex.rest.console.view.tlpp"), "utf8");
+    assert.ok(consoleSrc.includes("beginContent var cJS") && consoleSrc.includes("endContent") && consoleSrc.includes("WebExHelper():StrReplaceEx"), "WebExRestConsoleView deve usar beginContent/endContent + StrReplaceEx");
+    assert.ok(consoleSrc.includes("ex086_preset_q") && consoleSrc.includes("ex086_nav_prev") && consoleSrc.includes("ex086_fmt"), "WebExRestConsoleView deve conter barra de navegacao de cenarios e seletor de formato Accept");
+
+    // Guardas anti-regressao da WebExRestConsoleView (DOM, StrReplaceEx variadico, TWebChannel, IPsBind, auditoria)
+    assert.ok(!/\(\):New\([^)]*\):/.test(consoleSrc), "WebExRestConsoleView nao pode encadear metodos direto em construtor ():New(): (AdvPL/TL++ Syntax Error)");
+    assert.ok(consoleSrc.includes("WebExBody():New()") && consoleSrc.includes("WebExMain():New()") && consoleSrc.includes("WebExContainer():New("), "WebExRestConsoleView deve montar conteudo dentro de WebExBody -> WebExMain -> WebExContainer");
+    assert.ok(!/StrReplaceEx\s*\([^,]+,\s*\{\s*;?\s*\r?\n?\s*\{/.test(consoleSrc), "StrReplaceEx exige pares variadicos (nao array aninhado de pares)");
+    assert.ok(consoleSrc.includes("TWebChannel.onAdvplToJs(") && consoleSrc.includes("TWebChannel.send(String(action), JSON.stringify("), "sendChannel deve usar contrato TWebChannel.send(cEvent, cJson) + onAdvplToJs (sem passar callback clonavel)");
+    assert.ok(consoleSrc.includes('"IPsBind"') && consoleSrc.includes("refreshAudit(false)"), "WebExRestConsoleView deve preservar IPsBind e refreshAudit(false) automatico");
+    assert.ok(secSrc.includes("method DecodeJwtPayload(") && secSrc.includes("method ParseAuthContext("), "WebExRestSecurity deve suportar DecodeJwtPayload e ParseAuthContext (Dual Auth + JWT)");
+    assert.ok(modSrc.includes("protheusBasicAuth") && modSrc.includes("bearerFormat") && modSrc.includes("JWT"), "OpenAPI 3.0.3 deve documentar Protheus Basic, Bearer JWT e X-FWWebEx-Token");
+    assert.ok(consoleSrc.includes("/tlpp/oauth2/token") && consoleSrc.includes("grant_type") && consoleSrc.includes("refresh_token") && consoleSrc.includes("ex086_gw_token") && consoleSrc.includes("max-width: 100%"), "WebExRestConsoleView deve suportar Dual Auth (Basic/JWT + Refresh + X-FWWebEx-Token) e layout full-viewport");
+
+    // Valida sintaxe do bloco JS embutido em WebExRestConsoleView via vm.Script
+    const mJs = consoleSrc.match(/beginContent var cJS\r?\n([\s\S]*?)\r?\n\s*endContent/);
+    assert.ok(mJs && mJs[1], "Bloco JS de WebExRestConsoleView deve ser extraivel");
+    new vm.Script(mJs[1], { filename: "fw.webex.rest.console.view.js" });
 });

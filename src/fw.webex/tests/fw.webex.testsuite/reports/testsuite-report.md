@@ -1,14 +1,14 @@
-# FWWebEx TestSuite Report — v1.8.11
+# FWWebEx TestSuite Report — v1.8.12
 
 - **Status**: **ALL GREEN**
-- **FWWebEx**: `2026.12.27-fase22.3` | **TestSuite**: `1.8.11`
-- **Gerado em**: `2026-12-27 11:08:47`
+- **FWWebEx**: `2026.12.27-fase22.4` | **TestSuite**: `1.8.12`
+- **Gerado em**: `2026-12-27 21:40:22`
 
 ## Resumo Executivo
 
 | Camada / Metrica | Resultado |
 | :--- | :--- |
-| Protheus Headless CLI | **75/75** casos PASS (473 assercoes, 0 falhas) |
+| Protheus Headless CLI | **75/75** casos PASS (481 assercoes, 0 falhas) |
 | Python HTML5/DOM/JSON | **53/53** arquivos PASS (0 falhas) |
 | Acessibilidade (A11y) | **0** avisos |
 | Snapshots Estruturais | **PASS (53/53 identicos)** |

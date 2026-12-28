@@ -7,11 +7,15 @@
 
 Released to Public Domain.
 --------------------------------------------------------------------------------------
-WebExRestGatewayController (Camada Controller - MVC / NX-036):
-  Camada HTTP/REST fina (@Post /fwwebex/v1/rpc e @Get /fwwebex/v1/health).
-  Rejeita tokens em query string (400), exige credencial via header (401), valida
-  tamanho do payload, executa WebExRestGatewayModel stateless e renderiza via
-  WebExRestJsonView. Zero static mutavel.
+WebExRestGatewayController (Camada Controller - MVC / NX-036 - Fases 1 e 2):
+  Camada HTTP/REST fina:
+    - @Post("/fwwebex/v1/rpc")
+    - @Get("/fwwebex/v1/health")
+    - @Get("/fwwebex/v1/openapi.json")
+  Rejeita tokens em query string (400), exige credencial via header (401), aplica
+  Rate Limiting (429), validacao opcional HMAC/Nonce anti-replay (401), adaptador
+  legado opcional (lLegacyCompat := .F.), Content Negotiation (JSON/CSV/XML) e
+  executa WebExRestGatewayModel stateless. Zero static mutavel.
 */
 
 namespace FWWebEx
@@ -32,9 +36,13 @@ class WebExRestGatewayController
     @Get(endpoint="/fwwebex/v1/health", description="FWWebEx REST Gateway Healthcheck")
     public method HandleHealth() as logical
 
+    @Get(endpoint="/fwwebex/v1/openapi.json", description="FWWebEx REST Gateway OpenAPI 3.0.3 Spec")
+    public method HandleOpenApi() as logical
+
     public method DispatchRaw(cBody as character, jHeaders as json, jQuery as json, oModel as object) as json
     public method HasTokenInQuery(jQuery as json) as logical
     public method ExtractHeaderToken(jHeaders as json) as character
+    public method ResolveResponseFormat(jHeaders as json, jQuery as json) as character
 
     private method __ErrorResponse(nStatus as numeric, cCode as character, cMessage as character, cRequestId as character) as json
 
@@ -109,6 +117,56 @@ method ExtractHeaderToken(jHeaders) class WebExRestGatewayController
     FWFreeArray(@aKeys)
 return("")
 
+method ResolveResponseFormat(jHeaders, jQuery) class WebExRestGatewayController
+    local aKeys  as array
+    local cAccept := "" as character
+    local cFmt    := "" as character
+    local cKey    as character
+    local nI      as numeric
+
+    if (ValType(jQuery) == "J")
+        aKeys := jQuery:GetNames()
+        for nI := 1 to Len(aKeys)
+            cKey := Lower(AllTrim(cValToChar(aKeys[nI])))
+            if (cKey == "format")
+                cFmt := Lower(AllTrim(cValToChar(jQuery[aKeys[nI]])))
+                exit
+            endif
+        next nI
+        FWFreeArray(@aKeys)
+    endif
+
+    if (!Empty(cFmt))
+        do case
+            case (cFmt == "csv")
+                return("csv")
+            case (cFmt == "xml")
+                return("xml")
+            otherwise
+                return("json")
+        endcase
+    endif
+
+    if (ValType(jHeaders) == "J")
+        aKeys := jHeaders:GetNames()
+        for nI := 1 to Len(aKeys)
+            cKey := Lower(AllTrim(cValToChar(aKeys[nI])))
+            if (cKey == "accept")
+                cAccept := Lower(AllTrim(cValToChar(jHeaders[aKeys[nI]])))
+                exit
+            endif
+        next nI
+        FWFreeArray(@aKeys)
+    endif
+
+    if ("text/csv" $ cAccept)
+        return("csv")
+    elseif ("application/xml" $ cAccept .or. "text/xml" $ cAccept)
+        return("xml")
+    endif
+
+return("json")
+
 method __ErrorResponse(nStatus, cCode, cMessage, cRequestId) class WebExRestGatewayController
     local jErr  := JSONObject():New() as json
     local jMeta := JSONObject():New() as json
@@ -130,43 +188,90 @@ return(jRes)
 
 method DispatchRaw(cBody, jHeaders, jQuery, oModel) class WebExRestGatewayController
     local cErrJson   as character
+    local cFormat    := ::ResolveResponseFormat(jHeaders, jQuery) as character
+    local cSubject   as character
     local cToken     as character
+    local jAuth      as json
     local jContext   := JSONObject():New() as json
     local jEnvelope  as json
+    local jHeadersOut as json
+    local jHmac      as json
+    local jLegacy    as json
     local jOut       := JSONObject():New() as json
+    local jRate      as json
     local jReq       := JSONObject():New() as json
     local jRes       as json
     local lOwnModel  := .F. as logical
     local nMaxBytes  as numeric
-    local oView      := WebExRestJsonView():New() as object
+    local oJsonView  := WebExRestJsonView():New() as object
+    local oSec       := WebExRestSecurity():New() as object
+    local oView      as object
 
     // 1. Rejeita token em query string (400)
     if (::HasTokenInQuery(jQuery))
         jRes := ::__ErrorResponse(400, FWWEBEX_REST_ERR_TOKEN_IN_QUERY, "Tokens na query string sao proibidos. Use header Authorization ou X-FWWebEx-Token.", "")
     else
-        // 2. Exige token no header quando autenticado
-        cToken := ::ExtractHeaderToken(jHeaders)
-        if (::lRequireAuth .and. Empty(cToken))
-            jRes := ::__ErrorResponse(401, FWWEBEX_REST_ERR_AUTH_REQUIRED, "Header Authorization (Bearer) ou X-FWWebEx-Token obrigatorio.", "")
+        // 2. Exige autenticacao no header (Protheus Basic/Bearer JWT e/ou X-FWWebEx-Token)
+        jAuth  := oSec:ParseAuthContext(jHeaders)
+        cToken := if(ValType(jAuth) == "J" .and. !Empty(jAuth["primaryToken"]), jAuth["primaryToken"], ::ExtractHeaderToken(jHeaders))
+        if (ValType(jAuth) == "J" .and. jAuth["jwtExpired"])
+            jRes := ::__ErrorResponse(401, FWWEBEX_REST_ERR_TOKEN_EXPIRED, "Token JWT expirado. Execute refresh_token em /tlpp/oauth2/token.", "")
+        elseif (::lRequireAuth .and. Empty(cToken))
+            jRes := ::__ErrorResponse(401, FWWEBEX_REST_ERR_AUTH_REQUIRED, "Header Authorization (Basic/Bearer JWT) ou X-FWWebEx-Token obrigatorio.", "")
         else
             if (ValType(oModel) != "O")
                 oModel    := WebExRestGatewayModel():New()
                 lOwnModel := .T.
             endif
 
-            // 3. Limite de tamanho do payload
-            nMaxBytes := oModel:oPolicy:GetMaxPayloadBytes()
-            if (ValType(cBody) != "C" .or. Empty(AllTrim(cBody)))
-                jRes := ::__ErrorResponse(400, FWWEBEX_REST_ERR_INVALID_JSON, "Corpo da requisicao vazio.", "")
-            elseif (Len(cBody) > nMaxBytes)
-                jRes := ::__ErrorResponse(413, FWWEBEX_REST_ERR_PAYLOAD_LARGE, "Payload excede o limite permitido.", "")
+            // 3. Rate Limiting por token/IP (WebExMutex + WebExCache)
+            cSubject := if(!Empty(cToken), cToken, oSec:GetHeaderCI(jHeaders, "X-Forwarded-For"))
+            jRate := oSec:CheckRateLimit(cSubject, oModel:oPolicy:GetRateLimitPerWindow(), oModel:oPolicy:GetRateLimitWindowSecs())
+            if (!jRate["allowed"])
+                jRes := ::__ErrorResponse(429, FWWEBEX_REST_ERR_RATE_LIMIT, "Limite de requisicoes excedido. Tente novamente em " + AllTrim(Str(jRate["retryAfter"])) + "s.", "")
             else
-                cErrJson := jReq:FromJson(cBody)
-                if (!Empty(cErrJson))
-                    jRes := ::__ErrorResponse(400, FWWEBEX_REST_ERR_INVALID_JSON, "JSON malformado.", "")
-                else
-                    jContext["authenticated"] := !Empty(cToken)
-                    jRes := oModel:Execute(jReq, jContext)
+                // 4. Validacao opcional HMAC-SHA256 + Anti-Replay Nonce
+                if (oModel:oPolicy:IsHmacRequired())
+                    jHmac := oSec:VerifyHmacAndNonce( ;
+                        cBody, jHeaders, ;
+                        oModel:oPolicy:GetHmacSecret(), ;
+                        oModel:oPolicy:GetHmacSkewSecs(), ;
+                        oModel:oPolicy:GetNonceTTLSecs() ;
+                    )
+                    if (!jHmac["allowed"])
+                        jRes := ::__ErrorResponse(jHmac["status"], jHmac["code"], jHmac["message"], "")
+                    endif
+                endif
+
+                // 5. Limite de tamanho do payload e parsing JSON
+                if (ValType(jRes) != "J")
+                    nMaxBytes := oModel:oPolicy:GetMaxPayloadBytes()
+                    if (ValType(cBody) != "C" .or. Empty(AllTrim(cBody)))
+                        jRes := ::__ErrorResponse(400, FWWEBEX_REST_ERR_INVALID_JSON, "Corpo da requisicao vazio.", "")
+                    elseif (Len(cBody) > nMaxBytes)
+                        jRes := ::__ErrorResponse(413, FWWEBEX_REST_ERR_PAYLOAD_LARGE, "Payload excede o limite permitido.", "")
+                    else
+                        cErrJson := jReq:FromJson(cBody)
+                        if (!Empty(cErrJson))
+                            jRes := ::__ErrorResponse(400, FWWEBEX_REST_ERR_INVALID_JSON, "JSON malformado.", "")
+                        else
+                            // 6. Adaptador legado opcional (lLegacyCompat := .F. por padrao)
+                            jLegacy := oSec:TranslateLegacyPayload(jReq, oModel:oPolicy:IsLegacyCompatEnabled())
+                            if (!jLegacy["allowed"])
+                                jRes := ::__ErrorResponse(jLegacy["status"], jLegacy["code"], jLegacy["message"], "")
+                            else
+                                jReq := jLegacy["request"]
+                                jContext["authenticated"] := !Empty(cToken)
+                                jContext["format"]        := cFormat
+                                if (ValType(jAuth) == "J")
+                                    jContext["authScheme"] := jAuth["authScheme"]
+                                    jContext["dualAuth"]   := jAuth["dualAuth"]
+                                    jContext["jwtSub"]     := jAuth["jwtSub"]
+                                endif
+                                jRes := oModel:Execute(jReq, jContext)
+                            endif
+                        endif
+                    endif
                 endif
             endif
 
@@ -177,12 +282,41 @@ method DispatchRaw(cBody, jHeaders, jQuery, oModel) class WebExRestGatewayContro
         endif
     endif
 
-    jEnvelope := oView:BuildEnvelope(jRes)
+    jEnvelope := oJsonView:BuildEnvelope(jRes)
+
+    // 7. Content Negotiation (JSON / CSV / XML) sem acoplar o Model
+    do case
+        case (cFormat == "csv")
+            oView := WebExRestCsvView():New()
+        case (cFormat == "xml")
+            oView := WebExRestXmlView():New()
+        otherwise
+            oView := oJsonView
+    endcase
+
+    jHeadersOut := oView:GetResponseHeaders(jEnvelope["requestId"])
+    if (ValType(jRate) == "J" .and. jRate["limit"] > 0)
+        jHeadersOut["X-RateLimit-Limit"]     := AllTrim(Str(jRate["limit"]))
+        jHeadersOut["X-RateLimit-Remaining"] := AllTrim(Str(jRate["remaining"]))
+        if (jRate["retryAfter"] > 0)
+            jHeadersOut["Retry-After"] := AllTrim(Str(jRate["retryAfter"]))
+        endif
+    endif
+
     jOut["status"]   := jEnvelope["status"]
-    jOut["headers"]  := oView:GetResponseHeaders(jEnvelope["requestId"])
-    jOut["body"]     := jEnvelope:ToJSON()
+    jOut["format"]   := cFormat
+    jOut["headers"]  := jHeadersOut
+    jOut["body"]     := oView:Render(jEnvelope)
     jOut["envelope"] := jEnvelope
-    FreeObj(@oView)
+
+    if (oView != oJsonView)
+        FreeObj(@oView)
+    endif
+    FreeObj(@oJsonView)
+    if (ValType(jAuth) == "J")
+        FreeObj(@jAuth)
+    endif
+    FreeObj(@oSec)
 return(jOut)
 
 method HandleRpc() class WebExRestGatewayController
@@ -229,5 +363,22 @@ method HandleHealth() class WebExRestGatewayController
         oRest:setHeaderResponse(oView:GetResponseHeaders(""))
         oRest:setResponse(oView:Render(jRes))
     endif
+    FreeObj(@oView)
+return(.T.)
+
+method HandleOpenApi() class WebExRestGatewayController
+    local jSpec  as json
+    local oModel := WebExRestGatewayModel():New() as object
+    local oView  := WebExRestJsonView():New() as object
+
+    jSpec := oModel:BuildOpenApiSpec()
+    if (Type("oRest") == "O")
+        oRest:setStatusCode(200)
+        oRest:setHeaderResponse(oView:GetResponseHeaders(""))
+        oRest:setResponse(jSpec:ToJSON())
+    endif
+
+    oModel:Clean()
+    FreeObj(@oModel)
     FreeObj(@oView)
 return(.T.)

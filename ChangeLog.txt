@@ -2,8 +2,39 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.27-22.3.1.8.11)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.27-22.4.1.8.12)"
  */
+
+2026-12-28 00:32 UTC naldodj (Release fw.webex-v2026.12.27-22.4.1.8.12)
+
+  * include/fw.webex.th
+  * README.md
+  * ROADMAP.md
+  * src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1
+  * src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py
+    + Bump versao FWWEBEX_VERSION 2026.12.27-fase22.4 / TestSuite 1.8.12 / Tag fw.webex-v2026.12.27-22.4.1.8.12.
+
+  * include/fw.webex.rest.gateway.th
+  * src/fw.webex/mvc/restgateway/model/fw.webex.rest.policy.tlpp
+  + src/fw.webex/mvc/restgateway/model/fw.webex.rest.security.tlpp
+  * src/fw.webex/mvc/restgateway/model/fw.webex.rest.registry.tlpp
+  * src/fw.webex/mvc/restgateway/model/fw.webex.rest.gateway.model.tlpp
+  * src/fw.webex/mvc/restgateway/controller/fw.webex.rest.gateway.controller.tlpp
+  + src/fw.webex/mvc/restgateway/view/fw.webex.rest.csv.view.tlpp
+  + src/fw.webex/mvc/restgateway/view/fw.webex.rest.xml.view.tlpp
+  + src/fw.webex/mvc/restgateway/view/fw.webex.rest.console.view.tlpp
+  * src/fw.webex/tests/fw.webex.examples/086/fw.webex.example.086.tlpp
+  * src/fw.webex/tests/fw.webex.testsuite/suites/fw.webex.suite.enterprise.tlpp
+  * src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs
+    + NX-036 Fase 2 (Hardening, Content Negotiation, OpenAPI 3.0.3, Dual Auth + JWT OAuth2 e ConsoleView MVC):
+      - Rate Limiting por token/IP via WebExMutex + WebExCache (HTTP 429 + Retry-After + X-RateLimit-*).
+      - Validacao opcional HMAC-SHA256 + timestamp skew + anti-replay nonce (ConstantTimeEquals).
+      - Adaptador opcional de compatibilidade legada (lLegacyCompat := .F.) com bloqueio absoluto a Eval/CodeBlock/type:"F"/MemoRead/Directory/adir.
+      - Content Negotiation via header Accept / ?format= (JSON, CSV com WebExRestCsvView e XML com WebExRestXmlView).
+      - Geracao dinamica de OpenAPI 3.0.3 (GET /fwwebex/v1/openapi.json e action system.openapi) documentando Protheus Basic Auth, Bearer JWT e X-FWWebEx-Token.
+      - Autenticacao em 2 camadas (Protheus REST Basic/Bearer JWT OAuth2 + X-FWWebEx-Token) com DecodeJwtPayload/ParseAuthContext (rejeicao 401 TOKEN_EXPIRED).
+      - View oficial MVC WebExRestConsoleView (100% viewport, barra de navegacao de cenarios, fluxo OAuth2 JWT GET /tlpp/oauth2/token + Refresh POST + Auto-Refresh 401, Tabela de Dados com toggle de Grid e navegacao celula a celula por teclado).
+      - Suite Node.js expandida (teste 78 com guardas anti-regressao e validacao vm.Script).
 
 2026-12-27 13:52 UTC naldodj (Release fw.webex-v2026.12.27-22.3.1.8.11)
 

@@ -46,7 +46,8 @@ return(self)
 
 method RegisterDefaultActions() class WebExRestRegistry
     local aDefaults := { ;
-        { FWWEBEX_REST_ACT_SYSTEM_INFO,   "Metadados seguros do servico REST Gateway" }, ;
+        { FWWEBEX_REST_ACT_SYSTEM_INFO,    "Metadados seguros do servico REST Gateway" }, ;
+        { FWWEBEX_REST_ACT_SYSTEM_OPENAPI, "Especificacao OpenAPI 3.0.3 gerada dinamicamente pelo catalogo" }, ;
         { FWWEBEX_REST_ACT_SM0_COMPANIES, "Listagem de empresas autorizadas" }, ;
         { FWWEBEX_REST_ACT_SM0_BRANCHES,  "Listagem de filiais autorizadas" }, ;
         { FWWEBEX_REST_ACT_SX3_STRUCT,    "Estrutura completa de campos SX3 de um alias" }, ;

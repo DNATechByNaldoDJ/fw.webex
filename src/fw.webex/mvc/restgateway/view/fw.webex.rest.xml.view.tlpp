@@ -1,0 +1,129 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExRestXmlView (Camada View - MVC / NX-036 Fase 2):
+  Projecao XML sobre o mesmo WebExRestGatewayModel via Content Negotiation
+  (Accept: application/xml ou ?format=xml), sem alterar o Model.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+#include "fw.webex.rest.gateway.th"
+
+class WebExRestXmlView
+
+    public method New() as object
+    public method GetContentType() as character
+    public method GetResponseHeaders(cRequestId as character) as json
+    public method Render(jResult as json) as character
+
+    private method __EscapeXml(cStr as character) as character
+    private method __SanitizeTag(cTag as character) as character
+    private method __SerializeNode(cTag as character, xVal as variant, nDepth as numeric) as character
+
+endclass
+
+method New() class WebExRestXmlView
+return(self)
+
+method GetContentType() class WebExRestXmlView
+return("application/xml; charset=utf-8")
+
+method GetResponseHeaders(cRequestId) class WebExRestXmlView
+    local jHeaders := JSONObject():New() as json
+    jHeaders["Content-Type"]           := ::GetContentType()
+    jHeaders["Cache-Control"]          := "no-store"
+    jHeaders["X-Content-Type-Options"] := "nosniff"
+    if (ValType(cRequestId) == "C" .and. !Empty(AllTrim(cRequestId)))
+        jHeaders["X-Request-Id"] := AllTrim(cRequestId)
+    endif
+return(jHeaders)
+
+method __EscapeXml(cStr) class WebExRestXmlView
+    local cOut := if(ValType(cStr) == "C", cStr, cValToChar(cStr)) as character
+    cOut := StrTran(cOut, "&", "&amp;")
+    cOut := StrTran(cOut, "<", "&lt;")
+    cOut := StrTran(cOut, ">", "&gt;")
+    cOut := StrTran(cOut, '"', "&quot;")
+    cOut := StrTran(cOut, "'", "&apos;")
+return(cOut)
+
+method __SanitizeTag(cTag) class WebExRestXmlView
+    local cCh  as character
+    local cOut := "" as character
+    local cSrc := AllTrim(cValToChar(cTag)) as character
+    local nI   as numeric
+
+    for nI := 1 to Len(cSrc)
+        cCh := SubStr(cSrc, nI, 1)
+        if ((cCh >= "A" .and. cCh <= "Z") .or. (cCh >= "a" .and. cCh <= "z") .or. ;
+            (cCh >= "0" .and. cCh <= "9") .or. cCh == "_" .or. cCh == "-")
+            cOut += cCh
+        else
+            cOut += "_"
+        endif
+    next nI
+
+    if (Empty(cOut) .or. (Left(cOut, 1) >= "0" .and. Left(cOut, 1) <= "9"))
+        cOut := "item_" + cOut
+    endif
+return(cOut)
+
+method __SerializeNode(cTag, xVal, nDepth) class WebExRestXmlView
+    local aKeys as array
+    local cBuf  := "" as character
+    local cSafe := ::__SanitizeTag(cTag) as character
+    local nI    as numeric
+
+    if (nDepth > 12)
+        return("<" + cSafe + "/>")
+    endif
+
+    do case
+        case (xVal == NIL)
+            return("<" + cSafe + "/>")
+        case (ValType(xVal) == "L")
+            return("<" + cSafe + ">" + if(xVal, "true", "false") + "</" + cSafe + ">")
+        case (ValType(xVal) == "N")
+            return("<" + cSafe + ">" + AllTrim(Str(xVal)) + "</" + cSafe + ">")
+        case (ValType(xVal) == "C")
+            return("<" + cSafe + ">" + ::__EscapeXml(xVal) + "</" + cSafe + ">")
+        case (ValType(xVal) == "A")
+            cBuf := "<" + cSafe + ">"
+            for nI := 1 to Len(xVal)
+                cBuf += ::__SerializeNode("item", xVal[nI], nDepth + 1)
+            next nI
+            cBuf += "</" + cSafe + ">"
+            return(cBuf)
+        case (ValType(xVal) == "J")
+            aKeys := xVal:GetNames()
+            cBuf  := "<" + cSafe + ">"
+            for nI := 1 to Len(aKeys)
+                cBuf += ::__SerializeNode(aKeys[nI], xVal[aKeys[nI]], nDepth + 1)
+            next nI
+            cBuf += "</" + cSafe + ">"
+            FWFreeArray(@aKeys)
+            return(cBuf)
+        otherwise
+            return("<" + cSafe + ">" + ::__EscapeXml(cValToChar(xVal)) + "</" + cSafe + ">")
+    endcase
+
+return("")
+
+method Render(jResult) class WebExRestXmlView
+    local jEnv  as json
+    local oJson := WebExRestJsonView():New() as object
+    local cXml  := '<?xml version="1.0" encoding="UTF-8"?>' as character
+
+    jEnv := oJson:BuildEnvelope(jResult)
+    FreeObj(@oJson)
+
+    cXml += ::__SerializeNode("fwwebexResponse", jEnv, 0)
+return(cXml)

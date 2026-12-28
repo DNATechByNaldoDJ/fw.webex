@@ -1,0 +1,482 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExRestSecurity (Camada Model - MVC / NX-036 Fase 2):
+  Hardening de seguranca e resiliencia para o FWWebEx REST Gateway:
+    - Rate Limiting por token/IP usando WebExMutex + WebExCache;
+    - Validacao opcional de assinatura HMAC-SHA256 + timestamp skew + nonce anti-replay;
+    - Adaptador opcional de compatibilidade legada (lLegacyCompat := .F. por padrao)
+      com bloqueio absoluto a Eval, CodeBlock, type:"F", MemoRead, Directory e adir.
+  100% stateless (zero static mutavel).
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+#include "fw.webex.rest.gateway.th"
+
+class WebExRestSecurity
+
+    public method New() as object
+    public method CheckRateLimit(cSubject as character, nMaxReq as numeric, nWindowSecs as numeric) as json
+    public method VerifyHmacAndNonce(cBody as character, jHeaders as json, cSecret as character, nMaxSkewSecs as numeric, nNonceTTLSecs as numeric) as json
+    public method ComputeSignature(cSecret as character, cTimestamp as character, cNonce as character, cBody as character) as character
+    public method ConstantTimeEquals(cLeft as character, cRight as character) as logical
+    public method TranslateLegacyPayload(jReq as json, lLegacyCompat as logical) as json
+    public method GetHeaderCI(jHeaders as json, cName as character) as character
+    public method DecodeJwtPayload(cJwt as character) as json
+    public method ParseAuthContext(jHeaders as json) as json
+
+    private method __EpochNow() as numeric
+    private method __NormalizeSubject(cSubject as character) as character
+    private method __IsForbiddenLegacyPayload(jReq as json) as logical
+
+endclass
+
+method New() class WebExRestSecurity
+return(self)
+
+method __EpochNow() class WebExRestSecurity
+    local nDays := Date() - SToD("19700101") as numeric
+    local nSecs := Seconds() as numeric
+return(Int((nDays * 86400) + nSecs))
+
+method __NormalizeSubject(cSubject) class WebExRestSecurity
+    local cNorm := AllTrim(cValToChar(cSubject)) as character
+    if (Empty(cNorm))
+        return("anonymous")
+    endif
+    if (WebExHelper():HasFunction("SHA256"))
+        return(Lower(Left(SHA256(cNorm), 24)))
+    endif
+return(Left(WebExMutex():NormalizeKey(cNorm), 32))
+
+method GetHeaderCI(jHeaders, cName) class WebExRestSecurity
+    local aKeys as array
+    local cKey  as character
+    local cLow  := Lower(AllTrim(cValToChar(cName))) as character
+    local nI    as numeric
+
+    if (ValType(jHeaders) != "J" .or. Empty(cLow))
+        return("")
+    endif
+
+    aKeys := jHeaders:GetNames()
+    for nI := 1 to Len(aKeys)
+        cKey := Lower(AllTrim(cValToChar(aKeys[nI])))
+        if (cKey == cLow)
+            cKey := AllTrim(cValToChar(jHeaders[aKeys[nI]]))
+            FWFreeArray(@aKeys)
+            return(cKey)
+        endif
+    next nI
+
+    FWFreeArray(@aKeys)
+return("")
+
+method ConstantTimeEquals(cLeft, cRight) class WebExRestSecurity
+    local cA    := if(ValType(cLeft) == "C", cLeft, "") as character
+    local cB    := if(ValType(cRight) == "C", cRight, "") as character
+    local nDiff := 0 as numeric
+    local nI    as numeric
+    local nLen  := Len(cA) as numeric
+
+    if (nLen != Len(cB) .or. nLen == 0)
+        return(.F.)
+    endif
+
+    for nI := 1 to nLen
+        if (Asc(SubStr(cA, nI, 1)) != Asc(SubStr(cB, nI, 1)))
+            nDiff++
+        endif
+    next nI
+
+return(nDiff == 0)
+
+method ComputeSignature(cSecret, cTimestamp, cNonce, cBody) class WebExRestSecurity
+    local cMsg := AllTrim(cValToChar(cTimestamp)) + "." + AllTrim(cValToChar(cNonce)) + "." + if(ValType(cBody) == "C", cBody, "") as character
+    local cKey := AllTrim(cValToChar(cSecret)) as character
+
+    if (WebExHelper():HasFunction("HMAC"))
+        return(Lower(HMAC(cKey, cMsg, 5)))
+    endif
+    if (WebExHelper():HasFunction("SHA256"))
+        return(Lower(SHA256(cKey + ":" + cMsg)))
+    endif
+return("")
+
+method CheckRateLimit(cSubject, nMaxReq, nWindowSecs) class WebExRestSecurity
+    local cKey     as character
+    local cLockKey as character
+    local cSection := "REST_GW_RL" as character
+    local jBucket  as json
+    local jRes     := JSONObject():New() as json
+    local nCount   := 0 as numeric
+    local nLimit   := if(ValType(nMaxReq) == "N", Int(nMaxReq), FWWEBEX_REST_GW_DEFAULT_RATE_LIMIT) as numeric
+    local nNow     := ::__EpochNow() as numeric
+    local nReset   := 0 as numeric
+    local nWin     := if(ValType(nWindowSecs) == "N" .and. nWindowSecs >= 1, Int(nWindowSecs), FWWEBEX_REST_GW_DEFAULT_RATE_WIN) as numeric
+
+    // Rate limit desabilitado quando nLimit <= 0
+    if (nLimit <= 0)
+        jRes["allowed"]     := .T.
+        jRes["limit"]       := 0
+        jRes["remaining"]   := 0
+        jRes["retryAfter"]  := 0
+        return(jRes)
+    endif
+
+    cKey     := ::__NormalizeSubject(cSubject)
+    cLockKey := "FWWEBEX_RESTGW_RL_" + cKey
+
+    WebExMutex():WithLock(cLockKey, {|| ;
+        jBucket := WebExCache():Get(cSection, cKey, NIL), ;
+        if(ValType(jBucket) != "J" .or. !jBucket:HasProperty("windowStart") .or. (nNow - jBucket["windowStart"]) >= nWin, ( ;
+            jBucket := JSONObject():New(), ;
+            jBucket["windowStart"] := nNow, ;
+            jBucket["count"]       := 0 ;
+        ), NIL), ;
+        jBucket["count"] := jBucket["count"] + 1, ;
+        nCount := jBucket["count"], ;
+        nReset := Max(1, nWin - (nNow - jBucket["windowStart"])), ;
+        WebExCache():Set(cSection, cKey, jBucket, nWin) ;
+    }, 5, 20)
+
+    jRes["allowed"]    := (nCount <= nLimit)
+    jRes["limit"]      := nLimit
+    jRes["remaining"]  := Max(0, nLimit - nCount)
+    jRes["retryAfter"] := if(nCount <= nLimit, 0, nReset)
+return(jRes)
+
+method VerifyHmacAndNonce(cBody, jHeaders, cSecret, nMaxSkewSecs, nNonceTTLSecs) class WebExRestSecurity
+    local cExpected as character
+    local cLockKey  as character
+    local cNonce    as character
+    local cSection  := "REST_GW_NONCE" as character
+    local cSig      as character
+    local cTs       as character
+    local jRes      := JSONObject():New() as json
+    local lSeen     := .F. as logical
+    local nNow      := ::__EpochNow() as numeric
+    local nSkew     := if(ValType(nMaxSkewSecs) == "N" .and. nMaxSkewSecs >= 5, nMaxSkewSecs, FWWEBEX_REST_GW_DEFAULT_SKEW_SECS) as numeric
+    local nTs       := 0 as numeric
+    local nTTL      := if(ValType(nNonceTTLSecs) == "N" .and. nNonceTTLSecs >= 30, nNonceTTLSecs, FWWEBEX_REST_GW_DEFAULT_NONCE_TTL) as numeric
+
+    jRes["allowed"] := .F.
+    jRes["status"]  := 401
+    jRes["code"]    := FWWEBEX_REST_ERR_INVALID_SIGNATURE
+    jRes["message"] := "Assinatura HMAC invalida."
+
+    if (Empty(AllTrim(cValToChar(cSecret))))
+        jRes["status"]  := 500
+        jRes["code"]    := FWWEBEX_REST_ERR_INTERNAL
+        jRes["message"] := "Segredo HMAC nao configurado na politica."
+        return(jRes)
+    endif
+
+    cSig   := Lower(::GetHeaderCI(jHeaders, "X-FWWebEx-Signature"))
+    cTs    := ::GetHeaderCI(jHeaders, "X-FWWebEx-Timestamp")
+    cNonce := ::GetHeaderCI(jHeaders, "X-FWWebEx-Nonce")
+
+    if (Empty(cSig) .or. Empty(cTs) .or. Empty(cNonce))
+        jRes["message"] := "Headers X-FWWebEx-Signature, X-FWWebEx-Timestamp e X-FWWebEx-Nonce sao obrigatorios."
+        return(jRes)
+    endif
+
+    nTs := Val(cTs)
+    if (nTs <= 0 .or. Abs(nNow - nTs) > nSkew)
+        jRes["message"] := "Timestamp fora da janela de tolerancia permitida."
+        return(jRes)
+    endif
+
+    cExpected := ::ComputeSignature(cSecret, cTs, cNonce, cBody)
+    if (Empty(cExpected) .or. !::ConstantTimeEquals(cExpected, cSig))
+        jRes["message"] := "Assinatura HMAC divergente."
+        return(jRes)
+    endif
+
+    // Anti-replay: rejeita nonce ja utilizado dentro do TTL
+    cLockKey := "FWWEBEX_RESTGW_NONCE_" + Left(WebExMutex():NormalizeKey(cNonce), 32)
+    WebExMutex():WithLock(cLockKey, {|| ;
+        lSeen := WebExCache():Has(cSection, cNonce), ;
+        if(!lSeen, WebExCache():Set(cSection, cNonce, nNow, nTTL), NIL) ;
+    }, 5, 20)
+
+    if (lSeen)
+        jRes["code"]    := FWWEBEX_REST_ERR_REPLAY_DETECTED
+        jRes["message"] := "Nonce ja utilizado (replay detectado)."
+        return(jRes)
+    endif
+
+    jRes["allowed"] := .T.
+    jRes["status"]  := 200
+    jRes["code"]    := ""
+    jRes["message"] := ""
+return(jRes)
+
+method __IsForbiddenLegacyPayload(jReq) class WebExRestSecurity
+    local aDangerKeys := { ;
+        "eval", "codeblock", "memoread", "memowrit", ;
+        "directory", "adir", "__execmacro", "execmacro", "execblock" ;
+    } as array
+    local aKeys       as array
+    local cKey        as character
+    local cTypeVal    as character
+    local nI          as numeric
+    local nJ          as numeric
+
+    if (ValType(jReq) != "J")
+        FWFreeArray(@aDangerKeys)
+        return(.F.)
+    endif
+
+    if (jReq:HasProperty("type"))
+        cTypeVal := Upper(AllTrim(cValToChar(jReq["type"])))
+        if (cTypeVal == "F" .or. cTypeVal == "B" .or. cTypeVal == "CODEBLOCK")
+            FWFreeArray(@aDangerKeys)
+            return(.T.)
+        endif
+    endif
+
+    aKeys := jReq:GetNames()
+    for nI := 1 to Len(aKeys)
+        cKey := Lower(AllTrim(cValToChar(aKeys[nI])))
+        for nJ := 1 to Len(aDangerKeys)
+            if (cKey == aDangerKeys[nJ])
+                FWFreeArray(@aKeys)
+                FWFreeArray(@aDangerKeys)
+                return(.T.)
+            endif
+        next nJ
+    next nI
+
+    FWFreeArray(@aKeys)
+    FWFreeArray(@aDangerKeys)
+return(.F.)
+
+method TranslateLegacyPayload(jReq, lLegacyCompat) class WebExRestSecurity
+    local cAlias   as character
+    local jOut     := JSONObject():New() as json
+    local jParams  := JSONObject():New() as json
+    local jTrans   := JSONObject():New() as json
+
+    jOut["allowed"]    := .T.
+    jOut["translated"] := .F.
+    jOut["status"]     := 200
+    jOut["code"]       := ""
+    jOut["message"]    := ""
+    jOut["request"]    := jReq
+
+    if (ValType(jReq) != "J")
+        return(jOut)
+    endif
+
+    // Bloqueio incondicional de primitivas legadas perigosas (mesmo com legacyCompat ligado)
+    if (::__IsForbiddenLegacyPayload(jReq))
+        jOut["allowed"] := .F.
+        jOut["status"]  := 403
+        jOut["code"]    := FWWEBEX_REST_ERR_LEGACY_FORBIDDEN
+        jOut["message"] := "Primitiva legada proibida (Eval/CodeBlock/type:F/MemoRead/Directory/adir bloqueados)."
+        return(jOut)
+    endif
+
+    // Se ja possui action moderna, segue direto
+    if (jReq:HasProperty("action") .and. !Empty(AllTrim(cValToChar(jReq["action"]))))
+        return(jOut)
+    endif
+
+    // Detecta chaves legadas conhecidas (codAliasPost / codModelPost / regToJson)
+    if (jReq:HasProperty("codAliasPost") .or. jReq:HasProperty("codModelPost") .or. jReq:HasProperty("regToJson"))
+        if (!(ValType(lLegacyCompat) == "L" .and. lLegacyCompat))
+            jOut["allowed"] := .F.
+            jOut["status"]  := 403
+            jOut["code"]    := FWWEBEX_REST_ERR_LEGACY_FORBIDDEN
+            jOut["message"] := "Adaptador legado desabilitado pela politica (restGateway.legacyCompat = false)."
+            return(jOut)
+        endif
+
+        jTrans["version"]   := FWWEBEX_REST_GW_VERSION
+        jTrans["requestId"] := if(jReq:HasProperty("requestId"), AllTrim(cValToChar(jReq["requestId"])), "legacy-" + AllTrim(Str(::__EpochNow())))
+        if (jReq:HasProperty("tenant") .and. ValType(jReq["tenant"]) == "J")
+            jTrans["tenant"] := jReq["tenant"]
+        endif
+
+        if (jReq:HasProperty("codAliasPost"))
+            cAlias := Upper(AllTrim(cValToChar(jReq["codAliasPost"])))
+            jTrans["action"]  := FWWEBEX_REST_ACT_ALIAS_QUERY
+            jParams["alias"]  := cAlias
+            if (jReq:HasProperty("fields") .and. ValType(jReq["fields"]) == "A")
+                jParams["fields"] := jReq["fields"]
+            endif
+            if (jReq:HasProperty("page"))
+                jParams["page"] := jReq["page"]
+            endif
+            if (jReq:HasProperty("pageSize"))
+                jParams["pageSize"] := jReq["pageSize"]
+            endif
+        elseif (jReq:HasProperty("codModelPost"))
+            cAlias := Upper(AllTrim(cValToChar(jReq["codModelPost"])))
+            jTrans["action"] := FWWEBEX_REST_ACT_SX3_STRUCT
+            jParams["alias"] := cAlias
+        elseif (jReq:HasProperty("regToJson"))
+            cAlias := Upper(AllTrim(cValToChar(jReq["regToJson"])))
+            jTrans["action"] := FWWEBEX_REST_ACT_RECORD_GET
+            jParams["alias"] := cAlias
+            if (jReq:HasProperty("recno"))
+                jParams["recno"] := jReq["recno"]
+            endif
+        endif
+
+        jTrans["params"]   := jParams
+        jOut["translated"] := .T.
+        jOut["request"]    := jTrans
+    endif
+
+return(jOut)
+
+method DecodeJwtPayload(cJwt) class WebExRestSecurity
+    local aParts   := Array(0) as array
+    local cB64     := "" as character
+    local cErr     := "" as character
+    local cJson    := "" as character
+    local cRaw     := AllTrim(cValToChar(cJwt)) as character
+    local jClaims  := JSONObject():New() as json
+    local jOut     := JSONObject():New() as json
+    local nExp     := 0 as numeric
+    local nMod     := 0 as numeric
+    local nNow     := ::__EpochNow() as numeric
+    local oError   as object
+
+    jOut["valid"]         := .F.
+    jOut["isJwt"]         := .F.
+    jOut["expired"]       := .F.
+    jOut["remainingSecs"] := 0
+    jOut["sub"]           := ""
+    jOut["iss"]           := ""
+    jOut["exp"]           := 0
+    jOut["iat"]           := 0
+
+    if (Empty(cRaw) .or. !("." $ cRaw))
+        FreeObj(@jClaims)
+        return(jOut)
+    endif
+
+    aParts := StrTokArr2(cRaw, ".", .T.)
+    if (Len(aParts) != 3 .or. Empty(aParts[1]) .or. Empty(aParts[2]) .or. Empty(aParts[3]))
+        FWFreeArray(@aParts)
+        FreeObj(@jClaims)
+        return(jOut)
+    endif
+
+    jOut["isJwt"] := .T.
+    cB64 := StrTran(StrTran(AllTrim(aParts[2]), "-", "+"), "_", "/")
+    nMod := Mod(Len(cB64), 4)
+    if (nMod == 2)
+        cB64 += "=="
+    elseif (nMod == 3)
+        cB64 += "="
+    endif
+
+    try
+        cJson := Decode64(cB64)
+        cErr  := jClaims:FromJson(cJson)
+        if (Empty(cErr))
+            jOut["valid"] := .T.
+            if (ValType(jClaims["sub"]) == "C")
+                jOut["sub"] := AllTrim(jClaims["sub"])
+            elseif (ValType(jClaims["username"]) == "C")
+                jOut["sub"] := AllTrim(jClaims["username"])
+            endif
+            if (ValType(jClaims["iss"]) == "C")
+                jOut["iss"] := AllTrim(jClaims["iss"])
+            endif
+            if (ValType(jClaims["iat"]) == "N")
+                jOut["iat"] := jClaims["iat"]
+            endif
+            if (ValType(jClaims["exp"]) == "N")
+                nExp := jClaims["exp"]
+                jOut["exp"] := nExp
+                if (nExp > 0)
+                    jOut["remainingSecs"] := nExp - nNow
+                    jOut["expired"]       := (nNow > nExp)
+                endif
+            endif
+        endif
+    catch oError
+        jOut["valid"] := .F.
+        FreeObj(@oError)
+    endtry
+
+    FWFreeArray(@aParts)
+    FreeObj(@jClaims)
+return(jOut)
+
+method ParseAuthContext(jHeaders) class WebExRestSecurity
+    local cAuth      := ::GetHeaderCI(jHeaders, "Authorization") as character
+    local cGwToken   := ::GetHeaderCI(jHeaders, "X-FWWebEx-Token") as character
+    local cProthTok  := "" as character
+    local cScheme    := "" as character
+    local jJwt       as json
+    local jOut       := JSONObject():New() as json
+
+    jOut["authenticated"] := .F.
+    jOut["dualAuth"]      := .F.
+    jOut["authScheme"]    := ""
+    jOut["protheusAuth"]  := .F.
+    jOut["gatewayAuth"]   := !Empty(cGwToken)
+    jOut["primaryToken"]  := ""
+    jOut["jwtValid"]      := .F.
+    jOut["jwtExpired"]    := .F.
+    jOut["jwtSub"]        := ""
+    jOut["jwtExp"]        := 0
+    jOut["jwtRemaining"]  := 0
+
+    if (!Empty(cAuth))
+        if (Lower(Left(cAuth, 7)) == "bearer ")
+            cProthTok := AllTrim(SubStr(cAuth, 8))
+            if (!Empty(cProthTok))
+                jOut["protheusAuth"] := .T.
+                jJwt := ::DecodeJwtPayload(cProthTok)
+                if (jJwt["isJwt"])
+                    cScheme              := FWWEBEX_REST_AUTH_BEARER_JWT
+                    jOut["jwtValid"]     := jJwt["valid"]
+                    jOut["jwtExpired"]   := jJwt["expired"]
+                    jOut["jwtSub"]       := jJwt["sub"]
+                    jOut["jwtExp"]       := jJwt["exp"]
+                    jOut["jwtRemaining"] := jJwt["remainingSecs"]
+                else
+                    cScheme := FWWEBEX_REST_AUTH_BEARER_TOKEN
+                endif
+                FreeObj(@jJwt)
+            endif
+        elseif (Lower(Left(cAuth, 6)) == "basic ")
+            cProthTok := AllTrim(SubStr(cAuth, 7))
+            if (!Empty(cProthTok))
+                jOut["protheusAuth"] := .T.
+                cScheme := FWWEBEX_REST_AUTH_BASIC
+            endif
+        endif
+    endif
+
+    if (jOut["protheusAuth"] .and. jOut["gatewayAuth"])
+        jOut["dualAuth"] := .T.
+    endif
+
+    if (jOut["protheusAuth"] .or. jOut["gatewayAuth"])
+        jOut["authenticated"] := .T.
+    endif
+
+    if (!Empty(cScheme))
+        jOut["authScheme"] := cScheme
+    elseif (jOut["gatewayAuth"])
+        jOut["authScheme"] := FWWEBEX_REST_AUTH_GATEWAY_HEADER
+    endif
+
+    jOut["primaryToken"] := if(!Empty(cGwToken), cGwToken, cProthTok)
+return(jOut)

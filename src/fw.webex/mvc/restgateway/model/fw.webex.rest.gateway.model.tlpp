@@ -29,12 +29,14 @@ class WebExRestGatewayModel
     public method BuildFilterSQL(cAlias as character, aFilter as array, aStruct as array, cTCGetDB as character) as json
     public method IsSafeIdentifier(cIdent as character) as logical
     public method EscapeSqlLiteral(cValue as character) as character
+    public method BuildOpenApiSpec() as json
     public method Clean() as object
 
     private method __MakeResult(lOk as logical, nStatus as numeric, cRequestId as character, cAction as character, nStartMs as numeric, xData as variant, cErrCode as character, cErrMsg as character) as json
     private method __LoadStruct(cAlias as character) as array
     private method __FindStructField(aStruct as array, cField as character) as array
     private method __HandleSystemInfo(jParams as json, jCtx as json) as json
+    private method __HandleSystemOpenApi(jParams as json, jCtx as json) as json
     private method __HandleSm0Companies(jParams as json, jCtx as json) as json
     private method __HandleSm0Branches(jParams as json, jCtx as json) as json
     private method __HandleSx3Struct(jParams as json, jCtx as json) as json
@@ -361,6 +363,8 @@ method Execute(jRequest, jContext) class WebExRestGatewayModel
         do case
             case (cAction == FWWEBEX_REST_ACT_SYSTEM_INFO)
                 jHandlerOut := ::__HandleSystemInfo(jParams, jCtx)
+            case (cAction == FWWEBEX_REST_ACT_SYSTEM_OPENAPI)
+                jHandlerOut := ::__HandleSystemOpenApi(jParams, jCtx)
             case (cAction == FWWEBEX_REST_ACT_SM0_COMPANIES)
                 jHandlerOut := ::__HandleSm0Companies(jParams, jCtx)
             case (cAction == FWWEBEX_REST_ACT_SM0_BRANCHES)
@@ -426,6 +430,79 @@ method __HandleSystemInfo(jParams, jCtx) class WebExRestGatewayModel
     jOut["ok"]     := .T.
     jOut["status"] := 200
     jOut["data"]   := jData
+return(jOut)
+
+method BuildOpenApiSpec() class WebExRestGatewayModel
+    local aActions   := ::oRegistry:ListActions() as array
+    local aRpcs      := ::oRegistry:ListRpcs() as array
+    local jComp      := JSONObject():New() as json
+    local jGetHealth := JSONObject():New() as json
+    local jGetOApi   := JSONObject():New() as json
+    local jHealthP   := JSONObject():New() as json
+    local jInfo      := JSONObject():New() as json
+    local jOApiP     := JSONObject():New() as json
+    local jPaths     := JSONObject():New() as json
+    local jPostRpc   := JSONObject():New() as json
+    local jRpcP      := JSONObject():New() as json
+    local jSchemes   := JSONObject():New() as json
+    local jSpec      := JSONObject():New() as json
+
+    jInfo["title"]       := "FWWebEx Single-EntryPoint REST Gateway"
+    jInfo["version"]     := FWWEBEX_REST_GW_VERSION
+    jInfo["description"] := "Gateway REST stateless MVC para TOTVS Protheus (NX-036). Versao FWWebEx: " + FWWEBEX_VERSION
+
+    jPostRpc["summary"]     := "Executa action registrada na allowlist"
+    jPostRpc["operationId"] := "fwwebexRpcDispatch"
+    jPostRpc["x-actions"]   := aActions
+    jPostRpc["x-rpcs"]      := aRpcs
+    jRpcP["post"]           := jPostRpc
+
+    jGetHealth["summary"]     := "Healthcheck do REST Gateway"
+    jGetHealth["operationId"] := "fwwebexHealth"
+    jHealthP["get"]           := jGetHealth
+
+    jGetOApi["summary"]     := "Especificacao OpenAPI 3.0.3 gerada pelo catalogo"
+    jGetOApi["operationId"] := "fwwebexOpenApi"
+    jOApiP["get"]           := jGetOApi
+
+    jPaths[FWWEBEX_REST_GW_ENDPOINT_RPC]     := jRpcP
+    jPaths[FWWEBEX_REST_GW_ENDPOINT_HEALTH]  := jHealthP
+    jPaths[FWWEBEX_REST_GW_ENDPOINT_OPENAPI] := jOApiP
+
+    jSchemes["protheusBasicAuth"] := JSONObject():New()
+    jSchemes["protheusBasicAuth"]["type"]        := "http"
+    jSchemes["protheusBasicAuth"]["scheme"]      := "basic"
+    jSchemes["protheusBasicAuth"]["description"] := "Autenticacao REST basica do Protheus (Authorization: Basic base64(usuario:senha))."
+    jSchemes["bearerAuth"] := JSONObject():New()
+    jSchemes["bearerAuth"]["type"]         := "http"
+    jSchemes["bearerAuth"]["scheme"]       := "bearer"
+    jSchemes["bearerAuth"]["bearerFormat"] := "JWT"
+    jSchemes["bearerAuth"]["description"]  := "Token JWT OAuth2 do Protheus obtido via POST /tlpp/oauth2/token (grant_type=password ou grant_type=refresh_token, HTTPS)."
+    jSchemes["tokenHeader"] := JSONObject():New()
+    jSchemes["tokenHeader"]["type"]        := "apiKey"
+    jSchemes["tokenHeader"]["in"]          := "header"
+    jSchemes["tokenHeader"]["name"]        := "X-FWWebEx-Token"
+    jSchemes["tokenHeader"]["description"] := "Segunda camada opcional de autenticacao exclusiva do FWWebEx REST Gateway."
+    jComp["securitySchemes"] := jSchemes
+
+    jSpec["openapi"]    := "3.0.3"
+    jSpec["info"]       := jInfo
+    jSpec["paths"]      := jPaths
+    jSpec["components"] := jComp
+    jSpec["x-fwwebex"]  := JSONObject():New()
+    jSpec["x-fwwebex"]["fwwebexVersion"] := FWWEBEX_VERSION
+    jSpec["x-fwwebex"]["gitVersion"]     := FWWEBEX_GIT_VERSION
+    jSpec["x-fwwebex"]["maxPageSize"]    := ::oPolicy:GetMaxPageSize()
+    jSpec["x-fwwebex"]["rateLimit"]      := ::oPolicy:GetRateLimitPerWindow()
+    jSpec["x-fwwebex"]["hmacRequired"]   := ::oPolicy:IsHmacRequired()
+    jSpec["x-fwwebex"]["legacyCompat"]   := ::oPolicy:IsLegacyCompatEnabled()
+return(jSpec)
+
+method __HandleSystemOpenApi(jParams, jCtx) class WebExRestGatewayModel
+    local jOut := JSONObject():New() as json
+    jOut["ok"]     := .T.
+    jOut["status"] := 200
+    jOut["data"]   := ::BuildOpenApiSpec()
 return(jOut)
 
 method __HandleSm0Companies(jParams, jCtx) class WebExRestGatewayModel

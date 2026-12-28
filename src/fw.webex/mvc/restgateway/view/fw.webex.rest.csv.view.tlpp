@@ -1,0 +1,159 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExRestCsvView (Camada View - MVC / NX-036 Fase 2):
+  Projecao CSV (RFC 4180) sobre o mesmo WebExRestGatewayModel via Content Negotiation
+  (Accept: text/csv ou ?format=csv), sem alterar o Model.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+#include "fw.webex.rest.gateway.th"
+
+class WebExRestCsvView
+
+    public method New() as object
+    public method GetContentType() as character
+    public method GetResponseHeaders(cRequestId as character) as json
+    public method Render(jResult as json) as character
+
+    private method __EscapeCsv(xVal as variant) as character
+    private method __ExtractRows(jResult as json) as array
+
+endclass
+
+method New() class WebExRestCsvView
+return(self)
+
+method GetContentType() class WebExRestCsvView
+return("text/csv; charset=utf-8")
+
+method GetResponseHeaders(cRequestId) class WebExRestCsvView
+    local jHeaders := JSONObject():New() as json
+    jHeaders["Content-Type"]           := ::GetContentType()
+    jHeaders["Cache-Control"]          := "no-store"
+    jHeaders["X-Content-Type-Options"] := "nosniff"
+    if (ValType(cRequestId) == "C" .and. !Empty(AllTrim(cRequestId)))
+        jHeaders["X-Request-Id"] := AllTrim(cRequestId)
+    endif
+return(jHeaders)
+
+method __EscapeCsv(xVal) class WebExRestCsvView
+    local cStr as character
+
+    do case
+        case (xVal == NIL)
+            return("")
+        case (ValType(xVal) == "C")
+            cStr := xVal
+        case (ValType(xVal) == "L")
+            cStr := if(xVal, "true", "false")
+        case (ValType(xVal) == "N")
+            cStr := AllTrim(Str(xVal))
+        case (ValType(xVal) == "J")
+            cStr := xVal:ToJSON()
+        otherwise
+            cStr := cValToChar(xVal)
+    endcase
+
+    if ("," $ cStr .or. '"' $ cStr .or. Chr(10) $ cStr .or. Chr(13) $ cStr)
+        cStr := '"' + StrTran(cStr, '"', '""') + '"'
+    endif
+return(cStr)
+
+method __ExtractRows(jResult) class WebExRestCsvView
+    local aRows := Array(0) as array
+    local aSrc  as array
+    local jData as json
+    local jRow  as json
+    local nI    as numeric
+
+    if (ValType(jResult) != "J")
+        return(aRows)
+    endif
+
+    if (jResult:HasProperty("ok") .and. ValType(jResult["ok"]) == "L" .and. !jResult["ok"])
+        jRow := JSONObject():New()
+        jRow["ok"]      := .F.
+        jRow["status"]  := if(jResult:HasProperty("status"), jResult["status"], 500)
+        jRow["code"]    := if(jResult:HasProperty("error") .and. ValType(jResult["error"]) == "J" .and. jResult["error"]:HasProperty("code"), jResult["error"]["code"], FWWEBEX_REST_ERR_INTERNAL)
+        jRow["message"] := if(jResult:HasProperty("error") .and. ValType(jResult["error"]) == "J" .and. jResult["error"]:HasProperty("message"), jResult["error"]["message"], "Erro.")
+        aAdd(aRows, jRow)
+        return(aRows)
+    endif
+
+    jData := if(jResult:HasProperty("data"), jResult["data"], NIL)
+    if (ValType(jData) != "J")
+        return(aRows)
+    endif
+
+    if (jData:HasProperty("items") .and. ValType(jData["items"]) == "A")
+        aSrc := jData["items"]
+    elseif (jData:HasProperty("fields") .and. ValType(jData["fields"]) == "A")
+        aSrc := jData["fields"]
+    elseif (jData:HasProperty("record") .and. ValType(jData["record"]) == "J")
+        aAdd(aRows, jData["record"])
+        return(aRows)
+    else
+        aAdd(aRows, jData)
+        return(aRows)
+    endif
+
+    for nI := 1 to Len(aSrc)
+        if (ValType(aSrc[nI]) == "J")
+            aAdd(aRows, aSrc[nI])
+        else
+            jRow := JSONObject():New()
+            jRow["index"] := nI
+            jRow["value"] := aSrc[nI]
+            aAdd(aRows, jRow)
+        endif
+    next nI
+
+return(aRows)
+
+method Render(jResult) class WebExRestCsvView
+    local aCols  as array
+    local aLines := Array(0) as array
+    local aRows  := ::__ExtractRows(jResult) as array
+    local cLine  as character
+    local cOut   := "" as character
+    local nC     as numeric
+    local nR     as numeric
+
+    if (Empty(aRows))
+        FWFreeArray(@aRows)
+        FWFreeArray(@aLines)
+        return("")
+    endif
+
+    aCols := aRows[1]:GetNames()
+    cLine := ""
+    for nC := 1 to Len(aCols)
+        cLine += if(nC > 1, ",", "") + ::__EscapeCsv(aCols[nC])
+    next nC
+    aAdd(aLines, cLine)
+
+    for nR := 1 to Len(aRows)
+        cLine := ""
+        for nC := 1 to Len(aCols)
+            cLine += if(nC > 1, ",", "") + ::__EscapeCsv(if(aRows[nR]:HasProperty(aCols[nC]), aRows[nR][aCols[nC]], NIL))
+        next nC
+        aAdd(aLines, cLine)
+    next nR
+
+    for nR := 1 to Len(aLines)
+        cOut += aLines[nR] + CRLF
+    next nR
+
+    FWFreeArray(@aCols)
+    FWFreeArray(@aRows)
+    FWFreeArray(@aLines)
+return(cOut)

@@ -8,8 +8,9 @@
 Released to Public Domain.
 --------------------------------------------------------------------------------------
 WebExRestPolicy (Camada Model - MVC / NX-036):
-  Avaliacao RBAC e isolamento de tenant (cEmp/cFil), actions, tabelas, campos e RPCs
-  sobre FWWebEx.WebExPermissions. 100% stateless por requisicao (zero static mutavel).
+  Avaliacao RBAC e isolamento de tenant (cEmp/cFil), actions, tabelas, campos, RPCs,
+  rate limit, HMAC/nonce e compatibilidade legada sobre FWWebEx.WebExPermissions.
+  100% stateless por requisicao (zero static mutavel).
 */
 
 namespace FWWebEx
@@ -32,6 +33,14 @@ class WebExRestPolicy
     public method ValidateRpc(cRpcName as character) as json
     public method GetMaxPageSize() as numeric
     public method GetMaxPayloadBytes() as numeric
+    public method GetDefaultBlockedFields() as array
+    public method GetRateLimitPerWindow() as numeric
+    public method GetRateLimitWindowSecs() as numeric
+    public method IsHmacRequired() as logical
+    public method GetHmacSecret() as character
+    public method GetHmacSkewSecs() as numeric
+    public method GetNonceTTLSecs() as numeric
+    public method IsLegacyCompatEnabled() as logical
     public method Clean() as object
 
     private method __Decision(lAllowed as logical, nStatus as numeric, cCode as character, cMessage as character) as json
@@ -76,6 +85,13 @@ method __NormalizeActionKey(cAction) class WebExRestPolicy
     local cKey := Lower(AllTrim(cValToChar(cAction))) as character
     cKey := StrTran(cKey, ".", "_")
 return(cKey)
+
+method GetDefaultBlockedFields() class WebExRestPolicy
+    local aDefaults := { ;
+        "RA_SALARIO", "RA_SENHA", "RA_CIC", ;
+        "A2_CGC", "USR_PSW", "USR_SENHA", "P_SENHA" ;
+    } as array
+return(aDefaults)
 
 method ValidateAction(cAction) class WebExRestPolicy
     local aAllowed as array
@@ -191,26 +207,42 @@ method ValidateAlias(cAlias) class WebExRestPolicy
 return(::__Decision(.T., 200, "", ""))
 
 method FilterFields(cAlias, aFields) class WebExRestPolicy
-    local aAllowed as array
-    local aBlocked as array
-    local aOut     := Array(0) as array
-    local cAliasUp := Upper(AllTrim(cValToChar(cAlias))) as character
-    local cField   as character
-    local cQual    as character
-    local nI       as numeric
+    local aAllowed  as array
+    local aBlocked  as array
+    local aCfgBlk   as array
+    local aDefBlk   as array
+    local aOut      := Array(0) as array
+    local cAliasUp  := Upper(AllTrim(cValToChar(cAlias))) as character
+    local cField    as character
+    local cQual     as character
+    local lSkipDefs as logical
+    local nI        as numeric
 
     if (ValType(aFields) != "A" .or. Empty(aFields))
         return(aOut)
     endif
 
     aAllowed := WebExPermissions():GetValue(::jPolicy, "restGateway.allowedFields", Array(0))
-    aBlocked := WebExPermissions():GetValue(::jPolicy, "restGateway.blockedFields", Array(0))
+    aCfgBlk  := WebExPermissions():GetValue(::jPolicy, "restGateway.blockedFields", Array(0))
     if (ValType(aAllowed) != "A")
         aAllowed := Array(0)
     endif
-    if (ValType(aBlocked) != "A")
-        aBlocked := Array(0)
+    if (ValType(aCfgBlk) != "A")
+        aCfgBlk := Array(0)
     endif
+
+    aBlocked  := Array(0)
+    lSkipDefs := WebExPermissions():Can(::jPolicy, "restGateway.disableDefaultBlockedFields", .F.)
+    if (!lSkipDefs)
+        aDefBlk := ::GetDefaultBlockedFields()
+        for nI := 1 to Len(aDefBlk)
+            aAdd(aBlocked, aDefBlk[nI])
+        next nI
+        FWFreeArray(@aDefBlk)
+    endif
+    for nI := 1 to Len(aCfgBlk)
+        aAdd(aBlocked, aCfgBlk[nI])
+    next nI
 
     for nI := 1 to Len(aFields)
         cField := Upper(AllTrim(cValToChar(aFields[nI])))
@@ -231,6 +263,7 @@ method FilterFields(cAlias, aFields) class WebExRestPolicy
         aAdd(aOut, cField)
     next nI
 
+    FWFreeArray(@aBlocked)
 return(aOut)
 
 method ValidateRpc(cRpcName) class WebExRestPolicy
@@ -277,6 +310,47 @@ method GetMaxPayloadBytes() class WebExRestPolicy
         nMax := FWWEBEX_REST_GW_MAX_PAYLOAD_BYTES
     endif
 return(nMax)
+
+method GetRateLimitPerWindow() class WebExRestPolicy
+    local nVal := WebExPermissions():GetValue(::jPolicy, "restGateway.rateLimit.maxRequests", FWWEBEX_REST_GW_DEFAULT_RATE_LIMIT) as numeric
+    if (ValType(nVal) != "N" .or. nVal < 0)
+        nVal := FWWEBEX_REST_GW_DEFAULT_RATE_LIMIT
+    endif
+return(nVal)
+
+method GetRateLimitWindowSecs() class WebExRestPolicy
+    local nVal := WebExPermissions():GetValue(::jPolicy, "restGateway.rateLimit.windowSecs", FWWEBEX_REST_GW_DEFAULT_RATE_WIN) as numeric
+    if (ValType(nVal) != "N" .or. nVal < 1)
+        nVal := FWWEBEX_REST_GW_DEFAULT_RATE_WIN
+    endif
+return(nVal)
+
+method IsHmacRequired() class WebExRestPolicy
+return(WebExPermissions():Can(::jPolicy, "restGateway.hmac.enabled", .F.))
+
+method GetHmacSecret() class WebExRestPolicy
+    local cSecret := WebExPermissions():GetValue(::jPolicy, "restGateway.hmac.secret", "") as character
+    if (ValType(cSecret) != "C")
+        cSecret := ""
+    endif
+return(AllTrim(cSecret))
+
+method GetHmacSkewSecs() class WebExRestPolicy
+    local nVal := WebExPermissions():GetValue(::jPolicy, "restGateway.hmac.maxSkewSecs", FWWEBEX_REST_GW_DEFAULT_SKEW_SECS) as numeric
+    if (ValType(nVal) != "N" .or. nVal < 5)
+        nVal := FWWEBEX_REST_GW_DEFAULT_SKEW_SECS
+    endif
+return(nVal)
+
+method GetNonceTTLSecs() class WebExRestPolicy
+    local nVal := WebExPermissions():GetValue(::jPolicy, "restGateway.hmac.nonceTTLSecs", FWWEBEX_REST_GW_DEFAULT_NONCE_TTL) as numeric
+    if (ValType(nVal) != "N" .or. nVal < 30)
+        nVal := FWWEBEX_REST_GW_DEFAULT_NONCE_TTL
+    endif
+return(nVal)
+
+method IsLegacyCompatEnabled() class WebExRestPolicy
+return(WebExPermissions():Can(::jPolicy, "restGateway.legacyCompat", .F.))
 
 method Clean() class WebExRestPolicy
     if (ValType(::aUserGroups) == "A")

@@ -1,0 +1,902 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExRestConsoleView (Camada View - MVC / NX-036 Fase 2):
+  Console / Playground HTML interativo oficial do FWWebEx REST Gateway.
+  Reutilizavel em aplicacoes ERP e no Example 086, utilizando:
+    - beginContent var ... endContent + WebExHelper():StrReplaceEx(...)
+    - Deteccao automatica de URL REST em appserver.ini via GetSrvIniName()
+    - Content Negotiation (JSON / CSV / XML via header Accept)
+    - OpenAPI 3.0.3 (GET /fwwebex/v1/openapi.json e action system.openapi)
+    - Barra de navegacao de cenarios (busca, Anterior/Proximo, contador, filtros)
+    - Auditoria em tempo real via WebExMessaging + Copiar Resultado + Copiar cURL.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+#include "fw.webex.rest.gateway.th"
+
+class WebExRestConsoleView
+
+    public method New() as object
+    public method DetectRestBaseUrl() as character
+    public method BuildPage(cTitle as character, cEmpNow as character, cFilNow as character, oRegistry as object) as object
+    public method BuildCSS() as character
+    public method BuildHTML(cEmpNow as character, cFilNow as character, cBaseUrl as character, aActions as array, aRpcs as array) as character
+    public method BuildJS(cEmpNow as character, cFilNow as character) as character
+
+endclass
+
+method New() class WebExRestConsoleView
+return(self)
+
+method DetectRestBaseUrl() class WebExRestConsoleView
+    local aBinds   := Array(0) as array
+    local aUris    := Array(0) as array
+    local cBind    := "" as character
+    local cHost    := "localhost" as character
+    local cIni     := "" as character
+    local cPort    := "" as character
+    local cScheme  := "http" as character
+    local cSec     := "HTTPURI" as character
+    local cSsl     := "" as character
+    local cUri     := "/rest" as character
+    local cUris    := "" as character
+
+    if (WebExHelper():HasFunction("GetSrvIniName") .and. WebExHelper():HasFunction("GetPvProfString"))
+        cIni := AllTrim(GetSrvIniName())
+        if (!Empty(cIni))
+            cPort := AllTrim(GetPvProfString("HTTPREST", "Port", "", cIni))
+            cBind := AllTrim(GetPvProfString("HTTPREST", "IPsBind", "", cIni))
+            cSsl  := Upper(AllTrim(GetPvProfString("HTTPREST", "Security", "", cIni)))
+            cUris := AllTrim(GetPvProfString("HTTPREST", "URIs", "HTTPURI", cIni))
+
+            if (!Empty(cBind))
+                aBinds := StrTokArr2(cBind, ",")
+                if (Len(aBinds) > 0 .and. !Empty(AllTrim(aBinds[1])) .and. !(AllTrim(aBinds[1]) $ "0.0.0.0|*"))
+                    cHost := AllTrim(aBinds[1])
+                endif
+            endif
+
+            if (!Empty(cUris))
+                aUris := StrTokArr2(cUris, ",")
+                if (Len(aUris) > 0 .and. !Empty(AllTrim(aUris[1])))
+                    cSec := AllTrim(aUris[1])
+                endif
+            endif
+
+            cUri := AllTrim(GetPvProfString(cSec, "URL", "/rest", cIni))
+            if (cSsl == "1" .or. cSsl == "TRUE" .or. cSsl == "ON")
+                cScheme := "https"
+            endif
+        endif
+    endif
+
+    if (Empty(cPort))
+        cPort := "8080"
+    endif
+    if (Empty(cUri))
+        cUri := "/rest"
+    endif
+    if (Left(cUri, 1) != "/")
+        cUri := "/" + cUri
+    endif
+    while (Len(cUri) > 1 .and. Right(cUri, 1) == "/")
+        cUri := Left(cUri, Len(cUri) - 1)
+    enddo
+
+    FWFreeArray(@aBinds)
+    FWFreeArray(@aUris)
+return(cScheme + "://" + cHost + ":" + cPort + cUri)
+
+method BuildPage(cTitle, cEmpNow, cFilNow, oRegistry) class WebExRestConsoleView
+    local aActions := if(ValType(oRegistry) == "O", oRegistry:ListActions(), Array(0)) as array
+    local aRpcs    := if(ValType(oRegistry) == "O", oRegistry:ListRpcs(), Array(0)) as array
+    local cBaseUrl := ::DetectRestBaseUrl() as character
+    local cCSS     := ::BuildCSS() as character
+    local cHTML    := ::BuildHTML(cEmpNow, cFilNow, cBaseUrl, aActions, aRpcs) as character
+    local cJS      := ::BuildJS(cEmpNow, cFilNow) as character
+    local oBody    := WebExBody():New() as object
+    local oCont    := WebExContainer():New(.T.) as object
+    local oMain    := WebExMain():New() as object
+    local oPage    := WebExPage():New(cTitle) as object
+    local oRoot    := WebExDiv():New() as object
+    local oScript  := WebExScript():New() as object
+    local oStyle   := WebExStyle():New() as object
+
+    oStyle:SetContent(cCSS)
+    oRoot:SetFixedID("ex086_root")
+    oRoot:SetContent(cHTML)
+    oScript:SetContent(cJS)
+
+    oCont:AddClass("ex086-full-cont")
+    oCont:AddChild(oStyle)
+    oCont:AddChild(oRoot)
+    oCont:AddChild(oScript)
+    oMain:AddChild(oCont)
+    oBody:AddChild(oMain)
+    oPage:AddChild(oBody)
+
+    FWFreeArray(@aActions)
+    FWFreeArray(@aRpcs)
+return(oPage)
+
+method BuildCSS() class WebExRestConsoleView
+    local cCSS := "" as character
+
+    beginContent var cCSS
+:root {
+  --ex86-bg: #0f1419;
+  --ex86-card: #161d24;
+  --ex86-border: #2c3743;
+  --ex86-text: #e6edf3;
+  --ex86-muted: #8b949e;
+  --ex86-accent: #1f6feb;
+  --ex86-ok: #238636;
+  --ex86-warn: #d29922;
+  --ex86-err: #f85149;
+}
+html, body { height: 100%; background: var(--ex86-bg); color: var(--ex86-text); font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; padding: 0 !important; overflow-x: hidden; }
+main.main-content { padding: 0 !important; margin: 0 !important; width: 100% !important; max-width: 100% !important; display: flex; flex-direction: column; flex: 1; min-height: 100vh; }
+.ex086-full-cont { width: 100% !important; max-width: 100% !important; padding: 6px 8px !important; margin: 0 !important; flex: 1; display: flex; flex-direction: column; box-sizing: border-box; }
+#ex086_root { width: 100%; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.ex086-wrap { width: 100%; max-width: 100%; margin: 0; padding: 0; flex: 1; min-height: calc(100vh - 14px); display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
+.ex086-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; background: var(--ex86-card); border: 1px solid var(--ex86-border); border-radius: 8px; padding: 8px 12px; }
+.ex086-title { font-size: 15px; font-weight: 700; margin: 0; }
+.ex086-sub { font-size: 11.5px; color: var(--ex86-muted); margin-top: 2px; }
+.ex086-modebar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ex086-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 8px; flex: 1; min-height: 0; align-items: stretch; }
+@media (max-width: 960px) { .ex086-grid { grid-template-columns: 1fr; } .ex086-presets-panel, .ex086-main-col { height: auto !important; } }
+.ex086-panel { background: var(--ex86-card); border: 1px solid var(--ex86-border); border-radius: 8px; padding: 10px 12px; box-sizing: border-box; }
+.ex086-panel h3 { font-size: 13px; margin: 0 0 8px; color: var(--ex86-text); letter-spacing: .2px; }
+.ex086-presets-panel { display: flex; flex-direction: column; height: calc(100vh - 86px); min-height: 440px; }
+.ex086-main-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; height: calc(100vh - 86px); min-height: 440px; }
+.ex086-resp-panel { flex: 1; min-height: 180px; display: flex; flex-direction: column; overflow: hidden; }
+.ex086-resp-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.ex086-auth-box { background: #10161d; border: 1px solid var(--ex86-border); border-radius: 7px; padding: 8px 10px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px; }
+.ex086-auth-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ex086-auth-lbl { font-size: 11px; color: var(--ex86-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .3px; }
+.ex086-chk { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--ex86-muted); cursor: pointer; user-select: none; }
+.ex086-nav { display: flex; flex-direction: column; gap: 7px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--ex86-border); }
+.ex086-nav-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ex086-nav-search { width: 100%; box-sizing: border-box; background: #0b1015; color: var(--ex86-text); border: 1px solid var(--ex86-border); border-radius: 6px; padding: 6px 9px; font-size: 12px; }
+.ex086-nav-search:focus { outline: none; border-color: var(--ex86-accent); }
+.ex086-nav-btn { background: #1d2630; color: var(--ex86-text); border: 1px solid var(--ex86-border); border-radius: 6px; padding: 4px 9px; font-size: 12px; cursor: pointer; font-weight: 600; }
+.ex086-nav-btn:hover:not(:disabled) { border-color: var(--ex86-accent); color: #fff; }
+.ex086-nav-btn:disabled { opacity: .4; cursor: default; }
+.ex086-nav-cnt { font-size: 11px; color: var(--ex86-muted); font-family: ui-monospace, Consolas, monospace; }
+.ex086-nav-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.ex086-chip { background: #121820; color: var(--ex86-muted); border: 1px solid var(--ex86-border); border-radius: 999px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
+.ex086-chip.active { background: var(--ex86-accent); color: #fff; border-color: var(--ex86-accent); font-weight: 600; }
+.ex086-presets-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.ex086-presets-scroll::-webkit-scrollbar { width: 6px; }
+.ex086-presets-scroll::-webkit-scrollbar-thumb { background: #2c3743; border-radius: 3px; }
+.ex086-preset { width: 100%; text-align: left; background: #121820; color: var(--ex86-text); border: 1px solid var(--ex86-border); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; cursor: pointer; display: block; transition: border-color .15s, background .15s; }
+.ex086-preset:hover { border-color: var(--ex86-accent); background: #182230; }
+.ex086-preset.active { border-color: #58a6ff; background: #16263a; }
+.ex086-preset b { display: block; font-size: 12px; }
+.ex086-preset span { display: block; font-size: 11px; color: var(--ex86-muted); margin-top: 2px; }
+.ex086-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.ex086-input, .ex086-select { background: #0b1015; color: var(--ex86-text); border: 1px solid var(--ex86-border); border-radius: 6px; padding: 7px 10px; font-size: 12px; }
+.ex086-textarea { width: 100%; min-height: 145px; max-height: 36vh; box-sizing: border-box; background: #0b1015; color: #d2e4ff; border: 1px solid var(--ex86-border); border-radius: 8px; padding: 8px 10px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; line-height: 1.4; resize: vertical; }
+.ex086-btn { background: var(--ex86-accent); color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.ex086-btn.sec { background: #26313d; color: var(--ex86-text); border: 1px solid var(--ex86-border); }
+.ex086-btn:disabled { opacity: .55; cursor: wait; }
+.ex086-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.ex086-badge.ok { background: rgba(35,134,54,.25); color: #56d364; }
+.ex086-badge.warn { background: rgba(210,153,34,.25); color: #e3b341; }
+.ex086-badge.err { background: rgba(248,81,73,.25); color: #ff7b72; }
+.ex086-badge.info { background: rgba(31,111,235,.25); color: #79c0ff; }
+.ex086-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--ex86-border); padding-bottom: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.ex086-tab { background: transparent; color: var(--ex86-muted); border: 1px solid var(--ex86-border); border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+.ex086-tab.active { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+.ex086-pre { background: #0b1015; border: 1px solid var(--ex86-border); border-radius: 8px; padding: 10px; overflow: auto; flex: 1; height: 100%; min-height: 120px; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; margin: 0; white-space: pre-wrap; word-break: break-word; }
+.ex086-tbl-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 2px 6px; border-bottom: 1px solid var(--ex86-border); margin-bottom: 4px; flex-wrap: wrap; }
+.ex086-tbl-scroll { flex: 1; min-height: 0; overflow: auto; }
+.ex086-tbl { width: 100%; border-collapse: collapse; font-size: 12px; outline: none; }
+.ex086-tbl th, .ex086-tbl td { border-bottom: 1px solid var(--ex86-border); padding: 6px 8px; text-align: left; white-space: nowrap; }
+.ex086-tbl td { cursor: cell; user-select: text; }
+.ex086-tbl th { color: #79c0ff; font-weight: 600; position: sticky; top: 0; background: #121820; z-index: 2; }
+.ex086-tbl.ex086-tbl-grid th, .ex086-tbl.ex086-tbl-grid td { border: 1px solid var(--ex86-border); }
+.ex086-tbl.ex086-tbl-grid tbody tr:nth-child(even) { background: rgba(255,255,255,0.02); }
+.ex086-tbl tbody tr:hover td { background: rgba(31,111,235,0.08); }
+.ex086-tbl td.ex086-cell-active { background: rgba(31,111,235,0.24) !important; outline: 2px solid #58a6ff; outline-offset: -2px; color: #fff; }
+.ex086-kv { font-size: 12px; color: var(--ex86-muted); }
+    endContent
+
+return(cCSS)
+
+method BuildHTML(cEmpNow, cFilNow, cBaseUrl, aActions, aRpcs) class WebExRestConsoleView
+    local cHTML := "" as character
+
+    beginContent var cHTML
+<div class="ex086-wrap">
+  <div class="ex086-header">
+    <div>
+      <h1 class="ex086-title">FWWebEx REST Gateway &#8212; Console &amp; Single-EntryPoint Playground (NX-036)</h1>
+      <div class="ex086-sub">POST <code>/fwwebex/v1/rpc</code> &middot; GET <code>/fwwebex/v1/health</code> &middot; GET <code>/fwwebex/v1/openapi.json</code> &middot; Tenant ativo: <code>{{EMP}}/{{FIL}}</code> &middot; {{ACTIONS_CNT}} actions &middot; {{RPCS_CNT}} RPCs</div>
+    </div>
+    <div class="ex086-modebar">
+      <select id="ex086_mode" class="ex086-select" title="Modo de execucao">
+        <option value="inproc" selected>In-Process (TWebChannel &#8594; DispatchRaw)</option>
+        <option value="http">HTTP REST Real (fetch)</option>
+      </select>
+      <select id="ex086_fmt" class="ex086-select" title="Content Negotiation (Accept)">
+        <option value="json" selected>Accept: JSON</option>
+        <option value="csv">Accept: CSV</option>
+        <option value="xml">Accept: XML</option>
+      </select>
+      <input id="ex086_baseurl" class="ex086-input" style="width:220px" value="{{BASE_URL}}" title="Base URL do AppServer REST (via GetSrvIniName)">
+    </div>
+  </div>
+  <div class="ex086-grid">
+    <div class="ex086-panel ex086-presets-panel">
+      <h3>Cenarios do EntryPoint Unico</h3>
+      <div class="ex086-nav">
+        <input id="ex086_preset_q" type="search" class="ex086-nav-search" placeholder="Filtrar cenarios (ex: sx3, rpc, openapi, sec)...">
+        <div class="ex086-nav-row">
+          <div style="display:flex;gap:5px">
+            <button type="button" id="ex086_nav_prev" class="ex086-nav-btn" title="Cenario anterior">&lt; Anterior</button>
+            <button type="button" id="ex086_nav_next" class="ex086-nav-btn" title="Proximo cenario">Proximo &gt;</button>
+          </div>
+          <span id="ex086_nav_cnt" class="ex086-nav-cnt">0 / 0</span>
+        </div>
+        <div id="ex086_nav_chips" class="ex086-nav-chips">
+          <button type="button" class="ex086-chip active" data-cat="all">Todos</button>
+          <button type="button" class="ex086-chip" data-cat="api">API</button>
+          <button type="button" class="ex086-chip" data-cat="rpc">RPC</button>
+          <button type="button" class="ex086-chip" data-cat="sec">SEC</button>
+        </div>
+      </div>
+      <div id="ex086_presets" class="ex086-presets-scroll"></div>
+    </div>
+    <div class="ex086-main-col">
+      <div class="ex086-panel">
+        <div class="ex086-auth-box">
+          <div class="ex086-auth-row">
+            <span class="ex086-auth-lbl">1. Protheus REST:</span>
+            <select id="ex086_auth_type" class="ex086-select" title="Esquema de autenticacao REST do Protheus">
+              <option value="jwt" selected>Bearer JWT (OAuth2 Protheus)</option>
+              <option value="basic">Basic Auth (Usuario:Senha)</option>
+              <option value="manual">Manual / Token Direto</option>
+            </select>
+            <input id="ex086_user" class="ex086-input" style="width:130px" value="" placeholder="Usuario Protheus" autocomplete="off">
+            <input id="ex086_pass" type="password" class="ex086-input" style="width:130px" value="" placeholder="Senha" autocomplete="off">
+            <input id="ex086_oauth_path" class="ex086-input" style="width:170px" value="/tlpp/oauth2/token" title="Endpoint OAuth2 JWT do Protheus">
+            <button type="button" id="ex086_btn_jwt" class="ex086-btn" title="GET /tlpp/oauth2/token (Basic Auth) ou POST /api/oauth2/v1/token (exige HTTPS)">Obter JWT</button>
+            <button type="button" id="ex086_btn_jwt_refresh" class="ex086-btn sec" disabled title="POST /tlpp/oauth2/token?grant_type=refresh_token">Refresh JWT</button>
+            <label class="ex086-chk" title="Renova JWT automaticamente ao receber HTTP 401 no modo HTTP REST Real">
+              <input type="checkbox" id="ex086_jwt_autorefresh" checked> Auto-Refresh 401
+            </label>
+            <span id="ex086_jwt_badge" class="ex086-badge info" style="margin-left:auto">JWT: nao obtido</span>
+          </div>
+          <div class="ex086-auth-row">
+            <span class="ex086-auth-lbl">2. Headers:</span>
+            <input id="ex086_auth" class="ex086-input" style="flex:1;min-width:240px" value="Bearer demo-fwwebex-session-token" placeholder="Authorization (Basic ... ou Bearer JWT ...)">
+            <input id="ex086_gw_token" class="ex086-input" style="width:240px" value="" placeholder="X-FWWebEx-Token (2a camada Gateway)">
+            <input id="ex086_qstr" class="ex086-input" style="width:170px" value="" placeholder="Query ?token= (teste 400)">
+          </div>
+        </div>
+        <div class="ex086-row" style="margin-bottom:6px">
+          <span id="ex086_verb" class="ex086-badge info">POST</span>
+          <code id="ex086_path" style="font-size:12px;color:#79c0ff">/fwwebex/v1/rpc</code>
+          <span id="ex086_status_hint" class="ex086-kv" style="margin-left:auto"></span>
+        </div>
+        <textarea id="ex086_body" class="ex086-textarea" spellcheck="false"></textarea>
+        <div class="ex086-row" style="margin-top:8px;margin-bottom:0">
+          <button type="button" id="ex086_btn_run" class="ex086-btn">Executar Requisicao</button>
+          <button type="button" id="ex086_btn_curl" class="ex086-btn sec">Copiar cURL</button>
+          <button type="button" id="ex086_btn_curl_jwt" class="ex086-btn sec" title="Copia cURL para obter Token JWT no Protheus">cURL OAuth2 JWT</button>
+          <button type="button" id="ex086_btn_audit" class="ex086-btn sec">Atualizar Auditoria</button>
+        </div>
+      </div>
+      <div class="ex086-panel ex086-resp-panel">
+        <div class="ex086-row" style="justify-content:space-between;margin-bottom:6px">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span id="ex086_http_badge" class="ex086-badge info">Aguardando</span>
+            <span id="ex086_meta" class="ex086-kv">Selecione um cenario ou edite o JSON e clique em Executar.</span>
+          </div>
+          <button type="button" id="ex086_btn_copy_res" class="ex086-btn sec" title="Copia o conteudo da aba ativa">Copiar Resultado</button>
+        </div>
+        <div class="ex086-tabs" style="margin-bottom:6px;padding-bottom:6px">
+          <button type="button" class="ex086-tab active" data-tab="json">Resposta</button>
+          <button type="button" class="ex086-tab" data-tab="table">Tabela de Dados</button>
+          <button type="button" class="ex086-tab" data-tab="headers">Headers HTTP</button>
+          <button type="button" class="ex086-tab" data-tab="audit">Auditoria (WebExMessaging)</button>
+        </div>
+        <div class="ex086-resp-body">
+          <div id="ex086_pane_json" style="flex:1;min-height:0;display:flex"><pre id="ex086_out_json" class="ex086-pre">{}</pre></div>
+          <div id="ex086_pane_table" style="display:none;flex:1;min-height:0;flex-direction:column;overflow:hidden"></div>
+          <div id="ex086_pane_headers" style="display:none;flex:1;min-height:0"><pre id="ex086_out_headers" class="ex086-pre">{}</pre></div>
+          <div id="ex086_pane_audit" style="display:none;flex:1;min-height:0"><pre id="ex086_out_audit" class="ex086-pre">[]</pre></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    endContent
+
+    cHTML := WebExHelper():StrReplaceEx(cHTML, ;
+        { "{{EMP}}",         cEmpNow }, ;
+        { "{{FIL}}",         cFilNow }, ;
+        { "{{ACTIONS_CNT}}", cValToChar(Len(aActions)) }, ;
+        { "{{RPCS_CNT}}",    cValToChar(Len(aRpcs)) }, ;
+        { "{{BASE_URL}}",    cBaseUrl } ;
+    )
+return(cHTML)
+
+method BuildJS(cEmpNow, cFilNow) class WebExRestConsoleView
+    local cJS := "" as character
+
+    beginContent var cJS
+(function(){
+  var EMP = '{{EMP}}', FIL = '{{FIL}}';
+  var PRESETS = [
+    { id:'health', cat:'api', verb:'GET', path:'/fwwebex/v1/health', title:'GET /health', sub:'Healthcheck do Gateway', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:'' },
+    { id:'openapi_get', cat:'api', verb:'GET', path:'/fwwebex/v1/openapi.json', title:'GET /openapi.json', sub:'OpenAPI 3.0.3 gerado do catalogo', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:'' },
+    { id:'sys', cat:'api', verb:'POST', path:'/fwwebex/v1/rpc', title:'1. system.info', sub:'Metadados seguros do Protheus', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:{ version:'1.0', requestId:'ex086-sys-01', action:'system.info', tenant:{ emp:EMP, fil:FIL }, params:{} } },
+    { id:'openapi_act', cat:'api', verb:'POST', path:'/fwwebex/v1/rpc', title:'2. system.openapi', sub:'OpenAPI 3.0.3 via EntryPoint RPC', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:{ version:'1.0', requestId:'ex086-oapi-01', action:'system.openapi', tenant:{ emp:EMP, fil:FIL }, params:{} } },
+    { id:'comp', cat:'api', verb:'POST', path:'/fwwebex/v1/rpc', title:'3. sm0.companies', sub:'Empresas permitidas (SM0)', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:{ version:'1.0', requestId:'ex086-sm0-01', action:'sm0.companies', tenant:{ emp:EMP, fil:FIL }, params:{} } },
+    { id:'bran', cat:'api', verb:'POST', path:'/fwwebex/v1/rpc', title:'4. sm0.branches', sub:'Filiais permitidas (SM0)', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:{ version:'1.0', requestId:'ex086-sm0-02', action:'sm0.branches', tenant:{ emp:EMP, fil:FIL }, params:{} } },
+    { id:'sx3s', cat:'api', verb:'POST', path:'/fwwebex/v1/rpc', title:'5. sx3.struct (SRA)', sub:'Filtra RA_SALARIO, RA_SENHA, RA_CIC', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:{ version:'1.0', requestId:'ex086-sx3-01', action:'sx3.struct', tenant:{ emp:EMP, fil:FIL }, params:{ alias:'SRA' } } },
+    { id:'sx3f', cat:'api', verb:'POST', path:'/fwwebex/v1/rpc', title:'6. sx3.fields (SX5)', sub:'Dicionario detalhado SX3', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:{ version:'1.0', requestId:'ex086-sx3-02', action:'sx3.fields', tenant:{ emp:EMP, fil:FIL }, params:{ alias:'SX5' } } },
+    { id:'qry', cat:'api', verb:'POST', path:'/fwwebex/v1/rpc', title:'7. alias.query (SX5)', sub:'Consulta paginada + AST filter', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:{ version:'1.0', requestId:'ex086-qry-01', action:'alias.query', tenant:{ emp:EMP, fil:FIL }, params:{ alias:'SX5', fields:['X5_TABELA','X5_CHAVE','X5_DESCRI'], filter:[{ field:'X5_TABELA', op:'eq', value:'00' }], page:1, pageSize:10 } } },
+    { id:'rec', cat:'api', verb:'POST', path:'/fwwebex/v1/rpc', title:'8. record.get (SX5)', sub:'Leitura por RecNo (recno=1)', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:{ version:'1.0', requestId:'ex086-rec-01', action:'record.get', tenant:{ emp:EMP, fil:FIL }, params:{ alias:'SX5', recno:1, fields:['X5_TABELA','X5_CHAVE','X5_DESCRI'] } } },
+    { id:'rpc1', cat:'rpc', verb:'POST', path:'/fwwebex/v1/rpc', title:'9. rpc.call (DEMO.SOMA)', sub:'Servico allowlist registrado', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:{ version:'1.0', requestId:'ex086-rpc-01', action:'rpc.call', tenant:{ emp:EMP, fil:FIL }, params:{ name:'DEMO.SOMA', args:{ a:19, b:23 } } } },
+    { id:'rpc2', cat:'rpc', verb:'POST', path:'/fwwebex/v1/rpc', title:'10. rpc.call (SERVER_TIME)', sub:'Hora e ambiente via RPC seguro', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:{ version:'1.0', requestId:'ex086-rpc-02', action:'rpc.call', tenant:{ emp:EMP, fil:FIL }, params:{ name:'DEMO.SERVER_TIME', args:{} } } },
+    { id:'sec1', cat:'sec', verb:'POST', path:'/fwwebex/v1/rpc', title:'[SEC] Token na Query (400)', sub:'Bloqueia ?token= na URL', auth:'Bearer demo-fwwebex-session-token', qstr:'token=vazado', body:{ version:'1.0', requestId:'ex086-sec-01', action:'system.info', tenant:{ emp:EMP, fil:FIL }, params:{} } },
+    { id:'sec2', cat:'sec', verb:'POST', path:'/fwwebex/v1/rpc', title:'[SEC] Sem Auth (401)', sub:'Rejeita requisicao sem header', auth:'', qstr:'', body:{ version:'1.0', requestId:'ex086-sec-02', action:'system.info', tenant:{ emp:EMP, fil:FIL }, params:{} } },
+    { id:'sec3', cat:'sec', verb:'POST', path:'/fwwebex/v1/rpc', title:'[SEC] SQLi no AST (400)', sub:'Rejeita operador/campo invalido', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:{ version:'1.0', requestId:'ex086-sec-03', action:'alias.query', tenant:{ emp:EMP, fil:FIL }, params:{ alias:'SX5', filter:[{ field:'X5_CHAVE;DROP', op:'eq', value:'1' }] } } },
+    { id:'sec4', cat:'sec', verb:'POST', path:'/fwwebex/v1/rpc', title:'[SEC] RPC Nao Registrado (404)', sub:'Allowlist bloqueia Eval/ExecIn', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:{ version:'1.0', requestId:'ex086-sec-04', action:'rpc.call', tenant:{ emp:EMP, fil:FIL }, params:{ name:'EVAL', args:{} } } },
+    { id:'sec5', cat:'sec', verb:'POST', path:'/fwwebex/v1/rpc', title:'[SEC] Legacy Eval (403)', sub:'Bloqueio absoluto a type:F / eval', auth:'Bearer demo-fwwebex-session-token', qstr:'', body:{ type:'F', eval:'ConOut(1)' } }
+  ];
+  var currentPreset = PRESETS[2];
+  var activeCat = 'all';
+  var searchQuery = '';
+  var $ = function(id){ return document.getElementById(id); };
+  function acceptHeader(){
+    var f = $('ex086_fmt') ? $('ex086_fmt').value : 'json';
+    if(f === 'csv') return 'text/csv';
+    if(f === 'xml') return 'application/xml';
+    return 'application/json';
+  }
+  function getFilteredPresets(){
+    var q = (searchQuery || '').toLowerCase().trim();
+    return PRESETS.filter(function(p){
+      if(activeCat !== 'all' && p.cat !== activeCat) return false;
+      if(!q) return true;
+      var hay = (p.title + ' ' + p.sub + ' ' + p.id + ' ' + p.path + ' ' + p.cat).toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+  }
+  function updateNavBar(list){
+    var idx = -1;
+    for(var i = 0; i < list.length; i++){
+      if(currentPreset && list[i].id === currentPreset.id){ idx = i; break; }
+    }
+    var cntEl = $('ex086_nav_cnt');
+    if(cntEl){ cntEl.textContent = list.length ? ((idx >= 0 ? (idx + 1) : 0) + ' / ' + list.length) : '0 / 0'; }
+    var prevBtn = $('ex086_nav_prev');
+    var nextBtn = $('ex086_nav_next');
+    if(prevBtn) prevBtn.disabled = (list.length <= 1);
+    if(nextBtn) nextBtn.disabled = (list.length <= 1);
+  }
+  function renderPresets(){
+    var box = $('ex086_presets');
+    var list = getFilteredPresets();
+    box.innerHTML = '';
+    if(!list.length){
+      box.innerHTML = '<div class="ex086-kv" style="padding:8px 2px">Nenhum cenario encontrado para este filtro.</div>';
+      updateNavBar(list);
+      return;
+    }
+    list.forEach(function(p){
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ex086-preset' + (currentPreset && currentPreset.id === p.id ? ' active' : '');
+      b.setAttribute('data-preset-id', p.id);
+      b.innerHTML = '<b>' + p.title + '</b><span>' + p.sub + '</span>';
+      b.onclick = function(){ selectPreset(p); };
+      box.appendChild(b);
+    });
+    updateNavBar(list);
+    var activeBtn = box.querySelector('.ex086-preset.active');
+    if(activeBtn && typeof activeBtn.scrollIntoView === 'function'){
+      try{ activeBtn.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }catch(_e){ activeBtn.scrollIntoView(false); }
+    }
+  }
+  function stepPreset(delta){
+    var list = getFilteredPresets();
+    if(!list.length) return;
+    var idx = -1;
+    for(var i = 0; i < list.length; i++){
+      if(currentPreset && list[i].id === currentPreset.id){ idx = i; break; }
+    }
+    var nextIdx = idx < 0 ? 0 : ((idx + delta + list.length) % list.length);
+    selectPreset(list[nextIdx]);
+  }
+  function selectPreset(p){
+    currentPreset = p;
+    $('ex086_verb').textContent = p.verb;
+    $('ex086_path').textContent = p.path;
+    $('ex086_auth').value = p.auth;
+    $('ex086_qstr').value = p.qstr;
+    $('ex086_body').value = p.body ? JSON.stringify(p.body, null, 2) : '';
+    $('ex086_status_hint').textContent = p.sub;
+    renderPresets();
+  }
+  function setTab(name){
+    ['json','table','headers','audit'].forEach(function(t){
+      $('ex086_pane_' + t).style.display = (t === name) ? 'flex' : 'none';
+    });
+    document.querySelectorAll('.ex086-tab').forEach(function(el){
+      el.classList.toggle('active', el.getAttribute('data-tab') === name);
+    });
+  }
+  function esc(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  var tblShowGrid = (function(){ try { return localStorage.getItem('ex086_tbl_grid') !== '0'; } catch(_e) { return true; } })();
+  function renderTable(env){
+    var pane = $('ex086_pane_table');
+    var data = env && env.data ? env.data : null;
+    var rows = null;
+    if(data){
+      if(Array.isArray(data.items)){ rows = data.items; }
+      else if(Array.isArray(data.rows)){ rows = data.rows; }
+      else if(Array.isArray(data.fields)){ rows = data.fields; }
+      else if(Array.isArray(data.records)){ rows = data.records; }
+      else if(Array.isArray(data.companies)){ rows = data.companies; }
+      else if(Array.isArray(data.branches)){ rows = data.branches; }
+      else if(data.record && typeof data.record === 'object' && !Array.isArray(data.record)){ rows = [data.record]; }
+      else if(Array.isArray(data)){ rows = data; }
+    }
+    if(!rows || !rows.length){
+      pane.innerHTML = '<div class="ex086-kv">Nenhum dado tabular em data para exibir (disponivel em JSON).</div>';
+      return;
+    }
+    var isObjRow = (rows[0] && typeof rows[0] === 'object' && !Array.isArray(rows[0]));
+    var cols = isObjRow ? Object.keys(rows[0]) : ['#', 'value'];
+    var limit = Math.min(rows.length, 200);
+    var gridCls = tblShowGrid ? ' ex086-tbl-grid' : '';
+    var h = '<div class="ex086-tbl-bar">';
+    h += '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">';
+    h += '<label class="ex086-chk" title="Alternar exibicao de linhas de grade (grid) na tabela"><input type="checkbox" id="ex086_tbl_grid_chk"' + (tblShowGrid ? ' checked' : '') + '> Exibir Grid</label>';
+    h += '<span id="ex086_tbl_pos" class="ex086-kv">Clique em uma celula e navegue com Setas, Home/End, PageUp/Down ou Ctrl+C</span>';
+    h += '</div>';
+    h += '<span class="ex086-kv">' + limit + (rows.length > limit ? (' de ' + rows.length) : '') + ' registro(s) &middot; ' + cols.length + ' coluna(s)</span>';
+    h += '</div>';
+    h += '<div class="ex086-tbl-scroll"><table id="ex086_data_tbl" class="ex086-tbl' + gridCls + '"><thead><tr>' + cols.map(function(c){ return '<th>'+esc(c)+'</th>'; }).join('') + '</tr></thead><tbody>';
+    for(var i = 0; i < limit; i++){
+      var r = rows[i];
+      if(isObjRow){
+        h += '<tr>' + cols.map(function(c, ci){
+          var val = (r && typeof r === 'object') ? r[c] : '';
+          if(val && typeof val === 'object'){ try{ val = JSON.stringify(val); }catch(_e){} }
+          return '<td tabindex="-1" data-r="' + i + '" data-c="' + ci + '">'+esc(val)+'</td>';
+        }).join('') + '</tr>';
+      } else {
+        h += '<tr><td tabindex="-1" data-r="' + i + '" data-c="0">' + (i + 1) + '</td><td tabindex="-1" data-r="' + i + '" data-c="1">' + esc(r) + '</td></tr>';
+      }
+    }
+    h += '</tbody></table></div>';
+    pane.innerHTML = h;
+
+    var tbl = $('ex086_data_tbl');
+    var chk = $('ex086_tbl_grid_chk');
+    var posEl = $('ex086_tbl_pos');
+    if(chk && tbl){
+      chk.onchange = function(){
+        tblShowGrid = !!chk.checked;
+        tbl.classList.toggle('ex086-tbl-grid', tblShowGrid);
+        try { localStorage.setItem('ex086_tbl_grid', tblShowGrid ? '1' : '0'); } catch(_e) {}
+      };
+    }
+    if(tbl){
+      var activeCell = null;
+      var bodyRows = tbl.tBodies[0] ? tbl.tBodies[0].rows : [];
+      var focusCell = function(rIdx, cIdx){
+        if(!bodyRows.length) return;
+        rIdx = Math.max(0, Math.min(bodyRows.length - 1, rIdx));
+        var rowEl = bodyRows[rIdx];
+        if(!rowEl || !rowEl.cells.length) return;
+        cIdx = Math.max(0, Math.min(rowEl.cells.length - 1, cIdx));
+        var cell = rowEl.cells[cIdx];
+        if(activeCell){
+          activeCell.classList.remove('ex086-cell-active');
+          activeCell.setAttribute('tabindex', '-1');
+        }
+        activeCell = cell;
+        cell.classList.add('ex086-cell-active');
+        cell.setAttribute('tabindex', '0');
+        cell.focus({ preventScroll: true });
+        cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if(posEl){
+          posEl.textContent = 'Linha ' + (rIdx + 1) + '/' + bodyRows.length + ' | Coluna ' + (cIdx + 1) + '/' + cols.length + ' (' + cols[cIdx] + ')';
+        }
+      };
+      tbl.addEventListener('click', function(ev){
+        var td = ev.target && ev.target.closest ? ev.target.closest('td[data-r]') : null;
+        if(!td) return;
+        focusCell(Number(td.getAttribute('data-r')), Number(td.getAttribute('data-c')));
+      });
+      tbl.addEventListener('keydown', function(ev){
+        var td = activeCell || (ev.target && ev.target.closest ? ev.target.closest('td[data-r]') : null);
+        if(!td) return;
+        var r = Number(td.getAttribute('data-r'));
+        var c = Number(td.getAttribute('data-c'));
+        var k = ev.key;
+        if(k === 'ArrowDown'){ ev.preventDefault(); focusCell(r + 1, c); }
+        else if(k === 'ArrowUp'){ ev.preventDefault(); focusCell(r - 1, c); }
+        else if(k === 'ArrowRight'){ ev.preventDefault(); focusCell(r, c + 1); }
+        else if(k === 'ArrowLeft'){ ev.preventDefault(); focusCell(r, c - 1); }
+        else if(k === 'Home'){ ev.preventDefault(); focusCell(ev.ctrlKey ? 0 : r, 0); }
+        else if(k === 'End'){ ev.preventDefault(); focusCell(ev.ctrlKey ? (bodyRows.length - 1) : r, cols.length - 1); }
+        else if(k === 'PageDown'){ ev.preventDefault(); focusCell(r + 10, c); }
+        else if(k === 'PageUp'){ ev.preventDefault(); focusCell(r - 10, c); }
+        else if((ev.ctrlKey || ev.metaKey) && (k === 'c' || k === 'C')){
+          ev.preventDefault();
+          copyText(td.textContent || '', 'Celula [' + cols[c] + '] copiada!');
+        }
+      });
+    }
+  }
+  function renderResponse(status, bodyText, headersObj, modeLabel, envFallback){
+    var badge = $('ex086_http_badge');
+    badge.textContent = 'HTTP ' + status;
+    badge.className = 'ex086-badge ' + (status >= 200 && status < 300 ? 'ok' : (status >= 400 && status < 500 ? 'warn' : 'err'));
+    var parsed = null;
+    try { parsed = (typeof bodyText === 'string') ? JSON.parse(bodyText) : bodyText; } catch(_e) {}
+    var metaObj = parsed || envFallback || null;
+    $('ex086_out_json').textContent = parsed ? JSON.stringify(parsed, null, 2) : String(bodyText || '');
+    $('ex086_out_headers').textContent = JSON.stringify(headersObj || {}, null, 2);
+    var reqId = (metaObj && metaObj.requestId) ? metaObj.requestId : '-';
+    var dur = (metaObj && typeof metaObj.durationMs === 'number') ? metaObj.durationMs + 'ms' : '-';
+    var ct = (headersObj && headersObj['Content-Type']) ? headersObj['Content-Type'] : '';
+    $('ex086_meta').textContent = 'requestId: ' + reqId + ' | duration: ' + dur + ' | ' + modeLabel + (ct ? ' | ' + ct : '');
+    renderTable(metaObj);
+  }
+  function copyText(txt, okMsg){
+    var done = function(){ $('ex086_status_hint').textContent = okMsg; };
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(done).catch(function(){ fallbackCopy(txt, done); });
+    } else {
+      fallbackCopy(txt, done);
+    }
+  }
+  function fallbackCopy(txt, cb){
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      if(cb) cb();
+    } catch(_e) {
+      $('ex086_status_hint').textContent = 'Nao foi possivel copiar automaticamente.';
+    }
+  }
+  function sendChannel(action, payload){
+    return new Promise(function(resolve, reject){
+      if(!window.FWWebEx || !window.FWWebEx.TWebChannel || typeof window.FWWebEx.TWebChannel.send !== 'function'){
+        return reject(new Error('FWWebEx.TWebChannel indisponivel.'));
+      }
+      var reqId = 'ex86_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      var replyEvt = String(action || '').toUpperCase() + '_RESULT';
+      var done = false;
+      var off = null;
+      var timer = setTimeout(function(){
+        if(done) return;
+        done = true;
+        if(typeof off === 'function') off();
+        reject(new Error('Timeout na comunicacao com Protheus (' + action + ').'));
+      }, 30000);
+      if(typeof window.FWWebEx.TWebChannel.onAdvplToJs === 'function'){
+        off = window.FWWebEx.TWebChannel.onAdvplToJs(function(evtName, raw){
+          if(String(evtName || '').toUpperCase() !== replyEvt) return false;
+          var data = raw;
+          if(typeof raw === 'string'){
+            try { data = JSON.parse(raw); } catch(_e) { data = { ok: false, body: raw }; }
+          }
+          if(data && data.id && data.id !== reqId) return false;
+          if(done) return true;
+          done = true;
+          clearTimeout(timer);
+          if(typeof off === 'function') off();
+          resolve(data);
+          return true;
+        });
+      }
+      var req = Object.assign({ id: reqId }, payload || {});
+      Promise.resolve(window.FWWebEx.TWebChannel.send(String(action), JSON.stringify(req))).catch(function(err){
+        if(done) return;
+        done = true;
+        clearTimeout(timer);
+        if(typeof off === 'function') off();
+        reject(err);
+      });
+    });
+  }
+  var jwtState = { accessToken: '', refreshToken: '', expiresAt: 0, sub: '' };
+  function decodeJwtLocal(tok){
+    try {
+      var parts = String(tok || '').split('.');
+      if(parts.length !== 3) return null;
+      var b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      while(b64.length % 4) b64 += '=';
+      return JSON.parse(atob(b64));
+    } catch(_e) { return null; }
+  }
+  function updateJwtBadge(){
+    var b = $('ex086_jwt_badge');
+    var btnRef = $('ex086_btn_jwt_refresh');
+    if(btnRef) btnRef.disabled = !jwtState.refreshToken;
+    if(!b) return;
+    if(!jwtState.accessToken){
+      b.className = 'ex086-badge info';
+      b.textContent = 'JWT: nao obtido';
+      return;
+    }
+    var rem = jwtState.expiresAt ? Math.floor((jwtState.expiresAt - Date.now()) / 1000) : 0;
+    if(jwtState.expiresAt && rem <= 0){
+      b.className = 'ex086-badge err';
+      b.textContent = 'JWT expirado (clique Refresh)';
+    } else {
+      var mins = rem > 0 ? Math.max(1, Math.round(rem / 60)) + 'm' : 'ativo';
+      b.className = 'ex086-badge ok';
+      b.textContent = 'JWT ' + (jwtState.sub ? ('(' + jwtState.sub + ') ') : '') + 'ativo - ' + mins;
+    }
+  }
+  function syncAuthModeUI(){
+    var kind = $('ex086_auth_type').value;
+    var isJwt = (kind === 'jwt');
+    var isBasic = (kind === 'basic');
+    $('ex086_user').style.display = (isJwt || isBasic) ? '' : 'none';
+    $('ex086_pass').style.display = (isJwt || isBasic) ? '' : 'none';
+    $('ex086_oauth_path').style.display = isJwt ? '' : 'none';
+    $('ex086_btn_jwt').style.display = isJwt ? '' : 'none';
+    $('ex086_btn_jwt_refresh').style.display = isJwt ? '' : 'none';
+    $('ex086_jwt_badge').style.display = isJwt ? '' : 'none';
+    if(isBasic){
+      var u = $('ex086_user').value || '';
+      var p = $('ex086_pass').value || '';
+      if(u){
+        try { $('ex086_auth').value = 'Basic ' + btoa(unescape(encodeURIComponent(u + ':' + p))); }
+        catch(_e) { $('ex086_auth').value = 'Basic ' + btoa(u + ':' + p); }
+      }
+    }
+  }
+  function encodeBasicAuth(u, p){
+    try { return 'Basic ' + btoa(unescape(encodeURIComponent(u + ':' + p))); }
+    catch(_e) { return 'Basic ' + btoa(u + ':' + p); }
+  }
+  async function requestProtheusJwt(isRefresh){
+    var base = $('ex086_baseurl').value.replace(/\/+$/, '');
+    var oPath = ($('ex086_oauth_path').value || '/tlpp/oauth2/token').trim();
+    if(oPath.charAt(0) !== '/') oPath = '/' + oPath;
+    var isTlppOAuth = (oPath.toLowerCase().indexOf('/tlpp/oauth2') >= 0);
+    var params = new URLSearchParams();
+    var reqHeaders = { 'Accept': 'application/json' };
+    var method = 'POST';
+    if(isRefresh){
+      if(!jwtState.refreshToken){
+        $('ex086_status_hint').textContent = 'Nenhum refresh_token disponivel. Obtenha o JWT primeiro.';
+        return false;
+      }
+      params.set('grant_type', 'refresh_token');
+      params.set('refresh_token', jwtState.refreshToken);
+      reqHeaders['Content-Type'] = 'application/x-www-form-urlencoded';
+      if(jwtState.accessToken){ reqHeaders['Authorization'] = 'Bearer ' + jwtState.accessToken; }
+    } else {
+      var u = $('ex086_user').value.trim();
+      var p = $('ex086_pass').value;
+      if(!u || !p){
+        $('ex086_status_hint').textContent = 'Informe Usuario e Senha do Protheus para obter o JWT.';
+        return false;
+      }
+      params.set('grant_type', 'password');
+      params.set('username', u);
+      params.set('password', p);
+      if(isTlppOAuth){
+        // TLPP REST (/tlpp/oauth2/token): GET para obter (com Basic Auth), POST para refresh
+        method = 'GET';
+        reqHeaders['Authorization'] = encodeBasicAuth(u, p);
+      } else {
+        method = 'POST';
+        reqHeaders['Content-Type'] = 'application/x-www-form-urlencoded';
+      }
+    }
+    var url = base + oPath + '?' + params.toString();
+    $('ex086_status_hint').textContent = isRefresh ? 'Renovando Token JWT (' + method + ' ' + oPath + ')...' : 'Solicitando Token JWT (' + method + ' ' + oPath + ')...';
+    try {
+      var fetchOpts = { method: method, headers: reqHeaders };
+      if(method === 'POST'){ fetchOpts.body = params.toString(); }
+      var r = await fetch(url, fetchOpts);
+      var txt = await r.text();
+      var hdrMap = {};
+      r.headers.forEach(function(v, k){ hdrMap[k] = v; });
+      renderResponse(r.status, txt, hdrMap, isRefresh ? 'Protheus OAuth2 Refresh JWT' : 'Protheus OAuth2 JWT');
+      var data = null;
+      try { data = JSON.parse(txt); } catch(_e) {}
+      if(r.ok && data && data.access_token){
+        jwtState.accessToken = data.access_token;
+        if(data.refresh_token) jwtState.refreshToken = data.refresh_token;
+        var claims = decodeJwtLocal(data.access_token);
+        jwtState.sub = (claims && (claims.sub || claims.username)) ? String(claims.sub || claims.username) : ($('ex086_user').value.trim() || '');
+        if(claims && claims.exp){
+          jwtState.expiresAt = claims.exp * 1000;
+        } else if(data.expires_in){
+          jwtState.expiresAt = Date.now() + (Number(data.expires_in) * 1000);
+        } else {
+          jwtState.expiresAt = Date.now() + 3600000;
+        }
+        $('ex086_auth').value = 'Bearer ' + jwtState.accessToken;
+        updateJwtBadge();
+        $('ex086_status_hint').textContent = isRefresh ? 'Token JWT renovado com sucesso!' : 'Token JWT obtido e aplicado no header Authorization!';
+        return true;
+      }
+      $('ex086_status_hint').textContent = 'Falha ao obter JWT (HTTP ' + r.status + '). Verifique HTTPS e credenciais.';
+      return false;
+    } catch(err) {
+      renderResponse(500, JSON.stringify({ ok:false, error:{ code:'OAUTH2_CLIENT_ERROR', message: String(err && err.message ? err.message : err) } }), {}, 'Protheus OAuth2 JWT');
+      $('ex086_status_hint').textContent = 'Erro de rede/CORS ao chamar ' + oPath + ' (OAuth2 Protheus exige HTTPS).';
+      return false;
+    }
+  }
+  async function runRequest(){
+    var btn = $('ex086_btn_run');
+    btn.disabled = true;
+    if($('ex086_auth_type').value === 'basic'){ syncAuthModeUI(); }
+    var mode = $('ex086_mode').value;
+    var verb = $('ex086_verb').textContent;
+    var path = $('ex086_path').textContent;
+    var auth = $('ex086_auth').value.trim();
+    var gwTok = $('ex086_gw_token').value.trim();
+    var qstr = $('ex086_qstr').value.trim();
+    var body = $('ex086_body').value;
+    var accept = acceptHeader();
+    try {
+      if(mode === 'inproc'){
+        var isHealth = (verb === 'GET' && path.indexOf('/health') >= 0);
+        var isOpenApi = (verb === 'GET' && path.indexOf('/openapi.json') >= 0);
+        var route = isHealth ? 'EX086_RESTGW_HEALTH' : (isOpenApi ? 'EX086_RESTGW_OPENAPI' : 'EX086_RESTGW_DISPATCH');
+        var headers = { 'Accept': accept };
+        if(auth){ headers['Authorization'] = auth; }
+        if(gwTok){ headers['X-FWWebEx-Token'] = gwTok; }
+        var query = {};
+        if(qstr){ qstr.split('&').forEach(function(kv){ var p = kv.split('='); if(p[0]) query[p[0]] = p[1] || ''; }); }
+        var resp = await sendChannel(route, { verb: verb, path: path, body: body, headers: headers, query: query });
+        var st = (resp && resp.status) ? resp.status : 200;
+        var bText = (resp && typeof resp.body === 'string' && resp.body.length) ? resp.body : JSON.stringify((resp && resp.envelope) ? resp.envelope : (resp || {}));
+        var hdrs = (resp && resp.headers) ? resp.headers : {};
+        renderResponse(st, bText, hdrs, 'TWebChannel (DispatchRaw)', resp ? resp.envelope : null);
+        refreshAudit(false);
+      } else {
+        var base = $('ex086_baseurl').value.replace(/\/+$/, '');
+        var url = base + path + (qstr ? ('?' + qstr) : '');
+        var buildOpts = function(authVal){
+          var o = { method: verb, headers: { 'Content-Type': 'application/json', 'Accept': accept } };
+          if(authVal){ o.headers['Authorization'] = authVal; }
+          if(gwTok){ o.headers['X-FWWebEx-Token'] = gwTok; }
+          if(verb === 'POST'){ o.body = body; }
+          return o;
+        };
+        var opts = buildOpts(auth);
+        var r = await fetch(url, opts);
+        if(r.status === 401 && $('ex086_jwt_autorefresh').checked && jwtState.refreshToken){
+          var okRef = await requestProtheusJwt(true);
+          if(okRef){
+            opts = buildOpts($('ex086_auth').value.trim());
+            r = await fetch(url, opts);
+          }
+        }
+        var txt = await r.text();
+        var hdrMap = {};
+        r.headers.forEach(function(v, k){ hdrMap[k] = v; });
+        renderResponse(r.status, txt, hdrMap, 'HTTP REST Real');
+      }
+    } catch(e) {
+      renderResponse(500, JSON.stringify({ ok:false, error:{ code:'CLIENT_ERROR', message: String(e && e.message ? e.message : e) } }), {}, mode);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  async function refreshAudit(switchTab){
+    try {
+      var resp = await sendChannel('EX086_RESTGW_AUDIT', {});
+      var items = (resp && resp.items) ? resp.items : [];
+      $('ex086_out_audit').textContent = JSON.stringify(items, null, 2);
+      if(switchTab){
+        setTab('audit');
+        $('ex086_status_hint').textContent = 'Auditoria atualizada: ' + items.length + ' evento(s) capturado(s).';
+      }
+    } catch(e) {
+      $('ex086_out_audit').textContent = JSON.stringify([{ error: String(e) }], null, 2);
+    }
+  }
+  function copyCurl(){
+    var base = $('ex086_baseurl').value.replace(/\/+$/, '');
+    var verb = $('ex086_verb').textContent;
+    var path = $('ex086_path').textContent;
+    var auth = $('ex086_auth').value.trim();
+    var gwTok = $('ex086_gw_token').value.trim();
+    var qstr = $('ex086_qstr').value.trim();
+    var body = $('ex086_body').value.replace(/'/g, "'\\''");
+    var cmd = "curl -i -X " + verb + " '" + base + path + (qstr ? ('?' + qstr) : '') + "'";
+    cmd += " -H 'Accept: " + acceptHeader() + "'";
+    if(auth){ cmd += " -H 'Authorization: " + auth + "'"; }
+    if(gwTok){ cmd += " -H 'X-FWWebEx-Token: " + gwTok + "'"; }
+    if(verb === 'POST'){ cmd += " -H 'Content-Type: application/json' -d '" + body + "'"; }
+    copyText(cmd, 'Comando cURL copiado!');
+  }
+  function copyJwtCurl(){
+    var base = $('ex086_baseurl').value.replace(/\/+$/, '');
+    var oPath = ($('ex086_oauth_path').value || '/tlpp/oauth2/token').trim();
+    if(oPath.charAt(0) !== '/') oPath = '/' + oPath;
+    var u = $('ex086_user').value.trim() || 'SEU_USUARIO';
+    var isTlpp = (oPath.toLowerCase().indexOf('/tlpp/oauth2') >= 0);
+    var cmd = isTlpp
+      ? ("curl -k -X GET -u '" + u + ":SUA_SENHA' '" + base + oPath + "?grant_type=password&username=" + encodeURIComponent(u) + "&password=SUA_SENHA' -H 'Accept: application/json'")
+      : ("curl -k -X POST '" + base + oPath + "?grant_type=password&username=" + encodeURIComponent(u) + "&password=SUA_SENHA' -H 'Accept: application/json'");
+    copyText(cmd, 'Comando cURL OAuth2 JWT copiado!');
+  }
+  function copyActiveResult(){
+    var activeEl = document.querySelector('.ex086-tab.active');
+    var tab = activeEl ? activeEl.getAttribute('data-tab') : 'json';
+    var txt = '';
+    if(tab === 'json'){ txt = $('ex086_out_json').textContent || ''; }
+    else if(tab === 'headers'){ txt = $('ex086_out_headers').textContent || ''; }
+    else if(tab === 'audit'){ txt = $('ex086_out_audit').textContent || ''; }
+    else if(tab === 'table'){ txt = $('ex086_pane_table').innerText || ''; }
+    copyText(txt, 'Resultado (' + tab + ') copiado!');
+  }
+  document.querySelectorAll('.ex086-tab').forEach(function(el){
+    el.onclick = function(){
+      var t = el.getAttribute('data-tab');
+      setTab(t);
+      if(t === 'audit') refreshAudit(false);
+    };
+  });
+  $('ex086_preset_q').oninput = function(e){ searchQuery = e.target.value || ''; renderPresets(); };
+  $('ex086_nav_prev').onclick = function(){ stepPreset(-1); };
+  $('ex086_nav_next').onclick = function(){ stepPreset(1); };
+  document.querySelectorAll('#ex086_nav_chips .ex086-chip').forEach(function(el){
+    el.onclick = function(){
+      activeCat = el.getAttribute('data-cat') || 'all';
+      document.querySelectorAll('#ex086_nav_chips .ex086-chip').forEach(function(c){
+        c.classList.toggle('active', c === el);
+      });
+      renderPresets();
+    };
+  });
+  $('ex086_auth_type').onchange = syncAuthModeUI;
+  $('ex086_user').oninput = function(){ if($('ex086_auth_type').value === 'basic') syncAuthModeUI(); };
+  $('ex086_pass').oninput = function(){ if($('ex086_auth_type').value === 'basic') syncAuthModeUI(); };
+  $('ex086_btn_jwt').onclick = function(){ requestProtheusJwt(false); };
+  $('ex086_btn_jwt_refresh').onclick = function(){ requestProtheusJwt(true); };
+  $('ex086_btn_run').onclick = runRequest;
+  $('ex086_btn_curl').onclick = copyCurl;
+  $('ex086_btn_curl_jwt').onclick = copyJwtCurl;
+  $('ex086_btn_copy_res').onclick = copyActiveResult;
+  $('ex086_btn_audit').onclick = function(){ refreshAudit(true); };
+  syncAuthModeUI();
+  updateJwtBadge();
+  setInterval(updateJwtBadge, 30000);
+  selectPreset(currentPreset);
+})();
+    endContent
+
+    cJS := WebExHelper():StrReplaceEx(cJS, ;
+        { "{{EMP}}", cEmpNow }, ;
+        { "{{FIL}}", cFilNow } ;
+    )
+return(cJS)

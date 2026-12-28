@@ -940,8 +940,30 @@ method TestRestGateway(oAssert) class WebExSuiteEnterprise
     jFltRes := oModel:BuildFilterSQL("SRA", aFilter, aStruct, "MSSQL")
     oAssert:AssertTrue(!jFltRes["ok"], "AST de filtro deve rejeitar SQL injection no nome do campo")
 
-    // 8. Filtragem de campos sensiveis
-    oAssert:AssertTrue(Len(oPolicy:FilterFields("SRA", { "RA_MAT", "RA_SALARIO" })) == 1, "Policy deve remover campo bloqueado RA_SALARIO")
+    // 8. Filtragem de campos sensiveis (inclui bloqueio padrao Fase 2: RA_SENHA e RA_CIC)
+    oAssert:AssertTrue(Len(oPolicy:FilterFields("SRA", { "RA_MAT", "RA_SALARIO", "RA_SENHA", "RA_CIC" })) == 1, "Policy deve remover campos sensiveis RA_SALARIO, RA_SENHA e RA_CIC")
+
+    // 9. Fase 2 - OpenAPI 3.0.3 gerado dinamicamente pelo catalogo
+    jOut := oCtrl:DispatchRaw('{"version":"1.0","requestId":"req-cli-oapi","action":"system.openapi","params":{}}', jHeaders, jQuery, oModel)
+    oAssert:AssertTrue(jOut["status"] == 200, "system.openapi deve retornar 200")
+    oAssert:AssertTrue(jOut["envelope"]["data"]["openapi"] == "3.0.3", "OpenAPI spec deve ser 3.0.3")
+
+    // 10. Fase 2 - Content Negotiation (CSV e XML sobre o mesmo Model)
+    jHeaders["Accept"] := "text/csv"
+    jOut := oCtrl:DispatchRaw('{"version":"1.0","requestId":"req-cli-csv","action":"system.info","params":{}}', jHeaders, jQuery, oModel)
+    oAssert:AssertTrue(jOut["status"] == 200 .and. jOut["format"] == "csv", "Accept text/csv deve negociar formato csv")
+    oAssert:AssertTrue("text/csv" $ jOut["headers"]["Content-Type"], "Header Content-Type deve ser text/csv")
+
+    jHeaders["Accept"] := "application/xml"
+    jOut := oCtrl:DispatchRaw('{"version":"1.0","requestId":"req-cli-xml","action":"system.info","params":{}}', jHeaders, jQuery, oModel)
+    oAssert:AssertTrue(jOut["status"] == 200 .and. jOut["format"] == "xml", "Accept application/xml deve negociar formato xml")
+    oAssert:AssertTrue("<fwwebexResponse>" $ jOut["body"], "WebExRestXmlView deve renderizar root <fwwebexResponse>")
+    jHeaders["Accept"] := "application/json"
+
+    // 11. Fase 2 - Bloqueio absoluto a primitivas legadas perigosas (type:F / eval)
+    jOut := oCtrl:DispatchRaw('{"type":"F","eval":"ConOut(1)"}', jHeaders, jQuery, oModel)
+    oAssert:AssertTrue(jOut["status"] == 403, "Primitiva legada type:F/eval deve ser bloqueada com 403")
+    oAssert:AssertTrue(jOut["envelope"]["error"]["code"] == "LEGACY_ACTION_FORBIDDEN", "Codigo de erro deve ser LEGACY_ACTION_FORBIDDEN")
 
     oModel:Clean()
     FreeObj(@oModel)
