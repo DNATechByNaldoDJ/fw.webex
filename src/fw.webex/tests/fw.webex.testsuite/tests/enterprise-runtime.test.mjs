@@ -3835,7 +3835,7 @@ test("78. [FASE 22.4][NX-036 Fase 2] REST Gateway Hardening (RateLimit, HMAC/Non
     assert.ok(consoleSrc.includes('"IPsBind"') && consoleSrc.includes("refreshAudit(false)"), "WebExRestConsoleView deve preservar IPsBind e refreshAudit(false) automatico");
     assert.ok(secSrc.includes("method DecodeJwtPayload(") && secSrc.includes("method ParseAuthContext("), "WebExRestSecurity deve suportar DecodeJwtPayload e ParseAuthContext (Dual Auth + JWT)");
     assert.ok(modSrc.includes("protheusBasicAuth") && modSrc.includes("bearerFormat") && modSrc.includes("JWT"), "OpenAPI 3.0.3 deve documentar Protheus Basic, Bearer JWT e X-FWWebEx-Token");
-    assert.ok(consoleSrc.includes("/tlpp/oauth2/token") && consoleSrc.includes("grant_type") && consoleSrc.includes("refresh_token") && consoleSrc.includes("ex086_gw_token") && consoleSrc.includes("max-width: 100%"), "WebExRestConsoleView deve suportar Dual Auth (Basic/JWT + Refresh + X-FWWebEx-Token) e layout full-viewport");
+    assert.ok(consoleSrc.includes("/api/oauth2/v1/token") && consoleSrc.includes("grant_type") && consoleSrc.includes("refresh_token") && consoleSrc.includes("ex086_gw_token") && consoleSrc.includes("max-width: 100%"), "WebExRestConsoleView deve suportar Dual Auth (Basic/JWT + Refresh + X-FWWebEx-Token) e layout full-viewport");
 
     // Valida sintaxe do bloco JS embutido em WebExRestConsoleView via vm.Script
     const mJs = consoleSrc.match(/beginContent var cJS\r?\n([\s\S]*?)\r?\n\s*endContent/);

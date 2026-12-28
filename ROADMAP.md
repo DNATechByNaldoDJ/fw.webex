@@ -4,7 +4,7 @@
 >
 > **Linha evolutiva ativa:** `main` única permanente, branches temporárias e releases por tags (`CONTRIBUTING.md`).
 >
-> **Última conciliação:** `2026-12-27` (`FWWEBEX_VERSION = 2026.12.27-fase22.4` | `FWWEBEX_TESTSUITE_VERSION = 1.8.12` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.27-22.4.1.8.12`).
+> **Última conciliação:** `2026-12-28` (`FWWEBEX_VERSION = 2026.12.28-fase22.4` | `FWWEBEX_TESTSUITE_VERSION = 1.8.13` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.28-22.4.1.8.13`).
 >
 > **Qualidade atual:** `203/203` testes Node.js aprovados (`22` bridge + `118` browse/features + `63` enterprise — incluindo **FWWebEx Games Arcade MVC** com Game 15, SapuReCa, Sudoku e **Pac-Man**) + **TestSuite Headless Protheus v1.7.9 ALL GREEN** (`73` casos CLI, `53` HTMLs validados, `0` avisos A11y), `0 W0003`, `0 W0004`, `0 non-ASCII`, `0 RemoveClass`, `0` erros JS/CSS, limite `<= 4096 bytes/linha` validado, todos os bridges operando sobre `FWWebEx.TWebChannel`.
 

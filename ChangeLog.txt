@@ -2,8 +2,25 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.27-22.4.1.8.12)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.28-22.4.1.8.13)"
  */
+
+2026-12-28 11:37 UTC naldodj (Release fw.webex-v2026.12.28-22.4.1.8.13)
+
+  * include/fw.webex.th
+  * README.md
+  * ROADMAP.md
+  * src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1
+  * src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py
+    + Bump versao FWWEBEX_VERSION 2026.12.28-fase22.4 / TestSuite 1.8.13 / Tag fw.webex-v2026.12.28-22.4.1.8.13.
+
+  * include/fw.webex.rest.gateway.th
+  * src/fw.webex/mvc/restgateway/model/fw.webex.rest.gateway.model.tlpp
+  * src/fw.webex/mvc/restgateway/controller/fw.webex.rest.gateway.controller.tlpp
+  * src/fw.webex/mvc/restgateway/view/fw.webex.rest.console.view.tlpp
+  * src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs
+    ! Alinha fluxo OAuth2 JWT ao padrao oficial TOTVS Protheus: POST /api/oauth2/v1/token com parametros somente na query string (grant_type=password / grant_type=refresh_token), sem body form-urlencoded duplicado (eliminando HTTP 500 no Protheus REST).
+    * Atualiza OpenAPI 3.0.3, mensagem TOKEN_EXPIRED e guardas do teste 78 para /api/oauth2/v1/token.
 
 2026-12-28 00:32 UTC naldodj (Release fw.webex-v2026.12.27-22.4.1.8.12)
 

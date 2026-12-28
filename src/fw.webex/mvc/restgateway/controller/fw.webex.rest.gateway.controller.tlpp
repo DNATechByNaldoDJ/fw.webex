@@ -215,7 +215,7 @@ method DispatchRaw(cBody, jHeaders, jQuery, oModel) class WebExRestGatewayContro
         jAuth  := oSec:ParseAuthContext(jHeaders)
         cToken := if(ValType(jAuth) == "J" .and. !Empty(jAuth["primaryToken"]), jAuth["primaryToken"], ::ExtractHeaderToken(jHeaders))
         if (ValType(jAuth) == "J" .and. jAuth["jwtExpired"])
-            jRes := ::__ErrorResponse(401, FWWEBEX_REST_ERR_TOKEN_EXPIRED, "Token JWT expirado. Execute refresh_token em /tlpp/oauth2/token.", "")
+            jRes := ::__ErrorResponse(401, FWWEBEX_REST_ERR_TOKEN_EXPIRED, "Token JWT expirado. Execute refresh_token em /api/oauth2/v1/token.", "")
         elseif (::lRequireAuth .and. Empty(cToken))
             jRes := ::__ErrorResponse(401, FWWEBEX_REST_ERR_AUTH_REQUIRED, "Header Authorization (Basic/Bearer JWT) ou X-FWWebEx-Token obrigatorio.", "")
         else

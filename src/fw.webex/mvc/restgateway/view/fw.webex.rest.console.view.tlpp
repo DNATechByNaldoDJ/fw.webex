@@ -269,9 +269,9 @@ method BuildHTML(cEmpNow, cFilNow, cBaseUrl, aActions, aRpcs) class WebExRestCon
             </select>
             <input id="ex086_user" class="ex086-input" style="width:130px" value="" placeholder="Usuario Protheus" autocomplete="off">
             <input id="ex086_pass" type="password" class="ex086-input" style="width:130px" value="" placeholder="Senha" autocomplete="off">
-            <input id="ex086_oauth_path" class="ex086-input" style="width:170px" value="/tlpp/oauth2/token" title="Endpoint OAuth2 JWT do Protheus">
-            <button type="button" id="ex086_btn_jwt" class="ex086-btn" title="GET /tlpp/oauth2/token (Basic Auth) ou POST /api/oauth2/v1/token (exige HTTPS)">Obter JWT</button>
-            <button type="button" id="ex086_btn_jwt_refresh" class="ex086-btn sec" disabled title="POST /tlpp/oauth2/token?grant_type=refresh_token">Refresh JWT</button>
+            <input id="ex086_oauth_path" class="ex086-input" style="width:170px" value="/api/oauth2/v1/token" title="Endpoint OAuth2 JWT do Protheus">
+            <button type="button" id="ex086_btn_jwt" class="ex086-btn" title="POST /api/oauth2/v1/token?grant_type=password (padrao TOTVS Protheus, exige HTTPS)">Obter JWT</button>
+            <button type="button" id="ex086_btn_jwt_refresh" class="ex086-btn sec" disabled title="POST /api/oauth2/v1/token?grant_type=refresh_token">Refresh JWT</button>
             <label class="ex086-chk" title="Renova JWT automaticamente ao receber HTTP 401 no modo HTTP REST Real">
               <input type="checkbox" id="ex086_jwt_autorefresh" checked> Auto-Refresh 401
             </label>
@@ -681,9 +681,9 @@ method BuildJS(cEmpNow, cFilNow) class WebExRestConsoleView
   }
   async function requestProtheusJwt(isRefresh){
     var base = $('ex086_baseurl').value.replace(/\/+$/, '');
-    var oPath = ($('ex086_oauth_path').value || '/tlpp/oauth2/token').trim();
+    var oPath = ($('ex086_oauth_path').value || '/api/oauth2/v1/token').trim();
     if(oPath.charAt(0) !== '/') oPath = '/' + oPath;
-    var isTlppOAuth = (oPath.toLowerCase().indexOf('/tlpp/oauth2') >= 0);
+    var isCustomTlpp = (oPath.toLowerCase().indexOf('/tlpp/oauth2') >= 0);
     var params = new URLSearchParams();
     var reqHeaders = { 'Accept': 'application/json' };
     var method = 'POST';
@@ -694,8 +694,6 @@ method BuildJS(cEmpNow, cFilNow) class WebExRestConsoleView
       }
       params.set('grant_type', 'refresh_token');
       params.set('refresh_token', jwtState.refreshToken);
-      reqHeaders['Content-Type'] = 'application/x-www-form-urlencoded';
-      if(jwtState.accessToken){ reqHeaders['Authorization'] = 'Bearer ' + jwtState.accessToken; }
     } else {
       var u = $('ex086_user').value.trim();
       var p = $('ex086_pass').value;
@@ -706,21 +704,16 @@ method BuildJS(cEmpNow, cFilNow) class WebExRestConsoleView
       params.set('grant_type', 'password');
       params.set('username', u);
       params.set('password', p);
-      if(isTlppOAuth){
-        // TLPP REST (/tlpp/oauth2/token): GET para obter (com Basic Auth), POST para refresh
+      if(isCustomTlpp){
         method = 'GET';
         reqHeaders['Authorization'] = encodeBasicAuth(u, p);
-      } else {
-        method = 'POST';
-        reqHeaders['Content-Type'] = 'application/x-www-form-urlencoded';
       }
     }
+    // Padrao oficial TOTVS Protheus (/api/oauth2/v1/token): POST com parametros na query string (sem body form-urlencoded)
     var url = base + oPath + '?' + params.toString();
     $('ex086_status_hint').textContent = isRefresh ? 'Renovando Token JWT (' + method + ' ' + oPath + ')...' : 'Solicitando Token JWT (' + method + ' ' + oPath + ')...';
     try {
-      var fetchOpts = { method: method, headers: reqHeaders };
-      if(method === 'POST'){ fetchOpts.body = params.toString(); }
-      var r = await fetch(url, fetchOpts);
+      var r = await fetch(url, { method: method, headers: reqHeaders });
       var txt = await r.text();
       var hdrMap = {};
       r.headers.forEach(function(v, k){ hdrMap[k] = v; });
@@ -840,7 +833,7 @@ method BuildJS(cEmpNow, cFilNow) class WebExRestConsoleView
   }
   function copyJwtCurl(){
     var base = $('ex086_baseurl').value.replace(/\/+$/, '');
-    var oPath = ($('ex086_oauth_path').value || '/tlpp/oauth2/token').trim();
+    var oPath = ($('ex086_oauth_path').value || '/api/oauth2/v1/token').trim();
     if(oPath.charAt(0) !== '/') oPath = '/' + oPath;
     var u = $('ex086_user').value.trim() || 'SEU_USUARIO';
     var isTlpp = (oPath.toLowerCase().indexOf('/tlpp/oauth2') >= 0);

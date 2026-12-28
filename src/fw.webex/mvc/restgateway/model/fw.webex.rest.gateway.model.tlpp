@@ -477,7 +477,7 @@ method BuildOpenApiSpec() class WebExRestGatewayModel
     jSchemes["bearerAuth"]["type"]         := "http"
     jSchemes["bearerAuth"]["scheme"]       := "bearer"
     jSchemes["bearerAuth"]["bearerFormat"] := "JWT"
-    jSchemes["bearerAuth"]["description"]  := "Token JWT OAuth2 do Protheus obtido via POST /tlpp/oauth2/token (grant_type=password ou grant_type=refresh_token, HTTPS)."
+    jSchemes["bearerAuth"]["description"]  := "Token JWT OAuth2 do Protheus obtido via POST /api/oauth2/v1/token (grant_type=password ou grant_type=refresh_token, HTTPS)."
     jSchemes["tokenHeader"] := JSONObject():New()
     jSchemes["tokenHeader"]["type"]        := "apiKey"
     jSchemes["tokenHeader"]["in"]          := "header"
