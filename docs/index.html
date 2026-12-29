@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FWWebEx — Enterprise Web Framework for TOTVS Protheus</title>
+  <meta name="description" content="FWWebEx: Arquitetura Web Enterprise, MVC estrito em TL++, Governanca e Engenharia Continua para TOTVS Protheus.">
+  <style>
+    :root, [data-theme="light"] {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --primary: #0f3460;
+      --accent: #0284c7;
+      --accent-soft: #e0f2fe;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --code-bg: #eef2ff;
+      --shadow: 0 4px 20px rgba(15, 52, 96, 0.06);
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-alt: #1e293b;
+      --primary: #e2e8f0;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #334155;
+      --code-bg: #1e293b;
+      --shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+    }
+    [data-theme="sunset"] {
+      --bg: #fdf6ec;
+      --surface: #fffbf5;
+      --surface-alt: #f7ead9;
+      --primary: #7c2d12;
+      --accent: #c2410c;
+      --accent-soft: #ffedd5;
+      --text: #29180d;
+      --muted: #78523d;
+      --border: #e5cdb3;
+      --code-bg: #fae8d4;
+      --shadow: 0 4px 20px rgba(124, 45, 18, 0.08);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Top Nav */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+    }
+    .topbar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 1.1rem;
+      color: var(--primary);
+      letter-spacing: -0.02em;
+    }
+    .brand-badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--accent); text-decoration: none; }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ctrl-btn {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .ctrl-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .ctrl-btn.active { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+    kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.72rem;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+    }
+
+    /* Main Container */
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 36px 20px 64px;
+    }
+
+    /* Hero */
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 5px solid var(--accent);
+      border-radius: 14px;
+      padding: 36px 32px;
+      box-shadow: var(--shadow);
+      margin-bottom: 28px;
+    }
+    .hero-kicker {
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+    .hero h1 {
+      margin: 0 0 12px;
+      font-size: clamp(1.9rem, 3.6vw, 2.75rem);
+      line-height: 1.15;
+      color: var(--primary);
+      letter-spacing: -0.025em;
+    }
+    .hero-lead {
+      font-size: 1.08rem;
+      color: var(--muted);
+      max-width: 820px;
+      margin: 0 0 22px;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 9px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+    .btn:hover { transform: translateY(-1px); text-decoration: none; }
+    .btn-primary { background: var(--accent); color: #ffffff; }
+    .btn-secondary { background: var(--surface-alt); color: var(--text); border-color: var(--border); }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+    }
+    .kpi {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .kpi-num { font-size: 1.5rem; font-weight: 800; color: var(--primary); line-height: 1.2; }
+    .kpi-lbl { font-size: 0.8rem; color: var(--muted); margin-top: 3px; }
+
+    /* Sections */
+    section { margin-top: 36px; }
+    .sec-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 8px;
+      margin-bottom: 18px;
+    }
+    .sec-head h2 {
+      margin: 0;
+      font-size: 1.45rem;
+      color: var(--primary);
+      letter-spacing: -0.015em;
+    }
+    .sec-sub { font-size: 0.85rem; color: var(--muted); }
+
+    /* Pillar & App Grids */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1.02rem;
+      color: var(--primary);
+    }
+    .card p { margin: 0; font-size: 0.92rem; color: var(--muted); }
+    .tag {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.86em;
+      background: var(--code-bg);
+      color: var(--primary);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    /* Architecture Diagram Box */
+    .arch-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+      overflow-x: auto;
+    }
+
+    /* Integrated Paper Reader */
+    .reader-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .reader-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .reader-body {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 26px 28px;
+      box-shadow: var(--shadow);
+      max-height: 620px;
+      overflow-y: auto;
+    }
+    .reader-body h1, .reader-body h2, .reader-body h3 { color: var(--primary); }
+    .reader-body pre {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      overflow-x: auto;
+      font-size: 0.82rem;
+    }
+    .reader-body table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 0.88rem;
+    }
+    .reader-body th, .reader-body td {
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      text-align: left;
+    }
+    .reader-body th { background: var(--surface-alt); color: var(--primary); }
+
+    /* Command Palette Modal (Ctrl+K) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding-top: 12vh;
+      z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: min(560px, 92vw);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+      overflow: hidden;
+    }
+    .modal input {
+      width: 100%;
+      border: none;
+      border-bottom: 1px solid var(--border);
+      padding: 14px 16px;
+      font-size: 1rem;
+      background: var(--surface);
+      color: var(--text);
+      outline: none;
+    }
+    .modal-list { max-height: 300px; overflow-y: auto; padding: 8px; }
+    .modal-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      color: var(--text);
+      font-size: 0.9rem;
+    }
+    .modal-item:hover { background: var(--surface-alt); color: var(--accent); text-decoration: none; }
+
+    footer {
+      margin-top: 48px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span>FWWebEx</span>
+        <span class="brand-badge">v2026.12.29-22.5.1.8.14</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#pillars" data-i18n="nav_pillars">Pilares</a>
+        <a href="#architecture" data-i18n="nav_arch">Arquitetura</a>
+        <a href="#apps" data-i18n="nav_apps">Aplicações</a>
+        <a href="#paper" data-i18n="nav_paper">Paper &amp; PDFs</a>
+        <a href="#roadmap" data-i18n="nav_roadmap">Roadmap</a>
+      </nav>
+      <div class="controls">
+        <button class="ctrl-btn" id="cmdBtn" title="Command Palette">
+          <span data-i18n="search_btn">Buscar</span> <kbd>Ctrl+K</kbd>
+        </button>
+        <button class="ctrl-btn active" id="langPt">PT-BR</button>
+        <button class="ctrl-btn" id="langEn">EN</button>
+        <button class="ctrl-btn" id="themeBtn" title="Alternar tema (Light / Dark / Sunset)">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero" style="margin-top: 0;">
+      <div class="hero-kicker" data-i18n="hero_kicker">Framework Web Enterprise &bull; TOTVS Protheus (TL++ / AdvPL)</div>
+      <h1 data-i18n="hero_title">Do TOTVS Protheus para a Web. Com Engenharia, Governança e Zero Lock-in.</h1>
+      <p class="hero-lead" data-i18n="hero_lead">
+        O FWWebEx estrutura aplicações Web modernas diretamente dentro do RPO do Protheus — combinando componentes Core reutilizáveis, MVC estrito em TL++, ponte assíncrona <code>FWWebEx.TWebChannel</code>, operação <em>offline-first</em> e suíte automatizada de contratos.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" id="pdfDownloadBtn" href="FWWebEx_Philosophy_Whitepaper_PT-BR.pdf" target="_blank" rel="noopener">
+          <span data-i18n="btn_pdf">Baixar Whitepaper (PDF)</span>
+        </a>
+        <a class="btn btn-secondary" href="#paper" data-i18n="btn_read">Ler Filosofia Online</a>
+        <a class="btn btn-secondary" href="https://github.com/DNATechByNaldoDJ/fw.webex" target="_blank" rel="noopener">GitHub Repo</a>
+        <a class="btn btn-secondary" href="https://github.com/DNATechByNaldoDJ/fw.webex/blob/main/ROADMAP.md" target="_blank" rel="noopener">ROADMAP.md</a>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-num">219 / 219</div>
+          <div class="kpi-lbl" data-i18n="kpi_contracts">Contratos Node.js PASS (79/79 enterprise)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-num">73 CLI</div>
+          <div class="kpi-lbl" data-i18n="kpi_cli">TestSuite Headless Protheus + Python</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-num">53 HTMLs</div>
+          <div class="kpi-lbl" data-i18n="kpi_html">Validados com 0 warnings A11y</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-num">7 Apps + Arcade</div>
+          <div class="kpi-lbl" data-i18n="kpi_apps">Produção sobre o mesmo Core TL++</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="pillars">
+      <div class="sec-head">
+        <h2 data-i18n="pillars_title">Os Quatro Pilares Filosóficos</h2>
+        <span class="sec-sub" data-i18n="pillars_sub">Base arquitetural de toda a suíte</span>
+      </div>
+      <div class="grid-2">
+        <article class="card">
+          <span class="tag">01 &bull; CORE</span>
+          <h3>Core Component-First</h3>
+          <p data-i18n="p1_desc">Recursos transversais vivem no Core: <code>WebExFilterBuilder</code>, <code>WebExOptionPicker</code> e <code>WebExStateStore</code> (driver <code>PROFILE</code> com <code>SAVE_FILTERS</code> / <code>SAVE_COLUMNS</code>). Evoluir o Core eleva toda a suíte.</p>
+        </article>
+        <article class="card">
+          <span class="tag">02 &bull; MVC</span>
+          <h3 data-i18n="p2_title">MVC Estrito em TL++</h3>
+          <p data-i18n="p2_desc">Domínio e Controller livres de marcação visual. A View é agnóstica de formato, gerando <strong>HTML</strong>, <strong>JSON</strong>, <strong>CSV</strong> ou <strong>XML</strong> sem duplicar regras de negócio.</p>
+        </article>
+        <article class="card">
+          <span class="tag">03 &bull; RESILIENCE</span>
+          <h3 data-i18n="p3_title">Offline-First &amp; Zero Lock-in</h3>
+          <p data-i18n="p3_desc">Ativos embutidos no RPO, geração vetorial de PDF offline e zero dependência de CDNs externos. Interoperabilidade nativa auditável via <a href="https://github.com/naldodj/hb.bridge" target="_blank" rel="noopener">hb.bridge</a>.</p>
+        </article>
+        <article class="card">
+          <span class="tag">04 &bull; GOVERNANCE</span>
+          <h3 data-i18n="p4_title">Governança por Padrão</h3>
+          <p data-i18n="p4_desc"><code>WebExPermissions</code> (RBAC), <code>WebExSafeIO</code> (proteção contra path traversal), trilha de auditoria <strong>JSONL</strong> e rollback assistido nativos.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <div class="sec-head">
+        <h2 data-i18n="arch_title">Arquitetura Híbrida (TL++ + TWebChannel + Web Nativa)</h2>
+        <span class="sec-sub">100% 7-bit ASCII Source &bull; 100% Accented UI &bull; &lt;= 4096 B/line</span>
+      </div>
+      <div class="arch-box">
+        <svg viewBox="0 0 760 250" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="FWWebEx Hybrid Architecture">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+            </marker>
+          </defs>
+          <rect x="20" y="10" width="720" height="58" rx="10" fill="var(--surface-alt)" stroke="var(--accent)" stroke-width="1.8"/>
+          <text x="380" y="34" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--primary)">Native Web Experience Layer (SmartClient WebEngine / Browser)</text>
+          <text x="380" y="54" text-anchor="middle" font-size="11.5" fill="var(--muted)">HTML5 &bull; CSS3 (Light / Dark / Sunset) &bull; Modular JS &bull; Ctrl+K &bull; FilterBuilder &amp; OptionPicker</text>
+
+          <line x1="380" y1="70" x2="380" y2="104" stroke="#0284c7" stroke-width="2" marker-start="url(#arr)" marker-end="url(#arr)"/>
+          <rect x="175" y="77" width="410" height="20" rx="5" fill="var(--accent-soft)" stroke="#0284c7" stroke-width="1"/>
+          <text x="380" y="91" text-anchor="middle" font-size="11" font-weight="700" fill="var(--accent)">FWWebEx.TWebChannel &mdash; Multiplexed Async JSON Bridge</text>
+
+          <rect x="20" y="106" width="720" height="66" rx="10" fill="var(--surface)" stroke="var(--border)" stroke-width="1.8"/>
+          <text x="380" y="130" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--primary)">Enterprise TL++ Core (Protheus RPO &mdash; 100% 7-bit ASCII)</text>
+          <text x="380" y="148" text-anchor="middle" font-size="11.5" fill="var(--muted)">Strict MVC (Model / Controller / View: HTML, JSON, CSV, XML)</text>
+          <text x="380" y="164" text-anchor="middle" font-size="11" fill="var(--muted)">WebExPermissions &bull; WebExSafeIO &bull; WebExStateStore &bull; JSONL Audit Trail</text>
+
+          <line x1="380" y1="174" x2="380" y2="198" stroke="#0284c7" stroke-width="2" marker-start="url(#arr)" marker-end="url(#arr)"/>
+
+          <rect x="20" y="200" width="720" height="42" rx="10" fill="#0f3460"/>
+          <text x="380" y="226" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">Protheus Dictionaries &amp; Tables &bull; REST Services &bull; Native Bridges (hb.bridge)</text>
+        </svg>
+      </div>
+    </section>
+
+    <section id="apps">
+      <div class="sec-head">
+        <h2 data-i18n="apps_title">Ecossistema em Produção: 7 Aplicações + Arcade MVC</h2>
+        <span class="sec-sub" data-i18n="apps_sub">Construídas sobre o mesmo Core</span>
+      </div>
+      <div class="grid-3">
+        <div class="card"><span class="tag">DB / SQL</span><h3><code>WebExDBStudio</code></h3><p data-i18n="app_db">Exploração de banco, grades densas, filtros avançados e perfis salvos no Core.</p></div>
+        <div class="card"><span class="tag">BI / ANALYTICS</span><h3><code>WebExDataStudio</code></h3><p data-i18n="app_data">Visualização analítica responsiva diretamente sobre consultas do ERP.</p></div>
+        <div class="card"><span class="tag">ETL / IMPORT</span><h3><code>WebExImportWizard</code></h3><p data-i18n="app_imp">Importação guiada multi-etapas com validação prévia e <code>WebExSafeIO</code>.</p></div>
+        <div class="card"><span class="tag">CONVERTER</span><h3><code>WebExFileConverter</code></h3><p data-i18n="app_conv">Conversão estruturada usando View agnóstica (HTML, JSON, CSV, XML).</p></div>
+        <div class="card"><span class="tag">LABELS</span><h3><code>WebExLabelStudio</code></h3><p data-i18n="app_lbl">Design e emissão de etiquetas com precisão vetorial offline-first.</p></div>
+        <div class="card"><span class="tag">MEDIA</span><h3><code>WebExPictureLab</code></h3><p data-i18n="app_pic">Gestão visual de imagens via <code>TWebChannel</code> sem CDNs externos.</p></div>
+        <div class="card"><span class="tag">API / HTTP</span><h3><code>WebExRestGateway</code></h3><p data-i18n="app_rest">Gateway e diagnóstico de contratos REST sobre o mesmo padrão MVC.</p></div>
+        <div class="card"><span class="tag">STRESS TEST</span><h3><code>Games Arcade MVC</code></h3><p data-i18n="app_arcade">Game 15, SapuReCa, Sudoku e Pac-Man validando latência e teclado em tempo real.</p></div>
+        <div class="card"><span class="tag">ECOSYSTEM</span><h3><a href="https://github.com/DNATechByNaldoDJ/fw.webex.tax.studio" target="_blank" rel="noopener"><code>fw.webex.tax.studio</code></a></h3><p data-i18n="app_tax">Emulador fiscal Dry-Run (MATXFIS/FISA170) construído sobre a fundação FWWebEx.</p></div>
+      </div>
+    </section>
+
+    <section id="paper">
+      <div class="sec-head">
+        <h2 data-i18n="paper_title">Paper Oficial: A Filosofia do FWWebEx</h2>
+        <span class="sec-sub" data-i18n="paper_sub">Leitura sincronizada direto dos arquivos Markdown em docs/</span>
+      </div>
+      <div class="reader-bar">
+        <div class="reader-tabs">
+          <button class="ctrl-btn active" id="tabPtMd">PHILOSOPHY.pt-BR.md</button>
+          <button class="ctrl-btn" id="tabEnMd">PHILOSOPHY.md</button>
+        </div>
+        <div class="reader-tabs">
+          <a class="ctrl-btn" href="FWWebEx_Philosophy_Whitepaper_PT-BR.pdf" target="_blank" rel="noopener">PDF (PT-BR)</a>
+          <a class="ctrl-btn" href="FWWebEx_Philosophy_Whitepaper_EN.pdf" target="_blank" rel="noopener">PDF (EN)</a>
+        </div>
+      </div>
+      <div class="reader-body" id="readerBody">
+        <p style="color: var(--muted);">Carregando documento...</p>
+      </div>
+    </section>
+
+    <section id="roadmap">
+      <div class="sec-head">
+        <h2 data-i18n="road_title">Horizonte &amp; Roadmap</h2>
+        <span class="sec-sub"><a href="https://github.com/DNATechByNaldoDJ/fw.webex/blob/main/ROADMAP.md" target="_blank" rel="noopener" data-i18n="road_full">Ver ROADMAP.md completo &rarr;</a></span>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <span class="tag">P1 &bull; NEXT</span>
+          <h3><code>NX-037</code> &mdash; <code>WebExRpoCompiler</code></h3>
+          <p data-i18n="nx37_desc">Compilação e execução controlada em runtime sob governança completa de <code>WebExPermissions</code>, auditoria JSONL e <code>WebExSafeIO</code>.</p>
+        </div>
+        <div class="card">
+          <span class="tag">P3 &bull; OPS &amp; CORE</span>
+          <h3><code>NX-038</code> &ndash; <code>NX-041</code></h3>
+          <p data-i18n="nx38_desc"><code>WebExErrorInspector</code>, <code>WebExThreadMonitor</code>, <code>WebExDBStudio</code> Dev/DBA Plus e reordenação interativa no <code>WebExOptionPicker</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <div>
+        <strong>FWWebEx</strong> &mdash; Marinaldo de Jesus (Naldo DJ) &bull; DNA Tech &bull;
+        <a href="https://github.com/DNATechByNaldoDJ/fw.webex" target="_blank" rel="noopener">GitHub</a> &bull;
+        <a href="https://www.blacktdn.com.br" target="_blank" rel="noopener">BlackTDN</a>
+      </div>
+      <div>
+        <a href="https://github.com/DNATechByNaldoDJ/fw.webex/blob/main/AGENTS.pt-BR.md" target="_blank" rel="noopener">AGENTS.pt-BR.md</a> &bull;
+        <a href="https://github.com/DNATechByNaldoDJ/fw.webex/blob/main/AGENTS.md" target="_blank" rel="noopener">AGENTS.md</a> &bull;
+        <a href="https://github.com/DNATechByNaldoDJ/fw.webex/tree/main/src/fw.webex/tests/fw.webex.examples" target="_blank" rel="noopener">Examples (000–081)</a>
+      </div>
+    </footer>
+  </main>
+
+  <div class="modal-backdrop" id="cmdModal" aria-hidden="true">
+    <div class="modal">
+      <input type="text" id="cmdInput" placeholder="Ir para seção ou abrir documento... (Esc para fechar)">
+      <div class="modal-list" id="cmdList"></div>
+    </div>
+  </div>
+
+  <script>
+    const I18N = {
+      pt: {
+        nav_pillars: "Pilares", nav_arch: "Arquitetura", nav_apps: "Aplicações",
+        nav_paper: "Paper & PDFs", nav_roadmap: "Roadmap", search_btn: "Buscar",
+        hero_kicker: "Framework Web Enterprise • TOTVS Protheus (TL++ / AdvPL)",
+        hero_title: "Do TOTVS Protheus para a Web. Com Engenharia, Governança e Zero Lock-in.",
+        hero_lead: "O FWWebEx estrutura aplicações Web modernas diretamente dentro do RPO do Protheus — combinando componentes Core reutilizáveis, MVC estrito em TL++, ponte assíncrona FWWebEx.TWebChannel, operação offline-first e suíte automatizada de contratos.",
+        btn_pdf: "Baixar Whitepaper (PDF PT-BR)", btn_read: "Ler Filosofia Online",
+        kpi_contracts: "Contratos Node.js PASS (79/79 enterprise)",
+        kpi_cli: "TestSuite Headless Protheus + Python",
+        kpi_html: "Validados com 0 warnings A11y",
+        kpi_apps: "Produção sobre o mesmo Core TL++",
+        pillars_title: "Os Quatro Pilares Filosóficos", pillars_sub: "Base arquitetural de toda a suíte",
+        p1_desc: "Recursos transversais vivem no Core: WebExFilterBuilder, WebExOptionPicker e WebExStateStore (driver PROFILE com SAVE_FILTERS / SAVE_COLUMNS). Evoluir o Core eleva toda a suíte.",
+        p2_title: "MVC Estrito em TL++",
+        p2_desc: "Domínio e Controller livres de marcação visual. A View é agnóstica de formato, gerando HTML, JSON, CSV ou XML sem duplicar regras de negócio.",
+        p3_title: "Offline-First & Zero Lock-in",
+        p3_desc: "Ativos embutidos no RPO, geração vetorial de PDF offline e zero dependência de CDNs externos. Interoperabilidade nativa auditável via hb.bridge.",
+        p4_title: "Governança por Padrão",
+        p4_desc: "WebExPermissions (RBAC), WebExSafeIO (proteção contra path traversal), trilha de auditoria JSONL e rollback assistido nativos.",
+        arch_title: "Arquitetura Híbrida (TL++ + TWebChannel + Web Nativa)",
+        apps_title: "Ecossistema em Produção: 7 Aplicações + Arcade MVC", apps_sub: "Construídas sobre o mesmo Core",
+        app_db: "Exploração de banco, grades densas, filtros avançados e perfis salvos no Core.",
+        app_data: "Visualização analítica responsiva diretamente sobre consultas do ERP.",
+        app_imp: "Importação guiada multi-etapas com validação prévia e WebExSafeIO.",
+        app_conv: "Conversão estruturada usando View agnóstica (HTML, JSON, CSV, XML).",
+        app_lbl: "Design e emissão de etiquetas com precisão vetorial offline-first.",
+        app_pic: "Gestão visual de imagens via TWebChannel sem CDNs externos.",
+        app_rest: "Gateway e diagnóstico de contratos REST sobre o mesmo padrão MVC.",
+        app_arcade: "Game 15, SapuReCa, Sudoku e Pac-Man validando latência e teclado em tempo real.",
+        app_tax: "Emulador fiscal Dry-Run (MATXFIS/FISA170) construído sobre a fundação FWWebEx.",
+        paper_title: "Paper Oficial: A Filosofia do FWWebEx", paper_sub: "Leitura sincronizada direto dos arquivos Markdown em docs/",
+        road_title: "Horizonte & Roadmap", road_full: "Ver ROADMAP.md completo →",
+        nx37_desc: "Compilação e execução controlada em runtime sob governança completa de WebExPermissions, auditoria JSONL e WebExSafeIO.",
+        nx38_desc: "WebExErrorInspector, WebExThreadMonitor, WebExDBStudio Dev/DBA Plus e reordenação interativa no WebExOptionPicker."
+      },
+      en: {
+        nav_pillars: "Pillars", nav_arch: "Architecture", nav_apps: "Applications",
+        nav_paper: "Paper & PDFs", nav_roadmap: "Roadmap", search_btn: "Search",
+        hero_kicker: "Enterprise Web Framework • TOTVS Protheus (TL++ / AdvPL)",
+        hero_title: "From TOTVS Protheus to the Web. Engineered with Governance and Zero Lock-in.",
+        hero_lead: "FWWebEx delivers modern Web applications directly inside the Protheus RPO — combining reusable Core components, strict TL++ MVC, the multiplexed FWWebEx.TWebChannel async bridge, offline-first operation, and automated contract testing.",
+        btn_pdf: "Download Whitepaper (PDF EN)", btn_read: "Read Philosophy Online",
+        kpi_contracts: "Node.js Contracts PASS (79/79 enterprise)",
+        kpi_cli: "Headless Protheus + Python TestSuite",
+        kpi_html: "Validated with 0 A11y warnings",
+        kpi_apps: "Production apps on one TL++ Core",
+        pillars_title: "Four Philosophical Pillars", pillars_sub: "Architectural foundation across the entire suite",
+        p1_desc: "Cross-cutting capabilities live in the Core: WebExFilterBuilder, WebExOptionPicker, and WebExStateStore (PROFILE driver with SAVE_FILTERS / SAVE_COLUMNS). Upgrading the Core upgrades every app.",
+        p2_title: "Strict MVC in TL++",
+        p2_desc: "Domain and Controllers stay free of visual markup. The format-agnostic View renders HTML, JSON, CSV, or XML without duplicating business logic.",
+        p3_title: "Offline-First & Zero Lock-in",
+        p3_desc: "RPO-embedded assets, offline vector PDF output, and zero external CDN reliance. Explicit, auditable native bridges via hb.bridge.",
+        p4_title: "Governance by Default",
+        p4_desc: "Built-in WebExPermissions (RBAC), WebExSafeIO (path-traversal guard), JSONL audit trails, and assisted rollback from day one.",
+        arch_title: "Hybrid Architecture (TL++ + TWebChannel + Native Web)",
+        apps_title: "Production Ecosystem: 7 Apps + Arcade MVC", apps_sub: "Powered by the same Core",
+        app_db: "Database exploration, high-density grids, advanced filters, and saved Core profiles.",
+        app_data: "Responsive analytical views directly on top of ERP queries.",
+        app_imp: "Multi-step guided import with pre-validation and WebExSafeIO.",
+        app_conv: "Structured file conversion using the format-agnostic View (HTML, JSON, CSV, XML).",
+        app_lbl: "Operational label design and offline-first vector output.",
+        app_pic: "Visual image management over TWebChannel with zero CDN dependencies.",
+        app_rest: "REST gateway and contract diagnostics built on the same MVC core.",
+        app_arcade: "Game 15, SapuReCa, Sudoku, and Pac-Man stress-testing latency and keyboard loops.",
+        app_tax: "Read-only Dry-Run fiscal emulator (MATXFIS/FISA170) built on FWWebEx.",
+        paper_title: "Official Paper: The Philosophy of FWWebEx", paper_sub: "Synced live from Markdown files in docs/",
+        road_title: "Horizon & Roadmap", road_full: "View full ROADMAP.md →",
+        nx37_desc: "Controlled runtime compilation and execution governed by WebExPermissions, JSONL auditing, and WebExSafeIO.",
+        nx38_desc: "WebExErrorInspector, WebExThreadMonitor, WebExDBStudio Dev/DBA Plus, and interactive WebExOptionPicker reordering."
+      }
+    };
+
+    const FALLBACK_MD = {
+      pt: `# A Filosofia do FWWebEx\n\n> Quando hospedado no GitHub Pages (\`https://dnatechbynaldodj.github.io/fw.webex/\`), este leitor carrega automaticamente o conteúdo completo de \`docs/PHILOSOPHY.pt-BR.md\`.\n\n## Tese Central\nModernizar a experiência do TOTVS Protheus não exige reescrever o ERP fora do Protheus, nem aceitar scripts monolíticos frágeis dentro dele.\n\n## Estrutura do Paper (6 Seções)\n1. **O Dilema da Modernização no Protheus** — via monolítica vs. reescrita externa vs. arquitetura híbrida.\n2. **Os Quatro Pilares Filosóficos** — Core Component-First, MVC Estrito em TL++, Offline-First & Zero Lock-in, Governança por Padrão.\n3. **Arquitetura Híbrida** — \`TL++\` + \`FWWebEx.TWebChannel\` + Web Nativa (100% 7-bit ASCII no fonte, 100% acentuado na UI).\n4. **Da Tese à Prática** — 7 aplicações enterprise de produção + \`Games Arcade MVC\`.\n5. **Engenharia & Qualidade Contínua** — 219/219 contratos Node.js, 73 CLI headless, 53 HTMLs, 0 A11y warnings.\n6. **Horizonte & Roadmap** — \`NX-037\` (\`WebExRpoCompiler\`) e módulos futuros \`NX-038\` a \`NX-041\`.`,
+      en: `# The Philosophy of FWWebEx\n\n> When hosted on GitHub Pages (\`https://dnatechbynaldodj.github.io/fw.webex/\`), this reader automatically loads the full live content of \`docs/PHILOSOPHY.md\`.\n\n## Core Thesis\nModernizing the TOTVS Protheus experience does not require rewriting the ERP outside Protheus, nor accepting fragile monolithic scripts inside it.\n\n## Paper Structure (6 Sections)\n1. **The Modernization Dilemma in Protheus** — monolithic scripts vs. external rewrites vs. disciplined hybrid architecture.\n2. **Core Philosophical Pillars** — Core Component-First, Strict TL++ MVC, Offline-First & Zero Lock-in, Governance by Default.\n3. **Hybrid Architecture** — \`TL++\` + \`FWWebEx.TWebChannel\` + Native Web (100% 7-bit ASCII source, 100% accented Web UI).\n4. **From Thesis to Production** — 7 production enterprise apps + \`Games Arcade MVC\` stress test.\n5. **Engineering & Continuous Quality** — 219/219 Node.js contracts, 73 headless CLI cases, 53 HTMLs, 0 A11y warnings.\n6. **Horizon & Roadmap** — \`NX-037\` (\`WebExRpoCompiler\`) and future modules \`NX-038\` through \`NX-041\`.`
+    };
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function renderMd(md) {
+      const lines = md.replace(/\r\n/g, "\n").split("\n");
+      let html = "", inCode = false, inUl = false, inOl = false, inTable = false;
+      const closeLists = () => {
+        if (inUl) { html += "</ul>"; inUl = false; }
+        if (inOl) { html += "</ol>"; inOl = false; }
+        if (inTable) { html += "</tbody></table>"; inTable = false; }
+      };
+      const inline = (t) => escapeHtml(t)
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (line.startsWith("```")) {
+          closeLists();
+          html += inCode ? "</code></pre>" : "<pre><code>";
+          inCode = !inCode;
+          continue;
+        }
+        if (inCode) { html += escapeHtml(line) + "\n"; continue; }
+        if (/^\|.*\|$/.test(line.trim())) {
+          const cells = line.trim().slice(1, -1).split("|").map(c => c.trim());
+          if (cells.every(c => /^:?-{2,}:?$/.test(c))) continue;
+          if (!inTable) {
+            closeLists();
+            inTable = true;
+            html += "<table><thead><tr>" + cells.map(c => "<th>" + inline(c) + "</th>").join("") + "</tr></thead><tbody>";
+          } else {
+            html += "<tr>" + cells.map(c => "<td>" + inline(c) + "</td>").join("") + "</tr>";
+          }
+          continue;
+        }
+        if (inTable) { html += "</tbody></table>"; inTable = false; }
+        if (/^---+$/.test(line.trim())) { closeLists(); html += "<hr>"; continue; }
+        if (line.startsWith("### ")) { closeLists(); html += "<h3>" + inline(line.slice(4)) + "</h3>"; continue; }
+        if (line.startsWith("## ")) { closeLists(); html += "<h2>" + inline(line.slice(3)) + "</h2>"; continue; }
+        if (line.startsWith("# ")) { closeLists(); html += "<h1>" + inline(line.slice(2)) + "</h1>"; continue; }
+        if (line.startsWith("> ")) { closeLists(); html += '<blockquote style="border-left:3px solid var(--accent);margin:10px 0;padding:4px 12px;color:var(--muted);">' + inline(line.slice(2)) + "</blockquote>"; continue; }
+        if (/^[-*] /.test(line.trim())) {
+          if (inOl) { html += "</ol>"; inOl = false; }
+          if (!inUl) { html += "<ul>"; inUl = true; }
+          html += "<li>" + inline(line.trim().slice(2)) + "</li>";
+          continue;
+        }
+        if (/^\d+\. /.test(line.trim())) {
+          if (inUl) { html += "</ul>"; inUl = false; }
+          if (!inOl) { html += "<ol>"; inOl = true; }
+          html += "<li>" + inline(line.trim().replace(/^\d+\. /, "")) + "</li>";
+          continue;
+        }
+        if (!line.trim()) { closeLists(); continue; }
+        closeLists();
+        html += "<p>" + inline(line) + "</p>";
+      }
+      closeLists();
+      return html;
+    }
+
+    async function loadPaper(lang) {
+      const file = lang === "en" ? "PHILOSOPHY.md" : "PHILOSOPHY.pt-BR.md";
+      document.getElementById("tabPtMd").classList.toggle("active", lang === "pt");
+      document.getElementById("tabEnMd").classList.toggle("active", lang === "en");
+      const box = document.getElementById("readerBody");
+      try {
+        const res = await fetch(file);
+        if (!res.ok) throw new Error("fetch failed");
+        const txt = await res.text();
+        box.innerHTML = renderMd(txt);
+      } catch (_) {
+        box.innerHTML = renderMd(FALLBACK_MD[lang]);
+      }
+    }
+
+    function setLang(lang) {
+      document.documentElement.lang = lang === "en" ? "en" : "pt-BR";
+      document.getElementById("langPt").classList.toggle("active", lang === "pt");
+      document.getElementById("langEn").classList.toggle("active", lang === "en");
+      const dict = I18N[lang];
+      document.querySelectorAll("[data-i18n]").forEach(el => {
+        const k = el.getAttribute("data-i18n");
+        if (dict[k]) el.textContent = dict[k];
+      });
+      document.getElementById("pdfDownloadBtn").href = lang === "en"
+        ? "FWWebEx_Philosophy_Whitepaper_EN.pdf"
+        : "FWWebEx_Philosophy_Whitepaper_PT-BR.pdf";
+      loadPaper(lang);
+    }
+
+    const THEMES = ["light", "dark", "sunset"];
+    let themeIdx = 0;
+    document.getElementById("themeBtn").addEventListener("click", () => {
+      themeIdx = (themeIdx + 1) % THEMES.length;
+      const t = THEMES[themeIdx];
+      document.documentElement.setAttribute("data-theme", t);
+      document.getElementById("themeBtn").textContent = t.charAt(0).toUpperCase() + t.slice(1);
+    });
+
+    document.getElementById("langPt").addEventListener("click", () => setLang("pt"));
+    document.getElementById("langEn").addEventListener("click", () => setLang("en"));
+    document.getElementById("tabPtMd").addEventListener("click", () => loadPaper("pt"));
+    document.getElementById("tabEnMd").addEventListener("click", () => loadPaper("en"));
+
+    // Command Palette (Ctrl+K)
+    const CMD_ITEMS = [
+      { label: "Pilares Filosóficos / Pillars", href: "#pillars" },
+      { label: "Arquitetura Híbrida / Architecture", href: "#architecture" },
+      { label: "7 Aplicações + Arcade MVC / Apps", href: "#apps" },
+      { label: "Ler Paper Online (PHILOSOPHY.md)", href: "#paper" },
+      { label: "Baixar Whitepaper PDF (PT-BR)", href: "FWWebEx_Philosophy_Whitepaper_PT-BR.pdf", ext: true },
+      { label: "Download Whitepaper PDF (EN)", href: "FWWebEx_Philosophy_Whitepaper_EN.pdf", ext: true },
+      { label: "Roadmap & Horizonte (NX-037–NX-041)", href: "#roadmap" },
+      { label: "Repositório GitHub (DNATechByNaldoDJ/fw.webex)", href: "https://github.com/DNATechByNaldoDJ/fw.webex", ext: true }
+    ];
+    const modal = document.getElementById("cmdModal");
+    const cmdInput = document.getElementById("cmdInput");
+    const cmdList = document.getElementById("cmdList");
+
+    function renderCmd(q) {
+      const f = q.trim().toLowerCase();
+      cmdList.innerHTML = CMD_ITEMS
+        .filter(it => it.label.toLowerCase().includes(f))
+        .map(it => `<a class="modal-item" href="${it.href}" ${it.ext ? 'target="_blank" rel="noopener"' : ""}><span>${it.label}</span><span>&rarr;</span></a>`)
+        .join("");
+      cmdList.querySelectorAll("a").forEach(a => a.addEventListener("click", () => modal.classList.remove("open")));
+    }
+    function openCmd() {
+      modal.classList.add("open");
+      cmdInput.value = "";
+      renderCmd("");
+      cmdInput.focus();
+    }
+    document.getElementById("cmdBtn").addEventListener("click", openCmd);
+    cmdInput.addEventListener("input", () => renderCmd(cmdInput.value));
+    modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openCmd(); }
+      if (e.key === "Escape") modal.classList.remove("open");
+    });
+
+    setLang("pt");
+  </script>
+</body>
+</html>

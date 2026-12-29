@@ -36,6 +36,8 @@ No **TOTVS Protheus**, o **FWWebEx** segue exatamente a mesma filosofia: ele nã
 | Uma ponte bidirecional segura via `TWebChannel` (`JSToAdvPL`) dentro da sessão autenticada do usuário | Uma exigência de abrir APIs REST extras para cada rotina operacional | 
 | Um acelerador para modernizar grids, cadastros MVC, dashboards, relatórios e fluxos operacionais sem sair do TL++ | Um bloqueio ao uso de Angular, PO UI ou REST quando o projeto exigir portais externos desacoplados | 
 
+> 🌐 **Portal Oficial (GitHub Pages):** [dnatechbynaldodj.github.io/fw.webex](https://dnatechbynaldodj.github.io/fw.webex/) &nbsp;|&nbsp; 📖 **Filosofia:** [PT-BR](docs/PHILOSOPHY.pt-BR.md) · [EN](docs/PHILOSOPHY.md) · [PDF PT-BR](docs/FWWebEx_Philosophy_Whitepaper_PT-BR.pdf) · [PDF EN](docs/FWWebEx_Philosophy_Whitepaper_EN.pdf)
+
 ## 🔐 Segurança, Autenticação, Sessão e Infraestrutura
 
 Uma dúvida muito comum de gestores de TI, arquitetos e times de infraestrutura é: *"como ficam autenticação, sessão e publicação externa com o FWWebEx?"*
@@ -494,7 +496,7 @@ Consulte o [guia de contribuição e publicação de versões](CONTRIBUTING.md) 
 
 🧪 Contribuindo com Novos Exemplos
 
-* Consulte o [Catálogo Completo de Exemplos (000 a 081)](src/fw.webex/tests/fw.webex.examples/README.md), o [ROADMAP.md](ROADMAP.md) e a documentação de [FWWebEx TOTVS Features](src/fw.webex/contrib/fw.webex.totvs.features/README.md).
+* Consulte a [Filosofia do FWWebEx](docs/PHILOSOPHY.pt-BR.md) ([English](docs/PHILOSOPHY.md)), o [Catálogo Completo de Exemplos (000 a 081)](src/fw.webex/tests/fw.webex.examples/README.md), o [ROADMAP.md](ROADMAP.md) e a documentação de [FWWebEx TOTVS Features](src/fw.webex/contrib/fw.webex.totvs.features/README.md).
 
 * Crie uma nova procedure `Procedure U_FWWebExExample_XXX()` onde `XXX` é o próximo número disponível.
 
