@@ -206,6 +206,10 @@ Legenda: **Prioridade** `P0` (crítico), `P1` (alto), `P2` (médio) · **Status*
 | NX-013 | P2 | docs/examples | Auditar catálogo de exemplos e eliminar contador manual hardcoded (`000`) | Não | TODO |
 | NX-016 | P2 | release/patch | Automatizar geração de `bin/patches/makepatch.lst` (`scripts/sync-makepatch.mjs`) a partir da árvore atual | Não | DONE |
 | NX-020 | P2 | ux/i18n/a11y | Revisar acessibilidade, ARIA, mensagens e consistência PT-BR/EN | Não | TODO |
+| NX-038 | P3 | apps/ops-errorlog | **Futuro — `WebExErrorInspector`:** parser visual Web MVC de `error.log` do Protheus (Call Stack, Variáveis Locais/Privadas por frame e Tabelas/Índices abertos) com busca e exportação | Sim | TODO |
+| NX-039 | P3 | apps/ops-monitor | **Futuro — `WebExThreadMonitor`:** monitor Web de threads/usuários do AppServer (`GetUserInfoArray`) com auto-refresh, métricas de memória e `KillUser` protegido por RBAC + auditoria JSONL | Sim | TODO |
+| NX-040 | P3 | core/dbstudio-dev | **Futuro — DBStudio Dev/DBA Plus:** extrator `Advpl2Sql` no Console SQL, busca unificada RPO/SX6/SX7/SXB/`.XNU` (via APIs oficiais `GetFuncArray`/`GetAPOInfo`), comparador `SX3 × Banco` (com `X31UpdTable` sob RBAC) e conector opcional TSS | Sim | TODO |
+| NX-041 | P3 | core/component | **Futuro — Reordenação no `WebExOptionPicker`:** permitir reordenar itens (↑/↓ ou drag-and-drop) além de marcar visibilidade, salvando a ordem de colunas no Profile (`WebExStateStore`) | Não | TODO |
 
 ## 6) Sub-Roadmaps de Módulos Especializados
 
@@ -213,9 +217,9 @@ Módulos de grande porte mantêm seu detalhamento tático próprio em `TODO.md` 
 
 | Módulo | Escopo | Documento Local | Status |
 | :--- | :--- | :--- | :--- |
-| **`fw.webex.labels`** | Designer visual de etiquetas, barcode e geração PDF (`WebExFeatureJsPDF`) | [`src/fw.webex/contrib/fw.webex.labels/TODO.md`](./src/fw.webex/contrib/fw.webex.labels/TODO.md) | IN_PROGRESS |
-| **`fw.webex.feature.chat`** | Arquitetura de chat interno corporativo sobre `FWWebEx` | [`src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.chat/TODO.md`](./src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.chat/TODO.md) | PLANNED |
-| **`fw.webex.feature.dictionary`** | Gerador/validador de pacotes SDF/UPDDISTR (`DICT-000` a `DICT-024`) | [`src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.dictionary/TODO.md`](./src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.dictionary/TODO.md) | PLANNED |
+| **`fw.webex.labels`** | Designer visual de etiquetas, barcode e geração PDF (`WebExFeatureJsPDF`) | [src/fw.webex/contrib/fw.webex.labels/TODO.md](https://www.google.com/search?q=.%2Fsrc%2Ffw.webex%2Fcontrib%2Ffw.webex.labels%2FTODO.md) | IN_PROGRESS |
+| **`fw.webex.feature.chat`** | Arquitetura de chat interno corporativo sobre `FWWebEx` | [src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.chat/TODO.md](https://www.google.com/search?q=.%2Fsrc%2Ffw.webex%2Fcontrib%2Ffw.webex.features%2Ffeatures%2Ffw.webex.feature.chat%2FTODO.md) | PLANNED |
+| **`fw.webex.feature.dictionary`** | Gerador/validador de pacotes SDF/UPDDISTR (`DICT-000` a `DICT-024`) | [src/fw.webex/contrib/fw.webex.features/features/fw.webex.feature.dictionary/TODO.md](https://www.google.com/search?q=.%2Fsrc%2Ffw.webex%2Fcontrib%2Ffw.webex.features%2Ffeatures%2Ffw.webex.feature.dictionary%2FTODO.md) | PLANNED |
 
 ## 7) Detalhamentos Técnicos Ativos
 
@@ -254,7 +258,7 @@ Todos os novos componentes e revisões do **FWWebEx** devem seguir este contrato
 
 ### 7.4) `NX-036` — FWWebEx REST Gateway (Single-EntryPoint Seguro)
 
-- **Especificação completa:** [REST_GATEWAY.md](REST_GATEWAY.md).
+- **Especificação completa:** [REST\_GATEWAY.md](https://www.google.com/search?q=REST_GATEWAY.md).
 - **Estrutura MVC (`src/fw.webex/mvc/restgateway/`):** **View** como camada de representação/projeção do Model (não restrita a HTML/GUI): `model/` independente de formato, `controller/` para parsing/orquestração/content negotiation e `view/` com projeções dedicadas (`WebExRestJsonView` na Fase 1; `WebExRestCsvView`/`WebExRestXmlView` sob demanda; `WebExRestConsoleView` HTML na Fase 2).
 - **Escopo Fase 1 (MVP):** `model/` (`WebExRestGatewayModel`, `WebExRestPolicy`, `WebExRestRegistry`) + `view/` (`WebExRestJsonView`) + `controller/` (`WebExRestGatewayController`), actions seguras (`system.info`, `sm0.companies`, `sm0.branches`, `sx3.struct`, `sx3.fields`, `alias.query`, `record.get`, `rpc.call` allowlisted), TestSuite CLI + Node.js e Collection Postman v2.1.
 - **Escopo Fase 2 (Hardening & Console View):** `WebExRestConsoleView` (Playground HTML), Views opcionais (`CsvView`/`XmlView`), adaptador legado opcional (`lLegacyCompat := .F.`), HMAC/nonce anti-replay, rate limit por token/IP, OpenAPI 3.0 e painel de auditoria no `WebExAccessAdmin`.
@@ -270,3 +274,12 @@ Todos os novos componentes e revisões do **FWWebEx** devem seguir este contrato
   - **RBAC estrito (`WebExPermissions`):** permissões dedicadas `dbStudio.dev.compile` e `dbStudio.dev.execute`, desabilitadas nos presets `READONLY`/`ANALYST`/`OPERATOR` e restritas a `DBA`/Super Admin (`000000`) ou modo desenvolvimento explícito.
   - **UX no modal do `WebExDBStudio`:** botões **`Compilar (Validar)`** e **`Compilar e Executar`** ao lado de `Baixar Arquivo` / `Copiar Codigo`, exibindo console de saída, tempo em ms e diagnóstico exato de `PreComp`/`Compile` (`ErrStr`, `ErrLine`, `ErrCol`).
   - **Auditoria:** log via `WebExFileLogger` + `WebExMessaging` (`nLogSessionDepth` + `EndSessionTo`) com usuário, hash do código, modo (`rpo`/`compstr`), status e erro.
+
+### 7.6) Backlog Futuro — Ops, Suporte & Produtividade Dev (`NX-038` a `NX-041`, Prioridade `P3`)
+
+Itens planejados para ciclos futuros (sem impacto na prioridade imediata de `NX-037`), absorvendo recursos de alto valor operacional para suporte/DBA dentro da arquitetura Web TL++ MVC + RBAC + Auditoria do `FWWebEx`:
+
+- **`NX-038` (`WebExErrorInspector`):** parser em TL++ + interface Web para destrinchar arquivos `error.log` extensos do Protheus em 4 visões navegáveis (Lista de Ocorrências, Call Stack com fonte/linha, Variáveis por frame e Tabelas/Índices abertos no crash), com busca e exportação.
+- **`NX-039` (`WebExThreadMonitor`):** painel Web de sustentação para monitorar conexões ativas no AppServer (`GetUserInfoArray`) com filtros, auto-refresh configurável e encerramento controlado de threads (`KillUser`) estritamente sob `WebExPermissions` e trilha de auditoria JSONL.
+- **`NX-040` (DBStudio Dev/DBA Plus):** botão *Extrair SQL do AdvPL* (`Advpl2Sql` para `cQuery +=` e `BeginSql`) no Console SQL, busca unificada em RPO/dicionários/menus usando exclusivamente APIs oficiais TOTVS (`GetFuncArray`/`GetSrcArray`/`GetAPOInfo`, `SX6`/`SX7`/`SXB`, `.XNU`), comparador de estrutura `SX3 × Banco` (`X31UpdTable` opcional sob RBAC) e suporte opcional de conexão ao banco TSS.
+- **`NX-041` (`WebExOptionPicker` Ordenação):** estender o componente Core `WebExOptionPicker` para suportar reordenação de itens selecionados (↑/↓ ou drag), refletindo a ordem exata das colunas na grade e persistindo no Profile do usuário.
