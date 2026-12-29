@@ -745,37 +745,97 @@
     function openModal(config) {
         if (typeof document === 'undefined') return null;
         var cfg = Object.assign({}, config || {});
+        // Evita empilhamento de modais duplicados do OptionPicker
+        var prevBackdrops = document.querySelectorAll('[data-optp-modal-backdrop]');
+        for (var i = 0; i < prevBackdrops.length; i++) {
+            if (prevBackdrops[i].parentNode) prevBackdrops[i].parentNode.removeChild(prevBackdrops[i]);
+        }
+
+        var titleText = String(cfg.title || 'Selecionar Opcoes');
+        var subText = String(cfg.subtitle || '');
+        var useDevShell = !!(root.DBStudioDev && typeof root.DBStudioDev.attachModalWindow === 'function');
         var backdrop = document.createElement('div');
-        backdrop.className = 'fwwebex-optp-backdrop';
-        backdrop.innerHTML = [
-            '<div class="fwwebex-optp-modal" role="dialog" aria-modal="true" aria-label="' + esc(cfg.title || 'Selecionar Opcoes') + '">',
-            '  <div data-optp-modal-host></div>',
-            '  <div class="fwwebex-optp-footer">',
-            '    <span class="fwwebex-optp-sub" data-optp-modal-status></span>',
-            '    <div class="fwwebex-optp-actions">',
-            '      <button type="button" class="btn btn-sm btn-primary" data-optp-confirm>Confirmar</button>',
-            '      <button type="button" class="btn btn-sm btn-outline-secondary" data-optp-close>Fechar</button>',
-            '    </div>',
-            '  </div>',
-            '</div>'
-        ].join('\n');
+        backdrop.setAttribute('data-optp-modal-backdrop', '1');
+        backdrop.className = useDevShell ? 'fwwebex-dev-backdrop' : 'fwwebex-optp-backdrop';
+
+        if (useDevShell) {
+            backdrop.innerHTML = [
+                '<div class="fwwebex-dev-modal" role="dialog" aria-modal="true" aria-label="' + esc(titleText) + '">',
+                '  <div class="fwwebex-dev-header">',
+                '    <div>',
+                '      <h5 class="fwwebex-dev-title">' + esc(titleText) + '</h5>',
+                (subText ? ('      <div class="fwwebex-dev-sub">' + esc(subText) + '</div>') : ''),
+                '    </div>',
+                '    <button type="button" class="btn btn-sm btn-outline-secondary" data-dev-close>&times;</button>',
+                '  </div>',
+                '  <div class="fwwebex-dev-body" data-optp-modal-host></div>',
+                '  <div class="fwwebex-dev-footer">',
+                '    <span class="fwwebex-dev-sub" data-optp-modal-status></span>',
+                '    <div class="fwwebex-dev-bar">',
+                '      <button type="button" class="btn btn-sm btn-primary" data-optp-confirm>' + esc(cfg.confirmLabel || 'Confirmar') + '</button>',
+                '      <button type="button" class="btn btn-sm btn-outline-secondary" data-optp-close>' + esc(cfg.closeLabel || 'Fechar') + '</button>',
+                '    </div>',
+                '  </div>',
+                '</div>'
+            ].join('\n');
+        } else {
+            backdrop.innerHTML = [
+                '<div class="fwwebex-optp-modal" role="dialog" aria-modal="true" aria-label="' + esc(titleText) + '">',
+                '  <div class="fwwebex-optp-modal-head">',
+                '    <div>',
+                '      <h6 class="fwwebex-optp-title">' + esc(titleText) + '</h6>',
+                (subText ? ('      <div class="fwwebex-optp-sub">' + esc(subText) + '</div>') : ''),
+                '    </div>',
+                '    <button type="button" class="btn btn-sm btn-outline-secondary" data-optp-close aria-label="Fechar">&times;</button>',
+                '  </div>',
+                '  <div data-optp-modal-host></div>',
+                '  <div class="fwwebex-optp-footer">',
+                '    <span class="fwwebex-optp-sub" data-optp-modal-status></span>',
+                '    <div class="fwwebex-optp-actions">',
+                '      <button type="button" class="btn btn-sm btn-primary" data-optp-confirm>' + esc(cfg.confirmLabel || 'Confirmar') + '</button>',
+                '      <button type="button" class="btn btn-sm btn-outline-secondary" data-optp-close>' + esc(cfg.closeLabel || 'Fechar') + '</button>',
+                '    </div>',
+                '  </div>',
+                '</div>'
+            ].join('\n');
+        }
 
         document.body.appendChild(backdrop);
         var hostEl = backdrop.querySelector('[data-optp-modal-host]');
         var statusEl = backdrop.querySelector('[data-optp-modal-status]');
         var userOnChange = cfg.onChange;
         cfg.container = hostEl;
+        cfg.borderless = true;
+        cfg.hideHeader = true;
         cfg.onChange = function (sel) {
             if (statusEl) statusEl.textContent = sel.length + ' item(ns) selecionado(s).';
             if (typeof userOnChange === 'function') userOnChange(sel);
         };
         var inst = mount(cfg);
+        if (statusEl && inst && typeof inst.getValue === 'function') {
+            statusEl.textContent = inst.getValue().length + ' item(ns) selecionado(s).';
+        }
 
+        function onKeyDown(ev) {
+            if (ev && ev.key === 'Escape') close();
+        }
         function close() {
+            if (typeof document !== 'undefined') document.removeEventListener('keydown', onKeyDown);
             if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
         }
-        backdrop.querySelector('[data-optp-close]').addEventListener('click', close);
+        if (typeof document !== 'undefined') document.addEventListener('keydown', onKeyDown);
+        if (useDevShell) {
+            var modalEl = backdrop.querySelector('.fwwebex-dev-modal');
+            var headerEl = backdrop.querySelector('.fwwebex-dev-header');
+            if (modalEl && headerEl) {
+                root.DBStudioDev.attachModalWindow(modalEl, headerEl);
+            }
+        }
         backdrop.addEventListener('click', function (ev) { if (ev.target === backdrop) close(); });
+        var closeBtns = backdrop.querySelectorAll('[data-optp-close], [data-dev-close]');
+        for (var c = 0; c < closeBtns.length; c++) {
+            closeBtns[c].addEventListener('click', close);
+        }
         backdrop.querySelector('[data-optp-confirm]').addEventListener('click', function () {
             var sel = inst ? inst.getValue() : [];
             close();

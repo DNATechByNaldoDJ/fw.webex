@@ -1,0 +1,198 @@
+/*
+  FWWebEx DBStudio Governance, SX9 Navigation & Data Profiling (Fase 21.5 / NX-034)
+  Complementa fw.webex.db.studio.dev.css reutilizando .fwwebex-dev-* modal shell.
+  Released to Public Domain.
+*/
+
+.fwwebex-dbsdu-gov-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 8px;
+    align-items: end;
+}
+
+.fwwebex-dbsdu-gov-filters label {
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    margin-bottom: 2px;
+    opacity: 0.82;
+}
+
+.fwwebex-dbsdu-gov-table-wrap {
+    overflow: auto;
+    max-height: 390px;
+    flex: 1 1 auto;
+}
+
+.fwwebex-dbsdu-gov-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.78rem;
+}
+
+.fwwebex-dbsdu-gov-table th,
+.fwwebex-dbsdu-gov-table td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.2));
+    text-align: left;
+    vertical-align: top;
+}
+
+.fwwebex-dbsdu-gov-table th {
+    position: sticky;
+    top: 0;
+    background: var(--bs-tertiary-bg, #1e293b);
+    font-weight: 700;
+    z-index: 1;
+}
+
+.fwwebex-dbsdu-gov-table tbody tr {
+    cursor: pointer;
+}
+
+.fwwebex-dbsdu-gov-table tbody tr:hover {
+    background: rgba(59, 130, 246, 0.1);
+}
+
+.fwwebex-dbsdu-gov-table tbody tr.is-selected {
+    background: rgba(37, 99, 235, 0.2);
+}
+
+.fwwebex-dbsdu-gov-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 8px;
+}
+
+.fwwebex-dbsdu-gov-kpi {
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    border-radius: 8px;
+    padding: 8px 10px;
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.35));
+}
+
+.fwwebex-dbsdu-gov-kpi-lbl {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    opacity: 0.75;
+}
+
+.fwwebex-dbsdu-gov-kpi-val {
+    font-size: 1.05rem;
+    font-weight: 700;
+    margin-top: 2px;
+    word-break: break-word;
+}
+
+.fwwebex-dbsdu-gov-kpi-sub {
+    font-size: 0.7rem;
+    opacity: 0.72;
+}
+
+.fwwebex-dbsdu-gov-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px 4px;
+    max-height: 330px;
+    overflow: auto;
+}
+
+.fwwebex-dbsdu-gov-bar-row {
+    display: grid;
+    grid-template-columns: minmax(120px, 210px) 1fr 105px auto;
+    gap: 8px;
+    align-items: center;
+    font-size: 0.78rem;
+}
+
+.fwwebex-dbsdu-gov-bar-val {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fwwebex-dbsdu-gov-bar-track {
+    height: 12px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.25);
+    overflow: hidden;
+}
+
+.fwwebex-dbsdu-gov-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #2563eb, #0ea5e9);
+}
+
+.fwwebex-dbsdu-gov-bar-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.85;
+}
+
+.fwwebex-dbsdu-gov-row-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.3));
+    font-size: 0.72rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.35));
+}
+
+.fwwebex-dbsdu-gov-rel-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 360px;
+    overflow: auto;
+}
+
+.fwwebex-dbsdu-gov-rel-card {
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    border-radius: 8px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    cursor: pointer;
+    transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.fwwebex-dbsdu-gov-rel-card:hover {
+    border-color: rgba(59, 130, 246, 0.6);
+    background: rgba(59, 130, 246, 0.08);
+}
+
+.fwwebex-dbsdu-gov-rel-card.is-selected {
+    border-color: #3b82f6;
+    background: rgba(37, 99, 235, 0.16);
+}
+
+.fwwebex-dbsdu-gov-rel-where {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.75rem;
+    padding: 5px 7px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.35);
+    word-break: break-all;
+}
+
+.fwwebex-dbsdu-sync-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.7rem;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(14, 165, 233, 0.18);
+    border: 1px solid rgba(14, 165, 233, 0.45);
+    color: #38bdf8;
+    margin-left: 4px;
+}

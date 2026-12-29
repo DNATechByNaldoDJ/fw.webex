@@ -173,6 +173,9 @@
     gap: 0.3rem;
     padding-top: 0.35rem;
     border-top: 1px solid var(--bs-border-color, #334155);
+    max-height: 84px;
+    overflow-y: auto;
+    flex-shrink: 0;
 }
 
 .fwwebex-optp-chip {
@@ -234,6 +237,24 @@
     min-height: 0;
 }
 
+.fwwebex-optp-modal-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 0.95rem;
+    border-bottom: 1px solid var(--bs-border-color, #334155);
+    flex-shrink: 0;
+}
+
+[data-optp-modal-host] {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+
 .fwwebex-optp-footer {
     display: flex;
     align-items: center;
@@ -241,6 +262,7 @@
     gap: 0.6rem;
     padding: 0.65rem 0.9rem;
     border-top: 1px solid var(--bs-border-color, #334155);
+    flex-shrink: 0;
 }
 
 [data-bs-theme="light"] .fwwebex-optp,

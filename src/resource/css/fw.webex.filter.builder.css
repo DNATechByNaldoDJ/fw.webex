@@ -1,0 +1,177 @@
+/*
+  FWWebEx FilterBuilder - Construtor Generico e Reutilizavel de Filtros SQL/WHERE
+  Suporta (+)Expr., (+)(Expr.) aninhado, operadores por tipo SX3 (C/N/D/L),
+  Filtro Base travado (ex: relacionamento SX9 Pai->Filho) + Filtro Complementar.
+  Compativel com temas claro/escuro e uso inline (mount) ou modal (openModal).
+  Released to Public Domain.
+*/
+
+.fwwebex-fb-root {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.fwwebex-fb-base-banner {
+    border: 1px solid rgba(14, 165, 233, 0.45);
+    background: rgba(14, 165, 233, 0.12);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 0.78rem;
+}
+
+.fwwebex-fb-base-banner code {
+    color: #38bdf8;
+    word-break: break-all;
+}
+
+.fwwebex-fb-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.fwwebex-fb-preview-box {
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    border-radius: 8px;
+    padding: 8px 10px;
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.25));
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.fwwebex-fb-preview-lbl {
+    font-size: 0.74rem;
+    font-weight: 600;
+    opacity: 0.82;
+}
+
+.fwwebex-fb-preview {
+    width: 100%;
+    min-height: 70px;
+    max-height: 120px;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    border-radius: 6px;
+    padding: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.78rem;
+    line-height: 1.4;
+    background: #0f172a;
+    color: #e2e8f0;
+    resize: vertical;
+}
+
+.fwwebex-fb-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 300px;
+    overflow: auto;
+    padding: 2px;
+}
+
+.fwwebex-fb-row {
+    display: grid;
+    grid-template-columns: minmax(170px, 1.4fr) 115px minmax(140px, 1.4fr) 82px auto;
+    gap: 6px;
+    align-items: center;
+}
+
+@media (max-width: 780px) {
+    .fwwebex-fb-row {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+.fwwebex-fb-group {
+    border: 1px dashed rgba(59, 130, 246, 0.55);
+    border-radius: 8px;
+    padding: 8px 10px;
+    background: rgba(15, 23, 42, 0.16);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.fwwebex-fb-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.fwwebex-fb-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-top: 6px;
+    border-top: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.2));
+}
+
+/* Fallback modal shell quando usado fora do DBStudio (ex: WebExBrowse, apps standalone) */
+.fwwebex-fb-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1090;
+    background: rgba(15, 23, 42, 0.62);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.fwwebex-fb-modal {
+    width: min(980px, 95vw);
+    max-height: 90vh;
+    background: var(--bs-body-bg, #1e293b);
+    color: var(--bs-body-color, #e2e8f0);
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.3));
+    border-radius: 10px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.fwwebex-fb-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+}
+
+.fwwebex-fb-modal-body {
+    padding: 12px 14px;
+    overflow: auto;
+    flex: 1 1 auto;
+}
+
+.fwwebex-fb-presets-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    border-radius: 8px;
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.22));
+}
+
+.fwwebex-fb-presets-bar .form-select,
+.fwwebex-fb-presets-bar .form-control {
+    min-width: 150px;
+    flex: 1 1 170px;
+}
+
+.fwwebex-fb-preset-msg {
+    font-size: 0.72rem;
+    opacity: 0.85;
+    width: 100%;
+}

@@ -481,6 +481,46 @@ method HandleRequest(jRequest, jEffective) class WebExDBStudioController
                 "dbStudio";
             ))
 
+        case (cAction == FWWEBEX_DBSTUDIO_ACT_AUDIT_LIST)
+            if (!::oModel:CanDBStudio(jEffective, "tools.audit", .T.))
+                jRes := WebExPermissions():DenyResponse("dbStudio.tools.audit", "Acesso a trilha de auditoria JSONL nao permitido pela politica de acesso.")
+            else
+                jRes := oEngine:ReadAuditLog(jRequest)
+            endif
+
+        case (cAction == FWWEBEX_DBSTUDIO_ACT_PROFILE_COL)
+            if (!lIsSqlite .and. !::oModel:CanDBStudio(jEffective, "topFiles.enabled", .T.))
+                jRes := WebExPermissions():DenyResponse("dbStudio.topFiles.enabled", "Acesso a Data Profiling em TOP_FILES nao permitido.")
+            elseif (lIsSqlite .and. !::oModel:CanDBStudio(jEffective, "files.enabled", .T.))
+                jRes := WebExPermissions():DenyResponse("dbStudio.files.enabled", "Acesso a Data Profiling em Files nao permitido.")
+            elseif (!lIsSqlite .and. !Empty(cTableReq) .and. !::oModel:IsTableAllowed(jEffective, cTableReq))
+                jRes := WebExPermissions():DenyResponse("dbStudio.allowedTables", "Tabela nao permitida pela politica de acesso: " + cTableReq)
+            else
+                jRes := oEngine:ProfileColumn(jRequest)
+            endif
+
+        case (cAction == FWWEBEX_DBSTUDIO_ACT_SAVE_FILTERS)
+            if (jRequest:HasProperty("state") .and. ValType(jRequest["state"]) == "J")
+                return(::oModel:SaveFilters(jRequest["state"]))
+            endif
+            jRes["ok"]    := .F.
+            jRes["error"] := "Payload de filtros salvos invalido."
+            return(jRes)
+
+        case (cAction == FWWEBEX_DBSTUDIO_ACT_LOAD_FILTERS)
+            return(::oModel:LoadFilters())
+
+        case (cAction == FWWEBEX_DBSTUDIO_ACT_SAVE_COLUMNS)
+            if (jRequest:HasProperty("state") .and. ValType(jRequest["state"]) == "J")
+                return(::oModel:SaveColumns(jRequest["state"]))
+            endif
+            jRes["ok"]    := .F.
+            jRes["error"] := "Payload de colunas salvas invalido."
+            return(jRes)
+
+        case (cAction == FWWEBEX_DBSTUDIO_ACT_LOAD_COLUMNS)
+            return(::oModel:LoadColumns())
+
         otherwise
             jRes["ok"]    := .F.
             jRes["error"] := "Acao WebExDBStudio desconhecida: " + cAction

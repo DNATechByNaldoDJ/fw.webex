@@ -1336,6 +1336,7 @@
             hbBridgeReady: false,
             hbBridgeTimeoutMs: 120000,
             sqliteReady: false,
+            savedColumnsMap: {},
             tables: [],
             tableCatalogCache: [],
             tablePageSize: 150,
@@ -1522,6 +1523,131 @@
             }
         }
 
+        function normalizeTableColKey(tbl) {
+            return String(tbl || '').trim().toUpperCase();
+        }
+
+        function loadLocalSavedColumnsMap() {
+            try {
+                if (typeof global.localStorage !== 'undefined') {
+                    var raw = global.localStorage.getItem('fwwebex.dbstudio.columns.v1');
+                    if (raw) {
+                        var parsed = JSON.parse(raw);
+                        if (parsed && typeof parsed === 'object') return parsed;
+                    }
+                }
+            } catch (_e) {}
+            return {};
+        }
+
+        function saveLocalSavedColumnsMap(mapObj) {
+            try {
+                if (typeof global.localStorage !== 'undefined') {
+                    global.localStorage.setItem('fwwebex.dbstudio.columns.v1', JSON.stringify(mapObj || {}));
+                }
+            } catch (_e) {}
+        }
+
+        state.savedColumnsMap = loadLocalSavedColumnsMap();
+
+        function getVisibleColumns(tab) {
+            if (!tab) return [];
+            var allCols = Array.isArray(tab.columns) ? tab.columns : [];
+            if (!Array.isArray(tab.visibleColumns) || !tab.visibleColumns.length) return allCols;
+            var allow = {};
+            tab.visibleColumns.forEach(function (c) { allow[String(c || '').toUpperCase()] = true; });
+            var filtered = allCols.filter(function (c) {
+                var nm = typeof c === 'string' ? c : (c && c.name ? c.name : '');
+                return !!allow[String(nm).toUpperCase()];
+            });
+            return filtered.length ? filtered : allCols;
+        }
+
+        function persistSavedColumnsForTable(tbl, colsOrNull) {
+            var key = normalizeTableColKey(tbl);
+            if (!key) return;
+            var nextMap = Object.assign({}, state.savedColumnsMap || {});
+            if (Array.isArray(colsOrNull) && colsOrNull.length) {
+                nextMap[key] = colsOrNull.slice();
+            } else {
+                delete nextMap[key];
+            }
+            state.savedColumnsMap = nextMap;
+            saveLocalSavedColumnsMap(nextMap);
+            try {
+                sendAction('SAVE_COLUMNS', { state: { tables: nextMap } });
+            } catch (_e) {}
+        }
+
+        function openColumnPickerForTab(tab) {
+            if (!tab) return;
+            if (!root.OptionPicker || typeof root.OptionPicker.openModal !== 'function') {
+                setNotice('warning', 'Componente WebExOptionPicker indisponivel.');
+                render();
+                return;
+            }
+            var rawCols = (Array.isArray(tab.columns) && tab.columns.length)
+                ? tab.columns
+                : (Array.isArray(tab.metaFields) ? tab.metaFields : []);
+            var allColNames = rawCols.map(function (c) {
+                return typeof c === 'string' ? c : String((c && (c.name || c.field)) || '');
+            }).filter(Boolean);
+            if (!allColNames.length) {
+                setNotice('warning', 'Nenhuma coluna carregada para selecionar.');
+                render();
+                return;
+            }
+            var metaMap = {};
+            (tab.metaFields || []).forEach(function (mf) {
+                if (mf && (mf.name || mf.field)) {
+                    metaMap[String(mf.name || mf.field).toUpperCase()] = mf;
+                }
+            });
+            var activeSet = null;
+            if (Array.isArray(tab.visibleColumns) && tab.visibleColumns.length) {
+                activeSet = {};
+                tab.visibleColumns.forEach(function (c) { activeSet[String(c || '').toUpperCase()] = true; });
+            }
+            var opts = allColNames.map(function (nm) {
+                var mf = metaMap[String(nm).toUpperCase()] || null;
+                var desc = mf ? String(mf.title || mf.desc || mf.description || '') : '';
+                var badge = '';
+                if (mf && mf.type) {
+                    badge = String(mf.type) + (mf.size ? '(' + mf.size + (mf.dec ? ',' + mf.dec : '') + ')' : '');
+                }
+                return {
+                    key: nm,
+                    label: nm,
+                    description: desc,
+                    badge: badge,
+                    selected: activeSet ? !!activeSet[String(nm).toUpperCase()] : true
+                };
+            });
+            root.OptionPicker.openModal({
+                title: 'Colunas Visiveis - ' + String(tab.table || ''),
+                subtitle: 'Marque os campos exibidos na grade (salvo no Profile do usuario)',
+                mode: 'multiple',
+                reversible: true,
+                searchPlaceholder: 'Filtrar campo por nome, titulo ou tipo...',
+                options: opts,
+                onConfirm: function (sel) {
+                    var chosen = (Array.isArray(sel) ? sel : []).map(function (it) {
+                        return typeof it === 'string' ? it : String((it && it.key) || '');
+                    }).filter(Boolean);
+                    if (!chosen.length || chosen.length >= allColNames.length) {
+                        tab.visibleColumns = null;
+                        persistSavedColumnsForTable(tab.table, null);
+                        dispatchToastAndCenter('Todas as colunas de ' + tab.table + ' visiveis (salvo no Profile).', 'info', { toast: true });
+                    } else {
+                        tab.visibleColumns = chosen;
+                        persistSavedColumnsForTable(tab.table, chosen);
+                        dispatchToastAndCenter('Colunas de ' + tab.table + ' atualizadas (' + chosen.length + '/' + allColNames.length + ') e salvas no Profile.', 'success', { toast: true });
+                    }
+                    render();
+                }
+            });
+        }
+
         function createTabObj(tbl, conn, sqlFile) {
             var useConn = conn || state.connector || 'TOPCONN';
             var useFile = sqlFile != null ? sqlFile : (useConn.indexOf('SQLITE') === 0 ? (state.sqliteFile || '') : '');
@@ -1543,8 +1669,39 @@
                 columns: [],
                 rows: [],
                 metaFields: [],
-                metaIndexes: []
+                metaIndexes: [],
+                activeRowIdx: 0,
+                parentLink: null,
+                filterNodes: [],
+                visibleColumns: (state.savedColumnsMap && Array.isArray(state.savedColumnsMap[normalizeTableColKey(tbl)])) ? state.savedColumnsMap[normalizeTableColKey(tbl)].slice() : null
             };
+        }
+
+        function syncChildTabsFromParent(parentTab, rowIdx) {
+            if (!parentTab || !root.DBStudioGov || typeof root.DBStudioGov.buildSx9DrillDownFilter !== 'function') return 0;
+            var rows = Array.isArray(parentTab.rows) ? parentTab.rows : [];
+            var idx = (typeof rowIdx === 'number' && rowIdx >= 0 && rowIdx < rows.length) ? rowIdx : 0;
+            parentTab.activeRowIdx = idx;
+            var curRow = rows[idx];
+            if (!curRow) return 0;
+            var synced = 0;
+            (state.openTabs || []).forEach(function (childTab) {
+                if (!childTab || !childTab.parentLink || !childTab.parentLink.active) return;
+                if (childTab.parentLink.parentTable !== parentTab.table) return;
+                var plan = root.DBStudioGov.buildSx9DrillDownFilter(childTab.parentLink.rel, curRow, parentTab.alias || parentTab.table);
+                var newBase = (plan && plan.where) ? plan.where : '';
+                childTab.parentLink.baseWhere = newBase;
+                var combined = (typeof root.DBStudioGov.combineWhereClauses === 'function')
+                    ? root.DBStudioGov.combineWhereClauses(newBase, childTab.parentLink.extraWhere || '')
+                    : newBase;
+                if (combined !== childTab.where) {
+                    childTab.where = combined;
+                    childTab.page = 1;
+                    childTab.parentLink.dirty = true;
+                    synced++;
+                }
+            });
+            return synced;
         }
 
         function isFileTab(tab) {
@@ -2438,11 +2595,13 @@
             Promise.all([
                 sendAction('STATUS', {}),
                 sendAction('LIST_TABLES', { search: state.tableSearch, limit: state.tablePageSize, offset: 0, loadAll: false }),
-                sendAction('LOAD_HISTORY', {})
+                sendAction('LOAD_HISTORY', {}),
+                sendAction('LOAD_COLUMNS', {})
             ]).then(function (all) {
                 var st = all[0] || {};
                 var tb = all[1] || {};
                 var hs = all[2] || {};
+                var cm = all[3] || {};
                 if (st.ok) {
                     state.connector = st.connector || state.connector;
                     state.sqliteFile = st.sqliteFile || state.sqliteFile || '';
@@ -2467,6 +2626,17 @@
                 if (hs.ok && hs.state && Array.isArray(hs.state.items)) {
                     state.sqlHistory = hs.state.items;
                 }
+                var cmState = (cm && (cm.state || cm.data || cm.value)) || null;
+                if (cm && cm.ok && cmState && cmState.tables && typeof cmState.tables === 'object') {
+                    state.savedColumnsMap = Object.assign({}, state.savedColumnsMap || {}, cmState.tables);
+                    saveLocalSavedColumnsMap(state.savedColumnsMap);
+                    (state.openTabs || []).forEach(function (ot) {
+                        var k = normalizeTableColKey(ot.table);
+                        if (!ot.visibleColumns && Array.isArray(state.savedColumnsMap[k]) && state.savedColumnsMap[k].length) {
+                            ot.visibleColumns = state.savedColumnsMap[k].slice();
+                        }
+                    });
+                }
                 if (tb.ok && Array.isArray(tb.tables)) {
                     var totalLbl = state.tableTotal > state.tables.length ? (state.tables.length + '/' + state.tableTotal) : String(state.tables.length);
                     dispatchToastAndCenter('WebExDBStudio pronto (' + state.connector + ' | ' + totalLbl + ' tabelas).', 'info', { toast: false });
@@ -2486,8 +2656,10 @@
             });
         }
 
-        function openTable(tbl, forceReload, conn, sqlFile) {
+        function openTable(tbl, forceReload, conn, sqlFile, opts) {
             if (!tbl) return;
+            var hasInitWhere = !!(opts && typeof opts.where === 'string');
+            if (hasInitWhere) forceReload = true;
             var isFileReq = !!(conn && String(conn).toUpperCase().indexOf('SQLITE') === 0);
             if (!isFileReq && !canPerm('topFiles.enabled', true)) {
                 setNotice('warning', 'Acesso a TOP_FILES bloqueado pela politica de permissoes.');
@@ -2524,6 +2696,13 @@
                 tab.connector = conn;
                 tab.sqliteFile = sqlFile != null ? sqlFile : '';
             }
+            if (hasInitWhere) {
+                tab.where = opts.where;
+                tab.page = 1;
+            }
+            if (opts && opts.parentLink) {
+                tab.parentLink = Object.assign({ active: true, dirty: false }, opts.parentLink);
+            }
             if (isFileTab(tab)) {
                 state.activeWorkspace = 'files';
                 state.activeFileTab = tbl;
@@ -2558,6 +2737,8 @@
                 if (page.ok) {
                     tab.columns = page.columns || [];
                     tab.rows = page.rows || [];
+                    tab.activeRowIdx = 0;
+                    syncChildTabsFromParent(tab, 0);
                     tab.totalRows = page.total || tab.rows.length;
                     tab.hasNext = (typeof page.hasNext === 'boolean') ? page.hasNext : (tab.totalRows > (tab.page * tab.pageSize));
                     tab.elapsedMs = (page.elapsedMs != null) ? page.elapsedMs : page.__elapsedMs;
@@ -2779,6 +2960,9 @@
                     if (rec > 0) {
                         html += '<button type="button" class="btn btn-outline-' + (isDel ? 'success' : 'danger') + '" data-sdu-row-del="' + rec + '" data-sdu-del-act="' + (isDel ? 'RECALL' : 'DELETE') + '" ' + (canWrite ? '' : 'disabled') + '>' + (isDel ? 'Recall' : 'Del') + '</button>';
                     }
+                    if (root.DBStudioGov && state.activeWorkspace !== 'files') {
+                        html += '<button type="button" class="btn btn-outline-secondary" data-sdu-row-sx9="' + idx + '" title="Navegar tabelas relacionadas via SX9 (Pai -> Filho)">SX9</button>';
+                    }
                     html += '</div></td>';
                 } else if (isViewOnly) {
                     html += '<td><button type="button" class="btn btn-sm btn-outline-info" data-sdu-sql-view="' + idx + '" title="Visualizar registro em formulario (Somente Leitura)">View</button></td>';
@@ -2982,6 +3166,21 @@
                 if (cfg && cfg.isSuperAdmin === true && root.AccessAdmin && typeof root.AccessAdmin.openAccessAdminModal === 'function') {
                     html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
                     html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-acl-admin><span>Controle de Acesso (Admin)</span></button>';
+                }
+                html += '</div></div>';
+            }
+
+            // 4.6. Governanca, SX9 & Data Profiling (Fase 21.5 / NX-034)
+            if (root.DBStudioGov) {
+                html += '<div class="fwwebex-dbsdu-menu-wrap" data-sdu-menu="gov">';
+                html += '<button type="button" class="btn btn-sm btn-outline-info fwwebex-dbsdu-ctx-btn" data-sdu-menu-toggle="gov">Governanca &#x25BE;</button>';
+                html += '<div class="fwwebex-dbsdu-menu-drop fwwebex-dbsdu-menu-drop-end">';
+                html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-gov-audit><span>Auditoria JSONL &amp; Rollback</span></button>';
+                if (isTable) {
+                    html += '<div class="fwwebex-dbsdu-menu-sep"></div>';
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-gov-sx9' + (hasRows ? '' : ' disabled') + '><span>Navegar SX9 (Pai &#8594; Filho)</span></button>';
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-gov-filter><span>Filtros Avancados / Complementar (WHERE)</span></button>';
+                    html += '<button type="button" class="fwwebex-dbsdu-menu-item" data-sdu-gov-profile><span>Data Profiling por Coluna</span></button>';
                 }
                 html += '</div></div>';
             }
@@ -3547,7 +3746,8 @@
                         var isAct = activeTblKey === t.table;
                         var tabConnHint = t.connector ? (' [' + t.connector + ']') : '';
                         html += '<button type="button" class="fwwebex-dbsdu-subtab-btn' + (isAct ? ' active' : '') + '" data-sdu-main-tab="' + esc(t.table) + '" title="Conector: ' + esc(t.connector || state.connector) + '">';
-                        html += '<span>' + esc(t.table) + esc(tabConnHint) + '</span>' + (t.allowWrite ? '<span class="badge text-bg-warning ms-1" style="font-size:0.62rem;" title="Modo Manutencao ativo nesta tabela">EDIT</span>' : '');
+                        var syncBadge = (t.parentLink && t.parentLink.parentTable) ? ('<span class="fwwebex-dbsdu-sync-badge" data-sdu-toggle-sync="' + esc(t.table) + '" title="Master-Detail SX9 vinculado a ' + esc(t.parentLink.parentTable) + ' (clique para pausar/retomar)">' + (t.parentLink.active ? ('SX9:' + esc(t.parentLink.parentTable)) : 'SX9:OFF') + '</span>') : '';
+                        html += '<span>' + esc(t.table) + esc(tabConnHint) + '</span>' + syncBadge + (t.allowWrite ? '<span class="badge text-bg-warning ms-1" style="font-size:0.62rem;" title="Modo Manutencao ativo nesta tabela">EDIT</span>' : '');
                         html += '<span class="fwwebex-dbsdu-tab-close" data-sdu-close-tbl="' + esc(t.table) + '" title="Fechar aba">x</span>';
                         html += '</button>';
                     });
@@ -3589,13 +3789,29 @@
 
                 if (curTab.subTab === 'data') {
                     html += '<div class="row g-2 mb-2 align-items-center">';
-                    html += '<div class="col-md-3"><input type="text" class="form-control form-control-sm" placeholder="Filtro WHERE (ex: B1_TIPO = \'PA\')" value="' + esc(curTab.where) + '" data-sdu-where></div>';
+                    var hasExtraFlt = !!(curTab.parentLink && curTab.parentLink.extraWhere);
+                    var fltTitle = curTab.parentLink
+                        ? (hasExtraFlt ? ('Filtro complementar ativo: ' + curTab.parentLink.extraWhere) : ('Adicionar filtro complementar ao relacionamento SX9 com ' + curTab.parentLink.parentTable))
+                        : 'Abrir Construtor de Filtros Avancados (WHERE)';
+                    html += '<div class="col-md-3"><div class="input-group input-group-sm"><input type="text" class="form-control form-control-sm" placeholder="Filtro WHERE (ex: B1_TIPO = \'PA\')" value="' + esc(curTab.where) + '" data-sdu-where>';
+                    if (root.DBStudioGov && typeof root.DBStudioGov.openFilterBuilderModal === 'function') {
+                        html += '<button type="button" class="btn ' + (hasExtraFlt ? 'btn-info' : 'btn-outline-secondary') + '" data-sdu-gov-filter title="' + esc(fltTitle) + '" aria-label="Filtros Avancados"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style="vertical-align:-2px;"><path d="M1.5 1.5A.5.5 0 0 1 2 1h12a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.128.334L10 8.692V13.5a.5.5 0 0 1-.342.474l-3 1A.5.5 0 0 1 6 14.5V8.692L1.628 3.834A.5.5 0 0 1 1.5 3.5v-2z"/></svg>' + (hasExtraFlt ? '<span style="font-size:11px;margin-left:2px;">*</span>' : '') + '</button>';
+                    }
+                    html += '</div></div>';
                     html += '<div class="col-md-2"><select class="form-select form-select-sm" data-sdu-delmode>';
                     ['ACTIVE', 'DELETED', 'ALL'].forEach(function (m) {
                         html += '<option value="' + m + '"' + (curTab.delMode === m ? ' selected' : '') + '>' + m + '</option>';
                     });
                     html += '</select></div>';
-                    html += '<div class="col-md-3 d-flex align-items-center gap-1"><input type="number" class="form-control form-control-sm" placeholder="GoTo RecNo" value="' + esc(curTab.recnoSearch) + '" data-sdu-recno><button type="button" class="btn btn-sm btn-primary flex-shrink-0" data-sdu-run-page>Consultar</button></div>';
+                    var allColsLen = Array.isArray(curTab.columns) ? curTab.columns.length : 0;
+                    var visCols = getVisibleColumns(curTab);
+                    var hasColSel = allColsLen > 0 && visCols.length > 0 && visCols.length < allColsLen;
+                    var colBtnTitle = hasColSel ? ('Colunas visiveis: ' + visCols.length + '/' + allColsLen + ' (salvo no Profile - clique para ajustar)') : 'Selecionar colunas visiveis da tabela (salvo no Profile)';
+                    html += '<div class="col-md-3 d-flex align-items-center gap-1"><input type="number" class="form-control form-control-sm" placeholder="GoTo RecNo" value="' + esc(curTab.recnoSearch) + '" data-sdu-recno><button type="button" class="btn btn-sm btn-primary flex-shrink-0" data-sdu-run-page>Consultar</button>';
+                    if (root.OptionPicker && typeof root.OptionPicker.openModal === 'function') {
+                        html += '<button type="button" class="btn btn-sm flex-shrink-0 ' + (hasColSel ? 'btn-info' : 'btn-outline-secondary') + '" data-sdu-select-cols title="' + esc(colBtnTitle) + '" aria-label="Selecionar colunas"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style="vertical-align:-2px;"><path d="M9.405 1.05c-.413-1.4-2.397-1.4-2.81 0l-.1.34a1.464 1.464 0 0 1-2.105.872l-.31-.17c-1.283-.698-2.686.705-1.987 1.987l.169.311c.446.82.023 1.841-.872 2.105l-.34.1c-1.4.413-1.4 2.397 0 2.81l.34.1a1.464 1.464 0 0 1 .872 2.105l-.17.31c-.698 1.283.705 2.686 1.987 1.987l.311-.169a1.464 1.464 0 0 1 2.105.872l.1.34c.413 1.4 2.397 1.4 2.81 0l.1-.34a1.464 1.464 0 0 1 2.105-.872l.31.17c1.283.698 2.686-.705 1.987-1.987l-.169-.311a1.464 1.464 0 0 1 .872-2.105l.34-.1c1.4-.413 1.4-2.397 0-2.81l-.34-.1a1.464 1.464 0 0 1-.872-2.105l.17-.31c.698-1.283-.705-2.686-1.987-1.987l-.311.169a1.464 1.464 0 0 1-2.105-.872l-.1-.34zM8 10.93a2.929 2.929 0 1 1 0-5.86 2.929 2.929 0 0 1 0 5.858z"/></svg>' + (hasColSel ? (' <span style="font-size:11px;">' + visCols.length + '/' + allColsLen + '</span>') : '') + '</button>';
+                    }
+                    html += '</div>';
                     html += '<div class="col-md-4 d-flex flex-wrap gap-1 justify-content-end">';
                     var tabWritePerm = canWriteWorkspace(isFileTab(curTab) ? 'files' : 'topfiles');
                     var tabWrite = !!(curTab.allowWrite && tabWritePerm);
@@ -3607,7 +3823,7 @@
                         html += '<button type="button" class="btn btn-sm ' + (state.setDeleted ? 'btn-outline-warning' : 'btn-outline-info') + '" data-sdu-set-deleted title="Alternar Set Deleted (ON oculta deletados / OFF exibe deletados destacados)">Set Deleted: ' + (state.setDeleted ? 'ON' : 'OFF') + '</button>';
                     }
                     html += '</div></div>';
-                    html += '<div class="fwwebex-dbsdu-grid-wrap">' + renderGridTable(curTab.columns, curTab.rows, true, tabWrite) + '</div>';
+                    html += '<div class="fwwebex-dbsdu-grid-wrap">' + renderGridTable(getVisibleColumns(curTab), curTab.rows, true, tabWrite) + '</div>';
                     html += '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 small">';
                     var idxBadge = curTab.activeIndexKey
                         ? (' | <span class="badge text-bg-info">Indice [' + esc(curTab.activeIndexOrder || '-') + ']: ' + esc(curTab.activeIndexKey) + '</span> <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline text-decoration-none" data-sdu-reset-idx title="Voltar para ordem padrao (R_E_C_N_O_)">(limpar ordem)</button>')
@@ -4617,6 +4833,38 @@
                         });
                     }
                 });
+                if (root.DBStudioGov) {
+                    cmds.push({
+                        category: 'Governanca',
+                        label: 'Auditoria JSONL & Rollback Assistido',
+                        detail: 'Trilha de auditoria do servidor',
+                        keywords: 'auditoria jsonl rollback log governanca',
+                        action: function () { openGovAuditModal(); }
+                    });
+                    if (tab) {
+                        cmds.push({
+                            category: 'Governanca',
+                            label: 'Navegar SX9 (Pai -> Filho)',
+                            detail: tab.table || tab.name,
+                            keywords: 'sx9 pai filho navegar drilldown relacionamento',
+                            action: function () { openGovSx9Modal(-1); }
+                        });
+                        cmds.push({
+                            category: 'Governanca',
+                            label: 'Filtros Avancados / Complementar (WHERE)',
+                            detail: tab.table || tab.name,
+                            keywords: 'filtro where complementar avancado sx9 filho expr',
+                            action: function () { openGovFilterModal(); }
+                        });
+                        cmds.push({
+                            category: 'Governanca',
+                            label: 'Data Profiling por Coluna',
+                            detail: tab.table || tab.name,
+                            keywords: 'profiling estatistica distintos nulos top10 coluna',
+                            action: function () { openGovProfilingModal(); }
+                        });
+                    }
+                }
                 cmds.push({
                     category: 'Workspace',
                     label: 'Abrir Console SQL',
@@ -4684,6 +4932,156 @@
             host.querySelectorAll('[data-sdu-acl-admin]').forEach(function (btn) {
                 btn.addEventListener('click', function () {
                     openAccessAdminModal();
+                });
+            });
+
+            function openGovAuditModal() {
+                if (!root.DBStudioGov) return;
+                var tab = activeTabObj();
+                root.DBStudioGov.openAuditModal({
+                    currentTable: tab ? (tab.table || tab.name || '') : '',
+                    sendAction: sendAction,
+                    onOpenSql: function (sqlText) {
+                        state.sqlText = sqlText;
+                        state.activeWorkspace = 'sql';
+                        state.activeMainTab = 'sql';
+                        render();
+                    }
+                });
+            }
+
+            function openGovSx9Modal(rowIdx) {
+                if (!root.DBStudioGov) return;
+                var tab = activeTabObj();
+                if (!tab) return;
+                var idx = typeof rowIdx === 'number' && rowIdx >= 0 ? rowIdx : (tab.activeRowIdx || 0);
+                var row = (Array.isArray(tab.rows) && tab.rows[idx]) ? tab.rows[idx] : {};
+                root.DBStudioGov.openSx9NavigateModal({
+                    table: tab.table || tab.name || '',
+                    alias: tab.alias || tab.table || tab.name || '',
+                    connector: tab.connector || state.connector,
+                    row: row,
+                    rowIndex: idx,
+                    sendAction: sendAction,
+                    onOpenTableWithWhere: function (targetTable, whereClause, linkMeta) {
+                        if (!targetTable) return;
+                        var openOpts = { where: whereClause || '' };
+                        if (linkMeta && linkMeta.autoSync && linkMeta.rel) {
+                            var existingChild = findTab(targetTable);
+                            var prevExtraWhere = (existingChild && existingChild.parentLink && existingChild.parentLink.parentTable === (linkMeta.parentTable || tab.table)) ? (existingChild.parentLink.extraWhere || '') : '';
+                            var prevExtraNodes = (existingChild && existingChild.parentLink && existingChild.parentLink.parentTable === (linkMeta.parentTable || tab.table)) ? (existingChild.parentLink.extraNodes || []) : [];
+                            var baseW = whereClause || '';
+                            if (prevExtraWhere && typeof root.DBStudioGov.combineWhereClauses === 'function') {
+                                openOpts.where = root.DBStudioGov.combineWhereClauses(baseW, prevExtraWhere);
+                            }
+                            openOpts.parentLink = {
+                                parentTable: linkMeta.parentTable || tab.table,
+                                parentAlias: linkMeta.parentAlias || tab.alias || tab.table,
+                                rel: linkMeta.rel,
+                                baseWhere: baseW,
+                                extraWhere: prevExtraWhere,
+                                extraNodes: prevExtraNodes,
+                                active: true,
+                                dirty: false
+                            };
+                        }
+                        openTable(targetTable, true, 'TOPCONN', '', openOpts);
+                    },
+                    onOpenSql: function (sqlText) {
+                        state.sqlText = sqlText;
+                        state.activeWorkspace = 'sql';
+                        state.activeMainTab = 'sql';
+                        render();
+                    }
+                });
+            }
+
+            function openGovProfilingModal(colName) {
+                if (!root.DBStudioGov) return;
+                var tab = activeTabObj();
+                if (!tab) return;
+                root.DBStudioGov.openDataProfilingModal({
+                    table: tab.table || tab.name || '',
+                    connector: tab.connector || state.connector,
+                    sqliteFile: tab.sqliteFile || '',
+                    where: tab.where || '',
+                    delMode: tab.delMode || 'ACTIVE',
+                    columns: tab.columns || [],
+                    metaFields: tab.metaFields || [],
+                    rows: tab.rows || [],
+                    initialColumn: colName || '',
+                    sendAction: sendAction,
+                    onApplyWhere: function (whereClause) {
+                        tab.where = whereClause || '';
+                        tab.page = 1;
+                        openTable(tab.table, true, tab.connector, tab.sqliteFile, { where: tab.where });
+                    },
+                    onOpenSql: function (sqlText) {
+                        state.sqlText = sqlText;
+                        state.activeWorkspace = 'sql';
+                        state.activeMainTab = 'sql';
+                        render();
+                    }
+                });
+            }
+
+            function openGovFilterModal() {
+                if (!root.DBStudioGov || typeof root.DBStudioGov.openFilterBuilderModal !== 'function') return;
+                var tab = activeTabObj();
+                if (!tab) return;
+                var pl = tab.parentLink || null;
+                var isLinked = !!(pl && pl.parentTable);
+                var baseW = isLinked ? (pl.baseWhere != null ? pl.baseWhere : tab.where) : '';
+                var initNodes = isLinked ? (pl.extraNodes || []) : (tab.filterNodes || []);
+                root.DBStudioGov.openFilterBuilderModal({
+                    table: tab.table || tab.name || '',
+                    parentTable: isLinked ? pl.parentTable : '',
+                    baseWhere: baseW,
+                    metaFields: tab.metaFields || [],
+                    columns: tab.columns || [],
+                    initialNodes: initNodes,
+                    loadPresets: function () {
+                        return sendAction('LOAD_FILTERS', {}).then(function (res) {
+                            var st = (res && (res.state || res.data || res.value)) || {};
+                            return Array.isArray(st.items) ? st.items : [];
+                        });
+                    },
+                    savePresets: function (items) {
+                        return sendAction('SAVE_FILTERS', { state: { items: Array.isArray(items) ? items : [] } });
+                    },
+                    onApply: function (res) {
+                        if (!res) return;
+                        if (isLinked) {
+                            pl.extraWhere = res.extraWhere || '';
+                            pl.extraNodes = res.nodes || [];
+                            pl.dirty = false;
+                            tab.where = res.combinedWhere || baseW;
+                        } else {
+                            tab.filterNodes = res.nodes || [];
+                            tab.where = res.combinedWhere || '';
+                        }
+                        tab.page = 1;
+                        openTable(tab.table, true, tab.connector, tab.sqliteFile, { where: tab.where });
+                    }
+                });
+            }
+
+            host.querySelectorAll('[data-sdu-gov-filter]').forEach(function (btn) {
+                btn.addEventListener('click', function () { openGovFilterModal(); });
+            });
+            host.querySelectorAll('[data-sdu-gov-audit]').forEach(function (btn) {
+                btn.addEventListener('click', function () { openGovAuditModal(); });
+            });
+            host.querySelectorAll('[data-sdu-gov-sx9]').forEach(function (btn) {
+                btn.addEventListener('click', function () { openGovSx9Modal(-1); });
+            });
+            host.querySelectorAll('[data-sdu-gov-profile]').forEach(function (btn) {
+                btn.addEventListener('click', function () { openGovProfilingModal(''); });
+            });
+            host.querySelectorAll('[data-sdu-row-sx9]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var idx = Number(btn.getAttribute('data-sdu-row-sx9'));
+                    openGovSx9Modal(isNaN(idx) ? 0 : idx);
                 });
             });
 
@@ -5317,6 +5715,21 @@
                     render();
                 });
             });
+            host.querySelectorAll('[data-sdu-toggle-sync]').forEach(function (badgeEl) {
+                badgeEl.addEventListener('click', function (ev) {
+                    ev.stopPropagation();
+                    var tblKey = badgeEl.getAttribute('data-sdu-toggle-sync');
+                    var tabObj = findTab(tblKey);
+                    if (tabObj && tabObj.parentLink) {
+                        tabObj.parentLink.active = !tabObj.parentLink.active;
+                        if (tabObj.parentLink.active) {
+                            var pTab = findTab(tabObj.parentLink.parentTable);
+                            if (pTab) syncChildTabsFromParent(pTab, pTab.activeRowIdx || 0);
+                        }
+                        render();
+                    }
+                });
+            });
             host.querySelectorAll('[data-sdu-main-tab]').forEach(function (btn) {
                 btn.addEventListener('click', function () {
                     var tblKey = btn.getAttribute('data-sdu-main-tab');
@@ -5330,6 +5743,11 @@
                             state.activeTopTab = tblKey;
                         }
                         syncActiveMainTab();
+                        if (tabObj.parentLink && tabObj.parentLink.active && tabObj.parentLink.dirty) {
+                            tabObj.parentLink.dirty = false;
+                            openTable(tabObj.table, true, tabObj.connector, tabObj.sqliteFile, { where: tabObj.where });
+                            return;
+                        }
                     }
                     render();
                 });
@@ -5393,6 +5811,11 @@
             if (btnRunPage) btnRunPage.addEventListener('click', function () {
                 var tab = activeTabObj();
                 if (tab) { tab.page = 1; runQueryPage(tab); }
+            });
+            var btnSelCols = host.querySelector('[data-sdu-select-cols]');
+            if (btnSelCols) btnSelCols.addEventListener('click', function () {
+                var tab = activeTabObj();
+                if (tab) openColumnPickerForTab(tab);
             });
             var btnPrev = host.querySelector('[data-sdu-prev]');
             if (btnPrev) btnPrev.addEventListener('click', function () {
@@ -6016,6 +6439,16 @@
                     });
                     var tr = td.parentElement || (td.closest ? td.closest('tr') : null);
                     if (tr && tr.classList) tr.classList.add('fwwebex-dbsdu-row-selected');
+                    var allRows = Array.prototype.slice.call(tbEl.querySelectorAll('tr')).filter(function (r) {
+                        return r.children && r.children.length > 0;
+                    });
+                    var navRowIdx = tr ? allRows.indexOf(tr) : -1;
+                    if (navRowIdx >= 0) {
+                        var curTab = activeTabObj();
+                        if (curTab && curTab.subTab === 'data') {
+                            syncChildTabsFromParent(curTab, navRowIdx);
+                        }
+                    }
                     if (td.classList) td.classList.add('fwwebex-dbsdu-cell-selected');
                     if (td.setAttribute) td.setAttribute('tabindex', '0');
                     if (o.focus !== false && typeof td.focus === 'function') {

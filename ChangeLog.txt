@@ -2,8 +2,37 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.28-22.4.1.8.13)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.29-22.5.1.8.14)"
  */
+
+2026-12-29 19:00 UTC naldodj (Release fw.webex-v2026.12.29-22.5.1.8.14)
+
+  * include/fw.webex.th
+  * README.md
+  * ROADMAP.md
+  * src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1
+  * src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py
+    + Bump versao FWWEBEX_VERSION 2026.12.29-fase22.5 / TestSuite 1.8.14 / Tag fw.webex-v2026.12.29-22.5.1.8.14.
+
+  + src/fw.webex/core/component/fw.webex.filter.builder.tlpp
+  + src/resource/js/fw.webex.filter.builder.js
+  + src/resource/css/fw.webex.filter.builder.css
+  + src/resource/js/fw.webex.db.studio.gov.js
+  + src/resource/css/fw.webex.db.studio.gov.css
+  * include/fw.webex.db.studio.th
+  * src/fw.webex/core/tools/fw.webex.db.engine.tlpp
+  * src/fw.webex/mvc/dbstudio/model/fw.webex.db.studio.model.tlpp
+  * src/fw.webex/mvc/dbstudio/controller/fw.webex.db.studio.controller.tlpp
+  * src/fw.webex/mvc/dbstudio/view/fw.webex.db.studio.view.tlpp
+  * src/resource/js/fw.webex.db.studio.js
+  * src/resource/js/fw.webex.option.picker.js
+  * src/resource/css/fw.webex.option.picker.css
+  * bin/patches/makepatch.lst
+  * src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs
+    + NX-034 (WebExDBStudio Governanca): Trilha de Auditoria JSONL + Rollback Assistido, Navegacao Pai -> Filho via SX9 com auto-sync Master-Detail e Data Profiling por coluna.
+    + Core WebExFilterBuilder (FWWebEx.FilterBuilder): componente generico reutilizavel para filtros avancados/complementares ((+)Expr., (+)(Expr.), operadores por tipo, preview SQL) com persistencia de presets no Profile do usuario (WebExStateStore, SAVE_FILTERS/LOAD_FILTERS).
+    + Selecao de colunas visiveis por tabela no WebExDBStudio via botao engrenagem integrado ao FWWebEx.OptionPicker com persistencia no Profile (SAVE_COLUMNS/LOAD_COLUMNS) e icone funil SVG no botao de filtros.
+    ! Padroniza modal do FWWebEx.OptionPicker (.fwwebex-dev-modal + attachModalWindow com Expandir/Restaurar, drag e Esc) e fixa overflow dos chips (.fwwebex-optp-summary) mantendo rodape Confirmar/Fechar sempre visivel.
 
 2026-12-28 11:37 UTC naldodj (Release fw.webex-v2026.12.28-22.4.1.8.13)
 

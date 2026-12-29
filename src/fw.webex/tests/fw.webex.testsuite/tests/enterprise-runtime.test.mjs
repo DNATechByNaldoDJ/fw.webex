@@ -3195,8 +3195,9 @@ test("65. [CONTRACT] Constantes de acoes DBStudio sincronizadas entre include/fw
     const jsSrc   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
     const etlJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.etl.js"), "utf8");
     const devJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.dev.js"), "utf8");
+    const govJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.gov.js"), "utf8");
     const aclJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.access.admin.js"), "utf8");
-    const allJs   = jsSrc + "\n" + etlJs + "\n" + devJs + "\n" + aclJs;
+    const allJs   = jsSrc + "\n" + etlJs + "\n" + devJs + "\n" + govJs + "\n" + aclJs;
 
     const defs = [...thSrc.matchAll(/#define\s+(FWWEBEX_DBSTUDIO_ACT_\w+)\s+"([A-Z0-9_]+)"/g)];
     assert.ok(defs.length >= 25, "fw.webex.db.studio.th deve declarar todas as acoes do protocolo DBStudio");
@@ -3841,4 +3842,172 @@ test("78. [FASE 22.4][NX-036 Fase 2] REST Gateway Hardening (RateLimit, HMAC/Non
     const mJs = consoleSrc.match(/beginContent var cJS\r?\n([\s\S]*?)\r?\n\s*endContent/);
     assert.ok(mJs && mJs[1], "Bloco JS de WebExRestConsoleView deve ser extraivel");
     new vm.Script(mJs[1], { filename: "fw.webex.rest.console.view.js" });
+});
+
+test("79. [FASE 21.5][NX-034] DBStudio Governanca: Auditoria JSONL + Rollback Assistido, Navegacao SX9 (Pai -> Filho) e Data Profiling", async () => {
+    const nx034Files = [
+        "include/fw.webex.db.studio.th",
+        "src/fw.webex/core/tools/fw.webex.db.engine.tlpp",
+        "src/fw.webex/mvc/dbstudio/controller/fw.webex.db.studio.controller.tlpp",
+        "src/fw.webex/mvc/dbstudio/view/fw.webex.db.studio.view.tlpp",
+        "src/resource/js/fw.webex.db.studio.gov.js",
+        "src/resource/css/fw.webex.db.studio.gov.css",
+        "src/resource/js/fw.webex.db.studio.js",
+        "src/fw.webex/core/component/fw.webex.filter.builder.tlpp",
+        "src/resource/js/fw.webex.filter.builder.js",
+        "src/resource/css/fw.webex.filter.builder.css"
+    ];
+
+    for (const rel of nx034Files) {
+        const raw = await readFile(resolve(repoRoot, rel));
+        for (const b of raw) {
+            assert.ok(b < 128, `${rel} deve ser 100% ASCII 7-bit`);
+        }
+        const text = raw.toString("utf8");
+        const lines = text.split(/\r?\n/);
+        const maxLine = Math.max(...lines.map((l) => Buffer.byteLength(l, "utf8")));
+        assert.ok(maxLine <= 4096, `${rel} excedeu limite de 4096 bytes/linha (${maxLine})`);
+        assert.ok(text.endsWith("\n"), `${rel} deve terminar com EOL no EOF`);
+        if (rel.endsWith(".tlpp") || rel.endsWith(".th") || rel.includes(".gov.")) {
+            const trailing = lines.findIndex((l) => /[ \t]+$/.test(l));
+            assert.equal(trailing, -1, `${rel} nao pode conter espacos em branco no fim da linha (L${trailing + 1})`);
+        }
+        if (rel.endsWith(".tlpp")) {
+            assert.ok(!/\(\):New\([^)]*\):/i.test(text), `${rel} nao pode encadear metodo direto em ():New():`);
+        }
+    }
+
+    const thSrc   = await readFile(resolve(repoRoot, "include/fw.webex.db.studio.th"), "utf8");
+    const engSrc  = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.db.engine.tlpp"), "utf8");
+    const ctrlSrc = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/controller/fw.webex.db.studio.controller.tlpp"), "utf8");
+    const vwSrc   = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/view/fw.webex.db.studio.view.tlpp"), "utf8");
+    const fbTlpp  = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.filter.builder.tlpp"), "utf8");
+    const fbJs    = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.filter.builder.js"), "utf8");
+    const govJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.gov.js"), "utf8");
+    const sduJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+    const lstSrc  = await readFile(resolve(repoRoot, "bin/patches/makepatch.lst"), "utf8");
+
+    assert.ok(thSrc.includes('FWWEBEX_DBSTUDIO_ACT_AUDIT_LIST') && thSrc.includes('FWWEBEX_DBSTUDIO_ACT_PROFILE_COL'), "fw.webex.db.studio.th deve declarar AUDIT_LIST e PROFILE_COLUMN");
+    assert.ok(engSrc.includes("method ReadAuditLog(jParams) class WebExDBEngine") && engSrc.includes("method ProfileColumn(jParams) class WebExDBEngine"), "WebExDBEngine deve implementar ReadAuditLog e ProfileColumn");
+    assert.ok(ctrlSrc.includes("FWWEBEX_DBSTUDIO_ACT_AUDIT_LIST") && ctrlSrc.includes("FWWEBEX_DBSTUDIO_ACT_PROFILE_COL"), "Controller deve rotear AUDIT_LIST e PROFILE_COLUMN");
+    assert.ok(vwSrc.includes("fw.webex.db.studio.gov.js") && vwSrc.includes("fw.webex.db.studio.gov.css"), "View deve registrar fw.webex.db.studio.gov.{js,css}");
+    assert.ok(fbTlpp.includes("class WebExFilterBuilder from WebExControl") && fbTlpp.includes("fw.webex.filter.builder.js"), "Core WebExFilterBuilder deve herdar WebExControl e declarar GetRequiredResources");
+    assert.ok(vwSrc.includes("fw.webex.filter.builder.js") && vwSrc.includes("fw.webex.filter.builder.css"), "WebExDBStudioView deve carregar fw.webex.filter.builder.{js,css}");
+    assert.ok(lstSrc.includes("fw.webex.db.studio.gov.js;") && lstSrc.includes("fw.webex.filter.builder.tlpp;") && lstSrc.includes("fw.webex.filter.builder.js;"), "makepatch.lst deve listar gov e filter.builder");
+    assert.ok(sduJs.includes("data-sdu-gov-audit") && sduJs.includes("data-sdu-gov-sx9") && sduJs.includes("data-sdu-gov-profile") && sduJs.includes("data-sdu-row-sx9"), "db.studio.js deve integrar menu Governanca e botao SX9 por linha");
+
+    const sandbox = { globalThis: {} };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(fbJs, sandbox, { filename: "fw.webex.filter.builder.js" });
+    vm.runInNewContext(govJs, sandbox, { filename: "fw.webex.db.studio.gov.js" });
+    const gov = sandbox.FWWebEx && sandbox.FWWebEx.DBStudioGov;
+    assert.ok(gov && typeof gov.buildRollbackScript === "function" && typeof gov.buildSx9DrillDownFilter === "function" && typeof gov.computeLocalProfile === "function", "FWWebEx.DBStudioGov deve expor helpers puros");
+
+    // 1. Rollback assistido
+    const rbDel = gov.buildRollbackScript({ action: "DELETE_ROW", target: "SA1990", detail: "R_E_C_N_O_=42", ts: "20261229 09:10:00", user: "000000", ok: true });
+    assert.equal(rbDel.risk, "LOW");
+    assert.equal(rbDel.recno, 42);
+    assert.ok(rbDel.sql.includes("UPDATE SA1990 SET D_E_L_E_T_ = ' ', R_E_C_D_E_L_ = 0 WHERE R_E_C_N_O_ = 42;"));
+
+    const rbBatch = gov.buildRollbackScript({ action: "BATCH_DELETE", target: "SC5990", detail: "WHERE C5_NUM = '000123'", ok: true });
+    assert.equal(rbBatch.risk, "MEDIUM");
+    assert.ok(rbBatch.sql.includes("C5_NUM = '000123'"));
+
+    const rbZap = gov.buildRollbackScript({ action: "ZAP_TABLE", target: "SZ1990", detail: "ZAP", ok: true });
+    assert.equal(rbZap.risk, "HIGH");
+    assert.ok(rbZap.sql.includes("backup"));
+
+    assert.ok(govJs.includes("fwwebex-dev-modal") && govJs.includes("attachModalWindow"), "DBStudioGov deve reutilizar o padrao de janela modal fwwebex-dev-* + attachModalWindow");
+    assert.ok(sduJs.includes("syncChildTabsFromParent") && sduJs.includes("parentLink"), "db.studio.js deve suportar sincronizacao Master-Detail Pai -> Filhos");
+
+    // 2. Navegacao Pai -> Filho SX9 (validando schema real expCdom/domFilialField/cdomFilialField do WebExDBEngine)
+    const sx9SraSrb = gov.buildSx9DrillDownFilter(
+        { dom: "SRA", cdom: "SRB", domTable: "SRA990", cdomTable: "SRB990", expDom: "RA_MAT", expCdom: "RB_MAT", domFilialField: "RA_FILIAL", cdomFilialField: "RB_FILIAL", direction: "CHILD" },
+        { RA_FILIAL: "01", RA_MAT: "000001", RA_NOME: "TESTE" },
+        "SRA"
+    );
+    assert.equal(sx9SraSrb.direction, "CHILD");
+    assert.equal(sx9SraSrb.targetTable, "SRB990");
+    assert.equal(sx9SraSrb.where, "RB_FILIAL = '01' AND RB_MAT = '000001'");
+
+    const sx9Child = gov.buildSx9DrillDownFilter(
+        { dom: "SC5", cdom: "SC6", domTable: "SC5990", cdomTable: "SC6990", expDom: "C5_NUM", expCDom: "C6_NUM", domFilial: "C5_FILIAL", cdomFilial: "C6_FILIAL", direction: "CHILD" },
+        { C5_FILIAL: "01", C5_NUM: "000123", C5_CLIENTE: "000001" },
+        "SC5"
+    );
+    assert.equal(sx9Child.direction, "CHILD");
+    assert.equal(sx9Child.targetTable, "SC6990");
+    assert.equal(sx9Child.where, "C6_FILIAL = '01' AND C6_NUM = '000123'");
+
+    const sx9Parent = gov.buildSx9DrillDownFilter(
+        { dom: "SA1", cdom: "SC5", domTable: "SA1990", cdomTable: "SC5990", expDom: "A1_COD+A1_LOJA", expCDom: "C5_CLIENTE+C5_LOJACLI", domFilial: "A1_FILIAL", cdomFilial: "C5_FILIAL" },
+        { C5_FILIAL: "01", C5_CLIENTE: "000001", C5_LOJACLI: "01" },
+        "SC5"
+    );
+    assert.equal(sx9Parent.direction, "PARENT");
+    assert.equal(sx9Parent.targetTable, "SA1990");
+    assert.ok(sx9Parent.where.includes("A1_COD = '000001'") && sx9Parent.where.includes("A1_LOJA = '01'"));
+
+    // 3. Data Profiling local
+    const profNum = gov.computeLocalProfile([
+        { VLR: 10 }, { VLR: 20 }, { VLR: 20 }, { VLR: null }, { VLR: "" }
+    ], "VLR", 5);
+    assert.equal(profNum.totalRows, 5);
+    assert.equal(profNum.nonNullCount, 3);
+    assert.equal(profNum.nullCount, 2);
+    assert.equal(profNum.nullPct, 40);
+    assert.equal(profNum.distinctCount, 2);
+    assert.equal(profNum.isNumeric, true);
+    assert.equal(profNum.minVal, "10");
+    assert.equal(profNum.maxVal, "20");
+    assert.equal(profNum.sumVal, 50);
+    assert.equal(profNum.topValues[0].value, "20");
+    assert.equal(profNum.topValues[0].count, 2);
+
+    // 4. Componente Core reutilizavel FWWebEx.FilterBuilder + delegacao DBStudioGov
+    const fb = sandbox.FWWebEx && sandbox.FWWebEx.FilterBuilder;
+    assert.ok(fb && typeof fb.buildExpression === "function" && typeof fb.combineWhereClauses === "function" && typeof fb.mount === "function" && typeof fb.openModal === "function", "FWWebEx.FilterBuilder deve expor API generica reutilizavel");
+    assert.equal(typeof gov.combineWhereClauses, "function");
+    assert.equal(typeof gov.buildFilterExpression, "function");
+    const expr = gov.buildFilterExpression([
+        { kind: "cond", field: "RD_DATARQ", op: ">=", value: "202601", connector: "AND" },
+        {
+            kind: "group",
+            connector: "AND",
+            children: [
+                { kind: "cond", field: "RD_PD", op: "IN", value: "001, 049", connector: "OR" },
+                { kind: "cond", field: "RD_VALOR", op: ">", value: "1000", connector: "AND" }
+            ]
+        },
+        { kind: "cond", field: "RD_DATPGT", op: ">=", value: "2026-01-01", connector: "AND" }
+    ], [
+        { name: "RD_DATARQ", type: "C" },
+        { name: "RD_PD", type: "C" },
+        { name: "RD_VALOR", type: "N" },
+        { name: "RD_DATPGT", type: "D" }
+    ]);
+    assert.equal(expr, "RD_DATARQ >= '202601' AND (RD_PD IN ('001', '049') OR RD_VALOR > 1000) AND RD_DATPGT >= '20260101'");
+    assert.equal(
+        gov.combineWhereClauses("RD_FILIAL = '01' AND RD_MAT = '000005'", expr),
+        "RD_FILIAL = '01' AND RD_MAT = '000005' AND (RD_DATARQ >= '202601' AND (RD_PD IN ('001', '049') OR RD_VALOR > 1000) AND RD_DATPGT >= '20260101')"
+    );
+
+    // 5. Persistencia de Filtros Salvos no Profile (WebExStateStore + upsertPreset/removePreset)
+    assert.ok(thSrc.includes("FWWEBEX_DBSTUDIO_ACT_SAVE_FILTERS") && thSrc.includes("FWWEBEX_DBSTUDIO_ACT_LOAD_FILTERS"), "fw.webex.db.studio.th deve declarar SAVE_FILTERS e LOAD_FILTERS");
+    assert.ok(ctrlSrc.includes("FWWEBEX_DBSTUDIO_ACT_SAVE_FILTERS") && ctrlSrc.includes("FWWEBEX_DBSTUDIO_ACT_LOAD_FILTERS"), "Controller deve rotear SAVE_FILTERS e LOAD_FILTERS");
+    let presets = fb.upsertPreset([], { name: "Verbas 2026", table: "SRD990", extraWhere: expr, nodes: [] });
+    assert.equal(presets.length, 1);
+    presets = fb.upsertPreset(presets, { name: "Verbas 2026", table: "SRD990", extraWhere: "RD_DATARQ >= '202602'", nodes: [] });
+    assert.equal(presets.length, 1, "upsertPreset deve atualizar preset existente de mesmo nome/tabela sem duplicar");
+    assert.equal(presets[0].extraWhere, "RD_DATARQ >= '202602'");
+    presets = fb.removePreset(presets, presets[0].id);
+    assert.equal(presets.length, 0);
+
+    // 6. Selecao de Colunas Visiveis via WebExOptionPicker + Profile (SAVE_COLUMNS/LOAD_COLUMNS)
+    assert.ok(thSrc.includes("FWWEBEX_DBSTUDIO_COLUMNS_KEY") && thSrc.includes("FWWEBEX_DBSTUDIO_ACT_SAVE_COLUMNS") && thSrc.includes("FWWEBEX_DBSTUDIO_ACT_LOAD_COLUMNS"), "fw.webex.db.studio.th deve declarar COLUMNS_KEY, SAVE_COLUMNS e LOAD_COLUMNS");
+    assert.ok(ctrlSrc.includes("FWWEBEX_DBSTUDIO_ACT_SAVE_COLUMNS") && ctrlSrc.includes("FWWEBEX_DBSTUDIO_ACT_LOAD_COLUMNS"), "Controller deve rotear SAVE_COLUMNS e LOAD_COLUMNS");
+    const dbStudioJs = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.js"), "utf8");
+    assert.ok(dbStudioJs.includes("data-sdu-select-cols") && dbStudioJs.includes("openColumnPickerForTab") && dbStudioJs.includes("root.OptionPicker.openModal"), "DBStudio JS deve integrar botao engrenagem ao FWWebEx.OptionPicker.openModal");
+    assert.ok(dbStudioJs.includes("SAVE_COLUMNS") && dbStudioJs.includes("LOAD_COLUMNS"), "DBStudio JS deve persistir colunas visiveis no Profile");
 });

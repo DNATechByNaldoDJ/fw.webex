@@ -48,6 +48,10 @@ class WebExDBStudioModel
     public method LoadHistory() as json
     public method SaveFavorites(jState as json) as json
     public method LoadFavorites() as json
+    public method SaveFilters(jState as json) as json
+    public method LoadFilters() as json
+    public method SaveColumns(jState as json) as json
+    public method LoadColumns() as json
     public method ResolvePersistedAccess(jEffective as json) as json
     public method Clean() as variant
 
@@ -250,6 +254,20 @@ return(::EnsureStore():Save(FWWEBEX_DBSTUDIO_FAV_KEY, jState, "USER", ""))
 
 method LoadFavorites() class WebExDBStudioModel
 return(::EnsureStore():Resolve(FWWEBEX_DBSTUDIO_FAV_KEY, ""))
+
+method SaveFilters(jState) class WebExDBStudioModel
+    paramtype 1 var jState as json
+return(::EnsureStore():Save(FWWEBEX_DBSTUDIO_FILTERS_KEY, jState, "USER", ""))
+
+method LoadFilters() class WebExDBStudioModel
+return(::EnsureStore():Resolve(FWWEBEX_DBSTUDIO_FILTERS_KEY, ""))
+
+method SaveColumns(jState) class WebExDBStudioModel
+    paramtype 1 var jState as json
+return(::EnsureStore():Save(FWWEBEX_DBSTUDIO_COLUMNS_KEY, jState))
+
+method LoadColumns() class WebExDBStudioModel
+return(::EnsureStore():Resolve(FWWEBEX_DBSTUDIO_COLUMNS_KEY, ""))
 
 
 method ResolvePersistedAccess(jEffective) class WebExDBStudioModel

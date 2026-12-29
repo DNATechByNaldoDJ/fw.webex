@@ -71,6 +71,8 @@ class WebExDBEngine from ClassBase
     public method PackTable(jParams as json) as json
     public method ZapTable(jParams as json) as json
     public method CountOrSum(jParams as json) as json
+    public method ReadAuditLog(jParams as json) as json
+    public method ProfileColumn(jParams as json) as json
 
     public method FieldGetCached(xField as variant,cAlias as character) as variant
     public method FieldPutCached(xField as variant,xValue as variant,cAlias as character) as numeric
@@ -5665,4 +5667,529 @@ method LookupPage(jParams) class WebExDBEngine
 
     jRes := WebExTableTools():LookupPage(jOpts)
     FreeObj(@jOpts)
+return(jRes)
+/*/{Protheus.doc} ReadAuditLog
+Le e filtra a trilha de auditoria JSONL gravada em \fwwebex\webexdbengine\<emp>\<fil>\audit\
+para o Visualizador de Auditoria e Rollback Assistido do WebExDBStudio (Fase 21.5 / NX-034).
+@type method
+@author FWWebEx
+@since 29/12/2026
+@param jParams, json, { file, dateFrom, dateTo, user, action, target, status, search, limit }
+@return json, { ok, auditDir, files, totalMatched, returned, entries, error }
+/*/
+method ReadAuditLog(jParams) class WebExDBEngine
+    local aDir       := Array(0) as array
+    local aEntries   := Array(0) as array
+    local aFiles     := Array(0) as array
+    local aLines     := Array(0) as array
+    local cActionFlt := "" as character
+    local cContent   := "" as character
+    local cDateFrom  := "" as character
+    local cDateTo    := "" as character
+    local cEntryAct  := "" as character
+    local cEntryDet  := "" as character
+    local cEntryTgt  := "" as character
+    local cEntryTs   := "" as character
+    local cEntryUsr  := "" as character
+    local cFileDate  := "" as character
+    local cFileFlt   := "" as character
+    local cFileName  := "" as character
+    local cFullPath  := "" as character
+    local cLine      := "" as character
+    local cParseErr  := "" as character
+    local cSearchFlt := "" as character
+    local cStatusFlt := "" as character
+    local cTargetFlt := "" as character
+    local cUserFlt   := "" as character
+    local jEntry     as json
+    local jFileMeta  as json
+    local jItem      as json
+    local jRes       := JSONObject():New() as json
+    local lEntryOk   := .T. as logical
+    local lMatch     := .T. as logical
+    local nF         := 0 as numeric
+    local nL         := 0 as numeric
+    local nLimit     := 200 as numeric
+    local nMatched   := 0 as numeric
+    local oErr       as object
+
+    paramtype 1 var jParams as json optional default JSONObject():New()
+
+    cFileFlt   := if(jParams:HasProperty("file"), AllTrim(cValToChar(jParams["file"])), "")
+    cDateFrom  := StrTran(StrTran(if(jParams:HasProperty("dateFrom"), AllTrim(cValToChar(jParams["dateFrom"])), ""), "-", ""), "/", "")
+    cDateTo    := StrTran(StrTran(if(jParams:HasProperty("dateTo"), AllTrim(cValToChar(jParams["dateTo"])), ""), "-", ""), "/", "")
+    cUserFlt   := Upper(if(jParams:HasProperty("user"), AllTrim(cValToChar(jParams["user"])), ""))
+    cActionFlt := Upper(if(jParams:HasProperty("action"), AllTrim(cValToChar(jParams["action"])), ""))
+    cTargetFlt := Upper(if(jParams:HasProperty("target"), AllTrim(cValToChar(jParams["target"])), ""))
+    cStatusFlt := Upper(if(jParams:HasProperty("status"), AllTrim(cValToChar(jParams["status"])), "ALL"))
+    cSearchFlt := Upper(if(jParams:HasProperty("search"), AllTrim(cValToChar(jParams["search"])), ""))
+    if (jParams:HasProperty("limit") .and. ValType(jParams["limit"]) == "N")
+        nLimit := Int(jParams["limit"])
+    endif
+    if (nLimit <= 0)
+        nLimit := 200
+    elseif (nLimit > 1000)
+        nLimit := 1000
+    endif
+
+    jRes["ok"]           := .T.
+    jRes["auditDir"]     := ::cAuditDir
+    jRes["files"]        := aFiles
+    jRes["totalMatched"] := 0
+    jRes["returned"]     := 0
+    jRes["entries"]      := aEntries
+
+    try
+        WebExSafeIO():RunElevated({|| ;
+            if(WebExSafeIO():ExistDir(::cAuditDir), aDir := Directory(::cAuditDir + "webexdbengine_*.jsonl"), aDir := Array(0)) ;
+        }, "AUDIT", "ReadAuditLog:List")
+
+        if (Len(aDir) > 1)
+            aSort(aDir, , , {|x, y| Upper(AllTrim(x[1])) > Upper(AllTrim(y[1]))})
+        endif
+
+        for nF := 1 to Len(aDir)
+            cFileName := AllTrim(aDir[nF][1])
+            cFileDate := StrTran(StrTran(Lower(cFileName), "webexdbengine_", ""), ".jsonl", "")
+            jFileMeta := JSONObject():New()
+            jFileMeta["name"] := cFileName
+            jFileMeta["date"] := cFileDate
+            jFileMeta["size"] := aDir[nF][2]
+            aAdd(aFiles, jFileMeta)
+        next nF
+
+        for nF := 1 to Len(aDir)
+            cFileName := AllTrim(aDir[nF][1])
+            cFileDate := StrTran(StrTran(Lower(cFileName), "webexdbengine_", ""), ".jsonl", "")
+
+            if (!Empty(cFileFlt) .and. Upper(cFileName) != Upper(cFileFlt))
+                loop
+            endif
+            if (!Empty(cDateFrom) .and. Len(cFileDate) == 8 .and. cFileDate < cDateFrom)
+                loop
+            endif
+            if (!Empty(cDateTo) .and. Len(cFileDate) == 8 .and. cFileDate > cDateTo)
+                loop
+            endif
+
+            cFullPath := ::cAuditDir + cFileName
+            cContent  := ""
+            WebExSafeIO():RunElevated({|| ;
+                cContent := if(WebExSafeIO():File(cFullPath), WebExSafeIO():MemoRead(cFullPath), "") ;
+            }, "AUDIT", "ReadAuditLog:Read")
+
+            if (Empty(cContent))
+                loop
+            endif
+
+            cContent := StrTran(cContent, Chr(13) + Chr(10), Chr(10))
+            cContent := StrTran(cContent, Chr(13), Chr(10))
+            aLines   := StrTokArr2(cContent, Chr(10), .F.)
+
+            for nL := Len(aLines) to 1 step -1
+                cLine := AllTrim(aLines[nL])
+                if (Empty(cLine))
+                    loop
+                endif
+                jEntry    := JSONObject():New()
+                cParseErr := jEntry:FromJSON(cLine)
+                if (!Empty(cParseErr))
+                    FreeObj(@jEntry)
+                    loop
+                endif
+
+                cEntryTs  := if(jEntry:HasProperty("ts"), AllTrim(cValToChar(jEntry["ts"])), "")
+                cEntryUsr := if(jEntry:HasProperty("user"), AllTrim(cValToChar(jEntry["user"])), "")
+                cEntryAct := if(jEntry:HasProperty("action"), AllTrim(cValToChar(jEntry["action"])), "")
+                cEntryTgt := if(jEntry:HasProperty("target"), AllTrim(cValToChar(jEntry["target"])), "")
+                cEntryDet := if(jEntry:HasProperty("detail"), AllTrim(cValToChar(jEntry["detail"])), "")
+                lEntryOk  := if(jEntry:HasProperty("ok") .and. ValType(jEntry["ok"]) == "L", jEntry["ok"], .T.)
+
+                lMatch := .T.
+                if (lMatch .and. !Empty(cUserFlt) .and. !(cUserFlt $ Upper(cEntryUsr)))
+                    lMatch := .F.
+                endif
+                if (lMatch .and. !Empty(cActionFlt) .and. cActionFlt != "ALL" .and. !(cActionFlt $ Upper(cEntryAct)))
+                    lMatch := .F.
+                endif
+                if (lMatch .and. !Empty(cTargetFlt) .and. !(cTargetFlt $ Upper(cEntryTgt)))
+                    lMatch := .F.
+                endif
+                if (lMatch .and. cStatusFlt == "OK" .and. !lEntryOk)
+                    lMatch := .F.
+                elseif (lMatch .and. cStatusFlt == "ERR" .and. lEntryOk)
+                    lMatch := .F.
+                endif
+                if (lMatch .and. !Empty(cSearchFlt))
+                    if (!(cSearchFlt $ Upper(cEntryAct)) .and. !(cSearchFlt $ Upper(cEntryTgt)) .and. !(cSearchFlt $ Upper(cEntryDet)) .and. !(cSearchFlt $ Upper(cEntryUsr)) .and. !(cSearchFlt $ Upper(cEntryTs)))
+                        lMatch := .F.
+                    endif
+                endif
+
+                if (lMatch)
+                    nMatched++
+                    if (Len(aEntries) < nLimit)
+                        jItem := JSONObject():New()
+                        jItem["file"]   := cFileName
+                        jItem["lineNo"] := nL
+                        jItem["ts"]     := cEntryTs
+                        jItem["user"]   := cEntryUsr
+                        jItem["action"] := cEntryAct
+                        jItem["target"] := cEntryTgt
+                        jItem["detail"] := cEntryDet
+                        jItem["ok"]     := lEntryOk
+                        aAdd(aEntries, jItem)
+                    endif
+                endif
+                FreeObj(@jEntry)
+            next nL
+            FWFreeArray(@aLines)
+        next nF
+
+        jRes["files"]        := aFiles
+        jRes["totalMatched"] := nMatched
+        jRes["returned"]     := Len(aEntries)
+        jRes["entries"]      := aEntries
+    catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Falha ao ler trilha de auditoria JSONL: " + if(ValType(oErr) == "O", oErr:Description, "erro desconhecido")
+        if (ValType(oErr) == "O")
+            FreeObj(@oErr)
+        endif
+    endtry
+
+    FWFreeArray(@aDir)
+return(jRes)
+
+/*/{Protheus.doc} ProfileColumn
+Computa Data Profiling estatistico de uma coluna (total, distintos, nulos/vazios,
+min, max, media/soma numerica e Top N valores mais frequentes) em TOPCONN ou SQLite
+(Fase 21.5 / NX-034).
+@type method
+@author FWWebEx
+@since 29/12/2026
+@param jParams, json, { table, column, where, delMode, topN }
+@return json, Estatisticas completas da coluna + topValues
+/*/
+method ProfileColumn(jParams) class WebExDBEngine
+    local aFreq      := Array(0) as array
+    local aRows      := Array(0) as array
+    local aTop       := Array(0) as array
+    local bFilter    as codeblock
+    local cAlias     := "" as character
+    local cCol       := "" as character
+    local cDelClause := "" as character
+    local cDelMode   := "" as character
+    local cDrv       := "" as character
+    local cKey       := "" as character
+    local cMaxVal    := "" as character
+    local cMinVal    := "" as character
+    local cRealTbl   := "" as character
+    local cSQL       := "" as character
+    local cTable     := "" as character
+    local cTarget    := "" as character
+    local cWhere     := "" as character
+    local cWhereAll  := "" as character
+    local cWhereErr  := "" as character
+    local jFreqMap   := JSONObject():New() as json
+    local jRes       := JSONObject():New() as json
+    local jTop       as json
+    local lAllRows   := .F. as logical
+    local lIsFileTbl := .F. as logical
+    local lIsNum     := .F. as logical
+    local lOpened    := .F. as logical
+    local nAvg       := 0 as numeric
+    local nCnt       := 0 as numeric
+    local nDist      := 0 as numeric
+    local nFldPos    := 0 as numeric
+    local nI         := 0 as numeric
+    local nMaxNum    := 0 as numeric
+    local nMinNum    := 0 as numeric
+    local nNonNull   := 0 as numeric
+    local nNull      := 0 as numeric
+    local nNumVal    := 0 as numeric
+    local nSum       := 0 as numeric
+    local nTopN      := 10 as numeric
+    local nTotal     := 0 as numeric
+    local oErr       as object
+    local xVal       as variant
+
+    paramtype 1 var jParams as json
+
+    cTable   := if(jParams:HasProperty("table"), AllTrim(cValToChar(jParams["table"])), "")
+    cCol     := if(jParams:HasProperty("column"), ::SanitizeIdent(cValToChar(jParams["column"])), "")
+    cWhere   := if(jParams:HasProperty("where"), AllTrim(cValToChar(jParams["where"])), "")
+    cDelMode := if(jParams:HasProperty("delMode"), Upper(AllTrim(cValToChar(jParams["delMode"]))), "ACTIVE")
+    if (jParams:HasProperty("topN") .and. ValType(jParams["topN"]) == "N")
+        nTopN := Int(jParams["topN"])
+    endif
+    if (nTopN <= 0)
+        nTopN := 10
+    elseif (nTopN > 50)
+        nTopN := 50
+    endif
+
+    if (!::__IsSqliteConnector())
+        cTable := Upper(cTable)
+    endif
+    lIsFileTbl := (::__IsSqliteConnector() .and. (Chr(92) $ cTable .or. "/" $ cTable .or. "." $ cTable .or. (!Empty(::cSqliteFile) .and. Upper(cTable) == Upper(AllTrim(::cSqliteFile)))))
+    if (lIsFileTbl)
+        cRealTbl := cTable
+    else
+        cRealTbl := ::SanitizeIdent(if(::__IsSqliteConnector(), cTable, ::__ResolveRealTable(cTable)))
+    endif
+
+    if (Empty(cRealTbl) .or. Empty(cCol))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Tabela e coluna sao obrigatorios para Data Profiling."
+        FreeObj(@jFreqMap)
+        return(jRes)
+    endif
+
+    if (lIsFileTbl)
+        if (!Empty(::cSqliteFile) .and. !::__BindSqliteFile())
+            jRes["ok"]    := .F.
+            jRes["error"] := "Arquivo SQLite nao encontrado: " + ::cSqliteFile
+            FreeObj(@jFreqMap)
+            return(jRes)
+        endif
+        cDrv     := ::__SqliteDriver()
+        cTarget  := cRealTbl
+        cAlias   := GetNextAlias()
+        lAllRows := (Empty(cWhere) .or. Upper(StrTran(cWhere, " ", "")) == "1=1" .or. Upper(StrTran(cWhere, " ", "")) == "(1=1)")
+        try
+            try
+                dbUseArea(.T., cDrv, cTarget, cAlias, .T., .T.)
+            catch oErr
+                WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
+                if (Select(cAlias) == 0 .and. (Left(cTarget, 1) == Chr(92) .or. Left(cTarget, 1) == "/"))
+                    FreeObj(@oErr)
+                    dbUseArea(.T., cDrv, SubStr(cTarget, 2), cAlias, .T., .T.)
+                else
+                    Throw(oErr)
+                endif
+            endtry
+            lOpened := .T.
+            nFldPos := (cAlias)->(FieldPos(cCol))
+            if (nFldPos <= 0)
+                jRes["ok"]    := .F.
+                jRes["error"] := "Coluna nao encontrada no arquivo: " + cCol
+                (cAlias)->(DbCloseArea())
+                FreeObj(@jFreqMap)
+                return(jRes)
+            endif
+            lIsNum := (ValType((cAlias)->(FieldGet(nFldPos))) == "N")
+            if (!lAllRows)
+                bFilter := ::__CompileAliasWhere(cAlias, cWhere, @cWhereErr)
+                if (ValType(bFilter) != "B")
+                    jRes["ok"]    := .F.
+                    jRes["error"] := "Falha ao avaliar filtro WHERE: " + cWhereErr
+                    (cAlias)->(DbCloseArea())
+                    FreeObj(@jFreqMap)
+                    return(jRes)
+                endif
+            endif
+            DbSelectArea(cAlias)
+            (cAlias)->(DbGoTop())
+            while ((cAlias)->(!Eof()))
+                if (lAllRows .or. Eval(bFilter))
+                    nTotal++
+                    xVal := (cAlias)->(FieldGet(nFldPos))
+                    if (ValType(xVal) == "N")
+                        lIsNum := .T.
+                        nNonNull++
+                        nNumVal := xVal
+                        nSum += nNumVal
+                        if (nNonNull == 1 .or. nNumVal < nMinNum)
+                            nMinNum := nNumVal
+                        endif
+                        if (nNonNull == 1 .or. nNumVal > nMaxNum)
+                            nMaxNum := nNumVal
+                        endif
+                        cKey := AllTrim(Str(nNumVal))
+                    else
+                        cKey := AllTrim(cValToChar(xVal))
+                        if (Empty(cKey))
+                            nNull++
+                        else
+                            nNonNull++
+                            if (Empty(cMinVal) .or. cKey < cMinVal)
+                                cMinVal := cKey
+                            endif
+                            if (Empty(cMaxVal) .or. cKey > cMaxVal)
+                                cMaxVal := cKey
+                            endif
+                        endif
+                    endif
+                    if (!Empty(cKey))
+                        if (jFreqMap:HasProperty(cKey))
+                            jFreqMap[cKey] := jFreqMap[cKey] + 1
+                        else
+                            jFreqMap[cKey] := 1
+                            nDist++
+                        endif
+                    endif
+                endif
+                (cAlias)->(DbSkip())
+            enddo
+            (cAlias)->(DbCloseArea())
+            lOpened := .F.
+
+            aRows := jFreqMap:GetNames()
+            for nI := 1 to Len(aRows)
+                aAdd(aFreq, { aRows[nI], jFreqMap[aRows[nI]] })
+            next nI
+            if (Len(aFreq) > 1)
+                aSort(aFreq, , , {|x, y| x[2] > y[2]})
+            endif
+            for nI := 1 to Min(nTopN, Len(aFreq))
+                jTop := JSONObject():New()
+                jTop["value"] := aFreq[nI][1]
+                jTop["count"] := aFreq[nI][2]
+                jTop["pct"]   := if(nTotal > 0, Round((aFreq[nI][2] * 100) / nTotal, 2), 0)
+                aAdd(aTop, jTop)
+            next nI
+
+            jRes["ok"]            := .T.
+            jRes["source"]        := "SERVER_SQLITE"
+            jRes["table"]         := cRealTbl
+            jRes["column"]        := cCol
+            jRes["where"]         := cWhere
+            jRes["totalRows"]     := nTotal
+            jRes["nonNullCount"]  := nNonNull
+            jRes["nullCount"]     := nNull
+            jRes["nullPct"]       := if(nTotal > 0, Round((nNull * 100) / nTotal, 2), 0)
+            jRes["distinctCount"] := nDist
+            jRes["distinctPct"]   := if(nTotal > 0, Round((nDist * 100) / nTotal, 2), 0)
+            jRes["isNumeric"]     := lIsNum
+            jRes["minVal"]        := if(lIsNum .and. nNonNull > 0, AllTrim(Str(nMinNum)), cMinVal)
+            jRes["maxVal"]        := if(lIsNum .and. nNonNull > 0, AllTrim(Str(nMaxNum)), cMaxVal)
+            jRes["sumVal"]        := if(lIsNum, Round(nSum, 4), nil)
+            jRes["avgVal"]        := if(lIsNum .and. nNonNull > 0, Round(nSum / nNonNull, 4), nil)
+            jRes["topValues"]     := aTop
+        catch oErr
+            WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
+            if (lOpened .and. Select(cAlias) > 0)
+                (cAlias)->(DbCloseArea())
+            endif
+            jRes["ok"]    := .F.
+            jRes["error"] := "Falha ao executar Data Profiling SQLite: " + if(ValType(oErr) == "O", oErr:Description, "erro desconhecido")
+            if (ValType(oErr) == "O")
+                FreeObj(@oErr)
+            endif
+        endtry
+        FWFreeArray(@aFreq)
+        FWFreeArray(@aRows)
+        FreeObj(@jFreqMap)
+        return(jRes)
+    endif
+
+    // TOPCONN SQL Server / Oracle / PostgreSQL
+    cDelClause := ::__BuildDeleteClause(cDelMode)
+    cWhereAll  := cDelClause
+    if (!Empty(cWhere))
+        if (!Empty(cWhereAll))
+            cWhereAll += " AND (" + cWhere + ")"
+        else
+            cWhereAll := "(" + cWhere + ")"
+        endif
+    endif
+    if (Empty(cWhereAll))
+        cWhereAll := "1 = 1"
+    endif
+
+    try
+        aRows := Array(0)
+        cSQL  := "SELECT COUNT(*), COUNT(DISTINCT " + cCol + "), MIN(" + cCol + "), MAX(" + cCol + ") FROM " + cRealTbl + " WHERE " + cWhereAll
+        TCSQLToArr(cSQL, @aRows)
+        if (Len(aRows) > 0)
+            nTotal  := Val(cValToChar(aRows[1][1]))
+            nDist   := Val(cValToChar(aRows[1][2]))
+            cMinVal := AllTrim(cValToChar(aRows[1][3]))
+            cMaxVal := AllTrim(cValToChar(aRows[1][4]))
+        endif
+        FWFreeArray(@aRows)
+
+        // Detecta se e numerico via AVG/SUM (seguro em try/catch)
+        try
+            aRows := Array(0)
+            cSQL  := "SELECT AVG(" + cCol + "), SUM(" + cCol + ") FROM " + cRealTbl + " WHERE " + cWhereAll
+            TCSQLToArr(cSQL, @aRows)
+            if (Len(aRows) > 0 .and. ValType(aRows[1][1]) == "N")
+                lIsNum := .T.
+                nAvg   := Round(aRows[1][1], 4)
+                nSum   := Round(aRows[1][2], 4)
+            endif
+            FWFreeArray(@aRows)
+        catch oErr
+            lIsNum := .F.
+            if (ValType(oErr) == "O")
+                FreeObj(@oErr)
+            endif
+        endtry
+
+        // Contagem de nulos / vazios
+        try
+            aRows := Array(0)
+            if (lIsNum)
+                cSQL := "SELECT COUNT(*) FROM " + cRealTbl + " WHERE " + cWhereAll + " AND " + cCol + " IS NULL"
+            else
+                cSQL := "SELECT COUNT(*) FROM " + cRealTbl + " WHERE " + cWhereAll + " AND (" + cCol + " IS NULL OR " + cCol + " = '' OR " + cCol + " = ' ')"
+            endif
+            TCSQLToArr(cSQL, @aRows)
+            if (Len(aRows) > 0)
+                nNull := Val(cValToChar(aRows[1][1]))
+            endif
+            FWFreeArray(@aRows)
+        catch oErr
+            nNull := 0
+            if (ValType(oErr) == "O")
+                FreeObj(@oErr)
+            endif
+        endtry
+        nNonNull := Max(0, nTotal - nNull)
+
+        // Top N valores mais frequentes
+        aRows := Array(0)
+        cSQL  := "SELECT " + cCol + ", COUNT(*) AS QTD FROM " + cRealTbl + " WHERE " + cWhereAll + " GROUP BY " + cCol + " ORDER BY QTD DESC"
+        TCSQLToArr(cSQL, @aRows)
+        for nI := 1 to Min(nTopN, Len(aRows))
+            cKey := AllTrim(cValToChar(aRows[nI][1]))
+            nCnt := Val(cValToChar(aRows[nI][2]))
+            jTop := JSONObject():New()
+            jTop["value"] := if(Empty(cKey), "(vazio/nulo)", cKey)
+            jTop["count"] := nCnt
+            jTop["pct"]   := if(nTotal > 0, Round((nCnt * 100) / nTotal, 2), 0)
+            aAdd(aTop, jTop)
+        next nI
+        FWFreeArray(@aRows)
+
+        jRes["ok"]            := .T.
+        jRes["source"]        := "SERVER_TOPCONN"
+        jRes["table"]         := cRealTbl
+        jRes["column"]        := cCol
+        jRes["where"]         := cWhereAll
+        jRes["totalRows"]     := nTotal
+        jRes["nonNullCount"]  := nNonNull
+        jRes["nullCount"]     := nNull
+        jRes["nullPct"]       := if(nTotal > 0, Round((nNull * 100) / nTotal, 2), 0)
+        jRes["distinctCount"] := nDist
+        jRes["distinctPct"]   := if(nTotal > 0, Round((nDist * 100) / nTotal, 2), 0)
+        jRes["isNumeric"]     := lIsNum
+        jRes["minVal"]        := cMinVal
+        jRes["maxVal"]        := cMaxVal
+        jRes["sumVal"]        := if(lIsNum, nSum, nil)
+        jRes["avgVal"]        := if(lIsNum, nAvg, nil)
+        jRes["topValues"]     := aTop
+    catch oErr
+        WebExMessaging():PublishError("WebExDBEngine", oErr, ProcName(0))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Falha ao executar Data Profiling TOPCONN: " + if(ValType(oErr) == "O", oErr:Description, "erro desconhecido")
+        if (ValType(oErr) == "O")
+            FreeObj(@oErr)
+        endif
+    endtry
+
+    FreeObj(@jFreqMap)
 return(jRes)

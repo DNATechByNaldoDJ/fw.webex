@@ -1,0 +1,231 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+    WebExFilterBuilder - Construtor Generico e Reutilizavel de Filtros SQL/WHERE
+    Suporta (+)Expr., (+)(Expr.) aninhado, operadores por tipo SX3 (C/N/D/L),
+    Filtro Base travado (ex: relacionamento SX9 Pai->Filho) + Filtro Complementar.
+    Utilizavel inline ou em modal por WebExBrowse, WebExDBStudio, WebExDataStudio
+    e qualquer pagina FWWebEx (100% offline, multi-tema).
+    Released to Public Domain.
+*/
+
+namespace FWWebEx
+
+#include "fw.webex.th"
+
+class WebExFilterBuilder from WebExControl
+
+    protected data aFields       as array
+    protected data aInitialNodes as array
+    protected data cBaseLabel    as character
+    protected data cBaseWhere    as character
+    protected data cOnApplyJs    as character
+    protected data cParentTable  as character
+    protected data cSubtitle     as character
+    protected data cTable        as character
+    protected data cTitle        as character
+    protected data lActivated    as logical
+    protected data lRendered     as logical
+
+    public method New(cTitle as character) as object
+    public method SetTitle(cTitle as character) as object
+    public method SetSubtitle(cSubtitle as character) as object
+    public method SetTable(cTable as character) as object
+    public method SetParentTable(cParentTable as character) as object
+    public method SetBaseWhere(cBaseWhere as character, cBaseLabel as character) as object
+    public method AddField(cName as character, cTitle as character, cType as character) as object
+    public method SetFields(aFields as array) as object
+    public method SetInitialNodes(aNodes as array) as object
+    public method SetOnApplyJS(cJsExpr as character) as object
+    public method GetConfigJson() as json
+    public method GetFilterBuilderCSS() as character
+    public method GetFilterBuilderJS() as character
+    public method Activate() as object
+    public method RenderHTML() as character
+    public method Clean() as object
+    public method GetRequiredResources() as array
+
+endclass
+
+method New(cTitle) class WebExFilterBuilder
+    paramtype 1 var cTitle as character optional default "Filtros Avancados"
+
+    _Super:New("div")
+
+    ::aFields       := {}
+    ::aInitialNodes := {}
+    ::cBaseLabel    := ""
+    ::cBaseWhere    := ""
+    ::cOnApplyJs    := ""
+    ::cParentTable  := ""
+    ::cSubtitle     := ""
+    ::cTable        := ""
+    ::cTitle        := AllTrim(cTitle)
+    ::lActivated    := .F.
+    ::lRendered     := .F.
+return(self)
+
+method SetTitle(cTitle) class WebExFilterBuilder
+    paramtype 1 var cTitle as character
+    ::cTitle := AllTrim(cTitle)
+return(self)
+
+method SetSubtitle(cSubtitle) class WebExFilterBuilder
+    paramtype 1 var cSubtitle as character
+    ::cSubtitle := AllTrim(cSubtitle)
+return(self)
+
+method SetTable(cTable) class WebExFilterBuilder
+    paramtype 1 var cTable as character
+    ::cTable := Upper(AllTrim(cTable))
+return(self)
+
+method SetParentTable(cParentTable) class WebExFilterBuilder
+    paramtype 1 var cParentTable as character
+    ::cParentTable := Upper(AllTrim(cParentTable))
+return(self)
+
+method SetBaseWhere(cBaseWhere, cBaseLabel) class WebExFilterBuilder
+    paramtype 1 var cBaseWhere as character
+    paramtype 2 var cBaseLabel as character optional default ""
+    ::cBaseWhere := AllTrim(cBaseWhere)
+    ::cBaseLabel := AllTrim(cBaseLabel)
+return(self)
+
+method AddField(cName, cTitle, cType) class WebExFilterBuilder
+    local jFld := JSONObject():New() as json
+
+    paramtype 1 var cName  as character
+    paramtype 2 var cTitle as character optional default ""
+    paramtype 3 var cType  as character optional default "C"
+
+    jFld["name"]  := Upper(AllTrim(cName))
+    jFld["title"] := if(Empty(cTitle), Upper(AllTrim(cName)), AllTrim(cTitle))
+    jFld["type"]  := Upper(Left(AllTrim(cType), 1))
+    aAdd(::aFields, jFld)
+return(self)
+
+method SetFields(aFields) class WebExFilterBuilder
+    paramtype 1 var aFields as array
+    ::aFields := aClone(aFields)
+return(self)
+
+method SetInitialNodes(aNodes) class WebExFilterBuilder
+    paramtype 1 var aNodes as array
+    ::aInitialNodes := aClone(aNodes)
+return(self)
+
+method SetOnApplyJS(cJsExpr) class WebExFilterBuilder
+    paramtype 1 var cJsExpr as character
+    ::cOnApplyJs := cJsExpr
+return(self)
+
+method GetConfigJson() class WebExFilterBuilder
+    local jCfg := JSONObject():New() as json
+
+    jCfg["id"]           := ::GetFixedID()
+    jCfg["containerId"]  := ::GetFixedID() + "_host"
+    jCfg["title"]        := ::cTitle
+    jCfg["subtitle"]     := ::cSubtitle
+    jCfg["table"]        := ::cTable
+    jCfg["parentTable"]  := ::cParentTable
+    jCfg["baseWhere"]    := ::cBaseWhere
+    jCfg["baseLabel"]    := ::cBaseLabel
+    jCfg["fields"]       := ::aFields
+    jCfg["initialNodes"] := ::aInitialNodes
+    if (!Empty(::cOnApplyJs))
+        jCfg["onApplyJs"] := ::cOnApplyJs
+    endif
+return(jCfg)
+
+method GetFilterBuilderCSS() class WebExFilterBuilder
+return(::GetResourceContent("fw.webex.filter.builder.css"))
+
+method GetFilterBuilderJS() class WebExFilterBuilder
+return(::GetResourceContent("fw.webex.filter.builder.js"))
+
+method Activate() class WebExFilterBuilder
+    ::lActivated := .T.
+return(self)
+
+method RenderHTML() class WebExFilterBuilder
+    local cCSS     := "" as character
+    local cHTML    := "" as character
+    local cID      := "" as character
+    local cInitJS  := "" as character
+    local cJS      := "" as character
+    local jCfg     as json
+    local oHost    as object
+    local oInitScr as object
+    local oScript  as object
+    local oStyle   as object
+
+    if (!::lRendered)
+        ::lRendered := .T.
+
+        cID := ::GetFixedID()
+        if (Empty(cID))
+            cID := "fwwebex_fb_" + AllTrim(Str(Int(Seconds() * 100)))
+            ::SetFixedID(cID)
+        endif
+
+        cCSS := ::GetFilterBuilderCSS()
+        cJS  := ::GetFilterBuilderJS()
+        jCfg := ::GetConfigJson()
+
+        if (!Empty(cCSS))
+            oStyle := WebExControl():New("style")
+            oStyle:SetFixedID(cID + "_style")
+            oStyle:SetContent(cCSS)
+            ::AddChild(oStyle)
+        endif
+
+        oHost := WebExDiv():New()
+        oHost:SetFixedID(cID + "_host")
+        ::AddChild(oHost)
+
+        if (!Empty(cJS))
+            oScript := WebExScript():New()
+            oScript:SetContent(cJS)
+            ::AddChild(oScript)
+
+            beginContent var cInitJS
+(function(){
+    var _cfg = __FB_CFG__;
+    function _boot(){
+        if (window.FWWebEx && window.FWWebEx.FilterBuilder) {
+            window.FWWebEx.FilterBuilder.mount(_cfg);
+        }
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', _boot);
+    } else {
+        _boot();
+    }
+})();
+            endContent
+            cInitJS := StrTran(cInitJS, "__FB_CFG__", jCfg:ToJSON())
+
+            oInitScr := WebExScript():New()
+            oInitScr:SetContent(cInitJS)
+            ::AddChild(oInitScr)
+        endif
+
+        FreeObj(@jCfg)
+    endif
+
+    cHTML := _Super:RenderHTML()
+return(cHTML)
+
+method Clean() class WebExFilterBuilder
+    FWFreeArray(@::aFields)
+    FWFreeArray(@::aInitialNodes)
+    _Super:Clean()
+return(self)
+
+method GetRequiredResources() class WebExFilterBuilder
+return({"fw.webex.filter.builder.css","fw.webex.filter.builder.js"})
