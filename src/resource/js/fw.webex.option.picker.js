@@ -76,8 +76,9 @@
                 selectedItemsMap[it.key] = it;
             }
         });
-        if (Array.isArray(cfg.selected)) {
-            cfg.selected.forEach(function (k) {
+        var initSel = Array.isArray(cfg.selected) ? cfg.selected : (Array.isArray(cfg.selectedKeys) ? cfg.selectedKeys : null);
+        if (initSel) {
+            initSel.forEach(function (k) {
                 var sk = String(k);
                 selectedMap[sk] = true;
                 var found = items.filter(function (x) { return x.key === sk; })[0];
@@ -831,7 +832,9 @@
                 root.DBStudioDev.attachModalWindow(modalEl, headerEl);
             }
         }
-        backdrop.addEventListener('click', function (ev) { if (ev.target === backdrop) close(); });
+        var _mdOnBg = false;
+        backdrop.addEventListener('mousedown', function (ev) { _mdOnBg = (ev.target === backdrop); });
+        backdrop.addEventListener('click', function (ev) { if (_mdOnBg && ev.target === backdrop) close(); _mdOnBg = false; });
         var closeBtns = backdrop.querySelectorAll('[data-optp-close], [data-dev-close]');
         for (var c = 0; c < closeBtns.length; c++) {
             closeBtns[c].addEventListener('click', close);

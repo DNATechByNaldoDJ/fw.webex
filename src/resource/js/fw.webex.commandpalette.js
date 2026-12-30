@@ -139,7 +139,9 @@ window.FWWebEx.CommandPalette = window.FWWebEx.CommandPalette || (function(){
         if (btnOpen) btnOpen.addEventListener('click', function(){ openModal(cfg.id); });
         if (inlineSearch) inlineSearch.addEventListener('input', function(){ instances[cfg.id].inlineActive = 0; renderAll(cfg.id); });
         if (modal) {
-            modal.addEventListener('click', function(ev){ if (ev.target === modal) closeModal(cfg.id); });
+            var _mdOnBg = false;
+            modal.addEventListener('mousedown', function (ev) { _mdOnBg = (ev.target === modal); });
+            modal.addEventListener('click', function (ev) { if (_mdOnBg && ev.target === modal) closeModal(cfg.id); _mdOnBg = false; });
         }
         if (modalInp) {
             modalInp.addEventListener('input', function(){ instances[cfg.id].modalActive = 0; renderAll(cfg.id); });

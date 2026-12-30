@@ -408,9 +408,9 @@
         function onEsc(ev) {
             if (ev.key === 'Escape') close();
         }
-        backdrop.addEventListener('click', function (ev) {
-            if (ev.target === backdrop) close();
-        });
+        var _mdOnBg = false;
+        backdrop.addEventListener('mousedown', function (ev) { _mdOnBg = (ev.target === backdrop); });
+        backdrop.addEventListener('click', function (ev) { if (_mdOnBg && ev.target === backdrop) close(); _mdOnBg = false; });
         backdrop.querySelectorAll('[data-dev-close]').forEach(function (b) {
             b.addEventListener('click', close);
         });

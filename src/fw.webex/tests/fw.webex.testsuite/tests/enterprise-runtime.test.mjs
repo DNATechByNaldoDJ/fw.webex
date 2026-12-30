@@ -3373,6 +3373,103 @@ test("70. [FASE 21.4][NX-033] DBStudio Dev AdvPL/TL++: Gerador de Codigo, JOINs 
     );
     assert.ok(joinBegin.sql.includes("%table:SC6% SC6") && joinBegin.sql.includes("%xFilial:SC6%") && joinBegin.sql.includes("SC6.%NotDel%"), "SX9 JOIN Builder em modo BEGINSQL deve usar macros %table/%xFilial/%NotDel%");
 
+    // SX9 JOIN Builder encadeado multi-nivel (ex: SRA -> SRB + SRA -> SRD -> SRV, mesmo fora de ordem)
+    const chainedSql = dev.buildSx9JoinSql(
+        { table: "SRAT10", alias: "SRA", filialField: "RA_FILIAL" },
+        [
+            { direction: "CHILD", sourceAlias: "SRA", dom: "SRA", cdom: "SRB", targetAlias: "SRB", domTable: "SRAT10", cdomTable: "SRBT10", domFilialField: "RA_FILIAL", cdomFilialField: "RB_FILIAL", expDom: "RA_MAT", expCdom: "RB_MAT", joinType: "INNER" },
+            { direction: "PARENT", sourceAlias: "SRD", dom: "SRV", cdom: "SRD", targetAlias: "SRV", domTable: "SRVT10", cdomTable: "SRDT10", domFilialField: "RV_FILIAL", cdomFilialField: "RD_FILIAL", expDom: "RV_COD", expCdom: "RD_PD", joinType: "INNER" },
+            { direction: "CHILD", sourceAlias: "SRA", dom: "SRA", cdom: "SRD", targetAlias: "SRD", domTable: "SRAT10", cdomTable: "SRDT10", domFilialField: "RA_FILIAL", cdomFilialField: "RD_FILIAL", expDom: "RA_MAT", expCdom: "RD_MAT", joinType: "INNER" }
+        ],
+        { mode: "SQL", includeFilial: true, includeNotDel: true }
+    );
+    assert.ok(
+        chainedSql.sql.includes("INNER JOIN SRVT10 SRV") &&
+        chainedSql.sql.includes("SRV.RV_FILIAL = SRD.RD_FILIAL") &&
+        chainedSql.sql.includes("SRV.RV_COD = SRD.RD_PD") &&
+        chainedSql.sql.indexOf("INNER JOIN SRDT10 SRD") < chainedSql.sql.indexOf("INNER JOIN SRVT10 SRV"),
+        "SX9 JOIN Builder encadeado deve ligar SRV em SRD e ordenar SRD antes de SRV"
+    );
+
+    const chainedBegin = dev.buildSx9JoinSql(
+        { table: "SRAT10", alias: "SRA", filialField: "RA_FILIAL" },
+        [
+            { direction: "CHILD", sourceAlias: "SRA", dom: "SRA", cdom: "SRD", targetAlias: "SRD", expDom: "RA_MAT", expCdom: "RD_MAT", joinType: "INNER" },
+            { direction: "PARENT", sourceAlias: "SRD", dom: "SRV", cdom: "SRD", targetAlias: "SRV", expDom: "RV_COD", expCdom: "RD_PD", joinType: "LEFT" }
+        ],
+        { mode: "BEGINSQL", includeFilial: true, includeNotDel: true }
+    );
+    assert.ok(
+        chainedBegin.sql.includes("LEFT JOIN %table:SRV% SRV") &&
+        chainedBegin.sql.includes("SRV.RV_FILIAL = %xFilial:SRV%") &&
+        chainedBegin.sql.includes("SRV.RV_COD = SRD.RD_PD"),
+        "SX9 JOIN Builder encadeado em BEGINSQL deve usar %xFilial:SRV% e chave SRD.RD_PD"
+    );
+
+    const pruned = dev.pruneOrphanSx9Relations("SRA", [
+        { direction: "CHILD", sourceAlias: "SRA", dom: "SRA", cdom: "SRB", targetAlias: "SRB" },
+        { direction: "PARENT", sourceAlias: "SRD", dom: "SRV", cdom: "SRD", targetAlias: "SRV" }
+    ]);
+    assert.equal(pruned.kept.length, 1, "pruneOrphanSx9Relations deve manter apenas SRA -> SRB quando SRD for removida");
+    assert.equal(pruned.removed.length, 1, "pruneOrphanSx9Relations deve remover SRD -> SRV em cascata");
+
+    // SX9 Query Builder: selecao de colunas (SELECT) + filtro complementar (WHERE)
+    const qbSql = dev.buildSx9JoinSql(
+        { table: "SRAT10", alias: "SRA", filialField: "RA_FILIAL" },
+        [
+            { direction: "CHILD", sourceAlias: "SRA", dom: "SRA", cdom: "SRD", targetAlias: "SRD", domTable: "SRAT10", cdomTable: "SRDT10", expDom: "RA_MAT", expCdom: "RD_MAT", joinType: "INNER" },
+            { direction: "PARENT", sourceAlias: "SRD", dom: "SRV", cdom: "SRD", targetAlias: "SRV", domTable: "SRVT10", cdomTable: "SRDT10", expDom: "RV_COD", expCdom: "RD_PD", joinType: "INNER" }
+        ],
+        {
+            mode: "SQL",
+            includeFilial: true,
+            includeNotDel: true,
+            selectedColumns: ["SRA.RA_MAT", "SRA.RA_NOME", "SRD.RD_DATARQ", "SRV.RV_DESC", "SRB.RB_NOME"],
+            extraWhere: "SRA.RA_SITFOLH <> 'D' AND SRD.RD_DATARQ >= '202601'"
+        }
+    );
+    assert.ok(
+        qbSql.sql.includes("SRA.RA_MAT,") &&
+        qbSql.sql.includes("SRV.RV_DESC") &&
+        !qbSql.sql.includes("SRA.*") &&
+        !qbSql.sql.includes("SRB.RB_NOME") &&
+        qbSql.sql.includes("AND (SRA.RA_SITFOLH <> 'D' AND SRD.RD_DATARQ >= '202601')"),
+        "SX9 Query Builder deve aplicar selectedColumns (filtrando aliases inativos) e extraWhere complementar"
+    );
+
+    // SX9 Query Builder: propagacao de indice/ordem pre-selecionada da tabela base (ORDER BY qualificado)
+    const orderedSql = dev.buildSx9JoinSql(
+        { table: "SRA990", alias: "SRA", filialField: "RA_FILIAL" },
+        [
+            { direction: "CHILD", sourceAlias: "SRA", dom: "SRA", cdom: "SRB", targetAlias: "SRB", domTable: "SRA990", cdomTable: "SRB990", expDom: "RA_MAT", expCdom: "RB_MAT", joinType: "INNER" }
+        ],
+        {
+            mode: "SQL",
+            includeFilial: true,
+            includeNotDel: true,
+            orderBy: "RA_FILIAL+RA_MAT+RA_NOME"
+        }
+    );
+    assert.ok(
+        orderedSql.sql.endsWith("ORDER BY SRA.RA_FILIAL, SRA.RA_MAT, SRA.RA_NOME"),
+        "SX9 Query Builder deve qualificar chave SIX pre-selecionada com alias base no ORDER BY"
+    );
+
+    const orderedDtosSql = dev.buildSx9JoinSql(
+        { table: "SE1990", alias: "SE1", filialField: "E1_FILIAL" },
+        [],
+        {
+            mode: "SQL",
+            includeFilial: true,
+            includeNotDel: true,
+            orderBy: "E1_FILIAL+DTOS(E1_VENCTO)+E1_NUM DESC"
+        }
+    );
+    assert.ok(
+        orderedDtosSql.sql.endsWith("ORDER BY SE1.E1_FILIAL, SE1.E1_VENCTO, SE1.E1_NUM DESC"),
+        "SX9 Query Builder deve desembrulhar DTOS() em chaves SIX preservando direcao DESC"
+    );
+
     // Parametros :PARAM (ignora strings e casts ::int)
     const rawParamSql = "SELECT * FROM SC5990 WHERE C5_EMISSAO >= :DT_INI AND C5_FRETE > :VAL_MIN AND C5_OBS <> ':IGNORAR' AND C5_TIPO::text IN (:TIPOS)";
     const pList = dev.extractSqlParams(rawParamSql);
@@ -3967,7 +4064,15 @@ test("79. [FASE 21.5][NX-034] DBStudio Governanca: Auditoria JSONL + Rollback As
 
     // 4. Componente Core reutilizavel FWWebEx.FilterBuilder + delegacao DBStudioGov
     const fb = sandbox.FWWebEx && sandbox.FWWebEx.FilterBuilder;
-    assert.ok(fb && typeof fb.buildExpression === "function" && typeof fb.combineWhereClauses === "function" && typeof fb.mount === "function" && typeof fb.openModal === "function", "FWWebEx.FilterBuilder deve expor API generica reutilizavel");
+    assert.ok(fb && typeof fb.buildExpression === "function" && typeof fb.combineWhereClauses === "function" && typeof fb.filterFields === "function" && typeof fb.mount === "function" && typeof fb.openModal === "function", "FWWebEx.FilterBuilder deve expor API generica reutilizavel");
+    const searchedFields = fb.filterFields([
+        { name: "SRA.RA_FILIAL", title: "Filial", type: "C" },
+        { name: "SRA.RA_MAT", title: "Matricula", type: "C" },
+        { name: "SRD.RD_DATARQ", title: "Data Arq", type: "C" },
+        { name: "SRV.RV_DESC", title: "Desc Verba", type: "C" }
+    ], "srd datarq");
+    assert.equal(searchedFields.total, 1, "FilterBuilder.filterFields deve pesquisar por multiplos termos em alias, campo e titulo");
+    assert.equal(searchedFields.items[0].name, "SRD.RD_DATARQ");
     assert.equal(typeof gov.combineWhereClauses, "function");
     assert.equal(typeof gov.buildFilterExpression, "function");
     const expr = gov.buildFilterExpression([

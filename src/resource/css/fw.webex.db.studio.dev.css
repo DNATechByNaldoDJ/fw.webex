@@ -519,3 +519,42 @@
     outline-offset: 1px;
     background: rgba(56, 189, 248, 0.14);
 }
+
+/* Barra de ancoras SX9 para JOIN encadeado multi-nivel (ex: SRA -> SRD -> SRV) */
+.fwwebex-sx9-anchors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.28));
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.22);
+}
+.fwwebex-sx9-anchor-lbl {
+  font-size: 0.78rem;
+  font-weight: 600;
+  opacity: 0.85;
+  margin-right: 4px;
+}
+.fwwebex-sx9-anchor-chip {
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: transparent;
+  color: inherit;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.fwwebex-sx9-anchor-chip:hover {
+  border-color: #38bdf8;
+  color: #38bdf8;
+}
+.fwwebex-sx9-anchor-chip.is-active {
+  background: #0d6efd;
+  border-color: #0d6efd;
+  color: #ffffff;
+}

@@ -2,8 +2,45 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.29-22.5.1.8.14)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.30-22.6.1.8.15)"
  */
+
+2026-12-30 18:15 UTC naldodj (Release fw.webex-v2026.12.30-22.6.1.8.15)
+
+  * include/fw.webex.th
+  * README.md
+  * ROADMAP.md
+  * docs/index.html
+  * src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1
+  * src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py
+    + Bump versao FWWEBEX_VERSION 2026.12.30-fase22.6 / TestSuite 1.8.15 / Tag fw.webex-v2026.12.30-22.6.1.8.15.
+
+  * src/resource/js/fw.webex.db.studio.js
+  * src/resource/js/fw.webex.db.studio.dev.js
+  * src/resource/css/fw.webex.db.studio.dev.css
+  * src/resource/js/fw.webex.filter.builder.js
+  * src/resource/css/fw.webex.filter.builder.css
+  * src/resource/js/fw.webex.option.picker.js
+  * src/resource/js/fw.webex.db.studio.gov.js
+  * src/resource/js/fw.webex.db.studio.etl.js
+  * src/resource/js/fw.webex.commandpalette.js
+  * src/fw.webex/core/tools/fw.webex.db.engine.tlpp
+  * src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs
+    + SX9 Visual Query Builder encadeado multi-nivel (Origem SX9 anchor bar,
+      orderSx9Relations, pruneOrphanSx9Relations), selecao de colunas (SELECT)
+      via FWWebEx.OptionPicker, filtros complementares (WHERE) via
+      FWWebEx.FilterBuilder com suporte a identificadores ALIAS.CAMPO e
+      propagacao automatica de indice/ordem pre-selecionada da tabela base
+      (ORDER BY qualificado + desembrulho de DTOS() com opcao Incluir ORDER BY).
+    + FWWebEx.FilterBuilder: substitui <select> nativo de campos por combobox
+      pesquisavel com menu flutuante (position: fixed), busca multi-termo em
+      alias/campo/titulo, navegacao por teclado (Setas/Enter/Esc) e API
+      FilterBuilder.filterFields(); preserva rotulo legivel de parentTable.
+    ! Corrige fechamento acidental de modais ao arrastar selecao de texto para
+      fora da janela (mousedown no backdrop em todos os modais do DBStudio,
+      OptionPicker, FilterBuilder e CommandPalette) e pre-selecao no OptionPicker.
+    ! Corrige paginacao server-side no hb.Bridge (WebExDBEngine:__InferBridgeOrderBy
+      em ExecSQL/__ExecBridgeQuery e jParams["page"] nos fallbacks TCP/HTTP).
 
 2026-12-29 19:00 UTC naldodj (Release fw.webex-v2026.12.29-22.5.1.8.14)
 

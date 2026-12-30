@@ -610,7 +610,9 @@
         }
         var closeBtn = wrap.querySelector('.fwwebex-etl-close');
         if (closeBtn) closeBtn.addEventListener('click', close);
-        wrap.addEventListener('click', function (ev) { if (ev.target === wrap) close(); });
+        var _mdOnBg = false;
+        wrap.addEventListener('mousedown', function (ev) { _mdOnBg = (ev.target === wrap); });
+        wrap.addEventListener('click', function (ev) { if (_mdOnBg && ev.target === wrap) close(); _mdOnBg = false; });
         return { wrap: wrap, close: close };
     }
 

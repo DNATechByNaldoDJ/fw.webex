@@ -175,3 +175,115 @@
     opacity: 0.85;
     width: 100%;
 }
+
+/* Searchable field combobox (suporte a centenas de campos SX3/JOIN) */
+.fwwebex-fb-field-combo {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+}
+
+.fwwebex-fb-field-input {
+    padding-right: 26px;
+    text-overflow: ellipsis;
+}
+
+.fwwebex-fb-field-toggle {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    border: 0;
+    background: transparent;
+    color: inherit;
+    opacity: 0.72;
+    cursor: pointer;
+    padding: 0 5px;
+    font-size: 0.78rem;
+    line-height: 1;
+}
+
+.fwwebex-fb-field-toggle:hover {
+    opacity: 1;
+}
+
+.fwwebex-fb-field-menu {
+    position: fixed;
+    z-index: 1200;
+    overflow-y: auto;
+    background: var(--bs-body-bg, #1e293b);
+    color: var(--bs-body-color, #e2e8f0);
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.38));
+    border-radius: 8px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.fwwebex-fb-field-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    padding: 6px 8px;
+    cursor: pointer;
+    font-size: 0.79rem;
+}
+
+.fwwebex-fb-field-item:hover,
+.fwwebex-fb-field-item.is-active {
+    background: rgba(59, 130, 246, 0.24);
+}
+
+.fwwebex-fb-field-item.is-selected {
+    outline: 1px solid rgba(59, 130, 246, 0.55);
+}
+
+.fwwebex-fb-field-main {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.fwwebex-fb-field-name {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.fwwebex-fb-field-title {
+    opacity: 0.78;
+    font-size: 0.74rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fwwebex-fb-field-type {
+    flex: 0 0 auto;
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.2);
+    opacity: 0.85;
+}
+
+.fwwebex-fb-field-hint,
+.fwwebex-fb-field-empty {
+    padding: 6px 8px;
+    font-size: 0.73rem;
+    opacity: 0.75;
+    text-align: center;
+}

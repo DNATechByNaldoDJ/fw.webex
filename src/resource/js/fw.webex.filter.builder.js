@@ -36,6 +36,16 @@
         return String(name == null ? '' : name).trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
     }
 
+    function cleanFieldIdent(name) {
+        var parts = String(name == null ? '' : name).trim().toUpperCase().split('.');
+        if (parts.length === 2) {
+            var a = parts[0].replace(/[^A-Z0-9_]/g, '');
+            var c = parts[1].replace(/[^A-Z0-9_]/g, '');
+            if (a && c) return a + '.' + c;
+        }
+        return cleanIdent(name);
+    }
+
     function sqlQuote(val) {
         return "'" + String(val == null ? '' : val).replace(/'/g, "''") + "'";
     }
@@ -98,7 +108,7 @@
         var typeMap = {};
         (Array.isArray(fieldsMeta) ? fieldsMeta : []).forEach(function (f) {
             if (!f) return;
-            var nm = cleanIdent(f.name || f.field || f.data || '');
+            var nm = cleanFieldIdent(f.name || f.field || f.data || '');
             if (nm) typeMap[nm] = normalizeFieldType(f.type || f.advplDataType || 'C');
         });
 
@@ -111,7 +121,7 @@
                 var inner = buildExpression(node.children || [], fieldsMeta);
                 if (inner) expr = '(' + inner + ')';
             } else {
-                var fld = cleanIdent(node.field || '');
+                var fld = cleanFieldIdent(node.field || '');
                 var op = String(node.op || '=').trim().toUpperCase();
                 var rawVal = String(node.value == null ? '' : node.value).trim();
                 if (fld && op && rawVal !== '') {
@@ -199,7 +209,7 @@
         ];
         sources.forEach(function (arr) {
             arr.forEach(function (item) {
-                var nm = cleanIdent(typeof item === 'string' ? item : (item && (item.name || item.field || item.data)));
+                var nm = cleanFieldIdent(typeof item === 'string' ? item : (item && (item.name || item.field || item.data)));
                 if (!nm || seen[nm]) return;
                 seen[nm] = true;
                 fields.push({
@@ -215,12 +225,58 @@
         return fields;
     }
 
+    function formatFieldLabel(f) {
+        if (!f) return '';
+        return f.title && f.title !== f.name ? (f.name + ' - ' + f.title) : f.name;
+    }
+
+    function filterFields(fields, query, limit) {
+        var list = Array.isArray(fields) ? fields : [];
+        var maxItems = (typeof limit === 'number' && limit > 0) ? limit : 80;
+        var q = String(query == null ? '' : query).trim().toLowerCase();
+        if (!q) {
+            return { items: list.slice(0, maxItems), total: list.length };
+        }
+        var terms = q.split(/\s+/).filter(Boolean);
+        var scored = [];
+        for (var i = 0; i < list.length; i += 1) {
+            var f = list[i];
+            if (!f) continue;
+            var nm = String(f.name || '').toLowerCase();
+            var tt = String(f.title || '').toLowerCase();
+            var hay = nm + ' ' + tt;
+            var ok = true;
+            for (var t = 0; t < terms.length; t += 1) {
+                if (hay.indexOf(terms[t]) < 0) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok) continue;
+            var rank = 3;
+            var dotIdx = nm.indexOf('.');
+            var bare = dotIdx >= 0 ? nm.slice(dotIdx + 1) : nm;
+            if (nm === q || bare === q) rank = 0;
+            else if (nm.indexOf(q) === 0 || bare.indexOf(q) === 0) rank = 1;
+            else if (nm.indexOf(q) >= 0) rank = 2;
+            scored.push({ field: f, rank: rank, idx: i });
+        }
+        scored.sort(function (a, b) {
+            if (a.rank !== b.rank) return a.rank - b.rank;
+            return a.idx - b.idx;
+        });
+        return {
+            items: scored.slice(0, maxItems).map(function (x) { return x.field; }),
+            total: scored.length
+        };
+    }
+
     function renderBuilderInto(hostEl, opts) {
         var o = opts || {};
         var fields = normalizeFields(o);
         var baseWhere = String(o.baseWhere || '').trim();
         var baseLabel = String(o.baseLabel || '').trim();
-        var parentTable = cleanIdent(o.parentTable || '');
+        var parentTable = String(o.parentTable || '').trim();
         var table = cleanIdent(o.table || '');
         var hasBase = !!(baseWhere || parentTable || baseLabel);
         var showFooter = (o.showFooter !== false);
@@ -228,11 +284,239 @@
         var onChange = typeof o.onChange === 'function' ? o.onChange : null;
 
         function findFieldMeta(name) {
-            var u = cleanIdent(name);
+            var u = cleanFieldIdent(name);
             for (var i = 0; i < fields.length; i++) {
                 if (fields[i].name === u) return fields[i];
             }
             return fields[0];
+        }
+
+        var activeMenu = null;
+        function closeFieldMenu() {
+            if (!activeMenu) return;
+            var m = activeMenu;
+            activeMenu = null;
+            if (m.el && m.el.parentNode) m.el.parentNode.removeChild(m.el);
+            document.removeEventListener('mousedown', m.onDocDown, true);
+            window.removeEventListener('resize', m.onWinMove);
+            window.removeEventListener('scroll', m.onWinMove, true);
+            if (typeof m.onRestore === 'function') m.onRestore();
+        }
+
+        function createFieldCombobox(node, fMeta, onPicked) {
+            var wrap = document.createElement('div');
+            wrap.className = 'fwwebex-fb-field-combo';
+
+            var inp = document.createElement('input');
+            inp.type = 'text';
+            inp.className = 'form-control form-control-sm fwwebex-fb-field-input';
+            inp.value = formatFieldLabel(fMeta);
+            inp.placeholder = 'Pesquisar campo...';
+            inp.setAttribute('autocomplete', 'off');
+            inp.setAttribute('spellcheck', 'false');
+            inp.setAttribute('data-fb-field-search', '1');
+            inp.title = formatFieldLabel(fMeta);
+
+            var toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.className = 'fwwebex-fb-field-toggle';
+            toggleBtn.tabIndex = -1;
+            toggleBtn.innerHTML = '&#9662;';
+            toggleBtn.title = 'Pesquisar/selecionar campo';
+
+            wrap.appendChild(inp);
+            wrap.appendChild(toggleBtn);
+
+            var curMatches = [];
+            var activeIdx = 0;
+            var isOpenForThis = false;
+
+            function restoreLabel() {
+                isOpenForThis = false;
+                inp.value = formatFieldLabel(findFieldMeta(node.field));
+            }
+
+            function positionMenu(menuEl) {
+                var rect = wrap.getBoundingClientRect();
+                var spaceBelow = window.innerHeight - rect.bottom;
+                var spaceAbove = rect.top;
+                var menuW = Math.min(Math.max(rect.width, 320), window.innerWidth - 16);
+                var left = Math.min(Math.max(8, rect.left), window.innerWidth - menuW - 8);
+                menuEl.style.width = menuW + 'px';
+                menuEl.style.left = left + 'px';
+                if (spaceBelow < 220 && spaceAbove > spaceBelow) {
+                    menuEl.style.top = 'auto';
+                    menuEl.style.bottom = Math.max(8, window.innerHeight - rect.top + 4) + 'px';
+                    menuEl.style.maxHeight = Math.min(280, Math.max(120, spaceAbove - 16)) + 'px';
+                } else {
+                    menuEl.style.bottom = 'auto';
+                    menuEl.style.top = (rect.bottom + 4) + 'px';
+                    menuEl.style.maxHeight = Math.min(280, Math.max(120, spaceBelow - 16)) + 'px';
+                }
+            }
+
+            function pickField(f) {
+                if (!f) return;
+                node.field = f.name;
+                if (activeMenu && activeMenu.wrap === wrap) {
+                    activeMenu.onRestore = null;
+                }
+                closeFieldMenu();
+                onPicked(f);
+            }
+
+            function renderMenuItems(menuEl, queryText) {
+                var res = filterFields(fields, queryText, 80);
+                curMatches = res.items;
+                activeIdx = 0;
+                if (!queryText) {
+                    for (var s = 0; s < curMatches.length; s += 1) {
+                        if (curMatches[s].name === node.field) {
+                            activeIdx = s;
+                            break;
+                        }
+                    }
+                }
+                menuEl.innerHTML = '';
+                if (!curMatches.length) {
+                    var emp = document.createElement('div');
+                    emp.className = 'fwwebex-fb-field-empty';
+                    emp.textContent = 'Nenhum campo encontrado para "' + queryText + '"';
+                    menuEl.appendChild(emp);
+                    return;
+                }
+                curMatches.forEach(function (f, i) {
+                    var item = document.createElement('button');
+                    item.type = 'button';
+                    item.className = 'fwwebex-fb-field-item' + (i === activeIdx ? ' is-active' : '') + (f.name === node.field ? ' is-selected' : '');
+                    item.setAttribute('data-fb-opt-idx', String(i));
+                    item.innerHTML =
+                        '<span class="fwwebex-fb-field-main">' +
+                            '<span class="fwwebex-fb-field-name">' + esc(f.name) + '</span>' +
+                            (f.title && f.title !== f.name ? ('<span class="fwwebex-fb-field-title">' + esc(f.title) + '</span>') : '') +
+                        '</span>' +
+                        '<span class="fwwebex-fb-field-type">' + esc(f.type) + '</span>';
+                    item.addEventListener('mousedown', function (ev) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        pickField(f);
+                    });
+                    menuEl.appendChild(item);
+                });
+                if (res.total > curMatches.length) {
+                    var hint = document.createElement('div');
+                    hint.className = 'fwwebex-fb-field-hint';
+                    hint.textContent = 'Exibindo ' + curMatches.length + ' de ' + res.total + ' campos - digite para filtrar';
+                    menuEl.appendChild(hint);
+                }
+                var activeEl = menuEl.querySelector('.fwwebex-fb-field-item.is-active');
+                if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+                    activeEl.scrollIntoView({ block: 'nearest' });
+                }
+            }
+
+            function highlightIndex(nextIdx) {
+                if (!activeMenu || !curMatches.length) return;
+                if (nextIdx < 0) nextIdx = curMatches.length - 1;
+                if (nextIdx >= curMatches.length) nextIdx = 0;
+                activeIdx = nextIdx;
+                var btns = activeMenu.el.querySelectorAll('.fwwebex-fb-field-item');
+                btns.forEach(function (b, i) {
+                    var isAct = (i === activeIdx);
+                    b.classList.toggle('is-active', isAct);
+                    if (isAct && typeof b.scrollIntoView === 'function') {
+                        b.scrollIntoView({ block: 'nearest' });
+                    }
+                });
+            }
+
+            function openMenu(initialQuery) {
+                closeFieldMenu();
+                var menuEl = document.createElement('div');
+                menuEl.className = 'fwwebex-fb-field-menu';
+                document.body.appendChild(menuEl);
+                positionMenu(menuEl);
+                isOpenForThis = true;
+
+                var onDocDown = function (ev) {
+                    if (wrap.contains(ev.target) || menuEl.contains(ev.target)) return;
+                    closeFieldMenu();
+                };
+                var onWinMove = function (ev) {
+                    if (ev && ev.target && menuEl.contains(ev.target)) return;
+                    if (!document.body.contains(wrap)) {
+                        closeFieldMenu();
+                        return;
+                    }
+                    positionMenu(menuEl);
+                };
+                activeMenu = {
+                    wrap: wrap,
+                    el: menuEl,
+                    onDocDown: onDocDown,
+                    onWinMove: onWinMove,
+                    onRestore: restoreLabel
+                };
+                document.addEventListener('mousedown', onDocDown, true);
+                window.addEventListener('resize', onWinMove);
+                window.addEventListener('scroll', onWinMove, true);
+                renderMenuItems(menuEl, initialQuery || '');
+            }
+
+            inp.addEventListener('focus', function () {
+                if (!isOpenForThis) {
+                    inp.select();
+                    openMenu('');
+                }
+            });
+            inp.addEventListener('click', function () {
+                if (!isOpenForThis) {
+                    inp.select();
+                    openMenu('');
+                }
+            });
+            inp.addEventListener('input', function () {
+                if (!isOpenForThis || !activeMenu || activeMenu.wrap !== wrap) {
+                    openMenu(inp.value);
+                } else {
+                    renderMenuItems(activeMenu.el, inp.value);
+                }
+            });
+            inp.addEventListener('keydown', function (ev) {
+                if (ev.key === 'ArrowDown') {
+                    ev.preventDefault();
+                    if (!isOpenForThis) openMenu('');
+                    else highlightIndex(activeIdx + 1);
+                } else if (ev.key === 'ArrowUp') {
+                    ev.preventDefault();
+                    if (!isOpenForThis) openMenu('');
+                    else highlightIndex(activeIdx - 1);
+                } else if (ev.key === 'Enter') {
+                    if (isOpenForThis && curMatches[activeIdx]) {
+                        ev.preventDefault();
+                        pickField(curMatches[activeIdx]);
+                    }
+                } else if (ev.key === 'Escape') {
+                    if (isOpenForThis) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        closeFieldMenu();
+                    }
+                }
+            });
+            toggleBtn.addEventListener('mousedown', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (isOpenForThis) {
+                    closeFieldMenu();
+                } else {
+                    inp.focus();
+                    inp.select();
+                    openMenu('');
+                }
+            });
+
+            return wrap;
         }
 
         var nodes = Array.isArray(o.initialNodes) && o.initialNodes.length
@@ -363,14 +647,8 @@
                 var rowEl = document.createElement('div');
                 rowEl.className = 'fwwebex-fb-row';
 
-                var selField = document.createElement('select');
-                selField.className = 'form-select form-select-sm';
-                fields.forEach(function (f) {
-                    var opt = document.createElement('option');
-                    opt.value = f.name;
-                    opt.textContent = f.title && f.title !== f.name ? (f.name + ' - ' + f.title) : f.name;
-                    if (f.name === node.field) opt.selected = true;
-                    selField.appendChild(opt);
+                var selField = createFieldCombobox(node, fMeta, function () {
+                    renderAll();
                 });
 
                 var selOp = document.createElement('select');
@@ -410,10 +688,7 @@
                 btnDel.textContent = 'x';
                 btnDel.title = 'Remover condicao';
 
-                selField.addEventListener('change', function () {
-                    node.field = selField.value;
-                    renderAll();
-                });
+
                 selOp.addEventListener('change', function () {
                     node.op = selOp.value;
                     renderAll();
@@ -441,6 +716,7 @@
         }
 
         function renderAll() {
+            closeFieldMenu();
             var rowsEl = hostEl.querySelector('[data-fb-rows]');
             if (rowsEl) renderNodeList(rowsEl, nodes);
             updatePreview();
@@ -609,6 +885,8 @@
         renderAll();
         return {
             getResult: getResult,
+            closeDropdown: closeFieldMenu,
+            hasOpenDropdown: function () { return !!activeMenu; },
             clear: function () { nodes = []; renderAll(); },
             setNodes: function (nextNodes) { nodes = Array.isArray(nextNodes) ? JSON.parse(JSON.stringify(nextNodes)) : []; renderAll(); }
         };
@@ -626,7 +904,7 @@
         if (typeof document === 'undefined') return null;
         var o = opts || {};
         var table = cleanIdent(o.table || '');
-        var parentTable = cleanIdent(o.parentTable || '');
+        var parentTable = String(o.parentTable || '').trim();
         var hasBase = !!(String(o.baseWhere || '').trim() || parentTable || String(o.baseLabel || '').trim());
         var titleText = o.title || (hasBase ? ('Filtros Complementares' + (table ? (' (' + table + ')') : '')) : ('Filtros Avancados' + (table ? (' (' + table + ')') : '')));
         var subHtml = o.subtitle || (hasBase
@@ -669,16 +947,24 @@
             ].join('');
         }
 
+        var inst = null;
         function close() {
+            if (inst && typeof inst.closeDropdown === 'function') inst.closeDropdown();
             if (backdrop && backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
             document.removeEventListener('keydown', onEsc);
         }
         function onEsc(ev) {
-            if (ev.key === 'Escape') close();
+            if (ev.key === 'Escape') {
+                if (inst && typeof inst.hasOpenDropdown === 'function' && inst.hasOpenDropdown()) {
+                    inst.closeDropdown();
+                    return;
+                }
+                close();
+            }
         }
-        backdrop.addEventListener('click', function (ev) {
-            if (ev.target === backdrop) close();
-        });
+        var _mdOnBg = false;
+        backdrop.addEventListener('mousedown', function (ev) { _mdOnBg = (ev.target === backdrop); });
+        backdrop.addEventListener('click', function (ev) { if (_mdOnBg && ev.target === backdrop) close(); _mdOnBg = false; });
         backdrop.querySelectorAll('[data-dev-close]').forEach(function (b) {
             b.addEventListener('click', close);
         });
@@ -692,7 +978,7 @@
         }
 
         var hostEl = backdrop.querySelector('[data-fb-modal-host]');
-        var inst = renderBuilderInto(hostEl, Object.assign({}, o, {
+        inst = renderBuilderInto(hostEl, Object.assign({}, o, {
             showFooter: !useDevShell,
             onApply: function (res) {
                 close();
@@ -716,6 +1002,7 @@
         OPERATORS_BY_TYPE: OPERATORS_BY_TYPE,
         combineWhereClauses: combineWhereClauses,
         buildExpression: buildExpression,
+        filterFields: filterFields,
         upsertPreset: upsertPreset,
         removePreset: removePreset,
         mount: mount,

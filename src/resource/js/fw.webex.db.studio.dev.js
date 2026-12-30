@@ -395,6 +395,76 @@
         return /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(tok || '').trim());
     }
 
+    function resolveRelTargetAlias(rel) {
+        if (!rel) return '';
+        var dir = String(rel.direction || 'CHILD').toUpperCase();
+        return deriveAlias(rel.targetAlias || (dir === 'CHILD' ? rel.cdom : rel.dom));
+    }
+
+    function resolveRelSourceAlias(rel, fallbackBaseAlias) {
+        if (rel && rel.sourceAlias) return deriveAlias(rel.sourceAlias);
+        return deriveAlias(fallbackBaseAlias || '');
+    }
+
+    function orderSx9Relations(baseAlias, selectedRels) {
+        var rootAlias = deriveAlias(baseAlias || '');
+        var list = (Array.isArray(selectedRels) ? selectedRels : []).filter(Boolean);
+        if (list.length <= 1) return list.slice();
+        var available = {};
+        if (rootAlias) available[rootAlias] = true;
+        var remaining = list.slice();
+        var ordered = [];
+        var guard = remaining.length + 2;
+        while (remaining.length && guard > 0) {
+            guard -= 1;
+            var progressed = false;
+            var nextRem = [];
+            for (var i = 0; i < remaining.length; i += 1) {
+                var r = remaining[i];
+                var src = resolveRelSourceAlias(r, rootAlias);
+                if (!src || available[src]) {
+                    ordered.push(r);
+                    var tgt = resolveRelTargetAlias(r);
+                    if (tgt) available[tgt] = true;
+                    progressed = true;
+                } else {
+                    nextRem.push(r);
+                }
+            }
+            remaining = nextRem;
+            if (!progressed) break;
+        }
+        return ordered.concat(remaining);
+    }
+
+    function pruneOrphanSx9Relations(baseAlias, selectedRels) {
+        var rootAlias = deriveAlias(baseAlias || '');
+        var list = (Array.isArray(selectedRels) ? selectedRels : []).filter(Boolean);
+        var available = {};
+        if (rootAlias) available[rootAlias] = true;
+        var kept = [];
+        var remaining = list.slice();
+        var changed = true;
+        while (changed && remaining.length) {
+            changed = false;
+            var nextRem = [];
+            for (var i = 0; i < remaining.length; i += 1) {
+                var r = remaining[i];
+                var src = resolveRelSourceAlias(r, rootAlias);
+                if (!src || available[src]) {
+                    kept.push(r);
+                    var tgt = resolveRelTargetAlias(r);
+                    if (tgt) available[tgt] = true;
+                    changed = true;
+                } else {
+                    nextRem.push(r);
+                }
+            }
+            remaining = nextRem;
+        }
+        return { kept: kept, removed: remaining };
+    }
+
     function buildSx9JoinSql(baseInfo, selectedRels, opts) {
         var o = opts || {};
         var mode = String(o.mode || 'SQL').toUpperCase(); // SQL | BEGINSQL
@@ -403,10 +473,12 @@
         var baseAlias = deriveAlias((baseInfo && (baseInfo.alias || baseInfo.table)) || 'SC5');
         var baseTable = cleanIdent((baseInfo && baseInfo.table) || baseAlias);
         var baseFil = (baseInfo && baseInfo.filialField) || deriveFilialField(baseAlias);
-        var rels = Array.isArray(selectedRels) ? selectedRels : [];
+        var rels = orderSx9Relations(baseAlias, Array.isArray(selectedRels) ? selectedRels : []);
         var warnings = [];
         var usedAliases = {};
+        var aliasInfoMap = {};
         usedAliases[baseAlias] = 1;
+        aliasInfoMap[baseAlias] = { sqlAlias: baseAlias, filialField: baseFil };
 
         var fromExpr = mode === 'BEGINSQL'
             ? ('%table:' + baseAlias + '% ' + baseAlias)
@@ -419,7 +491,14 @@
             if (!rel) return;
             var dir = String(rel.direction || 'CHILD').toUpperCase();
             var joinType = String(rel.joinType || 'INNER').toUpperCase() === 'LEFT' ? 'LEFT JOIN' : 'INNER JOIN';
-            var targetAlias = deriveAlias(rel.targetAlias || (dir === 'CHILD' ? rel.cdom : rel.dom));
+            var srcAlias = resolveRelSourceAlias(rel, baseAlias);
+            var srcMeta = aliasInfoMap[srcAlias] || {
+                sqlAlias: srcAlias || baseAlias,
+                filialField: rel.sourceFilialField || (dir === 'CHILD' ? rel.domFilialField : rel.cdomFilialField) || deriveFilialField(srcAlias || baseAlias)
+            };
+            var srcSqlAlias = srcMeta.sqlAlias;
+            var srcFil = srcMeta.filialField || deriveFilialField(srcAlias || baseAlias);
+            var targetAlias = resolveRelTargetAlias(rel);
             var targetTable = cleanIdent(dir === 'CHILD' ? (rel.cdomTable || rel.cdom) : (rel.domTable || rel.dom));
             var targetFil = (dir === 'CHILD' ? rel.cdomFilialField : rel.domFilialField) || deriveFilialField(targetAlias);
 
@@ -429,6 +508,9 @@
                 sqlAlias = targetAlias + '_' + usedAliases[sqlAlias];
             } else {
                 usedAliases[sqlAlias] = 1;
+            }
+            if (!aliasInfoMap[targetAlias]) {
+                aliasInfoMap[targetAlias] = { sqlAlias: sqlAlias, filialField: targetFil };
             }
 
             var leftExpr = dir === 'CHILD' ? rel.expDom : rel.expCdom;
@@ -441,7 +523,7 @@
                 if (mode === 'BEGINSQL') {
                     onConds.push(sqlAlias + '.' + targetFil + ' = %xFilial:' + targetAlias + '%');
                 } else {
-                    onConds.push(sqlAlias + '.' + targetFil + ' = ' + baseAlias + '.' + baseFil);
+                    onConds.push(sqlAlias + '.' + targetFil + ' = ' + srcSqlAlias + '.' + srcFil);
                 }
             }
 
@@ -455,7 +537,7 @@
                     if (includeFilial && lCol.slice(-7) === '_FILIAL' && rCol.slice(-7) === '_FILIAL') {
                         continue;
                     }
-                    onConds.push(sqlAlias + '.' + rCol + ' = ' + baseAlias + '.' + lCol);
+                    onConds.push(sqlAlias + '.' + rCol + ' = ' + srcSqlAlias + '.' + lCol);
                 } else {
                     warnings.push('-- [SX9 ATENCAO ' + targetAlias + '] Expressao AdvPL nao-trivial: ' + leftExpr + ' <-> ' + rightExpr);
                 }
@@ -478,6 +560,36 @@
             selectCols.push(sqlAlias + '.*');
         });
 
+        var finalSelectCols = selectCols;
+        if (Array.isArray(o.selectedColumns) && o.selectedColumns.length) {
+            var filteredCols = [];
+            var seenCols = {};
+            o.selectedColumns.forEach(function (col) {
+                var raw = String(col == null ? '' : col).trim().toUpperCase();
+                if (!raw) return;
+                var parts = raw.split('.');
+                if (parts.length === 2) {
+                    var al = cleanIdent(parts[0]);
+                    var fl = cleanIdent(parts[1]);
+                    if (!al || !fl || !usedAliases[al]) return;
+                    var q = al + '.' + fl;
+                    if (!seenCols[q]) {
+                        seenCols[q] = true;
+                        filteredCols.push(q);
+                    }
+                } else {
+                    var simple = cleanIdent(raw);
+                    if (simple && !seenCols[simple]) {
+                        seenCols[simple] = true;
+                        filteredCols.push(simple);
+                    }
+                }
+            });
+            if (filteredCols.length) {
+                finalSelectCols = filteredCols;
+            }
+        }
+
         var whereConds = [];
         if (includeFilial && baseFil) {
             if (mode === 'BEGINSQL') {
@@ -487,17 +599,25 @@
         if (includeNotDel) {
             whereConds.push(mode === 'BEGINSQL' ? (baseAlias + '.%NotDel%') : (baseAlias + ".D_E_L_E_T_ = ' '"));
         }
+        var extraWhereText = String(o.extraWhere || '').trim();
+        if (extraWhereText) {
+            whereConds.push(whereConds.length ? ('(' + extraWhereText + ')') : extraWhereText);
+        }
 
         var sqlLines = [];
         if (warnings.length) {
             warnings.forEach(function (w) { sqlLines.push(w); });
         }
         sqlLines.push('SELECT');
-        sqlLines.push('    ' + selectCols.join(',\n    '));
+        sqlLines.push('    ' + finalSelectCols.join(',\n    '));
         sqlLines.push('FROM ' + fromExpr);
         joinClauses.forEach(function (jc) { sqlLines.push(jc); });
         if (whereConds.length) {
             sqlLines.push('WHERE ' + whereConds.join('\n  AND '));
+        }
+        var orderByExpr = normalizeSx9OrderBy(o.orderBy || '', baseAlias);
+        if (orderByExpr) {
+            sqlLines.push('ORDER BY ' + orderByExpr);
         }
 
         return {
@@ -505,6 +625,56 @@
             warnings: warnings,
             joinCount: joinClauses.length
         };
+    }
+
+    function normalizeSx9OrderBy(orderExpr, baseAlias) {
+        var raw = String(orderExpr == null ? '' : orderExpr).trim();
+        if (!raw) return '';
+        var bAlias = cleanIdent(baseAlias || '');
+        var tokens = [];
+        var buf = '';
+        var depth = 0;
+        for (var i = 0; i < raw.length; i += 1) {
+            var ch = raw.charAt(i);
+            if (ch === '(') {
+                depth += 1;
+                buf += ch;
+            } else if (ch === ')') {
+                if (depth > 0) depth -= 1;
+                buf += ch;
+            } else if ((ch === '+' || ch === ',') && depth === 0) {
+                if (buf.trim()) tokens.push(buf.trim());
+                buf = '';
+            } else {
+                buf += ch;
+            }
+        }
+        if (buf.trim()) tokens.push(buf.trim());
+
+        var out = [];
+        var seen = {};
+        tokens.forEach(function (tok) {
+            var dirMatch = /\s+(ASC|DESC)$/i.exec(tok);
+            var dir = dirMatch ? (' ' + dirMatch[1].toUpperCase()) : '';
+            var expr = dirMatch ? tok.slice(0, dirMatch.index).trim() : tok;
+            var fnMatch = /^(?:DTOS|DTOC|UPPER|LOWER|ALLTRIM|TRIM)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\s*\)$/i.exec(expr);
+            if (fnMatch) {
+                expr = fnMatch[1];
+            }
+            var qualified = '';
+            if (/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(expr)) {
+                var p = expr.split('.');
+                qualified = cleanIdent(p[0]) + '.' + cleanIdent(p[1]);
+            } else if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(expr)) {
+                var col = cleanIdent(expr);
+                qualified = bAlias ? (bAlias + '.' + col) : col;
+            }
+            if (qualified && !seen[qualified]) {
+                seen[qualified] = true;
+                out.push(qualified + dir);
+            }
+        });
+        return out.join(', ');
     }
 
     // -------------------------------------------------------------------------
@@ -1074,7 +1244,9 @@
 
         function close() { if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop); }
         backdrop.querySelectorAll('[data-dev-close]').forEach(function (b) { b.addEventListener('click', close); });
-        backdrop.addEventListener('click', function (ev) { if (ev.target === backdrop) close(); });
+        var _mdOnBg = false;
+        backdrop.addEventListener('mousedown', function (ev) { _mdOnBg = (ev.target === backdrop); });
+        backdrop.addEventListener('click', function (ev) { if (_mdOnBg && ev.target === backdrop) close(); _mdOnBg = false; });
         backdrop.querySelector('[data-dev-copy]').addEventListener('click', function () {
             copyText(codeEl.value, function () {
                 statusEl.textContent = 'Codigo copiado para a area de transferencia.';
@@ -1105,11 +1277,33 @@
             alias: baseAlias,
             filialField: deriveFilialField(baseAlias)
         };
+        var activeAnchor = {
+            table: baseInfo.table,
+            alias: baseInfo.alias,
+            filialField: baseInfo.filialField
+        };
         var filterDir = 'ALL';
         var outputMode = 'SQL';
         var includeFilial = true;
         var includeNotDel = true;
+        var activeOrderNum = String(o.activeIndexOrder || '').trim();
+        var activeOrderKey = String(o.activeIndexKey || '').trim();
+        if (!activeOrderKey) {
+            var rawOrder = String(o.orderBy || '').trim();
+            if (rawOrder && rawOrder.toUpperCase() !== 'R_E_C_N_O_') {
+                activeOrderKey = rawOrder;
+            }
+        }
+        var includeOrderBy = !!activeOrderKey;
         var manualSeq = 0;
+        var isPruning = false;
+        var selectedColumns = [];
+        var extraWhere = '';
+        var whereNodes = [];
+        var metaCache = {};
+        if (Array.isArray(o.metaFields) && o.metaFields.length && baseInfo.table) {
+            metaCache[baseInfo.table] = o.metaFields.slice();
+        }
 
         var backdrop = document.createElement('div');
         backdrop.className = 'fwwebex-dev-backdrop';
@@ -1118,7 +1312,7 @@
             '  <div class="fwwebex-dev-header">',
             '    <div>',
             '      <h5 class="fwwebex-dev-title">Gerador de JOINs (Dicionario SX9)</h5>',
-            '      <div class="fwwebex-dev-sub" data-sx9-base-label>Tabela base: <strong>' + esc(baseInfo.table) + '</strong> (' + esc(baseAlias) + ')</div>',
+            '      <div class="fwwebex-dev-sub" data-sx9-base-label>Tabela base: <strong>' + esc(baseInfo.table) + '</strong> (' + esc(baseAlias) + ')' + (activeOrderKey ? (' | Indice ' + (activeOrderNum ? ('[' + esc(activeOrderNum) + '] ') : '') + '<code>' + esc(activeOrderKey) + '</code>') : '') + '</div>',
             '    </div>',
             '    <button type="button" class="btn btn-sm btn-outline-secondary" data-dev-close>&times;</button>',
             '  </div>',
@@ -1126,6 +1320,8 @@
             '    <div class="fwwebex-dev-bar">',
             '      <button type="button" class="btn btn-sm btn-outline-primary" data-sx9-base-f3 title="Selecionar/trocar tabela base (F3)">Base (F3)</button>',
             '      <button type="button" class="btn btn-sm btn-outline-success" data-sx9-add-f3 title="Adicionar tabela manualmente ao JOIN (F3)">+ JOIN (F3)</button>',
+            '      <button type="button" class="btn btn-sm btn-outline-info" data-sx9-cols title="Escolher colunas do SELECT (substitui *)">Colunas (SELECT)</button>',
+            '      <button type="button" class="btn btn-sm btn-outline-warning" data-sx9-where title="Montar filtros complementares do WHERE">Filtros (WHERE)</button>',
             '      <select class="form-select form-select-sm" style="width:auto;min-width:235px;" data-sx9-dir>',
             '        <option value="ALL">Todas direcoes</option>',
             '        <option value="CHILD">Filhas (X9_DOM -&gt; X9_CDOM)</option>',
@@ -1133,11 +1329,13 @@
             '      </select>',
             '      <label class="small d-flex align-items-center gap-1"><input type="checkbox" checked data-sx9-filial> Incluir *_FILIAL</label>',
             '      <label class="small d-flex align-items-center gap-1"><input type="checkbox" checked data-sx9-notdel> Incluir D_E_L_E_T_</label>',
+            '      <label class="small d-flex align-items-center gap-1" data-sx9-orderby-lbl title="' + esc(activeOrderKey ? ('Usar ordem ativa: ' + (activeOrderNum ? ('[' + activeOrderNum + '] ') : '') + activeOrderKey) : 'Incluir ORDER BY padrao (R_E_C_N_O_)') + '"><input type="checkbox"' + (includeOrderBy ? ' checked' : '') + ' data-sx9-orderby> Incluir ORDER BY</label>',
             '      <div class="fwwebex-dev-tabs ms-auto">',
             '        <button type="button" class="fwwebex-dev-tab active" data-sx9-mode="SQL">SQL (Console)</button>',
             '        <button type="button" class="fwwebex-dev-tab" data-sx9-mode="BEGINSQL">BeginSql (AdvPL)</button>',
             '      </div>',
             '    </div>',
+            '    <div class="fwwebex-sx9-anchors" data-sx9-anchors></div>',
             '    <div class="fwwebex-dev-split">',
             '      <div class="fwwebex-dev-panel" data-sx9-picker-host></div>',
             '      <div class="fwwebex-dev-panel">',
@@ -1159,23 +1357,101 @@
         ].join('\n');
 
         var pickerHost = backdrop.querySelector('[data-sx9-picker-host]');
+        var anchorsEl = backdrop.querySelector('[data-sx9-anchors]');
+        var colsBtn = backdrop.querySelector('[data-sx9-cols]');
+        var whereBtn = backdrop.querySelector('[data-sx9-where]');
         var prevEl = backdrop.querySelector('[data-sx9-preview]');
         var statusEl = backdrop.querySelector('[data-sx9-status]');
         var baseLabelEl = backdrop.querySelector('[data-sx9-base-label]');
         var prevViewer = attachCodeHighlight(prevEl, 'sql', false);
         var pickerInst = null;
 
+        function getAvailableAnchors() {
+            var list = [{
+                alias: baseInfo.alias,
+                table: baseInfo.table,
+                filialField: baseInfo.filialField,
+                isBase: true
+            }];
+            var seen = {};
+            seen[baseInfo.alias] = true;
+            var sel = getSelectedRels();
+            sel.forEach(function (r) {
+                var dir = String(r.direction || 'CHILD').toUpperCase();
+                var tgtAlias = resolveRelTargetAlias(r);
+                if (!tgtAlias || seen[tgtAlias]) return;
+                seen[tgtAlias] = true;
+                var tgtTable = cleanIdent(dir === 'CHILD' ? (r.cdomTable || r.targetTable || r.cdom) : (r.domTable || r.targetTable || r.dom));
+                var tgtFil = (dir === 'CHILD' ? r.cdomFilialField : r.domFilialField) || deriveFilialField(tgtAlias);
+                list.push({
+                    alias: tgtAlias,
+                    table: tgtTable || tgtAlias,
+                    filialField: tgtFil,
+                    isBase: false
+                });
+            });
+            return list;
+        }
+
+        function renderAnchors() {
+            if (!anchorsEl) return;
+            var anchors = getAvailableAnchors();
+            var exists = anchors.some(function (a) { return a.alias === activeAnchor.alias; });
+            if (!exists) {
+                activeAnchor = {
+                    alias: baseInfo.alias,
+                    table: baseInfo.table,
+                    filialField: baseInfo.filialField
+                };
+            }
+            var html = ['<span class="fwwebex-sx9-anchor-lbl">Origem SX9:</span>'];
+            anchors.forEach(function (a) {
+                var act = a.alias === activeAnchor.alias ? ' is-active' : '';
+                var lbl = esc(a.alias) + (a.isBase ? ' (Base)' : '');
+                html.push('<button type="button" class="fwwebex-sx9-anchor-chip' + act + '" data-sx9-anchor="' + esc(a.alias) + '" title="Consultar relacionamentos SX9 a partir de ' + esc(a.table) + '">' + lbl + '</button>');
+            });
+            anchorsEl.innerHTML = html.join('');
+            anchorsEl.querySelectorAll('[data-sx9-anchor]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var targetAl = btn.getAttribute('data-sx9-anchor');
+                    var found = anchors.filter(function (x) { return x.alias === targetAl; })[0];
+                    if (!found || found.alias === activeAnchor.alias) return;
+                    activeAnchor = {
+                        alias: found.alias,
+                        table: found.table,
+                        filialField: found.filialField
+                    };
+                    renderAnchors();
+                    if (pickerInst) {
+                        pickerInst.setSearch('', false);
+                        pickerInst.reload(false);
+                    }
+                    statusEl.textContent = 'Listando relacionamentos SX9 a partir de ' + activeAnchor.table + ' (' + activeAnchor.alias + ').';
+                });
+            });
+        }
+
         function relToOption(r, idx) {
-            var k = String(r.ident || idx || '0') + '|' + r.dom + '|' + r.cdom + '|' + r.expDom + '|' + (r.expCdom || '');
+            var srcAlias = deriveAlias(r.sourceAlias || activeAnchor.alias || baseAlias);
+            var srcTable = cleanIdent(r.sourceTable || activeAnchor.table || baseInfo.table);
+            var srcFil = r.sourceFilialField || activeAnchor.filialField || deriveFilialField(srcAlias);
+            var enriched = Object.assign({}, r, {
+                sourceAlias: srcAlias,
+                sourceTable: srcTable,
+                sourceFilialField: srcFil
+            });
+            var k = srcAlias + '|' + String(r.ident || idx || '0') + '|' + r.dom + '|' + r.cdom + '|' + r.expDom + '|' + (r.expCdom || '');
             var isChild = String(r.direction || '').toUpperCase() === 'CHILD';
+            var tgtLabel = r.targetAlias || r.cdom || r.dom;
+            var displayLabel = (srcAlias && srcAlias !== baseAlias) ? (srcAlias + ' -> ' + tgtLabel) : tgtLabel;
             return {
                 key: k,
-                label: r.targetAlias || r.cdom || r.dom,
+                label: displayLabel,
                 description: r.targetDesc || '',
                 badge: isChild ? 'Filha' : 'Pai',
                 codeHint: r.dom + '.' + r.expDom + ' <-> ' + r.cdom + '.' + r.expCdom,
                 extraValue: r.joinType || 'INNER',
-                data: r
+                data: enriched
             };
         }
 
@@ -1187,15 +1463,185 @@
             });
         }
 
+        function handleSelectionChange() {
+            if (isPruning) return;
+            if (pickerInst) {
+                var pickedItems = pickerInst.getValue();
+                var rels = pickedItems.map(function (it) { return it.data || {}; });
+                var pruned = pruneOrphanSx9Relations(baseAlias, rels);
+                if (pruned.removed.length) {
+                    isPruning = true;
+                    try {
+                        var removedSet = {};
+                        pruned.removed.forEach(function (rm) {
+                            var match = pickedItems.filter(function (it) { return (it.data || {}) === rm; })[0];
+                            if (match && match.key) removedSet[match.key] = true;
+                        });
+                        Object.keys(removedSet).forEach(function (k) {
+                            pickerInst.toggle(k, false);
+                        });
+                    } finally {
+                        isPruning = false;
+                    }
+                }
+            }
+            pruneRemovedTableColumns();
+            renderAnchors();
+            updatePreview();
+        }
+
+        function pruneRemovedTableColumns() {
+            if (!selectedColumns.length) return;
+            var activeAliases = {};
+            getAvailableAnchors().forEach(function (a) { activeAliases[a.alias] = true; });
+            selectedColumns = selectedColumns.filter(function (col) {
+                var p = String(col || '').split('.');
+                return p.length === 2 ? !!activeAliases[p[0]] : true;
+            });
+        }
+
+        function updateQueryButtons() {
+            if (colsBtn) {
+                colsBtn.textContent = selectedColumns.length ? ('Colunas (' + selectedColumns.length + ')') : 'Colunas (SELECT)';
+            }
+            if (whereBtn) {
+                whereBtn.textContent = extraWhere ? 'Filtros (WHERE ativo)' : 'Filtros (WHERE)';
+            }
+        }
+
+        function loadActiveTablesFields() {
+            var anchors = getAvailableAnchors();
+            var promises = anchors.map(function (a) {
+                if (Array.isArray(metaCache[a.table]) && metaCache[a.table].length) {
+                    return Promise.resolve({ anchor: a, fields: metaCache[a.table] });
+                }
+                if (typeof o.sendAction !== 'function') {
+                    return Promise.resolve({ anchor: a, fields: [] });
+                }
+                return invokeAction(o.sendAction, 'TABLE_META', {
+                    table: a.table,
+                    connector: o.connector || 'TOPCONN'
+                }).then(function (res) {
+                    var flds = (res && Array.isArray(res.fields)) ? res.fields : [];
+                    metaCache[a.table] = flds;
+                    return { anchor: a, fields: flds };
+                }, function () {
+                    return { anchor: a, fields: [] };
+                });
+            });
+            return Promise.all(promises).then(function (results) {
+                var outFields = [];
+                results.forEach(function (item) {
+                    var al = item.anchor.alias;
+                    (item.fields || []).forEach(function (f) {
+                        var fn = cleanIdent(f && (f.name || f.field || f.data));
+                        if (!fn) return;
+                        outFields.push({
+                            name: al + '.' + fn,
+                            alias: al,
+                            field: fn,
+                            type: (f && f.type) || 'C',
+                            title: (f && (f.title || f.description)) || '',
+                            size: (f && f.size) || 0
+                        });
+                    });
+                });
+                return { anchors: anchors, fields: outFields };
+            });
+        }
+
+        function openColumnsPicker() {
+            if (!root.OptionPicker || typeof root.OptionPicker.openModal !== 'function') return;
+            showLoading('Carregando colunas (SX3) das tabelas do JOIN...', 'Consultando metadados das tabelas ativas');
+            loadActiveTablesFields().then(function (ctx) {
+                hideLoading();
+                if (!ctx.fields.length) {
+                    statusEl.textContent = 'Nao foi possivel carregar metadados das colunas.';
+                    return;
+                }
+                var options = ctx.fields.map(function (f) {
+                    return {
+                        key: f.name,
+                        label: f.name,
+                        badge: f.alias,
+                        description: (f.title ? (f.title + ' ') : '') + '(' + f.type + (f.size ? (',' + f.size) : '') + ')'
+                    };
+                });
+                root.OptionPicker.openModal({
+                    title: 'Selecionar Colunas (SELECT)',
+                    subtitle: 'Tabelas ativas: ' + ctx.anchors.map(function (a) { return a.alias; }).join(', ') + ' (vazio = ALIAS.*)',
+                    searchPlaceholder: 'Filtrar por alias, campo ou titulo...',
+                    mode: 'MULTIPLE',
+                    enableSearch: true,
+                    enableSelectAll: true,
+                    enableClear: true,
+                    enableInvert: true,
+                    enableSummary: true,
+                    pageSize: 80,
+                    options: options,
+                    selected: selectedColumns.slice(),
+                    confirmLabel: 'Aplicar Colunas',
+                    onConfirm: function (picked) {
+                        selectedColumns = (Array.isArray(picked) ? picked : []).map(function (it) { return it.key; });
+                        updatePreview();
+                    }
+                });
+            });
+        }
+
+        function openWhereFilterBuilder() {
+            if (!root.FilterBuilder || typeof root.FilterBuilder.openModal !== 'function') return;
+            showLoading('Carregando campos (SX3) para o FilterBuilder...', 'Consultando metadados das tabelas ativas');
+            loadActiveTablesFields().then(function (ctx) {
+                hideLoading();
+                if (!ctx.fields.length) {
+                    statusEl.textContent = 'Nao foi possivel carregar campos para montar filtros.';
+                    return;
+                }
+                var baseConds = [];
+                if (includeFilial && baseInfo.filialField && outputMode === 'BEGINSQL') {
+                    baseConds.push(baseAlias + '.' + baseInfo.filialField + ' = %xFilial:' + baseAlias + '%');
+                }
+                if (includeNotDel) {
+                    baseConds.push(outputMode === 'BEGINSQL' ? (baseAlias + '.%NotDel%') : (baseAlias + ".D_E_L_E_T_ = ' '"));
+                }
+                root.FilterBuilder.openModal({
+                    title: 'Filtros Complementares (WHERE)',
+                    table: baseInfo.table,
+                    parentTable: ctx.anchors.map(function (a) { return a.alias; }).join(' + '),
+                    baseWhere: baseConds.join(' AND '),
+                    fields: ctx.fields.map(function (f) {
+                        return { name: f.name, type: f.type, title: f.title || f.field };
+                    }),
+                    initialNodes: whereNodes.length ? JSON.parse(JSON.stringify(whereNodes)) : undefined,
+                    applyLabel: 'Aplicar no WHERE',
+                    onApply: function (res) {
+                        extraWhere = (res && res.extraWhere) ? String(res.extraWhere).trim() : '';
+                        whereNodes = (res && Array.isArray(res.nodes)) ? JSON.parse(JSON.stringify(res.nodes)) : [];
+                        updatePreview();
+                    }
+                });
+            });
+        }
+
         function updatePreview() {
             var sel = getSelectedRels();
             var built = buildSx9JoinSql(baseInfo, sel, {
                 mode: outputMode,
                 includeFilial: includeFilial,
-                includeNotDel: includeNotDel
+                includeNotDel: includeNotDel,
+                selectedColumns: selectedColumns,
+                extraWhere: extraWhere,
+                orderBy: includeOrderBy ? (activeOrderKey || 'R_E_C_N_O_') : ''
             });
             prevViewer.setValue(built.sql, outputMode === 'BEGINSQL' ? 'advpl' : 'sql');
-            statusEl.textContent = sel.length + ' relacionamento(s) selecionado(s)' + (built.warnings.length ? (' | ' + built.warnings.length + ' aviso(s) SX9') : '.');
+            updateQueryButtons();
+            var parts = [sel.length + ' relacionamento(s)'];
+            if (selectedColumns.length) parts.push(selectedColumns.length + ' coluna(s)');
+            if (extraWhere) parts.push('WHERE complementar');
+            if (includeOrderBy) parts.push('ORDER BY (' + (activeOrderNum ? ('Indice ' + activeOrderNum) : (activeOrderKey ? 'Indice ativo' : 'R_E_C_N_O_')) + ')');
+            if (built.warnings.length) parts.push(built.warnings.length + ' aviso(s) SX9');
+            statusEl.textContent = parts.join(' | ') + '.';
         }
 
         function close() {
@@ -1203,7 +1649,9 @@
             if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
         }
         backdrop.querySelectorAll('[data-dev-close]').forEach(function (b) { b.addEventListener('click', close); });
-        backdrop.addEventListener('click', function (ev) { if (ev.target === backdrop) close(); });
+        var _mdOnBg = false;
+        backdrop.addEventListener('mousedown', function (ev) { _mdOnBg = (ev.target === backdrop); });
+        backdrop.addEventListener('click', function (ev) { if (_mdOnBg && ev.target === backdrop) close(); _mdOnBg = false; });
 
         backdrop.querySelector('[data-sx9-dir]').addEventListener('change', function (ev) {
             filterDir = ev.target.value || 'ALL';
@@ -1217,6 +1665,14 @@
             includeNotDel = !!ev.target.checked;
             updatePreview();
         });
+        var orderByChk = backdrop.querySelector('[data-sx9-orderby]');
+        var orderByLbl = backdrop.querySelector('[data-sx9-orderby-lbl]');
+        if (orderByChk) {
+            orderByChk.addEventListener('change', function (ev) {
+                includeOrderBy = !!ev.target.checked;
+                updatePreview();
+            });
+        }
         backdrop.querySelectorAll('[data-sx9-mode]').forEach(function (b) {
             b.addEventListener('click', function () {
                 outputMode = b.getAttribute('data-sx9-mode') || 'SQL';
@@ -1233,7 +1689,10 @@
             var built = buildSx9JoinSql(baseInfo, getSelectedRels(), {
                 mode: 'SQL',
                 includeFilial: includeFilial,
-                includeNotDel: includeNotDel
+                includeNotDel: includeNotDel,
+                selectedColumns: selectedColumns,
+                extraWhere: extraWhere,
+                orderBy: includeOrderBy ? (activeOrderKey || 'R_E_C_N_O_') : ''
             });
             close();
             if (typeof o.onOpenSql === 'function') o.onOpenSql(built.sql);
@@ -1263,10 +1722,24 @@
                         alias: baseAlias,
                         filialField: deriveFilialField(baseAlias)
                     };
+                    activeAnchor = {
+                        table: baseInfo.table,
+                        alias: baseInfo.alias,
+                        filialField: baseInfo.filialField
+                    };
+                    selectedColumns = [];
+                    extraWhere = '';
+                    whereNodes = [];
+                    activeOrderKey = '';
+                    activeOrderNum = '';
+                    includeOrderBy = false;
+                    if (orderByChk) orderByChk.checked = false;
+                    if (orderByLbl) orderByLbl.setAttribute('title', 'Incluir ORDER BY padrao (R_E_C_N_O_)');
                     if (baseLabelEl) {
                         baseLabelEl.innerHTML = 'Tabela base: <strong>' + esc(baseInfo.table) + '</strong> (' + esc(baseAlias) + ')';
                     }
                     if (pickerInst) pickerInst.reload(true);
+                    renderAnchors();
                     updatePreview();
                 }
             });
@@ -1283,16 +1756,22 @@
                     var tgtTable = cleanIdent(picked.table || tgtAlias);
                     if (!tgtAlias) return;
                     manualSeq++;
-                    var domKey = (baseAlias.charAt(0) === 'S' ? baseAlias.slice(1) : baseAlias) + '_MAT';
+                    var srcAl = activeAnchor.alias || baseAlias;
+                    var srcTbl = activeAnchor.table || baseInfo.table;
+                    var srcFil = activeAnchor.filialField || baseInfo.filialField;
+                    var domKey = (srcAl.charAt(0) === 'S' ? srcAl.slice(1) : srcAl) + '_MAT';
                     var cdomKey = (tgtAlias.charAt(0) === 'S' ? tgtAlias.slice(1) : tgtAlias) + '_MAT';
                     var manualRel = {
                         ident: 'F3_' + manualSeq,
                         direction: 'CHILD',
-                        dom: baseAlias,
+                        sourceAlias: srcAl,
+                        sourceTable: srcTbl,
+                        sourceFilialField: srcFil,
+                        dom: srcAl,
                         cdom: tgtAlias,
-                        domTable: baseInfo.table,
+                        domTable: srcTbl,
                         cdomTable: tgtTable,
-                        domFilialField: baseInfo.filialField,
+                        domFilialField: srcFil,
                         cdomFilialField: deriveFilialField(tgtAlias),
                         expDom: domKey,
                         expCdom: cdomKey,
@@ -1312,6 +1791,8 @@
 
         backdrop.querySelector('[data-sx9-base-f3]').addEventListener('click', openBaseF3);
         backdrop.querySelector('[data-sx9-add-f3]').addEventListener('click', openManualJoinF3);
+        if (colsBtn) colsBtn.addEventListener('click', openColumnsPicker);
+        if (whereBtn) whereBtn.addEventListener('click', openWhereFilterBuilder);
 
         function onSx9Key(ev) {
             if (ev.key === 'F3') {
@@ -1342,15 +1823,16 @@
                 hideEmptySummary: true,
                 pageSize: 50,
                 extraControl: { choices: ['INNER', 'LEFT'], defaultValue: 'INNER' },
-                onChange: function () { updatePreview(); }
+                onChange: function () { handleSelectionChange(); }
             };
             if (typeof o.sendAction === 'function') {
                 pickerCfg.onLoadPage = function (req) {
+                    var queryTable = activeAnchor.table || baseInfo.table;
                     if (!req.offset) {
-                        showLoading('Carregando relacionamentos SX9 de ' + baseInfo.table + '...', 'Consultando dicionario Protheus (SX9)');
+                        showLoading('Carregando relacionamentos SX9 de ' + queryTable + '...', 'Consultando dicionario Protheus (SX9)');
                     }
                     return invokeAction(o.sendAction, 'TABLE_RELATIONS', {
-                        table: baseInfo.table,
+                        table: queryTable,
                         connector: o.connector || 'TOPCONN',
                         search: req.search || '',
                         direction: filterDir,
@@ -1374,6 +1856,7 @@
             }
             pickerInst = root.OptionPicker.mount(pickerCfg);
         }
+        renderAnchors();
         updatePreview();
     }
 
@@ -1463,7 +1946,9 @@
 
         function close() { if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop); }
         backdrop.querySelectorAll('[data-dev-close]').forEach(function (b) { b.addEventListener('click', close); });
-        backdrop.addEventListener('click', function (ev) { if (ev.target === backdrop) close(); });
+        var _mdOnBg = false;
+        backdrop.addEventListener('mousedown', function (ev) { _mdOnBg = (ev.target === backdrop); });
+        backdrop.addEventListener('click', function (ev) { if (_mdOnBg && ev.target === backdrop) close(); _mdOnBg = false; });
         backdrop.querySelector('[data-param-run]').addEventListener('click', function () {
             var resolved = interpolateSqlParams(sql, values, types);
             close();
@@ -1596,7 +2081,9 @@
 
         function close() { if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop); }
         backdrop.querySelectorAll('[data-dev-close]').forEach(function (b) { b.addEventListener('click', close); });
-        backdrop.addEventListener('click', function (ev) { if (ev.target === backdrop) close(); });
+        var _mdOnBg = false;
+        backdrop.addEventListener('mousedown', function (ev) { _mdOnBg = (ev.target === backdrop); });
+        backdrop.addEventListener('click', function (ev) { if (_mdOnBg && ev.target === backdrop) close(); _mdOnBg = false; });
         backdrop.querySelector('[data-fav-search]').addEventListener('input', function (ev) {
             search = ev.target.value || '';
             renderFavs();
@@ -1715,7 +2202,9 @@
                 if (typeof picked.action === 'function') picked.action();
             }
         });
-        backdrop.addEventListener('click', function (ev) { if (ev.target === backdrop) close(); });
+        var _mdOnBg = false;
+        backdrop.addEventListener('mousedown', function (ev) { _mdOnBg = (ev.target === backdrop); });
+        backdrop.addEventListener('click', function (ev) { if (_mdOnBg && ev.target === backdrop) close(); _mdOnBg = false; });
 
         renderList();
         document.body.appendChild(backdrop);
@@ -1737,6 +2226,8 @@
         generateRowsDml: generateRowsDml,
         parseSx9KeyParts: parseSx9KeyParts,
         buildSx9JoinSql: buildSx9JoinSql,
+        orderSx9Relations: orderSx9Relations,
+        pruneOrphanSx9Relations: pruneOrphanSx9Relations,
         extractSqlParams: extractSqlParams,
         interpolateSqlParams: interpolateSqlParams,
         fetchFavorites: fetchFavorites,

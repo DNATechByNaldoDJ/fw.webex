@@ -93,6 +93,7 @@ class WebExDBEngine from ClassBase
     private method __ExecBridgeHTTP(cSQL as character,lWrite as logical,nPage as numeric,nPageSize as numeric,cOrderBy as character) as json
     private method __CallHBBridgeTCP(cHost as character,nPort as numeric,nTimeout as numeric,cService as character,jParams as json) as json
     private method __NormalizeRPCRDDQuery(jResp as json,nPage as numeric,nPageSize as numeric,cTransport as character) as json
+    private method __InferBridgeOrderBy(cSQL as character) as character
     private method __IsSqliteConnector() as logical
     private method __SqliteDriver() as character
     private method __BindSqliteFile() as logical
@@ -1075,7 +1076,7 @@ method ExecSQL(cSQL,nLimit,nPage,nPageSize) class WebExDBEngine
     endif
 
     if (::cConnector $ "HBBRIDGE|HBBRIDGE_TCP|HBBRIDGE_HTTP")
-        jRes := ::__ExecBridgeQuery(cClean,!lReadOnly,if(lReadOnly,nPage,0),if(lReadOnly,nTake,nLimit),"")
+        jRes := ::__ExecBridgeQuery(cClean,!lReadOnly,if(lReadOnly,nPage,0),if(lReadOnly,nTake,nLimit),if(lReadOnly,::__InferBridgeOrderBy(cClean),""))
         if (!lReadOnly)
             ::__LogAudit("EXEC_SQL_" + ::cConnector,"SQL",cClean,jRes["ok"])
         endif
@@ -2642,6 +2643,99 @@ method __BuildDeleteClause(cDelMode) class WebExDBEngine
     endif
 return("")
 
+method __InferBridgeOrderBy(cSQL) class WebExDBEngine
+    local cClean   := "" as character
+    local cFirst   := "" as character
+    local cFlat    := "" as character
+    local cList    := "" as character
+    local cOrd     := "" as character
+    local cUpper   := "" as character
+    local nAsPos   := 0 as numeric
+    local nComma   := 0 as numeric
+    local nDepth   := 0 as numeric
+    local nFromPos := 0 as numeric
+    local nI       := 0 as numeric
+    local nOrdPos  := 0 as numeric
+    local nSelPos  := 0 as numeric
+    local cCh      := "" as character
+
+    paramtype 1 var cSQL as character optional default ""
+
+    cFlat := StrTran(StrTran(StrTran(AllTrim(cSQL), Chr(13), " "), Chr(10), " "), Chr(9), " ")
+    while ("  " $ cFlat)
+        cFlat := StrTran(cFlat, "  ", " ")
+    enddo
+    cUpper := Upper(cFlat)
+
+    // 1. Se a query ja possui ORDER BY no nivel raiz, reaproveita
+    nOrdPos := Rat(" ORDER BY ", cUpper)
+    if (nOrdPos > 0)
+        cOrd := AllTrim(SubStr(cFlat, nOrdPos + 10))
+        if (!(")" $ cOrd))
+            nI := At(";", cOrd)
+            if (nI > 0)
+                cOrd := AllTrim(Left(cOrd, nI - 1))
+            endif
+            nI := At(" OFFSET ", Upper(cOrd))
+            if (nI > 0)
+                cOrd := AllTrim(Left(cOrd, nI - 1))
+            endif
+            nI := At(" LIMIT ", Upper(cOrd))
+            if (nI > 0)
+                cOrd := AllTrim(Left(cOrd, nI - 1))
+            endif
+            nI := At(" FETCH ", Upper(cOrd))
+            if (nI > 0)
+                cOrd := AllTrim(Left(cOrd, nI - 1))
+            endif
+            if (!Empty(cOrd))
+                return(cOrd)
+            endif
+        endif
+    endif
+
+    // 2. Infere a primeira coluna do SELECT (ex: SRA.RA_FILIAL ou SRA.* -> SRA.R_E_C_N_O_)
+    if (Left(cUpper, 7) == "SELECT ")
+        nSelPos := 8
+        cClean := LTrim(SubStr(cFlat, nSelPos))
+        if (Upper(Left(cClean, 9)) == "DISTINCT ")
+            cClean := LTrim(SubStr(cClean, 10))
+        endif
+        nFromPos := At(" FROM ", Upper(cClean))
+        if (nFromPos > 1)
+            cList := AllTrim(Left(cClean, nFromPos - 1))
+            nDepth := 0
+            nComma := 0
+            for nI := 1 to Len(cList)
+                cCh := SubStr(cList, nI, 1)
+                if (cCh == "(")
+                    nDepth++
+                elseif (cCh == ")" .and. nDepth > 0)
+                    nDepth--
+                elseif (cCh == "," .and. nDepth == 0)
+                    nComma := nI
+                    exit
+                endif
+            next nI
+            cFirst := AllTrim(if(nComma > 1, Left(cList, nComma - 1), cList))
+            nAsPos := At(" AS ", Upper(cFirst))
+            if (nAsPos > 1)
+                cFirst := AllTrim(Left(cFirst, nAsPos - 1))
+            endif
+            if (Right(cFirst, 2) == ".*")
+                cFirst := Left(cFirst, Len(cFirst) - 2) + ".R_E_C_N_O_"
+            endif
+            if (!Empty(cFirst) .and. cFirst != "*" .and. !("(" $ cFirst) .and. !(" " $ cFirst))
+                return(cFirst)
+            endif
+        endif
+    endif
+
+    if (" JOIN " $ cUpper)
+        return("1")
+    endif
+return("R_E_C_N_O_")
+
 method __ExecBridgeQuery(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngine
     local cIni    := "" as character
     local cHost   := "" as character
@@ -2651,6 +2745,10 @@ method __ExecBridgeQuery(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngi
     paramtype 3 var nPage as numeric optional default 0
     paramtype 4 var nPageSize as numeric optional default 0
     paramtype 5 var cOrderBy as character optional default ""
+
+    if (!lWrite .and. nPage > 0 .and. nPageSize > 0 .and. Empty(cOrderBy))
+        cOrderBy := ::__InferBridgeOrderBy(cSQL)
+    endif
 
     if (::cConnector == "HBBRIDGE_HTTP")
         return(::__ExecBridgeHTTP(cSQL,lWrite,nPage,nPageSize,cOrderBy))
@@ -2815,6 +2913,12 @@ method __ExecBridgeTCP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngine
             else
                 jParams["alias"] := cProfile
                 jParams["sql"]   := cSQL
+                if (nPage > 0 .and. nPageSize > 0)
+                    jParams["page"] := JSONObject():New()
+                    jParams["page"]["number"]  := nPage
+                    jParams["page"]["size"]    := nPageSize
+                    jParams["page"]["orderBy"] := if(Empty(cOrderBy),::__InferBridgeOrderBy(cSQL),cOrderBy)
+                endif
                 jResp := oClient:CallService("RPCRDD.Query",jParams)
                 jRes  := ::__NormalizeRPCRDDQuery(jResp,nPage,nPageSize,"HBBRIDGE_TCP_CLASS")
             endif
@@ -3191,6 +3295,12 @@ method __ExecBridgeHTTP(cSQL,lWrite,nPage,nPageSize,cOrderBy) class WebExDBEngin
             else
                 jParams["alias"] := cProfile
                 jParams["sql"]   := cSQL
+                if (nPage > 0 .and. nPageSize > 0)
+                    jParams["page"] := JSONObject():New()
+                    jParams["page"]["number"]  := nPage
+                    jParams["page"]["size"]    := nPageSize
+                    jParams["page"]["orderBy"] := if(Empty(cOrderBy),::__InferBridgeOrderBy(cSQL),cOrderBy)
+                endif
                 jResp := oHttp:CallService("RPCRDD.Query",jParams)
                 jRes  := ::__NormalizeRPCRDDQuery(jResp,nPage,nPageSize,"HBBRIDGE_HTTP_CLASS")
             endif
