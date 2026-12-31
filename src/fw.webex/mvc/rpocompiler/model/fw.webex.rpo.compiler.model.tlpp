@@ -1,0 +1,257 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExRpoCompilerModel (Camada Model - MVC - NX-037 - 100% Headless):
+  Orquestra WebExRpoCompiler com governanca RBAC (WebExPermissions) e trilha de
+  auditoria estruturada (WebExFileLogger com sessao isolada por profundidade).
+  Pode ser instanciado e executado sem qualquer interface (Jobs, REST, CLI, MVC).
+*/
+
+#include "fw.webex.th"
+#include "fw.webex.rpo.compiler.th"
+
+namespace FWWebEx
+
+class WebExRpoCompilerModel
+
+    private data cTitle  as character
+    private data jPolicy as json
+
+    public method New(cTitle as character, xPolicy as variant) as object
+    public method SetPolicy(xPolicy as variant) as object
+    public method GetPolicy() as json
+    public method GetTitle() as character
+    public method Can(cPermPath as character) as logical
+    public method GetStatus() as json
+    public method Compile(cSource as character, jOpts as json) as json
+    public method Execute(cSource as character, jOpts as json) as json
+    public method ListIncludes(cSearch as character, cExtraIncludes as character) as json
+    public method CheckIncludes(cSource as character, cExtraIncludes as character) as json
+    public method SyncIncludes(cSourceDir as character, lOverwrite as logical) as json
+    public method UploadInclude(cFileName as character, cContent as character, lIsBase64 as logical, lOverwrite as logical) as json
+    public method UploadIncludesZip(cZipBase64 as character, lOverwrite as logical) as json
+    public method DeleteInclude(cFileName as character) as json
+    public method CleanEphemeral() as json
+    public method BuildViewConfig(cID as character) as json
+    private method RecordAudit(cOp as character, jRes as json, cDetail as character) as logical
+    public method Clean() as variant
+
+endclass
+
+method New(cTitle, xPolicy) class WebExRpoCompilerModel
+    paramtype 1 var cTitle as character optional default "WebExRpoCompiler"
+    paramtype 2 var xPolicy as character,json optional
+
+    ::cTitle := cTitle
+    ::SetPolicy(xPolicy)
+return(self)
+
+method SetPolicy(xPolicy) class WebExRpoCompilerModel
+    paramtype 1 var xPolicy as character,json optional
+
+    if (ValType(::jPolicy) == "J")
+        FreeObj(@::jPolicy)
+    endif
+    if (ValType(xPolicy) == "J" .or. ValType(xPolicy) == "C")
+        ::jPolicy := WebExPermissions():Resolve(xPolicy)
+    elseif (WebExPermissions():HasGlobal())
+        ::jPolicy := WebExPermissions():GetGlobal()
+    else
+        ::jPolicy := WebExPermissions():Preset("DBA")
+    endif
+return(self)
+
+method GetPolicy() class WebExRpoCompilerModel
+return(::jPolicy)
+
+method GetTitle() class WebExRpoCompilerModel
+return(::cTitle)
+
+method Can(cPermPath) class WebExRpoCompilerModel
+    local cUserId := WebExPermissions():GetCurrentUserId() as character
+    local aGroups := {} as array
+
+    paramtype 1 var cPermPath as character
+
+    if (WebExPermissions():IsSuperAdmin(cUserId, aGroups))
+        return(.T.)
+    endif
+    if (WebExPermissions():Can(::jPolicy, cPermPath, .F.))
+        return(.T.)
+    endif
+    // Compatibilidade com caminhos dbStudio.dev.*
+    if (cPermPath == FWWEBEX_RPOCOMP_PERM_COMPILE)
+        return(WebExPermissions():Can(::jPolicy, "dbStudio.dev.compile", .F.))
+    elseif (cPermPath == FWWEBEX_RPOCOMP_PERM_EXECUTE)
+        return(WebExPermissions():Can(::jPolicy, "dbStudio.dev.execute", .F.))
+    elseif (cPermPath == FWWEBEX_RPOCOMP_PERM_INCLUDES)
+        return(WebExPermissions():Can(::jPolicy, "dbStudio.dev.includes", .F.))
+    endif
+return(.F.)
+
+method GetStatus() class WebExRpoCompilerModel
+    local jRes := WebExRpoCompiler():GetStatus() as json
+    jRes["canCompile"]        := ::Can(FWWEBEX_RPOCOMP_PERM_COMPILE)
+    jRes["canExecute"]        := ::Can(FWWEBEX_RPOCOMP_PERM_EXECUTE)
+    jRes["canManageIncludes"] := ::Can(FWWEBEX_RPOCOMP_PERM_INCLUDES)
+return(jRes)
+
+method Compile(cSource, jOpts) class WebExRpoCompilerModel
+    local jRes        as json
+    local nLogDepth   := 0 as numeric
+
+    paramtype 1 var cSource as character
+    paramtype 2 var jOpts as json optional
+
+    if (!::Can(FWWEBEX_RPOCOMP_PERM_COMPILE))
+        return(WebExPermissions():DenyResponse(FWWEBEX_RPOCOMP_PERM_COMPILE, "Permissao obrigatoria para compilar codigo em runtime (DBA / Super Admin)."))
+    endif
+
+    nLogDepth := WebExFileLogger():BeginSession(FWWEBEX_RPOCOMP_LOG_TAG)
+    jRes := WebExRpoCompiler():Compile(cSource, jOpts)
+    ::RecordAudit("COMPILE", jRes, cSource)
+    WebExFileLogger():EndSessionTo(.F., nLogDepth)
+return(jRes)
+
+method Execute(cSource, jOpts) class WebExRpoCompilerModel
+    local jRes        as json
+    local nLogDepth   := 0 as numeric
+
+    paramtype 1 var cSource as character
+    paramtype 2 var jOpts as json optional
+
+    if (!::Can(FWWEBEX_RPOCOMP_PERM_COMPILE))
+        return(WebExPermissions():DenyResponse(FWWEBEX_RPOCOMP_PERM_COMPILE, "Permissao obrigatoria para compilar codigo em runtime (DBA / Super Admin)."))
+    endif
+    if (!::Can(FWWEBEX_RPOCOMP_PERM_EXECUTE))
+        return(WebExPermissions():DenyResponse(FWWEBEX_RPOCOMP_PERM_EXECUTE, "Permissao obrigatoria para executar codigo em runtime (DBA / Super Admin)."))
+    endif
+
+    nLogDepth := WebExFileLogger():BeginSession(FWWEBEX_RPOCOMP_LOG_TAG)
+    jRes := WebExRpoCompiler():CompileAndExecute(cSource, jOpts)
+    ::RecordAudit("EXECUTE", jRes, cSource)
+    WebExFileLogger():EndSessionTo(.F., nLogDepth)
+return(jRes)
+
+method ListIncludes(cSearch, cExtraIncludes) class WebExRpoCompilerModel
+    paramtype 1 var cSearch as character optional default ""
+    paramtype 2 var cExtraIncludes as character optional default ""
+return(WebExRpoCompiler():ListIncludes(cSearch, cExtraIncludes))
+
+method CheckIncludes(cSource, cExtraIncludes) class WebExRpoCompilerModel
+    paramtype 1 var cSource as character optional default ""
+    paramtype 2 var cExtraIncludes as character optional default ""
+return(WebExRpoCompiler():CheckMissingIncludes(cSource, cExtraIncludes))
+
+method SyncIncludes(cSourceDir, lOverwrite) class WebExRpoCompilerModel
+    local jRes      as json
+    local nLogDepth := 0 as numeric
+
+    paramtype 1 var cSourceDir as character
+    paramtype 2 var lOverwrite as logical optional default .T.
+
+    if (!::Can(FWWEBEX_RPOCOMP_PERM_INCLUDES))
+        return(WebExPermissions():DenyResponse(FWWEBEX_RPOCOMP_PERM_INCLUDES, "Permissao obrigatoria para sincronizar includes no servidor."))
+    endif
+
+    nLogDepth := WebExFileLogger():BeginSession(FWWEBEX_RPOCOMP_LOG_TAG)
+    jRes := WebExRpoCompiler():SyncIncludesFromDir(cSourceDir, lOverwrite)
+    ::RecordAudit("SYNC_INCLUDES", jRes, cSourceDir)
+    WebExFileLogger():EndSessionTo(.F., nLogDepth)
+return(jRes)
+
+method UploadInclude(cFileName, cContent, lIsBase64, lOverwrite) class WebExRpoCompilerModel
+    local jRes      as json
+    local nLogDepth := 0 as numeric
+
+    paramtype 1 var cFileName as character
+    paramtype 2 var cContent as character optional default ""
+    paramtype 3 var lIsBase64 as logical optional default .T.
+    paramtype 4 var lOverwrite as logical optional default .T.
+
+    if (!::Can(FWWEBEX_RPOCOMP_PERM_INCLUDES))
+        return(WebExPermissions():DenyResponse(FWWEBEX_RPOCOMP_PERM_INCLUDES, "Permissao obrigatoria para enviar includes ao servidor."))
+    endif
+
+    nLogDepth := WebExFileLogger():BeginSession(FWWEBEX_RPOCOMP_LOG_TAG)
+    jRes := WebExRpoCompiler():UploadIncludeFile(cFileName, cContent, lIsBase64, lOverwrite)
+    ::RecordAudit("UPLOAD_INCLUDE", jRes, cFileName)
+    WebExFileLogger():EndSessionTo(.F., nLogDepth)
+return(jRes)
+
+method UploadIncludesZip(cZipBase64, lOverwrite) class WebExRpoCompilerModel
+    local jRes      as json
+    local nLogDepth := 0 as numeric
+
+    paramtype 1 var cZipBase64 as character
+    paramtype 2 var lOverwrite as logical optional default .T.
+
+    if (!::Can(FWWEBEX_RPOCOMP_PERM_INCLUDES))
+        return(WebExPermissions():DenyResponse(FWWEBEX_RPOCOMP_PERM_INCLUDES, "Permissao obrigatoria para enviar pacote ZIP de includes ao servidor."))
+    endif
+
+    nLogDepth := WebExFileLogger():BeginSession(FWWEBEX_RPOCOMP_LOG_TAG)
+    jRes := WebExRpoCompiler():UploadIncludesZip(cZipBase64, lOverwrite)
+    ::RecordAudit("UPLOAD_INCLUDES_ZIP", jRes, "zip_len=" + cValToChar(Len(cZipBase64)))
+    WebExFileLogger():EndSessionTo(.F., nLogDepth)
+return(jRes)
+
+method DeleteInclude(cFileName) class WebExRpoCompilerModel
+    local jRes      as json
+    local nLogDepth := 0 as numeric
+
+    paramtype 1 var cFileName as character
+
+    if (!::Can(FWWEBEX_RPOCOMP_PERM_INCLUDES))
+        return(WebExPermissions():DenyResponse(FWWEBEX_RPOCOMP_PERM_INCLUDES, "Permissao obrigatoria para excluir includes do servidor."))
+    endif
+
+    nLogDepth := WebExFileLogger():BeginSession(FWWEBEX_RPOCOMP_LOG_TAG)
+    jRes := WebExRpoCompiler():DeleteIncludeFile(cFileName)
+    ::RecordAudit("DELETE_INCLUDE", jRes, cFileName)
+    WebExFileLogger():EndSessionTo(.F., nLogDepth)
+return(jRes)
+
+method CleanEphemeral() class WebExRpoCompilerModel
+    if (!::Can(FWWEBEX_RPOCOMP_PERM_COMPILE))
+        return(WebExPermissions():DenyResponse(FWWEBEX_RPOCOMP_PERM_COMPILE, "Permissao obrigatoria para limpar RPOs efemeros."))
+    endif
+return(WebExRpoCompiler():CleanAllEphemeral())
+
+method BuildViewConfig(cID) class WebExRpoCompilerModel
+    local jCfg := ::GetStatus() as json
+    paramtype 1 var cID as character optional default ""
+    jCfg["id"]    := cID
+    jCfg["title"] := ::cTitle
+return(jCfg)
+
+method Clean() class WebExRpoCompilerModel
+    if (ValType(::jPolicy) == "J")
+        FreeObj(@::jPolicy)
+    endif
+return(nil)
+
+method RecordAudit(cOp, jRes, cDetail) class WebExRpoCompilerModel
+    local cUser  := WebExPermissions():GetCurrentUserId() as character
+    local cHash  := if(!Empty(cDetail), MD5(cDetail, 2), "") as character
+    local cLevel := if(ValType(jRes) == "J" .and. jRes["ok"] == .T., "INFO", "WARN") as character
+    local cMsg   := "" as character
+
+    cMsg := "op=" + cOp + " user=" + cUser + " ok=" + if(cLevel == "INFO", "true", "false")
+    if (!Empty(cHash))
+        cMsg += " md5=" + Left(cHash, 12)
+    endif
+    if (ValType(jRes) == "J" .and. jRes:HasProperty("stage") .and. ValType(jRes["stage"]) == "C")
+        cMsg += " stage=" + jRes["stage"]
+    endif
+    if (ValType(jRes) == "J" .and. jRes:HasProperty("error") .and. !Empty(jRes["error"]))
+        cMsg += " err=" + Left(StrTran(jRes["error"], Chr(10), " "), 160)
+    endif
+    WebExFileLogger():RecordSessionEvent(cLevel, FWWEBEX_RPOCOMP_LOG_TAG, cMsg)
+return(.T.)

@@ -4116,3 +4116,77 @@ test("79. [FASE 21.5][NX-034] DBStudio Governanca: Auditoria JSONL + Rollback As
     assert.ok(dbStudioJs.includes("data-sdu-select-cols") && dbStudioJs.includes("openColumnPickerForTab") && dbStudioJs.includes("root.OptionPicker.openModal"), "DBStudio JS deve integrar botao engrenagem ao FWWebEx.OptionPicker.openModal");
     assert.ok(dbStudioJs.includes("SAVE_COLUMNS") && dbStudioJs.includes("LOAD_COLUMNS"), "DBStudio JS deve persistir colunas visiveis no Profile");
 });
+
+test("80. [NX-037][RPO-COMPILER] WebExRpoCompiler generico (Core + MVC Headless) + Gestao de Includes no Servidor + DBStudio", async () => {
+    const requiredFiles = [
+        "include/fw.webex.rpo.compiler.th",
+        "src/fw.webex/core/tools/fw.webex.rpo.compiler.tlpp",
+        "src/fw.webex/mvc/rpocompiler/model/fw.webex.rpo.compiler.model.tlpp",
+        "src/fw.webex/mvc/rpocompiler/controller/fw.webex.rpo.compiler.controller.tlpp",
+        "src/fw.webex/mvc/rpocompiler/view/fw.webex.rpo.compiler.view.tlpp",
+        "src/resource/js/fw.webex.rpo.compiler.js",
+        "src/resource/css/fw.webex.rpo.compiler.css"
+    ];
+    for (const rel of requiredFiles) {
+        const txt = await readFile(resolve(repoRoot, rel), "utf8");
+        assert.ok(txt.length > 100, `Arquivo NX-037 ausente ou vazio: ${rel}`);
+    }
+
+    const coreSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.rpo.compiler.tlpp"), "utf8");
+    const mdlSrc  = await readFile(resolve(repoRoot, "src/fw.webex/mvc/rpocompiler/model/fw.webex.rpo.compiler.model.tlpp"), "utf8");
+    const ctlSrc  = await readFile(resolve(repoRoot, "src/fw.webex/mvc/rpocompiler/controller/fw.webex.rpo.compiler.controller.tlpp"), "utf8");
+    const permSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.permissions.tlpp"), "utf8");
+    const dbCtl   = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/controller/fw.webex.db.studio.controller.tlpp"), "utf8");
+    const dbVw    = await readFile(resolve(repoRoot, "src/fw.webex/mvc/dbstudio/view/fw.webex.db.studio.view.tlpp"), "utf8");
+    const lstSrc  = await readFile(resolve(repoRoot, "bin/patches/makepatch.lst"), "utf8");
+    const rpoJs   = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.rpo.compiler.js"), "utf8");
+
+    // 1. Core headless WebExRpoCompiler: 2-pass RPO efemero + __CompStr + Includes no servidor
+    for (const sym of [
+        "class WebExRpoCompiler",
+        "RPO():New(if(!IsBlind(), .T., nil))",
+        "oRpo:PreComp(",
+        "oRpo:Compile(",
+        "oRpo:ChkSum(",
+        "__CompStr(",
+        "UploadIncludeFile",
+        "UploadIncludesZip",
+        "FUnZip(",
+        "SyncIncludesFromDir",
+        "CheckMissingIncludes",
+        "SanitizeIncludeName",
+        "CleanAllEphemeral",
+        "WebExMutex():WithLock"
+    ]) {
+        assert.ok(coreSrc.includes(sym), `WebExRpoCompiler deve implementar: ${sym}`);
+    }
+
+    // 2. MVC Headless (Model + Controller sem dependencia obrigatoria de View)
+    assert.ok(mdlSrc.includes("class WebExRpoCompilerModel") && mdlSrc.includes("WebExPermissions():DenyResponse") && mdlSrc.includes("WebExFileLogger():BeginSession"), "Model MVC deve aplicar RBAC e auditoria");
+    assert.ok(ctlSrc.includes("class WebExRpoCompilerController") && ctlSrc.includes("lHeadless") && ctlSrc.includes("HandleAction"), "Controller MVC deve operar em modo headless e rotear acoes RPO_*");
+
+    // 3. Permissoes RBAC + delegacao DBStudio + makepatch.lst
+    assert.ok(permSrc.includes('jPolicy["rpoCompiler"]') && permSrc.includes('jDbStudio["dev"]'), "WebExPermissions deve expor presets rpoCompiler e dbStudio.dev");
+    assert.ok(dbCtl.includes('Left(cAction, 4) == "RPO_"') && dbCtl.includes("WebExRpoCompilerController():New"), "WebExDBStudioController deve delegar acoes RPO_* ao WebExRpoCompilerController");
+    assert.ok(dbVw.includes("fw.webex.rpo.compiler.js") && dbVw.includes("fw.webex.rpo.compiler.css"), "WebExDBStudioView deve carregar recursos do RpoCompiler");
+    assert.ok(lstSrc.includes("fw.webex.rpo.compiler.tlpp;") && lstSrc.includes("fw.webex.rpo.compiler.js;"), "makepatch.lst deve listar arquivos do RpoCompiler");
+
+    // 4. Runtime JS FWWebEx.RpoCompiler (funcoes puras)
+    const sandbox = { FWWebEx: {} };
+    vm.runInNewContext(rpoJs, sandbox, { filename: "fw.webex.rpo.compiler.js" });
+    const rc = sandbox.FWWebEx && sandbox.FWWebEx.RpoCompiler;
+    assert.ok(rc && typeof rc.extractIncludes === "function" && typeof rc.detectEntryPoint === "function" && typeof rc.formatDiagnostic === "function", "FWWebEx.RpoCompiler deve expor API publica");
+
+    const sampleCode = [
+        '#include "totvs.ch"',
+        '#include "fw.webex.th"',
+        'user function FwxDemo()',
+        'return("OK")'
+    ].join("\n");
+    const incs = Array.from(rc.extractIncludes(sampleCode));
+    assert.deepEqual(incs, ["prtopdef.ch", "totvs.ch", "fw.webex.th"], "extractIncludes deve incluir prtopdef.ch e todos os #include do fonte");
+    assert.equal(rc.detectEntryPoint(sampleCode), "U_FwxDemo()", "detectEntryPoint deve detectar user function com prefixo U_");
+
+    const diag = rc.formatDiagnostic({ ok: false, stage: "PRECOMP", mode: "RPO", errStr: "Include not found", errLine: 2, errCol: 1, missingIncludes: ["totvs.ch"] });
+    assert.ok(diag.includes("[FALHA]") && diag.includes("Linha 2") && diag.includes("totvs.ch"), "formatDiagnostic deve formatar linha, coluna e includes ausentes");
+});

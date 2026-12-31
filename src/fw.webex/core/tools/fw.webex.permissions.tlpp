@@ -149,6 +149,8 @@ static method Preset(cPreset) class WebExPermissions
     local jFileConv   := JSONObject():New() as json
     local jLabelStd   := JSONObject():New() as json
     local jImport     := JSONObject():New() as json
+    local jDev        := JSONObject():New() as json
+    local jRpoComp    := JSONObject():New() as json
 
     paramtype 1 var cPreset as character optional default "DBA"
     cKey := Upper(AllTrim(cPreset))
@@ -226,6 +228,13 @@ static method Preset(cPreset) class WebExPermissions
             jImport["allowCommit"] := .F.
             jImport["allowDelete"] := .F.
 
+            jDev["compile"]            := .F.
+            jDev["execute"]            := .F.
+            jDev["includes"]           := .F.
+            jRpoComp["compile"]        := .F.
+            jRpoComp["execute"]        := .F.
+            jRpoComp["manageIncludes"] := .F.
+
         case (cKey == "ANALYST")
             jCore["allowWrite"] := .F.
             jCore["export"]     := .T.
@@ -290,6 +299,13 @@ static method Preset(cPreset) class WebExPermissions
             jImport["enabled"]     := .T.
             jImport["allowCommit"] := .F.
             jImport["allowDelete"] := .F.
+
+            jDev["compile"]            := .F.
+            jDev["execute"]            := .F.
+            jDev["includes"]           := .F.
+            jRpoComp["compile"]        := .F.
+            jRpoComp["execute"]        := .F.
+            jRpoComp["manageIncludes"] := .F.
 
         case (cKey == "OPERATOR")
             jCore["allowWrite"] := .T.
@@ -356,6 +372,13 @@ static method Preset(cPreset) class WebExPermissions
             jImport["allowCommit"] := .T.
             jImport["allowDelete"] := .F.
 
+            jDev["compile"]            := .F.
+            jDev["execute"]            := .F.
+            jDev["includes"]           := .F.
+            jRpoComp["compile"]        := .F.
+            jRpoComp["execute"]        := .F.
+            jRpoComp["manageIncludes"] := .F.
+
         otherwise // DBA / ADMIN / FULL
             cKey := if(cKey == "ADMIN", "ADMIN", "DBA")
             jCore["allowWrite"] := .T.
@@ -421,6 +444,13 @@ static method Preset(cPreset) class WebExPermissions
             jImport["enabled"]     := .T.
             jImport["allowCommit"] := .T.
             jImport["allowDelete"] := .T.
+
+            jDev["compile"]            := .T.
+            jDev["execute"]            := .T.
+            jDev["includes"]           := .T.
+            jRpoComp["compile"]        := .T.
+            jRpoComp["execute"]        := .T.
+            jRpoComp["manageIncludes"] := .T.
     endcase
 
     jDbStudio["topFiles"]      := jTopFiles
@@ -428,6 +458,7 @@ static method Preset(cPreset) class WebExPermissions
     jDbStudio["sqlConsole"]    := jSql
     jDbStudio["connectors"]    := jConnectors
     jDbStudio["tools"]         := jTools
+    jDbStudio["dev"]           := jDev
     jDbStudio["allowedTables"] := {}
     jDbStudio["blockedTables"] := {}
 
@@ -437,6 +468,7 @@ static method Preset(cPreset) class WebExPermissions
     jPolicy["form"]     := jForm
     jPolicy["report"]   := jReport
     jPolicy["dbStudio"]      := jDbStudio
+    jPolicy["rpoCompiler"]   := jRpoComp
     jPolicy["dataStudio"]    := jDataStudio
     jPolicy["fileConverter"] := jFileConv
     jPolicy["labelStudio"]   := jLabelStd

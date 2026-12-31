@@ -5,6 +5,47 @@
    (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.30-22.6.1.8.15)"
  */
 
+2026-12-31 23:40 UTC naldodj (Release fw.webex-v2026.12.31-22.7.1.8.16)
+
+  * include/fw.webex.th
+  * README.md
+  * ROADMAP.md
+  * docs/index.html
+  * src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1
+  * src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py
+    + Bump versao FWWEBEX_VERSION 2026.12.31-fase22.7 / TestSuite 1.8.16 / Tag fw.webex-v2026.12.31-22.7.1.8.16.
+    * ROADMAP.md: NX-037 (WebExRpoCompiler) concluido na base de release 22.7 (ajustes finos previstos para 2026++).
+
+  + include/fw.webex.rpo.compiler.th
+  + src/fw.webex/core/tools/fw.webex.rpo.compiler.tlpp
+  + src/fw.webex/mvc/rpocompiler/model/fw.webex.rpo.compiler.model.tlpp
+  + src/fw.webex/mvc/rpocompiler/controller/fw.webex.rpo.compiler.controller.tlpp
+  + src/fw.webex/mvc/rpocompiler/view/fw.webex.rpo.compiler.view.tlpp
+  + src/resource/js/fw.webex.rpo.compiler.js
+  + src/resource/css/fw.webex.rpo.compiler.css
+  * src/fw.webex/core/tools/fw.webex.permissions.tlpp
+  * src/fw.webex/mvc/dbstudio/controller/fw.webex.db.studio.controller.tlpp
+  * src/fw.webex/mvc/dbstudio/view/fw.webex.db.studio.view.tlpp
+  * src/resource/js/fw.webex.db.studio.dev.js
+  * src/resource/js/fw.webex.db.studio.js
+  * bin/patches/makepatch.lst
+  * src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs
+    + NX-037 (WebExRpoCompiler): compilador e executor AdvPL/TL++ generico em
+      runtime com arquitetura MVC headless-first (lHeadless := .T.) + UI
+      modular integrada ao WebExDBStudio (Example 082).
+    + Pipeline RPO efemero em 2 passes (PreComp -> Compile + ChkSum) com
+      instancias isoladas de RPO():New() por etapa, resolucao de caminho
+      fisico de includes (ResolveOsIncludeDirs), fast-path __CompStr() e
+      limpeza protegida via WebExMutex.
+    + Gerenciador de Includes no AppServer (wwebex
+untime_rpo\includes\):
+      upload de .ch/.th, upload de .ZIP (FUnZip), sincronizacao de pasta
+      (CopyFile/CpyT2S), diagnostico de saude e exclusao controlada sob RBAC
+      (rpoCompiler.* e dbStudio.dev.* em WebExPermissions).
+    ! Ajuste no gerador de codigo BeginSql/TCGenQry/FWPreparedStatement:
+      padrao idiomatico while ((cAlias)->(!Eof())).
+    + TestSuite Node.js: adicionado teste 80 [NX-037][RPO-COMPILER].
+
 2026-12-30 18:15 UTC naldodj (Release fw.webex-v2026.12.30-22.6.1.8.15)
 
   * include/fw.webex.th

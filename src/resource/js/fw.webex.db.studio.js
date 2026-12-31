@@ -4758,6 +4758,7 @@
                         table: 'SQL_RESULT',
                         alias: 'QRY',
                         sqlText: state.sqlText || '',
+                        sendAction: sendAction,
                         columns: sqlRes && Array.isArray(sqlRes.columns) ? sqlRes.columns : [],
                         rows: sqlRes && Array.isArray(sqlRes.rows) ? sqlRes.rows : []
                     };
@@ -4769,6 +4770,7 @@
                     orderBy: tab ? (tab.orderBy || '') : '',
                     activeIndexOrder: tab ? (tab.activeIndexOrder || '') : '',
                     activeIndexKey: tab ? (tab.activeIndexKey || '') : '',
+                    sendAction: sendAction,
                     metaFields: tab && Array.isArray(tab.metaFields) ? tab.metaFields : [],
                     columns: tab && Array.isArray(tab.columns) ? tab.columns : [],
                     rows: tab && Array.isArray(tab.rows) ? tab.rows : []
@@ -4786,6 +4788,15 @@
                     keywords: 'beginsql preparedstatement tcgenqry browse formview report codigo',
                     action: function () { root.DBStudioDev.openCodeGenModal(buildDevContext()); }
                 });
+                if (root.RpoCompiler && typeof root.RpoCompiler.openIncludesModal === 'function') {
+                    cmds.push({
+                        category: 'Dev',
+                        label: 'Includes do Servidor (Runtime Compiler)',
+                        detail: 'Upload .ZIP / .ch / .th',
+                        keywords: 'includes rpo compilar runtime ch th zip servidor',
+                        action: function () { root.RpoCompiler.openIncludesModal({ sendAction: sendAction }); }
+                    });
+                }
                 if (tab) {
                     cmds.push({
                         category: 'Dev',

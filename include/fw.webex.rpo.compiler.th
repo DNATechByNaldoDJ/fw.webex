@@ -1,0 +1,47 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+fw.webex.rpo.compiler.th (NX-037 - Runtime Compiler & Server Includes Manager):
+  Constantes compartilhadas pelas camadas Core e MVC (Headless ou Web UI) do
+  WebExRpoCompiler.
+*/
+
+#ifndef _FW_WEBEX_RPO_COMPILER_TH_
+    #define _FW_WEBEX_RPO_COMPILER_TH_
+
+    // Diretorios gerenciados no RootPath do AppServer (nunca toca no RPO oficial)
+    #define FWWEBEX_RPOCOMP_BASE_DIR        "\fwwebex\runtime_rpo\"
+    #define FWWEBEX_RPOCOMP_INC_DIR         "\fwwebex\runtime_rpo\includes\"
+    #define FWWEBEX_RPOCOMP_MAIN_HDR        "prtopdef.ch"
+    #define FWWEBEX_RPOCOMP_MUTEX_KEY       "FWWEBEX_RPO_COMPILER"
+    #define FWWEBEX_RPOCOMP_LOG_TAG         "RPO_COMPILER"
+
+    // Modos de compilacao
+    #define FWWEBEX_RPOCOMP_MODE_AUTO       "AUTO"
+    #define FWWEBEX_RPOCOMP_MODE_RPO        "RPO"
+    #define FWWEBEX_RPOCOMP_MODE_COMPSTR    "COMPSTR"
+
+    // Acoes do protocolo MVC (Headless, TWebChannel, REST ou DBStudio)
+    #define FWWEBEX_RPOCOMP_ACT_STATUS      "RPO_STATUS"
+    #define FWWEBEX_RPOCOMP_ACT_COMPILE     "RPO_COMPILE"
+    #define FWWEBEX_RPOCOMP_ACT_EXECUTE     "RPO_EXECUTE"
+    #define FWWEBEX_RPOCOMP_ACT_LIST_INC    "RPO_LIST_INCLUDES"
+    #define FWWEBEX_RPOCOMP_ACT_CHECK_INC   "RPO_CHECK_INCLUDES"
+    #define FWWEBEX_RPOCOMP_ACT_SYNC_INC    "RPO_SYNC_INCLUDES"
+    #define FWWEBEX_RPOCOMP_ACT_UPLOAD_INC  "RPO_UPLOAD_INCLUDE"
+    #define FWWEBEX_RPOCOMP_ACT_UPLOAD_ZIP  "RPO_UPLOAD_INCLUDES_ZIP"
+    #define FWWEBEX_RPOCOMP_ACT_DELETE_INC  "RPO_DELETE_INCLUDE"
+    #define FWWEBEX_RPOCOMP_ACT_CLEAN       "RPO_CLEAN"
+
+    // Permissoes RBAC dedicadas (WebExPermissions)
+    #define FWWEBEX_RPOCOMP_PERM_COMPILE    "rpoCompiler.compile"
+    #define FWWEBEX_RPOCOMP_PERM_EXECUTE    "rpoCompiler.execute"
+    #define FWWEBEX_RPOCOMP_PERM_INCLUDES   "rpoCompiler.manageIncludes"
+
+#endif

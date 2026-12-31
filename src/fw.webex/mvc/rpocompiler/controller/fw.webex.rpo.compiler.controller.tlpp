@@ -1,0 +1,183 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExRpoCompilerController (Camada Controller - MVC - NX-037):
+  Roteador generico de acoes RPO_* (compilacao, execucao e gestao de includes no
+  servidor). Opera 100% headless (lHeadless := .T., sem instanciar View) ou com
+  WebExRpoCompilerView / integrado ao WebExDBStudioController.
+*/
+
+#include "fw.webex.th"
+#include "fw.webex.rpo.compiler.th"
+
+namespace FWWebEx
+
+class WebExRpoCompilerController
+
+    private data oModel    as object
+    private data oView     as object
+    private data lHeadless as logical
+
+    public method New(cTitle as character, xPolicy as variant, lHeadless as logical) as object
+    public method GetModel() as object
+    public method GetView() as object
+    public method SetPolicy(xPolicy as variant) as object
+    public method IsRpoAction(cAction as character) as logical
+    public method HandleAction(cAction as character, jPayload as json) as json
+    public method HandleRequest(jRequest as json) as json
+    public method RenderHTML(cID as character) as character
+    public method Clean() as variant
+
+endclass
+
+method New(cTitle, xPolicy, lHeadless) class WebExRpoCompilerController
+    paramtype 1 var cTitle as character optional default "WebExRpoCompiler"
+    paramtype 2 var xPolicy as character,json optional
+    paramtype 3 var lHeadless as logical optional default .F.
+
+    ::lHeadless := lHeadless
+    ::oModel    := WebExRpoCompilerModel():New(cTitle, xPolicy)
+    if (!::lHeadless)
+        ::oView := WebExRpoCompilerView():New()
+    endif
+return(self)
+
+method GetModel() class WebExRpoCompilerController
+return(::oModel)
+
+method GetView() class WebExRpoCompilerController
+    if (ValType(::oView) != "O" .and. !::lHeadless)
+        ::oView := WebExRpoCompilerView():New()
+    endif
+return(::oView)
+
+method SetPolicy(xPolicy) class WebExRpoCompilerController
+    paramtype 1 var xPolicy as character,json optional
+    if (ValType(::oModel) == "O")
+        ::oModel:SetPolicy(xPolicy)
+    endif
+return(self)
+
+method IsRpoAction(cAction) class WebExRpoCompilerController
+    local cAct := Upper(AllTrim(cAction)) as character
+    paramtype 1 var cAction as character optional default ""
+return(Left(cAct, 4) == "RPO_")
+
+method HandleRequest(jRequest) class WebExRpoCompilerController
+    local cAct := "" as character
+    local jRes as json
+
+    paramtype 1 var jRequest as json
+
+    if (jRequest:HasProperty("action") .and. ValType(jRequest["action"]) == "C")
+        cAct := jRequest["action"]
+    elseif (jRequest:HasProperty("op") .and. ValType(jRequest["op"]) == "C")
+        cAct := jRequest["op"]
+    endif
+
+    jRes := ::HandleAction(cAct, jRequest)
+    if (jRequest:HasProperty("reqId"))
+        jRes["reqId"] := jRequest["reqId"]
+    endif
+return(jRes)
+
+method HandleAction(cAction, jPayload) class WebExRpoCompilerController
+    local cAct       := Upper(AllTrim(cAction)) as character
+    local cSource    := "" as character
+    local cSearch    := "" as character
+    local cExtraInc  := "" as character
+    local cSourceDir := "" as character
+    local cFileName  := "" as character
+    local cContent   := "" as character
+    local lIsBase64  := .T. as logical
+    local lOverwrite := .T. as logical
+    local jRes       as json
+
+    paramtype 1 var cAction as character
+    paramtype 2 var jPayload as json optional
+
+    if (ValType(jPayload) == "J")
+        if (jPayload:HasProperty("source") .and. ValType(jPayload["source"]) == "C")
+            cSource := jPayload["source"]
+        endif
+        if (jPayload:HasProperty("search") .and. ValType(jPayload["search"]) == "C")
+            cSearch := jPayload["search"]
+        endif
+        if (jPayload:HasProperty("includes") .and. ValType(jPayload["includes"]) == "C")
+            cExtraInc := jPayload["includes"]
+        endif
+        if (jPayload:HasProperty("sourceDir") .and. ValType(jPayload["sourceDir"]) == "C")
+            cSourceDir := jPayload["sourceDir"]
+        endif
+        if (jPayload:HasProperty("fileName") .and. ValType(jPayload["fileName"]) == "C")
+            cFileName := jPayload["fileName"]
+        endif
+        if (jPayload:HasProperty("content") .and. ValType(jPayload["content"]) == "C")
+            cContent := jPayload["content"]
+        endif
+        if (jPayload:HasProperty("isBase64") .and. ValType(jPayload["isBase64"]) == "L")
+            lIsBase64 := jPayload["isBase64"]
+        endif
+        if (jPayload:HasProperty("overwrite") .and. ValType(jPayload["overwrite"]) == "L")
+            lOverwrite := jPayload["overwrite"]
+        endif
+    endif
+
+    do case
+        case (cAct == FWWEBEX_RPOCOMP_ACT_STATUS)
+            jRes := ::oModel:GetStatus()
+        case (cAct == FWWEBEX_RPOCOMP_ACT_COMPILE)
+            jRes := ::oModel:Compile(cSource, jPayload)
+        case (cAct == FWWEBEX_RPOCOMP_ACT_EXECUTE)
+            jRes := ::oModel:Execute(cSource, jPayload)
+        case (cAct == FWWEBEX_RPOCOMP_ACT_LIST_INC)
+            jRes := ::oModel:ListIncludes(cSearch, cExtraInc)
+        case (cAct == FWWEBEX_RPOCOMP_ACT_CHECK_INC)
+            jRes := ::oModel:CheckIncludes(cSource, cExtraInc)
+        case (cAct == FWWEBEX_RPOCOMP_ACT_SYNC_INC)
+            jRes := ::oModel:SyncIncludes(cSourceDir, lOverwrite)
+        case (cAct == FWWEBEX_RPOCOMP_ACT_UPLOAD_INC)
+            jRes := ::oModel:UploadInclude(cFileName, cContent, lIsBase64, lOverwrite)
+        case (cAct == FWWEBEX_RPOCOMP_ACT_UPLOAD_ZIP)
+            jRes := ::oModel:UploadIncludesZip(cContent, lOverwrite)
+        case (cAct == FWWEBEX_RPOCOMP_ACT_DELETE_INC)
+            jRes := ::oModel:DeleteInclude(cFileName)
+        case (cAct == FWWEBEX_RPOCOMP_ACT_CLEAN)
+            jRes := ::oModel:CleanEphemeral()
+        otherwise
+            jRes := JSONObject():New()
+            jRes["ok"]    := .F.
+            jRes["error"] := "Acao nao suportada em WebExRpoCompilerController: " + cAct
+    endcase
+return(jRes)
+
+method RenderHTML(cID) class WebExRpoCompilerController
+    local cHTML := "" as character
+    local jCfg  as json
+
+    paramtype 1 var cID as character
+
+    if (ValType(::oView) != "O")
+        ::oView := WebExRpoCompilerView():New()
+    endif
+    jCfg  := ::oModel:BuildViewConfig(cID)
+    cHTML := ::oView:RenderCompilerHTML(cID, jCfg)
+    FreeObj(@jCfg)
+return(cHTML)
+
+method Clean() class WebExRpoCompilerController
+    if (ValType(::oView) == "O")
+        ::oView:Clean()
+        FreeObj(@::oView)
+    endif
+    if (ValType(::oModel) == "O")
+        ::oModel:Clean()
+        FreeObj(@::oModel)
+    endif
+return(nil)

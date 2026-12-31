@@ -1,0 +1,1123 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExRpoCompiler (Core Tool - NX-037 - 100% Headless / UI-Agnostic):
+  Compilador e executor em runtime de codigo AdvPL/TL++ em RPO efemero isolado
+  (RPO():New() -> PreComp -> Compile + ChkSum) ou modo rapido __CompStr(), com
+  gerenciamento completo de includes no servidor (upload individual, upload .ZIP
+  via FUnZip, sincronizacao de diretorio servidor/cliente e diagnostico pre-flight).
+  Nunca modifica o RPO oficial do ambiente. 100% 7-bit ASCII.
+*/
+
+#include "fw.webex.th"
+#include "fw.webex.rpo.compiler.th"
+#include "directry.ch"
+
+namespace FWWebEx
+
+class WebExRpoCompiler
+
+    static method GetRootPath() as character
+    static method GetBaseDir() as character
+    static method GetIncludesDir() as character
+    static method EnsureDirs() as logical
+    static method GetConfiguredIncludeDirs(cExtraIncludes as character) as array
+    static method ResolveOsIncludeDirs(aDirs as array) as array
+    static method SanitizeIncludeName(cFileName as character) as character
+    static method IsAllowedIncludeExt(cFileName as character) as logical
+    static method ExtractSourceIncludes(cSource as character) as array
+    static method CheckMissingIncludes(cSource as character, cExtraIncludes as character) as json
+    static method ListIncludes(cSearch as character, cExtraIncludes as character) as json
+    static method UploadIncludeFile(cFileName as character, cContent as character, lIsBase64 as logical, lOverwrite as logical) as json
+    static method UploadIncludesZip(cZipBase64 as character, lOverwrite as logical) as json
+    static method SyncIncludesFromDir(cSourceDir as character, lOverwrite as logical) as json
+    static method DeleteIncludeFile(cFileName as character) as json
+    static method ParsePragmaHeader(cSource as character) as json
+    static method DetectEntryPoint(cSource as character) as character
+    static method Compile(cSource as character, jOpts as json) as json
+    static method CompileAndExecute(cSource as character, jOpts as json) as json
+    static method CleanEphemeralFiles(cRelRpo as character, cRelSrc as character) as logical
+    static method CleanAllEphemeral() as json
+    static method GetStatus() as json
+    static method RunInternal(cSource as character, jOpts as json, lExecute as logical) as json
+    static method FormatReturnValue(xVal as variant) as character
+    static method SweepEphemeralDir() as numeric
+    static method CollectIncludesFromTree(cDir as character, cTargetDir as character, lOverwrite as logical, aCopied as array, aSkipped as array) as logical
+    static method CleanTree(cDir as character) as logical
+
+endclass
+
+static method GetRootPath() class WebExRpoCompiler
+    local cRoot := AllTrim(GetSrvProfString("RootPath", "")) as character
+    if (!Empty(cRoot) .and. Right(cRoot, 1) == "\")
+        cRoot := SubStr(cRoot, 1, Len(cRoot) - 1)
+    endif
+return(cRoot)
+
+static method GetBaseDir() class WebExRpoCompiler
+return(FWWEBEX_RPOCOMP_BASE_DIR)
+
+static method GetIncludesDir() class WebExRpoCompiler
+return(FWWEBEX_RPOCOMP_INC_DIR)
+
+static method EnsureDirs() class WebExRpoCompiler
+    local cBase := FWWEBEX_RPOCOMP_BASE_DIR as character
+    local cInc  := FWWEBEX_RPOCOMP_INC_DIR as character
+    if (!WebExSafeIO():ExistDir(cBase))
+        WebExSafeIO():FWMakeDir(cBase, .F.)
+    endif
+    if (!WebExSafeIO():ExistDir(cInc))
+        WebExSafeIO():FWMakeDir(cInc, .F.)
+    endif
+return(WebExSafeIO():ExistDir(cInc))
+
+static method GetConfiguredIncludeDirs(cExtraIncludes) class WebExRpoCompiler
+    local aDirs  := {} as array
+    local aParts := {} as array
+    local cIni   := "" as character
+    local cRoot  := "" as character
+    local cDir   := "" as character
+    local cNorm  := "" as character
+    local jSeen  := JSONObject():New() as json
+    local nI     := 0 as numeric
+
+    paramtype 1 var cExtraIncludes as character optional default ""
+
+    cRoot := WebExRpoCompiler():GetRootPath()
+
+    // 1. Diretorio gerenciado pelo FWWebEx (prioridade maxima)
+    aAdd(aDirs, FWWEBEX_RPOCOMP_INC_DIR)
+    jSeen[Upper(FWWEBEX_RPOCOMP_INC_DIR)] := .T.
+
+    // 2. Diretorios extras passados na chamada ou no appserver.ini [FWWEBEX] IncludePath
+    cIni := AllTrim(GetPvProfString("FWWEBEX", "IncludePath", "", GetSrvIniName()))
+    if (!Empty(cExtraIncludes))
+        cIni := cExtraIncludes + if(Empty(cIni), "", ";" + cIni)
+    endif
+    if (!Empty(cIni))
+        aParts := StrTokArr2(cIni, ";", .T.)
+        for nI := 1 to Len(aParts)
+            cDir := AllTrim(aParts[nI])
+            if (Empty(cDir))
+                loop
+            endif
+            if (Right(cDir, 1) != "\" .and. Right(cDir, 1) != "/")
+                cDir += "\"
+            endif
+            cNorm := Upper(cDir)
+            if (!jSeen:HasProperty(cNorm))
+                jSeen[cNorm] := .T.
+                aAdd(aDirs, cDir)
+            endif
+        next nI
+        FWFreeArray(@aParts)
+    endif
+
+    // 3. Diretorio padrao <RootPath>\includes\ (se existir)
+    if (!Empty(cRoot))
+        cDir  := cRoot + "\includes\"
+        cNorm := Upper(cDir)
+        if (!jSeen:HasProperty(cNorm))
+            jSeen[cNorm] := .T.
+            aAdd(aDirs, cDir)
+        endif
+    endif
+
+    // 4. Relativo \includes\ no RootPath
+    cDir  := "\includes\"
+    cNorm := Upper(cDir)
+    if (!jSeen:HasProperty(cNorm))
+        jSeen[cNorm] := .T.
+        aAdd(aDirs, cDir)
+    endif
+
+    FreeObj(@jSeen)
+return(aDirs)
+
+static method ResolveOsIncludeDirs(aDirs) class WebExRpoCompiler
+    local aOut  := {} as array
+    local cRoot := WebExRpoCompiler():GetRootPath() as character
+    local cDir  := "" as character
+    local cFull := "" as character
+    local jSeen := JSONObject():New() as json
+    local nI    := 0 as numeric
+
+    paramtype 1 var aDirs as array optional default {}
+
+    for nI := 1 to Len(aDirs)
+        cDir := AllTrim(aDirs[nI])
+        if (Empty(cDir))
+            loop
+        endif
+        if (Left(cDir, 1) == "\" .and. !Empty(cRoot))
+            cFull := cRoot + cDir
+            if (!jSeen:HasProperty(Upper(cFull)))
+                jSeen[Upper(cFull)] := .T.
+                aAdd(aOut, cFull)
+            endif
+        endif
+        if (!jSeen:HasProperty(Upper(cDir)))
+            jSeen[Upper(cDir)] := .T.
+            aAdd(aOut, cDir)
+        endif
+    next nI
+    FreeObj(@jSeen)
+return(aOut)
+
+static method IsAllowedIncludeExt(cFileName) class WebExRpoCompiler
+    local cLow := Lower(AllTrim(cFileName)) as character
+    local lOk  := .F. as logical
+
+    paramtype 1 var cFileName as character optional default ""
+
+    if (Right(cLow, 3) == ".ch" .or. Right(cLow, 3) == ".th" .or. ;
+        Right(cLow, 2) == ".h"  .or. Right(cLow, 4) == ".inc")
+        lOk := .T.
+    endif
+return(lOk)
+
+static method SanitizeIncludeName(cFileName) class WebExRpoCompiler
+    local cName := AllTrim(cFileName) as character
+    local nPos  := 0 as numeric
+
+    paramtype 1 var cFileName as character optional default ""
+
+    cName := StrTran(cName, "/", "\")
+    nPos  := RAt("\", cName)
+    if (nPos > 0)
+        cName := SubStr(cName, nPos + 1)
+    endif
+    cName := StrTran(cName, "..", "")
+    cName := StrTran(cName, ":", "")
+    cName := StrTran(cName, "*", "")
+    cName := StrTran(cName, "?", "")
+    cName := StrTran(cName, '"', "")
+    cName := StrTran(cName, "<", "")
+    cName := StrTran(cName, ">", "")
+    cName := StrTran(cName, "|", "")
+    cName := AllTrim(cName)
+
+    if (Empty(cName) .or. !WebExRpoCompiler():IsAllowedIncludeExt(cName))
+        return("")
+    endif
+return(cName)
+
+static method ExtractSourceIncludes(cSource) class WebExRpoCompiler
+    local aLines  := {} as array
+    local aReq    := {} as array
+    local cLine   := "" as character
+    local cLow    := "" as character
+    local cHdr    := "" as character
+    local cQuote  := "" as character
+    local jSeen   := JSONObject():New() as json
+    local nI      := 0 as numeric
+    local nP1     := 0 as numeric
+    local nP2     := 0 as numeric
+
+    paramtype 1 var cSource as character optional default ""
+
+    // prtopdef.ch e sempre exigido como MainHeader pelo pre-compilador RPO
+    aAdd(aReq, FWWEBEX_RPOCOMP_MAIN_HDR)
+    jSeen[Lower(FWWEBEX_RPOCOMP_MAIN_HDR)] := .T.
+
+    aLines := StrTokArr2(StrTran(cSource, Chr(13), ""), Chr(10), .T.)
+    for nI := 1 to Len(aLines)
+        cLine := AllTrim(aLines[nI])
+        if (Empty(cLine) .or. Left(cLine, 2) == "//")
+            loop
+        endif
+        cLow := Lower(cLine)
+        if (Left(cLow, 8) == "#include")
+            nP1 := At('"', cLine)
+            cQuote := '"'
+            if (nP1 == 0)
+                nP1 := At("'", cLine)
+                cQuote := "'"
+            endif
+            if (nP1 > 0)
+                nP2 := At(cQuote, SubStr(cLine, nP1 + 1))
+                if (nP2 > 0)
+                    cHdr := AllTrim(SubStr(cLine, nP1 + 1, nP2 - 1))
+                    if (!Empty(cHdr) .and. !jSeen:HasProperty(Lower(cHdr)))
+                        jSeen[Lower(cHdr)] := .T.
+                        aAdd(aReq, cHdr)
+                    endif
+                endif
+            endif
+        endif
+    next nI
+
+    FWFreeArray(@aLines)
+    FreeObj(@jSeen)
+return(aReq)
+
+static method CheckMissingIncludes(cSource, cExtraIncludes) class WebExRpoCompiler
+    local aReq     := {} as array
+    local aDirs    := {} as array
+    local aPresent := {} as array
+    local aMissing := {} as array
+    local cHdr     := "" as character
+    local cDir     := "" as character
+    local cFull    := "" as character
+    local jRes     := JSONObject():New() as json
+    local lFound   := .F. as logical
+    local nI       := 0 as numeric
+    local nD       := 0 as numeric
+
+    paramtype 1 var cSource as character optional default ""
+    paramtype 2 var cExtraIncludes as character optional default ""
+
+    WebExRpoCompiler():EnsureDirs()
+    aReq  := WebExRpoCompiler():ExtractSourceIncludes(cSource)
+    aDirs := WebExRpoCompiler():GetConfiguredIncludeDirs(cExtraIncludes)
+
+    for nI := 1 to Len(aReq)
+        cHdr   := aReq[nI]
+        lFound := .F.
+        for nD := 1 to Len(aDirs)
+            cDir  := aDirs[nD]
+            cFull := cDir + cHdr
+            if (File(cFull))
+                lFound := .T.
+                exit
+            endif
+        next nD
+        if (lFound)
+            aAdd(aPresent, cHdr)
+        else
+            aAdd(aMissing, cHdr)
+        endif
+    next nI
+
+    jRes["ok"]             := (Len(aMissing) == 0)
+    jRes["required"]       := aReq
+    jRes["present"]        := aPresent
+    jRes["missing"]        := aMissing
+    jRes["configuredDirs"] := aDirs
+return(jRes)
+
+static method ListIncludes(cSearch, cExtraIncludes) class WebExRpoCompiler
+    local aDirs        := {} as array
+    local aFiles       := {} as array
+    local aDirFiles    := {} as array
+    local aCoreHeaders := {"prtopdef.ch", "totvs.ch", "protheus.ch", "tlpp-core.th", "fw.webex.th"} as array
+    local aMissingCore := {} as array
+    local cFilter      := Lower(AllTrim(cSearch)) as character
+    local cDir         := "" as character
+    local cName        := "" as character
+    local cKey         := "" as character
+    local jFile        as json
+    local jSeen        := JSONObject():New() as json
+    local jRes         := JSONObject():New() as json
+    local nD           := 0 as numeric
+    local nF           := 0 as numeric
+    local nC           := 0 as numeric
+
+    paramtype 1 var cSearch as character optional default ""
+    paramtype 2 var cExtraIncludes as character optional default ""
+
+    WebExRpoCompiler():EnsureDirs()
+    aDirs := WebExRpoCompiler():GetConfiguredIncludeDirs(cExtraIncludes)
+
+    for nD := 1 to Len(aDirs)
+        cDir := aDirs[nD]
+        aDirFiles := Directory(cDir + "*.*")
+        for nF := 1 to Len(aDirFiles)
+            cName := AllTrim(aDirFiles[nF][F_NAME])
+            if (Empty(cName) .or. cName == "." .or. cName == "..")
+                loop
+            endif
+            if (!WebExRpoCompiler():IsAllowedIncludeExt(cName))
+                loop
+            endif
+            cKey := Lower(cName)
+            if (jSeen:HasProperty(cKey))
+                loop
+            endif
+            jSeen[cKey] := .T.
+            if (!Empty(cFilter) .and. !(cFilter $ cKey))
+                loop
+            endif
+            jFile := JSONObject():New()
+            jFile["name"]    := cName
+            jFile["size"]    := aDirFiles[nF][F_SIZE]
+            jFile["date"]    := DToS(aDirFiles[nF][F_DATE])
+            jFile["time"]    := AllTrim(aDirFiles[nF][F_TIME])
+            jFile["source"]  := cDir
+            jFile["managed"] := (Upper(cDir) == Upper(FWWEBEX_RPOCOMP_INC_DIR))
+            aAdd(aFiles, jFile)
+        next nF
+        FWFreeArray(@aDirFiles)
+    next nD
+
+    for nC := 1 to Len(aCoreHeaders)
+        if (!jSeen:HasProperty(Lower(aCoreHeaders[nC])))
+            aAdd(aMissingCore, aCoreHeaders[nC])
+        endif
+    next nC
+
+    FreeObj(@jSeen)
+
+    jRes["ok"]             := .T.
+    jRes["includesDir"]    := FWWEBEX_RPOCOMP_INC_DIR
+    jRes["configuredDirs"] := aDirs
+    jRes["files"]          := aFiles
+    jRes["total"]          := Len(aFiles)
+    jRes["coreReady"]      := (Len(aMissingCore) == 0)
+    jRes["missingCore"]    := aMissingCore
+return(jRes)
+
+static method UploadIncludeFile(cFileName, cContent, lIsBase64, lOverwrite) class WebExRpoCompiler
+    local cSafe   := "" as character
+    local cTarget := "" as character
+    local cBytes  := "" as character
+    local jRes    := JSONObject():New() as json
+    local lOk     := .F. as logical
+
+    paramtype 1 var cFileName as character
+    paramtype 2 var cContent as character optional default ""
+    paramtype 3 var lIsBase64 as logical optional default .T.
+    paramtype 4 var lOverwrite as logical optional default .T.
+
+    WebExRpoCompiler():EnsureDirs()
+    cSafe := WebExRpoCompiler():SanitizeIncludeName(cFileName)
+    if (Empty(cSafe))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Nome ou extensao de include invalido (permitido: .ch, .th, .h, .inc)."
+        return(jRes)
+    endif
+
+    cTarget := FWWEBEX_RPOCOMP_INC_DIR + cSafe
+    if (!lOverwrite .and. WebExSafeIO():File(cTarget))
+        jRes["ok"]      := .T.
+        jRes["skipped"] := .T.
+        jRes["name"]    := cSafe
+        jRes["target"]  := cTarget
+        return(jRes)
+    endif
+
+    cBytes := if(lIsBase64, Decode64(cContent), cContent)
+    lOk    := WebExSafeIO():MemoWrite(cTarget, cBytes)
+
+    jRes["ok"]      := lOk
+    jRes["name"]    := cSafe
+    jRes["target"]  := cTarget
+    jRes["size"]    := Len(cBytes)
+    jRes["skipped"] := .F.
+    if (!lOk)
+        jRes["error"] := "Falha ao gravar include no servidor: " + cTarget
+    endif
+return(jRes)
+
+static method UploadIncludesZip(cZipBase64, lOverwrite) class WebExRpoCompiler
+    local aCopied  := {} as array
+    local aSkipped := {} as array
+    local cStamp   := "" as character
+    local cZipPath := "" as character
+    local cStage   := "" as character
+    local cBytes   := "" as character
+    local jRes     := JSONObject():New() as json
+    local nUnzip   := -1 as numeric
+
+    paramtype 1 var cZipBase64 as character
+    paramtype 2 var lOverwrite as logical optional default .T.
+
+    WebExRpoCompiler():EnsureDirs()
+    if (Empty(cZipBase64))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Conteudo ZIP vazio."
+        return(jRes)
+    endif
+
+    cStamp   := DToS(Date()) + "_" + StrTran(Time(), ":", "") + "_" + StrZero(Randomize(1, 9999), 4)
+    cZipPath := FWWEBEX_RPOCOMP_BASE_DIR + "inc_upload_" + cStamp + ".zip"
+    cStage   := FWWEBEX_RPOCOMP_BASE_DIR + "inc_stage_" + cStamp + "\"
+
+    cBytes := Decode64(cZipBase64)
+    if (!WebExSafeIO():MemoWrite(cZipPath, cBytes))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Falha ao gravar ZIP temporario no servidor."
+        return(jRes)
+    endif
+
+    WebExSafeIO():FWMakeDir(cStage, .F.)
+    nUnzip := FUnZip(cZipPath, cStage)
+    if (nUnzip != 0)
+        WebExSafeIO():FErase(cZipPath)
+        WebExRpoCompiler():CleanTree(cStage)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Falha ao descompactar ZIP de includes (FUnZip=" + cValToChar(nUnzip) + ")."
+        return(jRes)
+    endif
+
+    WebExRpoCompiler():CollectIncludesFromTree(cStage, FWWEBEX_RPOCOMP_INC_DIR, lOverwrite, @aCopied, @aSkipped)
+
+    WebExSafeIO():FErase(cZipPath)
+    WebExRpoCompiler():CleanTree(cStage)
+
+    jRes["ok"]          := .T.
+    jRes["includesDir"] := FWWEBEX_RPOCOMP_INC_DIR
+    jRes["copied"]      := Len(aCopied)
+    jRes["skipped"]     := Len(aSkipped)
+    jRes["files"]       := aCopied
+return(jRes)
+
+static method SyncIncludesFromDir(cSourceDir, lOverwrite) class WebExRpoCompiler
+    local aFiles   := {} as array
+    local aCopied  := {} as array
+    local aSkipped := {} as array
+    local aErrors  := {} as array
+    local cDir     := AllTrim(cSourceDir) as character
+    local cName    := "" as character
+    local cSafe    := "" as character
+    local cSrcFile := "" as character
+    local cTgtFile := "" as character
+    local jRes     := JSONObject():New() as json
+    local lClient  := .F. as logical
+    local lOk      := .F. as logical
+    local nI       := 0 as numeric
+
+    paramtype 1 var cSourceDir as character
+    paramtype 2 var lOverwrite as logical optional default .T.
+
+    WebExRpoCompiler():EnsureDirs()
+    if (Empty(cDir))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Informe o diretorio de origem dos includes."
+        return(jRes)
+    endif
+    if (Right(cDir, 1) != "\" .and. Right(cDir, 1) != "/")
+        cDir += "\"
+    endif
+
+    lClient := (!IsBlind() .and. Len(cDir) >= 2 .and. SubStr(cDir, 2, 1) == ":")
+    aFiles  := Directory(cDir + "*.*")
+    if (Len(aFiles) == 0)
+        jRes["ok"]    := .F.
+        jRes["error"] := "Nenhum arquivo encontrado no diretorio informado: " + cDir
+        return(jRes)
+    endif
+
+    for nI := 1 to Len(aFiles)
+        cName := AllTrim(aFiles[nI][F_NAME])
+        cSafe := WebExRpoCompiler():SanitizeIncludeName(cName)
+        if (Empty(cSafe))
+            loop
+        endif
+        cSrcFile := cDir + cName
+        cTgtFile := FWWEBEX_RPOCOMP_INC_DIR + cSafe
+        if (!lOverwrite .and. WebExSafeIO():File(cTgtFile))
+            aAdd(aSkipped, cSafe)
+            loop
+        endif
+        if (lClient)
+            lOk := WebExSafeIO():CpyT2S(cSrcFile, FWWEBEX_RPOCOMP_INC_DIR, .T.)
+        else
+            lOk := WebExSafeIO():CopyFile(cSrcFile, cTgtFile)
+        endif
+        if (lOk)
+            aAdd(aCopied, cSafe)
+        else
+            aAdd(aErrors, cSafe)
+        endif
+    next nI
+    FWFreeArray(@aFiles)
+
+    jRes["ok"]          := (Len(aErrors) == 0 .and. (Len(aCopied) > 0 .or. Len(aSkipped) > 0))
+    jRes["sourceDir"]   := cDir
+    jRes["includesDir"] := FWWEBEX_RPOCOMP_INC_DIR
+    jRes["fromClient"]  := lClient
+    jRes["copied"]      := Len(aCopied)
+    jRes["skipped"]     := Len(aSkipped)
+    jRes["errors"]      := aErrors
+    jRes["files"]       := aCopied
+    if (!jRes["ok"] .and. Len(aCopied) == 0 .and. Len(aSkipped) == 0)
+        jRes["error"] := "Nenhum include valido (.ch/.th/.h/.inc) encontrado em: " + cDir
+    endif
+return(jRes)
+
+static method DeleteIncludeFile(cFileName) class WebExRpoCompiler
+    local cSafe   := "" as character
+    local cTarget := "" as character
+    local jRes    := JSONObject():New() as json
+    local nRet    := -1 as numeric
+
+    paramtype 1 var cFileName as character
+
+    cSafe := WebExRpoCompiler():SanitizeIncludeName(cFileName)
+    if (Empty(cSafe))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Nome de include invalido."
+        return(jRes)
+    endif
+
+    cTarget := FWWEBEX_RPOCOMP_INC_DIR + cSafe
+    if (!WebExSafeIO():File(cTarget))
+        jRes["ok"]    := .F.
+        jRes["error"] := "Include nao encontrado no diretorio gerenciado: " + cSafe
+        return(jRes)
+    endif
+
+    nRet := WebExSafeIO():FErase(cTarget)
+    jRes["ok"]   := (nRet == 0)
+    jRes["name"] := cSafe
+    if (nRet != 0)
+        jRes["error"] := "Nao foi possivel remover o arquivo: " + cSafe
+    endif
+return(jRes)
+
+static method ParsePragmaHeader(cSource) class WebExRpoCompiler
+    local cSrc     := AllTrim(cSource) as character
+    local cUp      := Upper(cSrc) as character
+    local cJsonRaw := "" as character
+    local jOut     := JSONObject():New() as json
+    local jPragma  := JSONObject():New() as json
+    local lCompStr := .F. as logical
+    local lUseRpo  := .F. as logical
+    local nBeg     := 0 as numeric
+    local nEnd     := 0 as numeric
+
+    paramtype 1 var cSource as character optional default ""
+
+    lCompStr := ("#PRAGMA" $ cUp .and. "@__COMPSTR__@" $ cUp)
+    nBeg     := At("#PRAGMA @__BEGINTEXT@", cUp)
+    nEnd     := At("#PRAGMA @__ENDTEXT@", cUp)
+    lUseRpo  := (nBeg > 0 .and. nEnd > nBeg)
+
+    jOut["isCompStr"]    := lCompStr
+    jOut["hasPragma"]    := lUseRpo
+    jOut["mainFunction"] := ""
+    jOut["includes"]     := ""
+
+    if (lUseRpo)
+        cJsonRaw := AllTrim(SubStr(cSrc, nBeg + 21, nEnd - (nBeg + 21)))
+        if (Empty(jPragma:FromJson(cJsonRaw)))
+            if (jPragma:HasProperty("MainFunction") .and. ValType(jPragma["MainFunction"]) == "C")
+                jOut["mainFunction"] := AllTrim(jPragma["MainFunction"])
+            endif
+            if (jPragma:HasProperty("Includes") .and. ValType(jPragma["Includes"]) == "C")
+                jOut["includes"] := AllTrim(jPragma["Includes"])
+            endif
+        endif
+    endif
+    FreeObj(@jPragma)
+return(jOut)
+
+static method DetectEntryPoint(cSource) class WebExRpoCompiler
+    local aLines   := {} as array
+    local cLine    := "" as character
+    local cLow     := "" as character
+    local cName    := "" as character
+    local cPrefix  := "" as character
+    local cFound   := "" as character
+    local jPragma  as json
+    local nI       := 0 as numeric
+    local nPos     := 0 as numeric
+    local nPar     := 0 as numeric
+
+    paramtype 1 var cSource as character optional default ""
+
+    jPragma := WebExRpoCompiler():ParsePragmaHeader(cSource)
+    cFound  := jPragma["mainFunction"]
+    FreeObj(@jPragma)
+    if (!Empty(cFound))
+        return(cFound)
+    endif
+
+    aLines := StrTokArr2(StrTran(cSource, Chr(13), ""), Chr(10), .T.)
+    for nI := 1 to Len(aLines)
+        cLine := AllTrim(aLines[nI])
+        if (Empty(cLine) .or. Left(cLine, 2) == "//" .or. Left(cLine, 1) == "*")
+            loop
+        endif
+        cLow := Lower(cLine)
+        cPrefix := ""
+        nPos := 0
+        if (Left(cLow, 14) == "user function ")
+            nPos    := 15
+            cPrefix := "U_"
+        elseif (Left(cLow, 9) == "function ")
+            nPos    := 10
+            cPrefix := ""
+        endif
+        if (nPos > 0)
+            cName := AllTrim(SubStr(cLine, nPos))
+            nPar  := At("(", cName)
+            if (nPar > 0)
+                cName := AllTrim(SubStr(cName, 1, nPar - 1))
+            endif
+            if (!Empty(cName))
+                cFound := cPrefix + cName + "()"
+                exit
+            endif
+        endif
+    next nI
+    FWFreeArray(@aLines)
+return(cFound)
+
+static method Compile(cSource, jOpts) class WebExRpoCompiler
+return(WebExRpoCompiler():RunInternal(cSource, jOpts, .F.))
+
+static method CompileAndExecute(cSource, jOpts) class WebExRpoCompiler
+return(WebExRpoCompiler():RunInternal(cSource, jOpts, .T.))
+
+static method CleanEphemeralFiles(cRelRpo, cRelSrc) class WebExRpoCompiler
+    paramtype 1 var cRelRpo as character optional default ""
+    paramtype 2 var cRelSrc as character optional default ""
+
+    if (!Empty(cRelRpo) .and. WebExSafeIO():File(cRelRpo))
+        WebExSafeIO():FErase(cRelRpo)
+    endif
+    if (!Empty(cRelSrc) .and. WebExSafeIO():File(cRelSrc))
+        WebExSafeIO():FErase(cRelSrc)
+    endif
+return(.T.)
+
+static method CleanAllEphemeral() class WebExRpoCompiler
+    local nRemoved := 0 as numeric
+    local jRes     := JSONObject():New() as json
+
+    WebExRpoCompiler():EnsureDirs()
+    WebExMutex():WithLock(FWWEBEX_RPOCOMP_MUTEX_KEY, {|| nRemoved := WebExRpoCompiler():SweepEphemeralDir() }, 5, 100)
+
+    jRes["ok"]      := .T.
+    jRes["removed"] := nRemoved
+    jRes["baseDir"] := FWWEBEX_RPOCOMP_BASE_DIR
+return(jRes)
+
+static method GetStatus() class WebExRpoCompiler
+    local jInc := WebExRpoCompiler():ListIncludes("", "") as json
+    local jRes := JSONObject():New() as json
+
+    jRes["ok"]             := .T.
+    jRes["baseDir"]        := FWWEBEX_RPOCOMP_BASE_DIR
+    jRes["includesDir"]    := FWWEBEX_RPOCOMP_INC_DIR
+    jRes["mainHeader"]     := FWWEBEX_RPOCOMP_MAIN_HDR
+    jRes["headless"]       := IsBlind()
+    jRes["includeCount"]   := jInc["total"]
+    jRes["coreReady"]      := jInc["coreReady"]
+    jRes["missingCore"]    := jInc["missingCore"]
+    jRes["configuredDirs"] := jInc["configuredDirs"]
+    FreeObj(@jInc)
+return(jRes)
+
+// -----------------------------------------------------------------------------
+// Helpers estaticos internos (compilacao 2-pass RPO + execucao segura + limpeza)
+// -----------------------------------------------------------------------------
+
+static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
+    local aDeps        := {} as array
+    local aIncDirs     := {} as array
+    local aDefines     := {"PROTHEUS", "AP-101", "TOP"} as array
+    local bOldErr      as codeblock
+    local bCompiled    as codeblock
+    local cMode        := FWWEBEX_RPOCOMP_MODE_AUTO as character
+    local cEntryPoint  := "" as character
+    local cExtraInc    := "" as character
+    local cMainHeader  := FWWEBEX_RPOCOMP_MAIN_HDR as character
+    local cStamp       := "" as character
+    local cRelRpo      := "" as character
+    local cFullRpo     := "" as character
+    local cRelSrc      := "" as character
+    local cPPO         := "" as character
+    local cExpr        := "" as character
+    local cStage       := "INIT" as character
+    local cErrMsg      := "" as character
+    local cErrStr      := "" as character
+    local cRoot        := "" as character
+    local jPragma      as json
+    local jCheck       as json
+    local jRes         := JSONObject():New() as json
+    local lOk          := .F. as logical
+    local lKeepRpo     := .F. as logical
+    local nStartMs     := Seconds() * 1000 as numeric
+    local nCompEndMs   := 0 as numeric
+    local nExecStartMs := 0 as numeric
+    local nErrLine     := 0 as numeric
+    local nErrCol      := 0 as numeric
+    local oRpo         as object
+    local xExecRet     as variant
+
+    if (ValType(cSource) != "C" .or. Empty(AllTrim(cSource)))
+        jRes["ok"]    := .F.
+        jRes["stage"] := "VALIDATE"
+        jRes["error"] := "Codigo fonte vazio."
+        return(jRes)
+    endif
+
+    if (ValType(jOpts) == "J")
+        if (jOpts:HasProperty("mode") .and. ValType(jOpts["mode"]) == "C" .and. !Empty(jOpts["mode"]))
+            cMode := Upper(AllTrim(jOpts["mode"]))
+        endif
+        if (jOpts:HasProperty("entryPoint") .and. ValType(jOpts["entryPoint"]) == "C")
+            cEntryPoint := AllTrim(jOpts["entryPoint"])
+        endif
+        if (jOpts:HasProperty("includes") .and. ValType(jOpts["includes"]) == "C")
+            cExtraInc := AllTrim(jOpts["includes"])
+        endif
+        if (jOpts:HasProperty("mainHeader") .and. ValType(jOpts["mainHeader"]) == "C" .and. !Empty(jOpts["mainHeader"]))
+            cMainHeader := AllTrim(jOpts["mainHeader"])
+        endif
+        if (jOpts:HasProperty("defines") .and. ValType(jOpts["defines"]) == "A" .and. Len(jOpts["defines"]) > 0)
+            aDefines := jOpts["defines"]
+        endif
+        if (jOpts:HasProperty("keepRpo") .and. ValType(jOpts["keepRpo"]) == "L")
+            lKeepRpo := jOpts["keepRpo"]
+        endif
+    endif
+
+    jPragma := WebExRpoCompiler():ParsePragmaHeader(cSource)
+    if (Empty(cExtraInc) .and. !Empty(jPragma["includes"]))
+        cExtraInc := jPragma["includes"]
+    endif
+    if (Empty(cEntryPoint))
+        cEntryPoint := if(!Empty(jPragma["mainFunction"]), jPragma["mainFunction"], WebExRpoCompiler():DetectEntryPoint(cSource))
+    endif
+    if (cMode == FWWEBEX_RPOCOMP_MODE_AUTO)
+        cMode := if(jPragma["isCompStr"], FWWEBEX_RPOCOMP_MODE_COMPSTR, FWWEBEX_RPOCOMP_MODE_RPO)
+    endif
+    FreeObj(@jPragma)
+
+    jRes["mode"]       := cMode
+    jRes["entryPoint"] := cEntryPoint
+    jRes["executed"]   := .F.
+
+    // --- Modo rapido __CompStr() (expressoes/codeblocks sem RPO efemero) ---
+    if (cMode == FWWEBEX_RPOCOMP_MODE_COMPSTR)
+        cStage := "COMPSTR"
+        cExpr  := AllTrim(cSource)
+        cExpr  := StrTran(cExpr, "#pragma", "")
+        cExpr  := StrTran(cExpr, "#PRAGMA", "")
+        cExpr  := StrTran(cExpr, "@__COMPSTR__@", "")
+        cExpr  := StrTran(cExpr, "@__compstr__@", "")
+        cExpr  := AllTrim(cExpr)
+
+        bOldErr := ErrorBlock({|e| cErrMsg := if(ValType(e) == "O", AllTrim(e:Description), "Erro __CompStr"), Break(e) })
+        begin sequence
+            bCompiled := __CompStr(cExpr)
+            lOk := (ValType(bCompiled) == "B")
+            if (!lOk .and. Empty(cErrMsg))
+                cErrMsg := "__CompStr nao retornou um codeblock valido."
+            endif
+            nCompEndMs := Seconds() * 1000
+            if (lOk .and. lExecute)
+                cStage := "EXECUTE"
+                nExecStartMs := Seconds() * 1000
+                xExecRet := Eval(bCompiled)
+                jRes["executed"] := .T.
+            endif
+        recover
+            lOk := .F.
+        end sequence
+        ErrorBlock(bOldErr)
+
+        jRes["ok"]         := lOk
+        jRes["stage"]      := cStage
+        jRes["compileMs"]  := Round(Max(0, if(nCompEndMs > 0, nCompEndMs, Seconds() * 1000) - nStartMs), 2)
+        jRes["execMs"]     := if(nExecStartMs > 0, Round(Max(0, (Seconds() * 1000) - nExecStartMs), 2), 0)
+        jRes["elapsedMs"]  := Round(Max(0, (Seconds() * 1000) - nStartMs), 2)
+        jRes["resultType"] := ValType(xExecRet)
+        jRes["result"]     := WebExRpoCompiler():FormatReturnValue(xExecRet)
+        jRes["error"]      := cErrMsg
+        return(jRes)
+    endif
+
+    // --- Modo RPO Efemero Isolado (PreComp -> Compile -> Execute opcional) ---
+    WebExRpoCompiler():EnsureDirs()
+    jCheck := WebExRpoCompiler():CheckMissingIncludes(cSource, cExtraInc)
+    jRes["missingIncludes"] := jCheck["missing"]
+    aIncDirs := jCheck["configuredDirs"]
+    FreeObj(@jCheck)
+
+    cStamp   := DToS(Date()) + "_" + StrTran(Time(), ":", "") + "_" + StrTran(UUIDRandom(), "-", "")
+    cRelRpo  := FWWEBEX_RPOCOMP_BASE_DIR + "fwx_" + cStamp + ".fwx_rpo"
+    cRelSrc  := FWWEBEX_RPOCOMP_BASE_DIR + "fwx_" + cStamp + ".tlpp"
+    cRoot    := WebExRpoCompiler():GetRootPath()
+    cFullRpo := cRoot + cRelRpo
+
+    jRes["rpoFile"]    := cRelRpo
+    jRes["sourceFile"] := cRelSrc
+
+    // Pass 1: Pre-Compilacao (PreComp -> cPPO)
+    cStage := "PRECOMP"
+    bOldErr := ErrorBlock({|e| cErrMsg := if(ValType(e) == "O", AllTrim(e:Description), "Erro na pre-compilacao"), Break(e) })
+    begin sequence
+        oRpo := RPO():New(if(!IsBlind(), .T., nil))
+        if (ValType(oRpo) != "O")
+            cErrMsg := "Nao foi possivel instanciar objeto RPO()."
+            Break
+        endif
+        if (!oRpo:Open(cFullRpo))
+            cErrStr  := AllTrim(oRpo:ErrStr)
+            nErrLine := oRpo:ErrLine
+            nErrCol  := oRpo:ErrCol
+            cErrMsg  := "Falha ao abrir RPO efemero para PreComp: " + cErrStr
+            Break
+        endif
+        oRpo:MainHeader := cMainHeader
+        oRpo:Defines    := aDefines
+        oRpo:Includes   := WebExRpoCompiler():ResolveOsIncludeDirs(aIncDirs)
+        if (!oRpo:StartBuild(.T.))
+            cErrStr  := AllTrim(oRpo:ErrStr)
+            nErrLine := oRpo:ErrLine
+            nErrCol  := oRpo:ErrCol
+            cErrMsg  := "Falha em StartBuild (PreComp): " + cErrStr
+            Break
+        endif
+        lOk := oRpo:PreComp(cRelSrc, cSource, @cPPO, @aDeps)
+        if (!lOk)
+            cErrStr  := AllTrim(oRpo:ErrStr)
+            nErrLine := oRpo:ErrLine
+            nErrCol  := oRpo:ErrCol
+            cErrMsg  := "Erro no Pre-Compilador: " + cErrStr
+            Break
+        endif
+    recover
+        lOk := .F.
+    end sequence
+    ErrorBlock(bOldErr)
+
+    if (ValType(oRpo) == "O")
+        oRpo:EndBuild()
+        oRpo:Close()
+        FreeObj(@oRpo)
+    endif
+
+    if (!lOk)
+        if (ValType(oRpo) == "O")
+            FreeObj(@oRpo)
+        endif
+        if (!lKeepRpo)
+            WebExRpoCompiler():CleanEphemeralFiles(cRelRpo, cRelSrc)
+        endif
+        jRes["ok"]        := .F.
+        jRes["stage"]     := cStage
+        jRes["errStr"]    := cErrStr
+        jRes["errLine"]   := nErrLine
+        jRes["errCol"]    := nErrCol
+        jRes["error"]     := cErrMsg
+        jRes["elapsedMs"] := Round(Max(0, (Seconds() * 1000) - nStartMs), 2)
+        FWFreeArray(@aDeps)
+        return(jRes)
+    endif
+
+    // Pass 2: Compilacao no RPO Efemero (Compile + ChkSum)
+    cStage := "COMPILE"
+    lOk    := .F.
+    bOldErr := ErrorBlock({|e| cErrMsg := if(ValType(e) == "O", AllTrim(e:Description), "Erro na compilacao"), Break(e) })
+    begin sequence
+        oRpo := RPO():New(if(!IsBlind(), .T., nil))
+        if (ValType(oRpo) != "O")
+            cErrMsg := "Nao foi possivel instanciar RPO() para Compile."
+            Break
+        endif
+        if (!oRpo:Open(cFullRpo))
+            cErrStr  := AllTrim(oRpo:ErrStr)
+            nErrLine := oRpo:ErrLine
+            nErrCol  := oRpo:ErrCol
+            cErrMsg  := "Falha ao reabrir RPO efemero para Compile: " + cErrStr
+            Break
+        endif
+        if (!oRpo:StartBuild(.T.))
+            cErrStr  := AllTrim(oRpo:ErrStr)
+            nErrLine := oRpo:ErrLine
+            nErrCol  := oRpo:ErrCol
+            cErrMsg  := "Falha em StartBuild (Compile): " + cErrStr
+            Break
+        endif
+        WebExSafeIO():MemoWrite(cRelSrc, cSource)
+        lOk := oRpo:Compile(cRelSrc, cPPO, 0, oRpo:ChkSum(cPPO))
+        if (!lOk)
+            cErrStr  := AllTrim(oRpo:ErrStr)
+            nErrLine := oRpo:ErrLine
+            nErrCol  := oRpo:ErrCol
+            cErrMsg  := "Erro no Compilador: " + cErrStr
+            Break
+        endif
+    recover
+        lOk := .F.
+    end sequence
+    ErrorBlock(bOldErr)
+
+    if (ValType(oRpo) == "O")
+        oRpo:EndBuild()
+        oRpo:Close()
+        FreeObj(@oRpo)
+    endif
+
+    nCompEndMs := Seconds() * 1000
+    jRes["ppoBytes"] := Len(cPPO)
+    jRes["deps"]     := aDeps
+
+    if (!lOk)
+        if (ValType(oRpo) == "O")
+            FreeObj(@oRpo)
+        endif
+        if (!lKeepRpo)
+            WebExRpoCompiler():CleanEphemeralFiles(cRelRpo, cRelSrc)
+        endif
+        jRes["ok"]        := .F.
+        jRes["stage"]     := cStage
+        jRes["errStr"]    := cErrStr
+        jRes["errLine"]   := nErrLine
+        jRes["errCol"]    := nErrCol
+        jRes["error"]     := cErrMsg
+        jRes["compileMs"] := Round(Max(0, nCompEndMs - nStartMs), 2)
+        jRes["elapsedMs"] := Round(Max(0, (Seconds() * 1000) - nStartMs), 2)
+        return(jRes)
+    endif
+
+    // Pass 3: Execucao opcional (reabre RPO efemero para resolver o simbolo compilado)
+    if (lExecute)
+        cStage := "EXECUTE"
+        if (Empty(cEntryPoint))
+            lOk     := .F.
+            cErrMsg := "Compilado com sucesso, mas nenhuma funcao de entrada (entryPoint/MainFunction) foi informada ou detectada."
+        else
+            nExecStartMs := Seconds() * 1000
+            bOldErr := ErrorBlock({|e| cErrMsg := if(ValType(e) == "O", AllTrim(e:Description) + if(!Empty(e:ErrorStack), Chr(10) + AllTrim(e:ErrorStack), ""), "Erro em runtime"), Break(e) })
+            begin sequence
+                oRpo := RPO():New(if(!IsBlind(), .T., nil))
+                if (ValType(oRpo) != "O")
+                    cErrMsg := "Nao foi possivel instanciar RPO() para execucao."
+                    lOk     := .F.
+                    Break
+                endif
+                if (!oRpo:Open(cFullRpo))
+                    cErrStr := AllTrim(oRpo:ErrStr)
+                    cErrMsg := "Falha ao abrir RPO efemero para execucao: " + cErrStr
+                    lOk     := .F.
+                    Break
+                endif
+                xExecRet := &(cEntryPoint)
+                jRes["executed"] := .T.
+            recover
+                lOk := .F.
+            end sequence
+            ErrorBlock(bOldErr)
+            if (ValType(oRpo) == "O")
+                oRpo:Close()
+            endif
+        endif
+    endif
+
+    if (ValType(oRpo) == "O")
+        FreeObj(@oRpo)
+    endif
+    if (!lKeepRpo)
+        WebExRpoCompiler():CleanEphemeralFiles(cRelRpo, cRelSrc)
+    endif
+
+    jRes["ok"]         := lOk
+    jRes["stage"]      := cStage
+    jRes["errStr"]     := cErrStr
+    jRes["errLine"]    := nErrLine
+    jRes["errCol"]     := nErrCol
+    jRes["error"]      := cErrMsg
+    jRes["compileMs"]  := Round(Max(0, nCompEndMs - nStartMs), 2)
+    jRes["execMs"]     := if(nExecStartMs > 0, Round(Max(0, (Seconds() * 1000) - nExecStartMs), 2), 0)
+    jRes["elapsedMs"]  := Round(Max(0, (Seconds() * 1000) - nStartMs), 2)
+    jRes["resultType"] := ValType(xExecRet)
+    jRes["result"]     := WebExRpoCompiler():FormatReturnValue(xExecRet)
+return(jRes)
+
+static method FormatReturnValue(xVal) class WebExRpoCompiler
+    local cType := ValType(xVal) as character
+    do case
+        case (cType == "U")
+            return("NIL")
+        case (cType == "C")
+            return(xVal)
+        case (cType == "N")
+            return(cValToChar(xVal))
+        case (cType == "L")
+            return(if(xVal, ".T.", ".F."))
+        case (cType == "D")
+            return(DToC(xVal))
+        case (cType == "J")
+            return(xVal:ToJson())
+        case (cType == "A")
+            return("Array(" + cValToChar(Len(xVal)) + ")")
+        case (cType == "O")
+            return("Object(" + GetClassName(xVal) + ")")
+    endcase
+return(cValToChar(xVal))
+
+static method SweepEphemeralDir() class WebExRpoCompiler
+    local aFiles   := Directory(FWWEBEX_RPOCOMP_BASE_DIR + "*.*") as array
+    local cName    := "" as character
+    local cLow     := "" as character
+    local nRemoved := 0 as numeric
+    local nI       := 0 as numeric
+
+    for nI := 1 to Len(aFiles)
+        cName := AllTrim(aFiles[nI][F_NAME])
+        cLow  := Lower(cName)
+        if (Right(cLow, 8) == ".fwx_rpo" .or. Right(cLow, 5) == ".tlpp" .or. Right(cLow, 4) == ".zip")
+            if (WebExSafeIO():FErase(FWWEBEX_RPOCOMP_BASE_DIR + cName) == 0)
+                nRemoved++
+            endif
+        endif
+    next nI
+    FWFreeArray(@aFiles)
+return(nRemoved)
+
+static method CollectIncludesFromTree(cDir, cTargetDir, lOverwrite, aCopied, aSkipped) class WebExRpoCompiler
+    local aItems := Directory(cDir + "*.*", "D") as array
+    local cName  := "" as character
+    local cSafe  := "" as character
+    local cAttr  := "" as character
+    local nI     := 0 as numeric
+
+    for nI := 1 to Len(aItems)
+        cName := AllTrim(aItems[nI][F_NAME])
+        cAttr := Upper(AllTrim(aItems[nI][F_ATTR]))
+        if (Empty(cName) .or. cName == "." .or. cName == "..")
+            loop
+        endif
+        if ("D" $ cAttr)
+            WebExRpoCompiler():CollectIncludesFromTree(cDir + cName + "\", cTargetDir, lOverwrite, @aCopied, @aSkipped)
+            loop
+        endif
+        cSafe := WebExRpoCompiler():SanitizeIncludeName(cName)
+        if (Empty(cSafe))
+            loop
+        endif
+        if (!lOverwrite .and. WebExSafeIO():File(cTargetDir + cSafe))
+            aAdd(aSkipped, cSafe)
+            loop
+        endif
+        if (WebExSafeIO():CopyFile(cDir + cName, cTargetDir + cSafe))
+            aAdd(aCopied, cSafe)
+        endif
+    next nI
+    FWFreeArray(@aItems)
+return(.T.)
+
+static method CleanTree(cDir) class WebExRpoCompiler
+    local aItems := Directory(cDir + "*.*", "D") as array
+    local cName  := "" as character
+    local cAttr  := "" as character
+    local nI     := 0 as numeric
+
+    for nI := 1 to Len(aItems)
+        cName := AllTrim(aItems[nI][F_NAME])
+        cAttr := Upper(AllTrim(aItems[nI][F_ATTR]))
+        if (Empty(cName) .or. cName == "." .or. cName == "..")
+            loop
+        endif
+        if ("D" $ cAttr)
+            WebExRpoCompiler():CleanTree(cDir + cName + "\")
+        else
+            WebExSafeIO():FErase(cDir + cName)
+        endif
+    next nI
+    FWFreeArray(@aItems)
+    WebExSafeIO():DirRemove(cDir)
+return(.T.)

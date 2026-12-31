@@ -155,7 +155,7 @@
             }
         });
         lines.push('');
-        lines.push('    while (!(cAlias)->(Eof()))');
+        lines.push('    while ((cAlias)->(!Eof()))');
         lines.push('        aAdd(aRows, (cAlias)->(' + (sel[0] === '*' ? 'RecNo()' : sel[0]) + '))');
         lines.push('        (cAlias)->(dbSkip())');
         lines.push('    enddo');
@@ -207,7 +207,7 @@
             }
         });
         lines.push('');
-        lines.push('    while (!(cAlias)->(Eof()))');
+        lines.push('    while ((cAlias)->(!Eof()))');
         lines.push('        // Processe o registro atual de (cAlias)');
         lines.push('        (cAlias)->(dbSkip())');
         lines.push('    enddo');
@@ -247,7 +247,7 @@
                 lines.push('    TCSetField(cAlias, "' + f.name + '", "N", ' + f.size + ', ' + f.decimals + ')');
             }
         });
-        lines.push('    while (!(cAlias)->(Eof()))');
+        lines.push('    while ((cAlias)->(!Eof()))');
         lines.push('        (cAlias)->(dbSkip())');
         lines.push('    enddo');
         lines.push('    (cAlias)->(dbCloseArea())');
@@ -1259,6 +1259,26 @@
             statusEl.textContent = 'Arquivo gerado: ' + base + '_' + cur.id + cur.ext;
         });
 
+        var rpoRunner = null;
+        if (root.RpoCompiler && typeof root.RpoCompiler.attachToCodeModal === 'function' && typeof o.sendAction === 'function') {
+            rpoRunner = root.RpoCompiler.attachToCodeModal({
+                bodyEl: backdrop.querySelector('.fwwebex-dev-body'),
+                footerBarEl: backdrop.querySelector('.fwwebex-dev-footer .fwwebex-dev-bar'),
+                getSource: function () { return codeEl.value; },
+                isAdvplTab: function () {
+                    var cur = templates.filter(function (t) { return t.id === activeId; })[0] || templates[0];
+                    return cur && cur.ext === '.tlpp';
+                },
+                sendAction: o.sendAction,
+                onStatus: function (msg) { statusEl.textContent = msg; }
+            });
+            var origRenderCode = renderCode;
+            renderCode = function () {
+                origRenderCode();
+                if (rpoRunner) rpoRunner.syncVisibility();
+            };
+        }
+
         renderCode();
         document.body.appendChild(backdrop);
         attachModalWindow(backdrop.querySelector('.fwwebex-dev-modal'), backdrop.querySelector('.fwwebex-dev-header'));
@@ -1705,6 +1725,7 @@
                 alias: baseAlias,
                 sqlText: sqlForCode,
                 metaFields: o.metaFields || [],
+                sendAction: o.sendAction,
                 initialTemplate: outputMode === 'BEGINSQL' ? 'beginsql' : 'prep'
             });
         });

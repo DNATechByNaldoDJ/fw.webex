@@ -1,0 +1,52 @@
+/*
+  __                            _
+ / _|__      ____      __  ___ | |__    ___ __  __
+| |_ \ \ /\ / /\ \ /\ / / / _ \| '_ \  / _ \\ \/ /
+|  _| \ V  V /  \ V  V / |  __/| |_) ||  __/ >  <
+|_|    \_/\_/    \_/\_/   \___||_.__/  \___|/_/\_\
+
+Released to Public Domain.
+--------------------------------------------------------------------------------------
+WebExRpoCompilerView (Camada View - MVC - NX-037):
+  Renderizacao standalone opcional do Runtime Compiler & Server Includes Manager.
+  Reutiliza fw.webex.rpo.compiler.{js,css} (os mesmos recursos usados no DBStudio).
+*/
+
+#include "fw.webex.th"
+#include "fw.webex.rpo.compiler.th"
+
+namespace FWWebEx
+
+class WebExRpoCompilerView
+
+    public method New() as object
+    public method GetRequiredResources() as array
+    public method RenderCompilerHTML(cID as character, jCfg as json) as character
+    public method Clean() as variant
+
+endclass
+
+method New() class WebExRpoCompilerView
+return(self)
+
+method GetRequiredResources() class WebExRpoCompilerView
+return({ ;
+    "fw.webex.code.highlight.css", ;
+    "fw.webex.code.highlight.js", ;
+    "fw.webex.rpo.compiler.css", ;
+    "fw.webex.rpo.compiler.js" ;
+})
+
+method RenderCompilerHTML(cID, jCfg) class WebExRpoCompilerView
+    local cEscID   := WebExEscape():Html(cID) as character
+    local cEscCfg  := WebExEscape():Html(if(ValType(jCfg) == "J", jCfg:ToJson(), "{}")) as character
+    local cHTML    := "" as character
+
+    paramtype 1 var cID as character
+    paramtype 2 var jCfg as json optional
+
+    cHTML += '<div id="' + cEscID + '" class="fwwebex-rpo-standalone" data-fwwebex-rpo-config="' + cEscCfg + '"></div>'
+return(cHTML)
+
+method Clean() class WebExRpoCompilerView
+return(nil)

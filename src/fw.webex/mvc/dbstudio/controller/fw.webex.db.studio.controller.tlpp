@@ -27,6 +27,7 @@ class WebExDBStudioController
     public method GetView() as object
     public method HandleRequest(jRequest as json, jEffective as json) as json
     public method RenderHTML(cID as character, jEffective as json) as character
+    private method DelegateRpo(cAction as character, jRequest as json, jPolicy as json) as json
     public method Clean() as variant
 
 endclass
@@ -521,6 +522,9 @@ method HandleRequest(jRequest, jEffective) class WebExDBStudioController
         case (cAction == FWWEBEX_DBSTUDIO_ACT_LOAD_COLUMNS)
             return(::oModel:LoadColumns())
 
+        case (Left(cAction, 4) == "RPO_")
+            return(::DelegateRpo(cAction, jRequest, jEffective))
+
         otherwise
             jRes["ok"]    := .F.
             jRes["error"] := "Acao WebExDBStudio desconhecida: " + cAction
@@ -542,3 +546,13 @@ method Clean() class WebExDBStudioController
         FreeObj(@::oModel)
     endif
 return(nil)
+
+method DelegateRpo(cAction, jRequest, jPolicy) class WebExDBStudioController
+    local oRpoCtl as object
+    local jRes    as json
+
+    oRpoCtl := WebExRpoCompilerController():New("WebExDBStudio", jPolicy, .T.)
+    jRes    := oRpoCtl:HandleAction(cAction, jRequest)
+    oRpoCtl:Clean()
+    FreeObj(@oRpoCtl)
+return(jRes)

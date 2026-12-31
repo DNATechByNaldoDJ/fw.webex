@@ -1,0 +1,105 @@
+/*
+  FWWebEx RpoCompiler - Estilos do Runtime Compiler & Gerenciador de Includes (NX-037)
+  Compativel com temas claro/escuro e modais padrao FWWebEx.
+  Released to Public Domain.
+*/
+
+.fwwebex-rpo-console {
+    margin-top: 8px;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.3));
+    border-radius: 8px;
+    background: var(--bs-tertiary-bg, rgba(15, 23, 42, 0.32));
+    overflow: hidden;
+}
+
+.fwwebex-rpo-console-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.2));
+}
+
+.fwwebex-rpo-console-title {
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.fwwebex-rpo-ep-input {
+    width: 170px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.76rem;
+}
+
+.fwwebex-rpo-console-out {
+    margin: 0;
+    padding: 8px 10px;
+    max-height: 170px;
+    overflow: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.76rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: #0f172a;
+    color: #e2e8f0;
+}
+
+.fwwebex-rpo-console-out.is-ok {
+    border-left: 3px solid #22c55e;
+}
+
+.fwwebex-rpo-console-out.is-err {
+    border-left: 3px solid #ef4444;
+}
+
+.fwwebex-rpo-health {
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 0.78rem;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    background: rgba(148, 163, 184, 0.1);
+}
+
+.fwwebex-rpo-health.is-ok {
+    border-color: rgba(34, 197, 94, 0.45);
+    background: rgba(34, 197, 94, 0.12);
+}
+
+.fwwebex-rpo-health.is-warn {
+    border-color: rgba(245, 158, 11, 0.55);
+    background: rgba(245, 158, 11, 0.14);
+}
+
+.fwwebex-rpo-inc-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.fwwebex-rpo-sync-box {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 260px;
+}
+
+.fwwebex-rpo-inc-filter {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.fwwebex-rpo-inc-table-wrap {
+    max-height: 290px;
+    overflow: auto;
+    border: 1px solid var(--bs-border-color, rgba(148, 163, 184, 0.25));
+    border-radius: 8px;
+}
+
+.fwwebex-rpo-inc-table {
+    font-size: 0.78rem;
+}

@@ -4,7 +4,7 @@
 >
 > **Linha evolutiva ativa:** `main` única permanente, branches temporárias e releases por tags (`CONTRIBUTING.md`).
 >
-> **Última conciliação:** `2026-12-30` (`FWWEBEX_VERSION = 2026.12.30-fase22.6` | `FWWEBEX_TESTSUITE_VERSION = 1.8.15` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.30-22.6.1.8.15`).
+> **Última conciliação:** `2026-12-31` (`FWWEBEX_VERSION = 2026.12.31-fase22.7` | `FWWEBEX_TESTSUITE_VERSION = 1.8.16` | `FWWEBEX_GIT_VERSION = fw.webex-v2026.12.31-22.7.1.8.16`).
 >
 > **Qualidade atual:** `203/203` testes Node.js aprovados (`22` bridge + `118` browse/features + `63` enterprise — incluindo **FWWebEx Games Arcade MVC** com Game 15, SapuReCa, Sudoku e **Pac-Man**) + **TestSuite Headless Protheus v1.7.9 ALL GREEN** (`73` casos CLI, `53` HTMLs validados, `0` avisos A11y), `0 W0003`, `0 W0004`, `0 non-ASCII`, `0 RemoveClass`, `0` erros JS/CSS, limite `<= 4096 bytes/linha` validado, todos os bridges operando sobre `FWWebEx.TWebChannel`.
 
@@ -232,7 +232,7 @@ Legenda: **Prioridade** `P0` (crítico), `P1` (alto), `P2` (médio) · **Status*
 | NX-005 | P0 | core/bootstrap | Criar inicializador de DOM configurável com hooks (`FWWebEx.init`) | Sim | DONE | 
 | NX-023 | P0 | core/twebchannel | Isolar `FWWebEx.TWebChannel`, remover scripts privados do WebApp e validar em WebApp real | Sim | DONE | 
 | NX-036 | P0 | core/rest-gateway | **FWWebEx REST Gateway (`REST_GATEWAY.md`):** single-entrypoint TL++ stateless (`/rest/fwwebex/v1/rpc`, `/health`, `/openapi.json`) com allowlist, RBAC (`WebExPermissions`), filtro AST, Rate Limit, HMAC/Nonce, Content Negotiation (`JSON`/`CSV`/`XML`), `WebExRestConsoleView` e Example 086 | Sim | DONE | 
-| NX-037 | P1 | core/runtime-compiler | **Runtime Compiler & Runner (Gerador AdvPL/TL++):** compilação e execução em *runtime* dos códigos gerados no `WebExDBStudio` (`Example 082`) via RPO efêmero isolado (`RPO():New()`, `PreComp`, `Compile` + `ChkSum`), baseado em `dna.tech.rpo.tools.tlpp` e `dna.tech.sqltools.tlpp`, com RBAC estrito e limpeza via `WebExMutex` | Sim | TODO | 
+| NX-037 | P1 | core/runtime-compiler | **Runtime Compiler & Runner (Gerador AdvPL/TL++):** compilação e execução em *runtime* dos códigos gerados no `WebExDBStudio` (`Example 082`) via RPO efêmero isolado (`RPO():New()`, `PreComp`, `Compile` + `ChkSum`), baseado em `dna.tech.rpo.tools.tlpp` e `dna.tech.sqltools.tlpp`, com RBAC estrito e limpeza via `WebExMutex` | Sim | DONE | 
 | NX-009 | P1 | core/assets | Externalizar 100% do JS/CSS em `src/resource/` como resources RPO (Fase 17) | Não | DONE | 
 | NX-024 | P1 | core/analytics | `WebExGroupGrid` multinível + `WebExReport` vetorial/OOXML/Carrossel (Fase 14 — Ex. `072`–`074`) | Sim | DONE | 
 | NX-025 | P1 | core/analytics | `WebExDashboard` BI Executivo + Cross-Filtering + Carrossel (Fase 15 — Ex. `075`) | Sim | DONE | 
