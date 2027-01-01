@@ -24,7 +24,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 FWWEBEX_VERSION = "2027.01.01-fase22.7"
-TESTSUITE_VERSION = "1.8.17"
+TESTSUITE_VERSION = "1.8.18"
 FORBIDDEN_TOKENS = ("totvstec.js", "fwprotheus.js")
 
 VOID_TAGS = {

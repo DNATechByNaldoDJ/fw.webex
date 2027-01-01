@@ -103,3 +103,88 @@
 .fwwebex-rpo-inc-table {
     font-size: 0.78rem;
 }
+.fwwebex-rpo-sync-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+
+.fwwebex-rpo-sync-icon {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    transition: transform 0.25s ease;
+}
+
+.fwwebex-rpo-sync-btn.is-syncing {
+    cursor: progress;
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.55);
+    animation: fwwebex-rpo-pulse 1.4s ease-in-out infinite;
+}
+
+.fwwebex-rpo-sync-btn.is-syncing .fwwebex-rpo-sync-icon {
+    animation: fwwebex-rpo-spin 0.85s linear infinite;
+}
+
+.fwwebex-rpo-sync-btn.is-done {
+    border-color: #22c55e;
+    color: #22c55e;
+    background: rgba(34, 197, 94, 0.14);
+}
+
+.fwwebex-rpo-progress {
+    position: relative;
+    height: 3px;
+    width: 100%;
+    border-radius: 999px;
+    overflow: hidden;
+    background: rgba(56, 189, 248, 0.16);
+}
+
+.fwwebex-rpo-progress-bar {
+    position: absolute;
+    top: 0;
+    left: -40%;
+    width: 40%;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, transparent, #38bdf8 45%, #7dd3fc 65%, transparent);
+    animation: fwwebex-rpo-indeterminate 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.fwwebex-rpo-status-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.fwwebex-rpo-status-spinner {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid rgba(56, 189, 248, 0.28);
+    border-top-color: #38bdf8;
+    flex-shrink: 0;
+    animation: fwwebex-rpo-spin 0.75s linear infinite;
+}
+
+@keyframes fwwebex-rpo-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+@keyframes fwwebex-rpo-pulse {
+    0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.45); }
+    70% { box-shadow: 0 0 0 7px rgba(56, 189, 248, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+}
+
+@keyframes fwwebex-rpo-indeterminate {
+    0% { left: -40%; width: 35%; }
+    50% { left: 30%; width: 50%; }
+    100% { left: 100%; width: 35%; }
+}

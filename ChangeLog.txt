@@ -5,7 +5,7 @@
    (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.30-22.6.1.8.15)"
  */
 
-2027-01-01 14:15 UTC naldodj (Release fw.webex-v2027.01.01-22.7.1.8.17)
+2027-01-01 23:06 UTC naldodj (Release fw.webex-v2027.01.01-22.7.1.8.18)
 
   * include/fw.webex.th
   * README.md
@@ -13,7 +13,7 @@
   * docs/index.html
   * src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1
   * src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py
-    + Bump versao FWWEBEX_VERSION 2027.01.01-fase22.7 / TestSuite 1.8.17 / Tag fw.webex-v2027.01.01-22.7.1.8.17 (221/221 contratos Node.js; 81/81 enterprise).
+    + Bump versao FWWEBEX_VERSION 2027.01.01-fase22.7 / TestSuite 1.8.18 / Tag fw.webex-v2027.01.01-22.7.1.8.18 (222/222 contratos Node.js; 82/82 enterprise).
 
   * src/fw.webex/core/control/fw.webex.control.tlpp
   * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.app.runner.tlpp
@@ -21,13 +21,28 @@
     ! Execucao reentrante de WebExAppRunner (ex.: U_BrowseSRA() disparado de dentro do WebExDBStudio via WebExRpoCompiler): adicionado WebExControl:ResetRenderState() para limpar o estado estatico por thread (__jHeader, __jScripts, __jAssets, __jWebExFeatures, __lHasFeaturesEnabled), evitando o erro "Uncaught ReferenceError: DataTable is not defined" e o acumulo exponencial de <script>/<style>.
     ! Adicionado oPage:Clean() em WebExAppRunner:__RunBuiltPage(), protecao ValType(oTWebChannel) == "O" em WebExBrowseDispatcher:Callback() e publicacao de erro via WebExMessaging():PublishError() em LogError().
 
+  * src/fw.webex/core/component/fw.webex.report.tlpp
+  * src/resource/js/fw.webex.report.js
+  * src/resource/css/fw.webex.report.css
+    ! Corrigido shouldUseVectorPdf() em fw.webex.report.js que checava nomes legados (logoUrl/barcodeText/watermarkText/kpis/col.format) em vez das chaves reais do cfg (logoSrc/barcodeValue/watermark/summary/col.type), restaurando a exportacao PDF fiel a tela (com logo, codigo de barras, KPIs, totais e largura exata) via html2canvas+jsPDF e adicionando KPIs, totais, rodape e clip sem sobreposicao tambem no modo vetorial (>60 linhas).
+    + Paridade da barra de ferramentas do WebExReport standalone com o modal: adicionado split-button "Carrossel" (Modo Apresentacao + Exportar Carrossel .html) ligado ao runtime existente em fw.webex.report.js.
+    + Normalizacao automatica e idempotente CP1252 -> UTF-8 no WebExReport (EnsureUTF8 / NormalizeJsonUTF8 / NormalizeArrayUTF8 antes de serializar jCfg): o programador passa AllTrim(ALIAS->CAMPO) diretamente sem precisar chamar EncodeUTF8() em cada coluna e sem risco de dupla codificacao em textos ja UTF-8.
+    ! Corrigido bug de nested WITH OBJECT (.:self:AddChild(.:self)) nos itens "Excel (.xlsx)" e "Exportar PDF (Blob)" do WebExReport standalone, restaurando Excel nativo e PDF Blob offline na barra (independente de html2canvas/jsPDF quando SetEnablePDFExport(.T.)).
+    ! Ajustado [data-bs-theme="dark"] .fwwebex-report-logo[src^="data:image/svg+xml"] para fundo transparente (sem caixa branca) com brilho sutil ciano.
+
   * src/resource/js/fw.webex.db.studio.dev.js
   * src/resource/js/fw.webex.rpo.compiler.js
-    + Geradores de codigo do WebExDBStudio com dados reais da tabela selecionada: WebExFormView carrega o 1o registro via SetValues(jValues) e WebExReport carrega os primeiros 25 registros como arrays posicionais em aRows (compativel com WebExReport:AddSection()).
+  * src/resource/css/fw.webex.rpo.compiler.css
+    + Geradores de codigo do WebExDBStudio com dados reais da tabela selecionada: WebExFormView carrega o 1o registro via SetValues(jValues) e WebExReport gera modelo completo de referencia (SetCompanyInfo, SetReportFileName, SetEnablePDFExport, SetBarcode, AddSummaryItem, SetFooterText, SetFeedbackMode, SetOnAction, jTotals, jOpts de agrupamento com espacamento limpo, emblema hexagonal SVG "FW" transparente via beginContent/SetLogo, e geradores TCGenQry/FWPreparedStatement usando beginContent var cQuery ... endContent com StrTran e exemplos comentados de SetLogoFromRPO/SetWatermark) com os primeiros 25 registros reais.
     + Botao "Copiar Saida" com clipboard e fallback no console do WebExRpoCompiler.
+    + Animacao de sincronizacao no modal de Includes ("Sincronizar Pasta" em linha unica com icone giratorio, pulso no botao, barra de progresso indeterminada, spinner no rodape, atalho Enter e feedback visual "Sincronizado!").
+
+  * include/fw.webex.rpo.compiler.th
+  * src/fw.webex/core/tools/fw.webex.rpo.compiler.tlpp
+    + Integracao opt-in zero-overhead do WebExRpoCompiler com WebExMessaging ("FWWebEx.RpoCompiler"): eventos COMPILE_START, PRECOMP_DONE, COMPILE_DONE, EXECUTE_DONE e INCLUDES_CHANGED protegidos por HasSubscribers() e FreeObj(@jMeta), PublishWarn() para includes ausentes, PublishError() para excecoes e PushContext/PopContext por profundidade ("RPO_COMPILER") durante execucao dinamica — trafegando apenas metadados seguros (nunca codigo-fonte, PPO ou retorno cru).
 
   * src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs
-    + Teste 81 ([NX-037] Reentrant WebExAppRunner render state & DataTables feature loading) e atualizacao dos contratos de geracao de codigo (81/81 enterprise PASS).
+    + Testes 81 (reentrancia WebExAppRunner/DataTables) e 82 (WebExMessaging no WebExRpoCompiler + animacao Sincronizar Pasta), totalizando 82/82 enterprise PASS (222/222 Node.js).
 
 2026-12-31 23:40 UTC naldodj (Release fw.webex-v2026.12.31-22.7.1.8.16)
 

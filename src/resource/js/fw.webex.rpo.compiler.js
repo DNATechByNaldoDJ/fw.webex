@@ -162,9 +162,18 @@
             '      </label>',
             '      <div class="fwwebex-rpo-sync-box">',
             '        <input type="text" class="form-control form-control-sm" data-rpo-sync-dir placeholder="Dir. servidor ou cliente (ex: \\includes\\ ou C:\\totvs\\includes\\)">',
-            '        <button type="button" class="btn btn-sm btn-outline-info" data-rpo-sync-btn>Sincronizar Pasta</button>',
+            '        <button type="button" class="btn btn-sm btn-outline-info fwwebex-rpo-sync-btn" data-rpo-sync-btn>',
+            '          <svg class="fwwebex-rpo-sync-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">',
+            '            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>',
+            '            <path d="M3 3v5h5"></path>',
+            '            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>',
+            '            <path d="M16 16h5v5"></path>',
+            '          </svg>',
+            '          <span data-rpo-sync-label>Sincronizar Pasta</span>',
+            '        </button>',
             '      </div>',
             '    </div>',
+            '    <div class="fwwebex-rpo-progress d-none" data-rpo-progress role="progressbar" aria-label="Operacao em andamento"><div class="fwwebex-rpo-progress-bar"></div></div>',
             '    <div class="fwwebex-rpo-inc-filter">',
             '      <input type="text" class="form-control form-control-sm" data-rpo-inc-search placeholder="Filtrar includes instalados no servidor...">',
             '      <button type="button" class="btn btn-sm btn-outline-secondary" data-rpo-inc-refresh>Atualizar</button>',
@@ -177,7 +186,7 @@
             '    </div>',
             '  </div>',
             '  <div class="fwwebex-dev-footer">',
-            '    <span class="fwwebex-dev-sub" data-rpo-inc-status>Pronto.</span>',
+            '    <span class="fwwebex-dev-sub fwwebex-rpo-status-wrap"><span class="fwwebex-rpo-status-spinner d-none" data-rpo-status-spin aria-hidden="true"></span><span data-rpo-inc-status>Pronto.</span></span>',
             '    <div class="fwwebex-dev-bar">',
             '      <button type="button" class="btn btn-sm btn-outline-secondary" data-dev-close>Fechar</button>',
             '    </div>',
@@ -191,9 +200,38 @@
         var statusEl = backdrop.querySelector('[data-rpo-inc-status]');
         var searchEl = backdrop.querySelector('[data-rpo-inc-search]');
         var syncDirEl = backdrop.querySelector('[data-rpo-sync-dir]');
+        var syncBtnEl = backdrop.querySelector('[data-rpo-sync-btn]');
+        var syncLblEl = backdrop.querySelector('[data-rpo-sync-label]');
+        var progressEl = backdrop.querySelector('[data-rpo-progress]');
+        var statusSpinEl = backdrop.querySelector('[data-rpo-status-spin]');
+        var refreshBtnEl = backdrop.querySelector('[data-rpo-inc-refresh]');
         var upZipEl = backdrop.querySelector('[data-rpo-up-zip]');
         var upFilesEl = backdrop.querySelector('[data-rpo-up-files]');
         var allFiles = [];
+        var isBusy = false;
+
+        function setBusy(busy, msg, optsBusy) {
+            isBusy = !!busy;
+            var ob = optsBusy || {};
+            if (progressEl) progressEl.classList.toggle('d-none', !isBusy);
+            if (statusSpinEl) statusSpinEl.classList.toggle('d-none', !isBusy);
+            if (syncDirEl) syncDirEl.disabled = isBusy;
+            if (syncBtnEl) {
+                syncBtnEl.disabled = isBusy;
+                syncBtnEl.setAttribute('aria-busy', isBusy ? 'true' : 'false');
+                syncBtnEl.classList.toggle('is-syncing', isBusy && !!ob.sync);
+                if (isBusy && ob.sync) {
+                    syncBtnEl.classList.remove('is-done');
+                }
+            }
+            if (syncLblEl) {
+                syncLblEl.textContent = (isBusy && ob.sync) ? 'Sincronizando...' : 'Sincronizar Pasta';
+            }
+            if (refreshBtnEl) refreshBtnEl.disabled = isBusy;
+            if (upZipEl) upZipEl.disabled = isBusy;
+            if (upFilesEl) upFilesEl.disabled = isBusy;
+            if (msg != null) statusEl.textContent = msg;
+        }
 
         function renderRows() {
             var q = String(searchEl.value || '').trim().toLowerCase();
@@ -220,8 +258,10 @@
             });
         }
 
-        function loadIncludes() {
-            statusEl.textContent = 'Consultando includes no servidor...';
+        function loadIncludes(keepStatusMsg) {
+            if (!keepStatusMsg) {
+                statusEl.textContent = 'Consultando includes no servidor...';
+            }
             return invokeAction(sendAction, 'RPO_LIST_INCLUDES', {}).then(function (res) {
                 if (!res || !res.ok) {
                     statusEl.textContent = (res && res.error) || 'Nao foi possivel listar includes.';
@@ -240,7 +280,9 @@
                     healthEl.innerHTML = '<strong>Ambiente pronto:</strong> Todos os includes essenciais (<code>prtopdef.ch</code>, <code>totvs.ch</code>, <code>protheus.ch</code>, <code>tlpp-core.th</code>, <code>fw.webex.th</code>) estao disponiveis no servidor.';
                 }
                 renderRows();
-                statusEl.textContent = allFiles.length + ' include(s) disponivel(is) para compilacao.';
+                statusEl.textContent = keepStatusMsg
+                    ? (keepStatusMsg + ' (' + allFiles.length + ' no servidor)')
+                    : (allFiles.length + ' include(s) disponivel(is) para compilacao.');
                 if (typeof o.onSynced === 'function') o.onSynced(res);
             }, function (err) {
                 statusEl.textContent = 'Erro ao listar includes: ' + (err && err.message ? err.message : String(err));
@@ -249,30 +291,31 @@
 
         upZipEl.addEventListener('change', function () {
             var file = upZipEl.files && upZipEl.files[0];
-            if (!file) return;
-            statusEl.textContent = 'Enviando e extraindo ' + file.name + ' no servidor...';
+            if (!file || isBusy) return;
+            setBusy(true, 'Enviando e extraindo ' + file.name + ' no servidor...');
             readFileAsBase64(file).then(function (b64) {
                 return invokeAction(sendAction, 'RPO_UPLOAD_INCLUDES_ZIP', { content: b64, overwrite: true });
             }).then(function (res) {
                 upZipEl.value = '';
                 if (res && res.ok) {
-                    statusEl.textContent = 'ZIP extraido: ' + (res.copied || 0) + ' include(s) atualizado(s).';
-                    loadIncludes();
+                    var okMsg = 'ZIP extraido: ' + (res.copied || 0) + ' include(s) atualizado(s).';
+                    setBusy(false, okMsg);
+                    loadIncludes(okMsg);
                 } else {
-                    statusEl.textContent = (res && res.error) || 'Falha ao extrair ZIP.';
+                    setBusy(false, (res && res.error) || 'Falha ao extrair ZIP.');
                 }
             }, function (err) {
                 upZipEl.value = '';
-                statusEl.textContent = 'Erro no upload ZIP: ' + (err && err.message ? err.message : String(err));
+                setBusy(false, 'Erro no upload ZIP: ' + (err && err.message ? err.message : String(err)));
             });
         });
 
         upFilesEl.addEventListener('change', function () {
             var files = upFilesEl.files ? Array.prototype.slice.call(upFilesEl.files) : [];
-            if (!files.length) return;
+            if (!files.length || isBusy) return;
             var done = 0;
             var errs = 0;
-            statusEl.textContent = 'Enviando ' + files.length + ' arquivo(s)...';
+            setBusy(true, 'Enviando ' + files.length + ' arquivo(s)...');
             files.reduce(function (p, f) {
                 return p.then(function () {
                     return readFileAsBase64(f).then(function (b64) {
@@ -290,31 +333,57 @@
                 });
             }, Promise.resolve()).then(function () {
                 upFilesEl.value = '';
-                statusEl.textContent = 'Upload concluido: ' + done + ' arquivo(s) gravado(s)' + (errs ? (', ' + errs + ' erro(s)') : '') + '.';
-                loadIncludes();
+                var okMsg = 'Upload concluido: ' + done + ' arquivo(s) gravado(s)' + (errs ? (', ' + errs + ' erro(s)') : '') + '.';
+                setBusy(false, okMsg);
+                loadIncludes(okMsg);
+            }, function (err) {
+                upFilesEl.value = '';
+                setBusy(false, 'Erro no upload: ' + (err && err.message ? err.message : String(err)));
             });
         });
 
-        backdrop.querySelector('[data-rpo-sync-btn]').addEventListener('click', function () {
+        function triggerSync() {
+            if (isBusy) return;
             var dir = String(syncDirEl.value || '').trim();
             if (!dir) {
                 statusEl.textContent = 'Informe o diretorio de origem (servidor ou cliente).';
                 syncDirEl.focus();
                 return;
             }
-            statusEl.textContent = 'Sincronizando includes de ' + dir + '...';
+            setBusy(true, 'Sincronizando includes de ' + dir + '...', { sync: true });
             invokeAction(sendAction, 'RPO_SYNC_INCLUDES', { sourceDir: dir, overwrite: true }).then(function (res) {
                 if (res && res.ok) {
-                    statusEl.textContent = 'Sincronizado: ' + (res.copied || 0) + ' copiado(s), ' + (res.skipped || 0) + ' mantido(s).';
-                    loadIncludes();
+                    var okMsg = 'Sincronizado: ' + (res.copied || 0) + ' copiado(s), ' + (res.skipped || 0) + ' mantido(s).';
+                    setBusy(false, okMsg);
+                    if (syncBtnEl) {
+                        syncBtnEl.classList.add('is-done');
+                        if (syncLblEl) syncLblEl.textContent = 'Sincronizado!';
+                        setTimeout(function () {
+                            syncBtnEl.classList.remove('is-done');
+                            if (syncLblEl && !isBusy) syncLblEl.textContent = 'Sincronizar Pasta';
+                        }, 1800);
+                    }
+                    loadIncludes(okMsg);
                 } else {
-                    statusEl.textContent = (res && res.error) || 'Falha ao sincronizar diretorio.';
+                    setBusy(false, (res && res.error) || 'Falha ao sincronizar diretorio.');
                 }
+            }, function (err) {
+                setBusy(false, 'Erro ao sincronizar diretorio: ' + (err && err.message ? err.message : String(err)));
             });
+        }
+
+        syncBtnEl.addEventListener('click', triggerSync);
+        syncDirEl.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter') {
+                ev.preventDefault();
+                triggerSync();
+            }
         });
 
         searchEl.addEventListener('input', renderRows);
-        backdrop.querySelector('[data-rpo-inc-refresh]').addEventListener('click', loadIncludes);
+        refreshBtnEl.addEventListener('click', function () {
+            if (!isBusy) loadIncludes();
+        });
 
         function close() { if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop); }
         backdrop.querySelectorAll('[data-dev-close]').forEach(function (b) { b.addEventListener('click', close); });

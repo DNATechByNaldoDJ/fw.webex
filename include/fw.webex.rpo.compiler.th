@@ -44,4 +44,13 @@ fw.webex.rpo.compiler.th (NX-037 - Runtime Compiler & Server Includes Manager):
     #define FWWEBEX_RPOCOMP_PERM_EXECUTE    "rpoCompiler.execute"
     #define FWWEBEX_RPOCOMP_PERM_INCLUDES   "rpoCompiler.manageIncludes"
 
+    // Mensageria / Observabilidade (WebExMessaging - opt-in zero-overhead)
+    #define FWWEBEX_RPOCOMP_MSG_SENDER      "FWWebEx.RpoCompiler"
+    #define FWWEBEX_RPOCOMP_CTX_SCOPE       "RPO_COMPILER"
+    #define FWWEBEX_RPOCOMP_EVT_START       "COMPILE_START"
+    #define FWWEBEX_RPOCOMP_EVT_PRECOMP     "PRECOMP_DONE"
+    #define FWWEBEX_RPOCOMP_EVT_COMPILE     "COMPILE_DONE"
+    #define FWWEBEX_RPOCOMP_EVT_EXECUTE     "EXECUTE_DONE"
+    #define FWWEBEX_RPOCOMP_EVT_INCLUDES    "INCLUDES_CHANGED"
+
 #endif

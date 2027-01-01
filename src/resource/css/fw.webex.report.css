@@ -16,6 +16,7 @@
 .fwwebex-report-meta { border-bottom: 2px solid var(--bs-border-color, #dee2e6); padding-bottom: 0.75rem; margin-bottom: 1rem; }
 .fwwebex-report-logo { max-height: 46px; max-width: 170px; object-fit: contain; }
 [data-bs-theme="dark"] .fwwebex-report-logo { background: rgba(255,255,255,0.92); padding: 4px 10px; border-radius: 6px; }
+[data-bs-theme="dark"] .fwwebex-report-logo[src^="data:image/svg+xml"] { background: transparent; padding: 0; border-radius: 0; filter: drop-shadow(0 2px 6px rgba(56, 189, 248, 0.22)); }
 .fwwebex-report-barcode { max-height: 40px; max-width: 180px; }
 .fwwebex-report-kpi { border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 0.4rem; padding: 0.5rem 0.75rem; }
 .fwwebex-report-sheet { font-family: var(--fwwebex-rpt-font, inherit); font-size: var(--fwwebex-rpt-size, 10pt); }

@@ -1008,7 +1008,12 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
         if (cfg.forceRasterPdf === true) return false;
         const sections = Array.isArray(cfg.sections) ? cfg.sections : [];
         let totalRows = 0;
-        let hasRichVisual = !!(cfg.logoUrl || cfg.barcodeText || cfg.watermarkText || (Array.isArray(cfg.kpis) && cfg.kpis.length > 0));
+        let hasRichVisual = !!(
+            cfg.logoSrc || cfg.logoUrl ||
+            cfg.barcodeValue || cfg.barcodeText ||
+            cfg.watermark || cfg.watermarkText ||
+            (Array.isArray(cfg.kpis) && cfg.kpis.length > 0)
+        );
         for (let i = 0; i < sections.length; i++) {
             const sec = sections[i] || {};
             const rows = Array.isArray(sec.rows) ? sec.rows : [];
@@ -1017,7 +1022,7 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
             const cols = Array.isArray(sec.columns) ? sec.columns : [];
             for (let c = 0; c < cols.length; c++) {
                 const col = cols[c] || {};
-                const fmt = String(col.format || '').toUpperCase();
+                const fmt = String(col.type || col.format || '').toUpperCase();
                 if (fmt === 'PROGBAR' || fmt === 'IMAGE' || (col.badgeMap && typeof col.badgeMap === 'object' && Object.keys(col.badgeMap).length > 0)) {
                     hasRichVisual = true;
                 }
@@ -1131,6 +1136,44 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
         };
 
         let y = drawHeader(margin + 3);
+        const kpisVec = (Array.isArray(cfg.summary) && cfg.summary.length) ? cfg.summary : (Array.isArray(cfg.kpis) ? cfg.kpis : []);
+        if (kpisVec.length > 0) {
+            const perRow = Math.min(4, kpisVec.length);
+            const gap = 3;
+            const cardW = (usableW - gap * (perRow - 1)) / perRow;
+            const cardH = 12;
+            for (let k = 0; k < kpisVec.length; k += perRow) {
+                const slice = kpisVec.slice(k, k + perRow);
+                for (let j = 0; j < slice.length; j++) {
+                    const item = slice[j] || {};
+                    const cx = margin + j * (cardW + gap);
+                    pdf.setFillColor(246, 249, 253);
+                    pdf.setDrawColor(206, 214, 224);
+                    pdf.setLineWidth(0.2);
+                    pdf.rect(cx, y, cardW, cardH, 'FD');
+                    pdf.setFont(pdfFont, 'normal');
+                    pdf.setFontSize(7);
+                    pdf.setTextColor(95, 105, 120);
+                    pdf.text(decodeEntities(item.label || item.title || '').slice(0, 28), cx + 2.5, y + 4.2);
+                    pdf.setFont(pdfFont, 'bold');
+                    pdf.setFontSize(9);
+                    pdf.setTextColor(20, 30, 48);
+                    pdf.text(decodeEntities(item.value != null ? String(item.value) : '').slice(0, 28), cx + 2.5, y + 9.5);
+                }
+                y += cardH + 3;
+            }
+        }
+        const clipVec = function(text, maxW){
+            const s = decodeEntities(text == null ? '' : String(text));
+            if (typeof pdf.getTextWidth === 'function') {
+                if (pdf.getTextWidth(s) <= maxW) return s;
+                let out = s;
+                while (out.length > 1 && pdf.getTextWidth(out + '...') > maxW) out = out.slice(0, -1);
+                return out + '...';
+            }
+            const maxChars = Math.max(3, Math.floor(maxW / (bodyPt * 0.24)));
+            return s.length > maxChars ? (s.slice(0, maxChars - 1) + '...') : s;
+        };
         const sections = Array.isArray(cfg.sections) ? cfg.sections : [];
         const bottomLimit = pageH - margin - 6;
 
@@ -1181,8 +1224,7 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
                     const cw = colWidths[c];
                     const align = String(col.align || '').toLowerCase() === 'right' ? 'right' : (String(col.align || '').toLowerCase() === 'center' ? 'center' : 'left');
                     const txt = decodeEntities(col.title || col);
-                    const maxChars = Math.max(3, Math.floor((cw - 2.4) / (headPt * 0.21)));
-                    const clipped = txt.length > maxChars ? (txt.slice(0, maxChars - 1) + '\u2026') : txt;
+                    const clipped = clipVec(txt, Math.max(6, cw - 3));
                     const tx = align === 'right' ? (x + cw - 1.5) : (align === 'center' ? (x + cw / 2) : (x + 1.5));
                     pdf.text(clipped, tx, y + headH * 0.68, { align: align });
                     x += cw;
@@ -1224,11 +1266,30 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
                     const cw = colWidths[c];
                     const align = String(col.align || '').toLowerCase() === 'right' ? 'right' : (String(col.align || '').toLowerCase() === 'center' ? 'center' : 'left');
                     const raw = row[c] !== undefined && row[c] !== null ? decodeEntities(row[c]) : '';
-                    const maxChars = Math.max(3, Math.floor((cw - 2.4) / (bodyPt * 0.20)));
-                    const clipped = raw.length > maxChars ? (raw.slice(0, maxChars - 1) + '\u2026') : raw;
+                    const clipped = clipVec(raw, Math.max(6, cw - 3));
                     const tx = align === 'right' ? (x + cw - 1.5) : (align === 'center' ? (x + cw / 2) : (x + 1.5));
                     pdf.text(clipped, tx, y + rowH * 0.68, { align: align });
                     x += cw;
+                }
+                y += rowH;
+            }
+            if (sec.totals && typeof sec.totals === 'object') {
+                if (y + rowH > bottomLimit) { pdf.addPage(); y = margin + 3; }
+                pdf.setFillColor(233, 236, 239);
+                pdf.rect(margin, y, usableW, rowH, 'F');
+                pdf.setFont(pdfFont, 'bold');
+                pdf.setFontSize(bodyPt);
+                pdf.setTextColor(20, 30, 48);
+                let tx0 = margin;
+                for (let c = 0; c < cols.length; c++) {
+                    const col = cols[c] || {};
+                    const cw = colWidths[c];
+                    const key = col.field || String(c);
+                    const val = sec.totals[key] != null ? sec.totals[key] : (c === 0 ? 'Total' : '');
+                    const align = String(col.align || '').toLowerCase() === 'right' ? 'right' : (String(col.align || '').toLowerCase() === 'center' ? 'center' : 'left');
+                    const tx = align === 'right' ? (tx0 + cw - 1.5) : (align === 'center' ? (tx0 + cw / 2) : (tx0 + 1.5));
+                    pdf.text(clipVec(val, Math.max(6, cw - 3)), tx, y + rowH * 0.68, { align: align });
+                    tx0 += cw;
                 }
                 y += rowH;
             }
@@ -1241,6 +1302,7 @@ window.FWWebEx.Report = window.FWWebEx.Report || (function(){
             pdf.setFont(pdfFont, 'normal');
             pdf.setFontSize(8);
             pdf.setTextColor(95, 95, 95);
+            if (cfg.footerText) pdf.text(decodeEntities(cfg.footerText).slice(0, 120), margin, pageH - 4);
             pdf.text('P\u00e1g. ' + p + ' / ' + totalPages, pageW - margin, pageH - 4, { align: 'right' });
         }
 

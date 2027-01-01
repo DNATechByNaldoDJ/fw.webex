@@ -1,8 +1,8 @@
-# FWWebEx TestSuite Report — v1.8.17
+# FWWebEx TestSuite Report — v1.8.18
 
 - **Status**: **ALL GREEN**
-- **FWWebEx**: `2027.01.01-fase22.7` | **TestSuite**: `1.8.17`
-- **Gerado em**: `2027-01-01 17:59:44`
+- **FWWebEx**: `2027.01.01-fase22.7` | **TestSuite**: `1.8.18`
+- **Gerado em**: `2027-01-01 20:20:01`
 
 ## Resumo Executivo
 
@@ -52,8 +52,8 @@
 | `enterprise_webexlookup.html` | Enterprise | **PASS** | 1 | 0 | 0 | 0 |
 | `enterprise_webexnotificationcenter.html` | Enterprise | **PASS** | 21 | 1 | 0 | 0 |
 | `enterprise_webexpivot.html` | Enterprise | **PASS** | 22 | 1 | 0 | 0 |
-| `enterprise_webexreport.html` | Enterprise | **PASS** | 44 | 1 | 0 | 0 |
-| `enterprise_webexreportdeep.html` | Enterprise | **PASS** | 44 | 1 | 0 | 0 |
+| `enterprise_webexreport.html` | Enterprise | **PASS** | 54 | 1 | 0 | 0 |
+| `enterprise_webexreportdeep.html` | Enterprise | **PASS** | 54 | 1 | 0 | 0 |
 | `enterprise_webexricheditor.html` | Enterprise | **PASS** | 15 | 1 | 0 | 0 |
 | `enterprise_webexsignature.html` | Enterprise | **PASS** | 16 | 1 | 0 | 0 |
 | `enterprise_webextimeline.html` | Enterprise | **PASS** | 20 | 1 | 0 | 0 |

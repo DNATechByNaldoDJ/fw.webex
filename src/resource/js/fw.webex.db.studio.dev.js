@@ -182,15 +182,22 @@
             ''
         ];
         if (customSql) {
-            lines.push('    cQuery := "' + customSql.replace(/\r?\n/g, ' ').replace(/"/g, "'") + '"');
+            lines.push('    beginContent var cQuery');
+            customSql.split(/\r?\n/).forEach(function (ln) {
+                lines.push('        ' + ln);
+            });
+            lines.push('    endContent');
             lines.push('    oStmt:SetQuery(cQuery)');
         } else {
-            lines.push('    cQuery := "SELECT ' + sel.join(', ') + ' "');
-            lines.push('    cQuery += "FROM " + RetSqlName("' + alias + '") + " ' + alias + ' "');
-            lines.push('    cQuery += "WHERE ' + alias + '.D_E_L_E_T_ = \' \' "');
+            lines.push('    beginContent var cQuery');
+            lines.push('        SELECT ' + sel.join(', '));
+            lines.push('        FROM __TABLE__ ' + alias);
+            lines.push('        WHERE ' + alias + '.D_E_L_E_T_ = \' \'');
             if (hasFil) {
-                lines.push('    cQuery += "AND ' + alias + '.' + filField + ' = ? "');
+                lines.push('          AND ' + alias + '.' + filField + ' = ?');
             }
+            lines.push('    endContent');
+            lines.push('    cQuery := StrTran(cQuery, "__TABLE__", RetSqlName("' + alias + '"))');
             lines.push('');
             lines.push('    oStmt:SetQuery(cQuery)');
             if (hasFil) {
@@ -231,12 +238,18 @@
             '    local cAlias := GetNextAlias() as character',
             '    local cQuery := "" as character',
             '',
-            '    cQuery := "SELECT ' + sel.join(', ') + ' "',
-            '    cQuery += "FROM " + RetSqlName("' + alias + '") + " ' + alias + ' "',
-            '    cQuery += "WHERE ' + alias + '.D_E_L_E_T_ = \' \' "'
+            '    beginContent var cQuery',
+            '        SELECT ' + sel.join(', '),
+            '        FROM __TABLE__ ' + alias,
+            '        WHERE ' + alias + '.D_E_L_E_T_ = \' \''
         ];
         if (hasFil) {
-            lines.push('    cQuery += "AND ' + alias + '.' + filField + ' = \'" + xFilial("' + alias + '") + "\' "');
+            lines.push('          AND ' + alias + '.' + filField + ' = \'__FILIAL__\'');
+        }
+        lines.push('    endContent');
+        lines.push('    cQuery := StrTran(cQuery, "__TABLE__", RetSqlName("' + alias + '"))');
+        if (hasFil) {
+            lines.push('    cQuery := StrTran(cQuery, "__FILIAL__", xFilial("' + alias + '"))');
         }
         lines.push('    cQuery := ChangeQuery(cQuery)');
         lines.push('    dbUseArea(.T., "TOPCONN", TcGenQry(,, cQuery), cAlias, .T., .T.)');
@@ -368,6 +381,8 @@
         var table = cleanIdent((ctx && ctx.table) || 'SB1990');
         var alias = deriveAlias((ctx && ctx.alias) || table);
         var fields = normalizeFields(ctx).slice(0, 8);
+        var firstField = fields.length ? fields[0] : { name: 'R_E_C_N_O_', title: 'Recno', type: 'N' };
+        var numericFields = fields.filter(function (f) { return f.type === 'N'; });
         var lines = [
             '#include "fw.webex.th"',
             '#include "fw.webex.object.context.th"',
@@ -378,27 +393,61 @@
             'return(nil)',
             '',
             'static function RptPage()',
-            '    local aCols   := {} as array',
-            '    local aRows   := {} as array',
-            '    local nCount  := 0 as numeric',
-            '    local oCol    as json',
-            '    local oReport as object',
-            '    local oPage   as object',
-            '    local oCont   as object',
-            '',
-            '    oReport := WebExReport():New("Relatorio ' + alias + '", "Gerado pelo WebExDBStudio")',
-            '    oReport:SetOrientation("LANDSCAPE")',
-            ''
+            '    local aCols    := {} as array',
+            '    local aRows    := {} as array',
+            '    local cCompany := if(FindFunction("FWGrpName"), AllTrim(FWGrpName()), "Empresa " + cEmpAnt) as character',
+            '    local cBranch  := if(FindFunction("FWFilialName"), AllTrim(FWFilialName()), "Filial " + cFilAnt) as character',
+            '    local cLogoSvg := "" as character',
+            '    local cUser    := if(Type("cUserName") == "C" .and. !Empty(cUserName), AllTrim(cUserName), if(FindFunction("RetCodUsr") .and. !Empty(RetCodUsr()), RetCodUsr(), "Protheus")) as character',
+            '    local jTotals  := JSONObject():New() as json',
+            '    local jOpts    := JSONObject():New() as json',
+            '    local nCount   := 0 as numeric',
+            '    local oCol     as json',
+            '    local oReport  as object',
+            '    local oPage    as object',
+            '    local oCont    as object'
         ];
+        numericFields.forEach(function (f, idx) {
+            lines.push('    local nSum' + (idx + 1) + '    := 0 as numeric // ' + f.name);
+        });
+        lines.push('');
+        lines.push('    // --- Configuracao completa do WebExReport ---');
+        lines.push('    oReport := WebExReport():New("Relatorio ' + alias + '", "Gerado pelo WebExDBStudio (' + table + ')")');
+        lines.push('    oReport:SetCompanyInfo(cCompany, cBranch, "RPT_' + alias + '", cUser)');
+        lines.push('    oReport:SetReportFileName("REL_' + alias + '_" + DToS(Date()))');
+        lines.push('    oReport:SetOrientation("LANDSCAPE") // "PORTRAIT" ou "LANDSCAPE"');
+        lines.push('    oReport:SetFontFamily("SYSTEM")     // "SYSTEM", "SANS", "SERIF" ou "MONO"');
+        lines.push('    oReport:SetFontSize("10pt")');
+        lines.push('    oReport:SetEnablePDFExport(.T.)     // Habilita PDF vetorial offline na barra');
+        lines.push('    oReport:SetBarcode("RPT-' + alias + '-" + DToS(Date()), "CODE128")');
+        lines.push('    oReport:SetFeedbackMode("TOAST")    // "TOAST" ou "ALERT"');
+        lines.push('    oReport:SetFooterText("Emitido por " + cUser + " em " + DToC(Date()) + " as " + Time() + " | FWWebEx.Report")');
+        lines.push('    // Emblema hexagonal FWWebEx (SVG vetorial transparente, sem caixa branca no tema Dark)');
+        lines.push('    beginContent var cLogoSvg');
+        lines.push('        <svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">');
+        lines.push('            <polygon points="40,5 70,22 70,58 40,75 10,58 10,22" fill="#0f172a" stroke="#1f7480" stroke-width="3.2"/>');
+        lines.push('            <polygon points="40,11 64,25 64,55 40,69 16,55 16,25" fill="none" stroke="#38bdf8" stroke-width="1.2" stroke-opacity="0.55"/>');
+        lines.push('            <text x="40" y="47" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="22" font-weight="800" fill="#f8fafc" letter-spacing="-0.5">FW</text>');
+        lines.push('        </svg>');
+        lines.push('    endContent');
+        lines.push('    oReport:SetLogo("data:image/svg+xml;base64," + Encode64(AllTrim(cLogoSvg)))');
+        lines.push('    // Recursos opcionais (descomente para ativar ou trocar o logo por um arquivo do RPO):');
+        lines.push('    // oReport:SetLogoFromRPO("fwwebex_loader.svg", "image/svg+xml")');
+        lines.push('    // oReport:SetWatermark("USO INTERNO - ' + alias + '")');
+        lines.push('    oReport:SetOnAction({|oSelf, jReq| ConOut("[WebExReport][' + alias + '] Acao: " + jReq:ToJson()), .T. })');
+        lines.push('');
+        lines.push('    // --- Definicao de Colunas (use oCol["total"] := .T. em campos numericos para subtotal/total) ---');
         fields.forEach(function (f) {
             var align = f.type === 'N' ? 'right' : (f.type === 'D' ? 'center' : 'left');
+            var extra = f.type === 'N' ? ' ; oCol["total"] := .T.' : '';
             lines.push(
                 '    oCol := JSONObject():New() ; oCol["title"] := "' +
                 f.title.replace(/"/g, "'") + '" ; oCol["field"] := "' + f.name +
-                '" ; oCol["align"] := "' + align + '" ; aAdd(aCols, oCol)'
+                '" ; oCol["align"] := "' + align + '"' + extra + ' ; aAdd(aCols, oCol)'
             );
         });
         lines.push('');
+        lines.push('    // --- Carga de Dados Reais (primeiros 25 registros de ' + alias + ') ---');
         lines.push('    dbSelectArea("' + alias + '")');
         lines.push('    ' + alias + '->(dbSetOrder(1))');
         lines.push('    ' + alias + '->(dbGoTop())');
@@ -412,11 +461,30 @@
             lines.push('            ' + expr + sep);
         });
         lines.push('        })');
+        numericFields.forEach(function (f, idx) {
+            lines.push('        nSum' + (idx + 1) + ' += ' + alias + '->' + f.name);
+        });
         lines.push('        nCount++');
         lines.push('        ' + alias + '->(dbSkip())');
         lines.push('    enddo');
         lines.push('');
-        lines.push('    oReport:AddSection("SEC_' + alias + '", "Registros ' + alias + '", aCols, aRows)');
+        lines.push('    // --- KPIs de Resumo no Cabecalho ---');
+        lines.push('    oReport:AddSummaryItem("Registros", cValToChar(nCount), "#0d6efd")');
+        lines.push('    oReport:AddSummaryItem("Tabela", "' + table + '", "#0dcaf0")');
+        lines.push('    oReport:AddSummaryItem("Filial", cFilAnt, "#198754")');
+        lines.push('    oReport:AddSummaryItem("Emissao", DToC(Date()), "#6c757d")');
+        lines.push('');
+        lines.push('    // --- Linha de Totais da Secao e Opcoes de Agrupamento ---');
+        lines.push('    jTotals["' + firstField.name + '"] := "Total (" + cValToChar(nCount) + " reg.)"');
+        numericFields.forEach(function (f, idx) {
+            lines.push('    jTotals["' + f.name + '"] := Transform(nSum' + (idx + 1) + ', "@E 999,999,999.99")');
+        });
+        lines.push('    // Para agrupar registros com quebra opcional, descomente as 3 linhas abaixo:');
+        lines.push('    // jOpts["groupBy"]      := "' + firstField.name + '"');
+        lines.push('    // jOpts["groupLabel"]   := "' + firstField.title.replace(/"/g, "'") + ': "');
+        lines.push('    // jOpts["ejectOnGroup"] := .F.');
+        lines.push('');
+        lines.push('    oReport:AddSection("SEC_' + alias + '", "Registros ' + alias + '", aCols, aRows, jTotals, jOpts)');
         lines.push('    oReport:Activate()');
         lines.push('');
         lines.push('    BEGIN FWWEBEX oPage CLASS WebExPage ARGS "Relatorio ' + alias + '"');

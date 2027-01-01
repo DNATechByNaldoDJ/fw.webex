@@ -72,6 +72,10 @@ class WebExReport from WebExDiv
     public method GetRequiredResources() as array
     public method ReportRuntimeJS() as character
 
+    static method EnsureUTF8(cText as character) as character
+    static method NormalizeArrayUTF8(aArr as array) as array
+    static method NormalizeJsonUTF8(jObj as json) as json
+
 endclass
 
 method New(cTitle,cSubtitle) class WebExReport
@@ -289,13 +293,20 @@ method RenderHTML() class WebExReport
     local lHasPdfLib := .F. as logical
     local oBarScr    as object
     local oBody      as object
+    local oBtnCar    as object
+    local oBtnCarExp as object
+    local oBtnCarIt  as object
     local oBtnCsv    as object
     local oBtnMd     as object
     local oBtnPdf    as object
+    local oBtnPdfIt  as object
     local oBtnPrint  as object
     local oBtnSync   as object
     local oBtnXlsx   as object
+    local oBtnXlsxIt as object
     local oCanvasScr as object
+    local oCarGrp    as object
+    local oCarMenu   as object
     local oControls  as object
     local oExcelGrp  as object
     local oExcelMenu as object
@@ -545,14 +556,14 @@ method RenderHTML() class WebExReport
     oExcelMenu := WebExControl():New("ul")
     oExcelMenu:AddClass("dropdown-menu dropdown-menu-end")
 
+    oBtnXlsxIt := WebExControl():New("button")
+    oBtnXlsxIt:SetFixedID(cID + "_xlsx_item")
+    oBtnXlsxIt:SetAttr("type","button")
+    oBtnXlsxIt:AddClass("dropdown-item")
+    oBtnXlsxIt:SetContent("Excel (.xlsx)")
+
     WITH OBJECT WebExControl():New("li")
-        WITH OBJECT WebExControl():New("button")
-            .:self:SetFixedID(cID + "_xlsx_item")
-            .:self:SetAttr("type","button")
-            .:self:AddClass("dropdown-item")
-            .:self:SetContent("Excel (.xlsx)")
-            .:self:AddChild(.:self)
-        END OBJECT
+        .:self:AddChild(oBtnXlsxIt)
         oExcelMenu:AddChild(.:self)
     END OBJECT
 
@@ -575,6 +586,54 @@ method RenderHTML() class WebExReport
     oBtnMd:AddClass("btn btn-sm btn-outline-secondary")
     oBtnMd:SetContent("Markdown")
 
+    oCarGrp := WebExDiv():New()
+    oCarGrp:AddClass("btn-group btn-group-sm")
+
+    oBtnCar := WebExControl():New("button")
+    oBtnCar:SetFixedID(cID + "_carousel")
+    oBtnCar:SetAttr("type","button")
+    oBtnCar:SetAttr("title","Modo Apresentacao (Carrossel)")
+    oBtnCar:AddClass("btn btn-sm btn-outline-info")
+    oBtnCar:SetContent("Carrossel")
+    oCarGrp:AddChild(oBtnCar)
+
+    WITH OBJECT WebExControl():New("button")
+        .:self:SetAttr("type","button")
+        .:self:SetAttr("data-bs-toggle","dropdown")
+        .:self:SetAttr("aria-expanded","false")
+        .:self:SetAttr("aria-label","Op&ccedil;&otilde;es de Carrossel")
+        .:self:AddClass("btn btn-sm btn-outline-info dropdown-toggle dropdown-toggle-split")
+        .:self:SetContent('<span class="visually-hidden">Op&ccedil;&otilde;es</span>')
+        oCarGrp:AddChild(.:self)
+    END OBJECT
+
+    oCarMenu := WebExControl():New("ul")
+    oCarMenu:AddClass("dropdown-menu dropdown-menu-end")
+
+    oBtnCarIt := WebExControl():New("button")
+    oBtnCarIt:SetFixedID(cID + "_carousel_item")
+    oBtnCarIt:SetAttr("type","button")
+    oBtnCarIt:AddClass("dropdown-item")
+    oBtnCarIt:SetContent("Apresenta&ccedil;&atilde;o (Carrossel)")
+
+    WITH OBJECT WebExControl():New("li")
+        .:self:AddChild(oBtnCarIt)
+        oCarMenu:AddChild(.:self)
+    END OBJECT
+
+    oBtnCarExp := WebExControl():New("button")
+    oBtnCarExp:SetFixedID(cID + "_carousel_html")
+    oBtnCarExp:SetAttr("type","button")
+    oBtnCarExp:AddClass("dropdown-item")
+    oBtnCarExp:SetContent("Exportar Carrossel (.html)")
+
+    WITH OBJECT WebExControl():New("li")
+        .:self:AddChild(oBtnCarExp)
+        oCarMenu:AddChild(.:self)
+    END OBJECT
+
+    oCarGrp:AddChild(oCarMenu)
+
     oBtnSync := WebExControl():New("button")
     oBtnSync:SetFixedID(cID + "_sync")
     oBtnSync:SetAttr("type","button")
@@ -584,11 +643,11 @@ method RenderHTML() class WebExReport
     oPdfGrp := WebExDiv():New()
     oPdfGrp:AddClass("btn-group btn-group-sm")
 
-    if (lHasPdfLib)
+    if (::lEnablePDFExport)
         oBtnPdf := WebExControl():New("button")
         oBtnPdf:SetFixedID(cID + "_pdf")
         oBtnPdf:SetAttr("type","button")
-        oBtnPdf:SetAttr("title","Exportar PDF")
+        oBtnPdf:SetAttr("title","Exportar PDF (Blob)")
         oBtnPdf:AddClass("btn btn-sm btn-primary")
         oBtnPdf:SetContent("PDF")
         oPdfGrp:AddChild(oBtnPdf)
@@ -606,14 +665,14 @@ method RenderHTML() class WebExReport
         oPdfMenu := WebExControl():New("ul")
         oPdfMenu:AddClass("dropdown-menu dropdown-menu-end")
 
+        oBtnPdfIt := WebExControl():New("button")
+        oBtnPdfIt:SetFixedID(cID + "_pdf_item")
+        oBtnPdfIt:SetAttr("type","button")
+        oBtnPdfIt:AddClass("dropdown-item")
+        oBtnPdfIt:SetContent("Exportar PDF (Blob)")
+
         WITH OBJECT WebExControl():New("li")
-            WITH OBJECT WebExControl():New("button")
-                .:self:SetFixedID(cID + "_pdf_item")
-                .:self:SetAttr("type","button")
-                .:self:AddClass("dropdown-item")
-                .:self:SetContent("Exportar PDF")
-                .:self:AddChild(.:self)
-            END OBJECT
+            .:self:AddChild(oBtnPdfIt)
             oPdfMenu:AddChild(.:self)
         END OBJECT
 
@@ -645,6 +704,7 @@ method RenderHTML() class WebExReport
     oControls:AddChild(oFSize)
     oControls:AddChild(oExcelGrp)
     oControls:AddChild(oBtnMd)
+    oControls:AddChild(oCarGrp)
     oControls:AddChild(oBtnSync)
     oControls:AddChild(oPdfGrp)
 
@@ -711,7 +771,7 @@ method RenderHTML() class WebExReport
     jCfg["orientation"]     := ::cOrientation
     jCfg["fontFamily"]      := ::cFontFamily
     jCfg["fontSize"]        := ::cFontSize
-    jCfg["enablePdfExport"] := lHasPdfLib
+    jCfg["enablePdfExport"] := ::lEnablePDFExport
     jCfg["summary"]         := ::aSummary
     jCfg["sections"]        := ::aSections
     jCfg["reloadTargets"]   := ::aReloadTargets
@@ -726,6 +786,7 @@ method RenderHTML() class WebExReport
     }
 })();
     endContent
+    WebExReport():NormalizeJsonUTF8(jCfg)
     cInitJS := StrTran(cInitJS,"__CFG_OBJ__",StrTran(JSONObjectTools():ToJSObjectString(jCfg),"</","<\/"))
 
     oScript := WebExScript():New()
@@ -775,3 +836,64 @@ method Clean() class WebExReport
     FWFreeArray(@::aSummary)
     FWFreeArray(@::aReloadTargets)
 return(_Super:Clean())
+
+static method EnsureUTF8(cText) class WebExReport
+    local cDec as character
+    local cEnc as character
+    paramtype 1 var cText as character optional default ""
+    if (Empty(cText))
+        return("")
+    endif
+    cDec := DecodeUTF8(cText,"cp1252")
+    if (!Empty(cDec))
+        return(cText)
+    endif
+    cEnc := EncodeUTF8(cText,"cp1252")
+    if (!Empty(cEnc))
+        return(cEnc)
+    endif
+return(cText)
+
+static method NormalizeArrayUTF8(aArr) class WebExReport
+    local cType as character
+    local nI    as numeric
+    local nLen  as numeric
+    paramtype 1 var aArr as array
+    nLen := Len(aArr)
+    for nI := 1 to nLen
+        cType := ValType(aArr[nI])
+        if (cType == "C")
+            aArr[nI] := WebExReport():EnsureUTF8(aArr[nI])
+        elseif (cType == "A")
+            WebExReport():NormalizeArrayUTF8(aArr[nI])
+        elseif (cType == "J")
+            WebExReport():NormalizeJsonUTF8(aArr[nI])
+        endif
+    next nI
+return(aArr)
+
+static method NormalizeJsonUTF8(jObj) class WebExReport
+    local aNames as array
+    local cKey   as character
+    local cType  as character
+    local nI     as numeric
+    local nLen   as numeric
+    paramtype 1 var jObj as json
+    aNames := jObj:GetNames()
+    nLen := Len(aNames)
+    for nI := 1 to nLen
+        cKey := aNames[nI]
+        if (cKey == "logoSrc")
+            loop
+        endif
+        cType := ValType(jObj[cKey])
+        if (cType == "C")
+            jObj[cKey] := WebExReport():EnsureUTF8(jObj[cKey])
+        elseif (cType == "A")
+            WebExReport():NormalizeArrayUTF8(jObj[cKey])
+        elseif (cType == "J")
+            WebExReport():NormalizeJsonUTF8(jObj[cKey])
+        endif
+    next nI
+    FWFreeArray(@aNames)
+return(jObj)

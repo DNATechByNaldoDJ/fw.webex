@@ -50,6 +50,8 @@ class WebExRpoCompiler
     static method SweepEphemeralDir() as numeric
     static method CollectIncludesFromTree(cDir as character, cTargetDir as character, lOverwrite as logical, aCopied as array, aSkipped as array) as logical
     static method CleanTree(cDir as character) as logical
+    static method PublishEvent(cEvent as character, jMeta as json) as numeric
+    static method EmitIncludesChanged(cAction as character, nCopied as numeric, nSkipped as numeric, cFileName as character) as numeric
 
 endclass
 
@@ -412,6 +414,8 @@ static method UploadIncludeFile(cFileName, cContent, lIsBase64, lOverwrite) clas
     jRes["skipped"] := .F.
     if (!lOk)
         jRes["error"] := "Falha ao gravar include no servidor: " + cTarget
+    else
+        WebExRpoCompiler():EmitIncludesChanged("UPLOAD", 1, 0, cSafe)
     endif
 return(jRes)
 
@@ -466,6 +470,7 @@ static method UploadIncludesZip(cZipBase64, lOverwrite) class WebExRpoCompiler
     jRes["copied"]      := Len(aCopied)
     jRes["skipped"]     := Len(aSkipped)
     jRes["files"]       := aCopied
+    WebExRpoCompiler():EmitIncludesChanged("UPLOAD_ZIP", Len(aCopied), Len(aSkipped), "")
 return(jRes)
 
 static method SyncIncludesFromDir(cSourceDir, lOverwrite) class WebExRpoCompiler
@@ -539,6 +544,8 @@ static method SyncIncludesFromDir(cSourceDir, lOverwrite) class WebExRpoCompiler
     jRes["files"]       := aCopied
     if (!jRes["ok"] .and. Len(aCopied) == 0 .and. Len(aSkipped) == 0)
         jRes["error"] := "Nenhum include valido (.ch/.th/.h/.inc) encontrado em: " + cDir
+    elseif (jRes["ok"])
+        WebExRpoCompiler():EmitIncludesChanged("SYNC", Len(aCopied), Len(aSkipped), "")
     endif
 return(jRes)
 
@@ -569,6 +576,8 @@ static method DeleteIncludeFile(cFileName) class WebExRpoCompiler
     jRes["name"] := cSafe
     if (nRet != 0)
         jRes["error"] := "Nao foi possivel remover o arquivo: " + cSafe
+    else
+        WebExRpoCompiler():EmitIncludesChanged("DELETE", 0, 0, cSafe)
     endif
 return(jRes)
 
@@ -733,6 +742,8 @@ static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
     local cRoot        := "" as character
     local jPragma      as json
     local jCheck       as json
+    local jMeta        as json
+    local jCtx         as json
     local jRes         := JSONObject():New() as json
     local lOk          := .F. as logical
     local lKeepRpo     := .F. as logical
@@ -741,7 +752,9 @@ static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
     local nExecStartMs := 0 as numeric
     local nErrLine     := 0 as numeric
     local nErrCol      := 0 as numeric
+    local nCtxDepth    := 0 as numeric
     local oRpo         as object
+    local oLastErr     as object
     local xExecRet     as variant
 
     if (ValType(cSource) != "C" .or. Empty(AllTrim(cSource)))
@@ -788,6 +801,16 @@ static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
     jRes["entryPoint"] := cEntryPoint
     jRes["executed"]   := .F.
 
+    if (WebExMessaging():HasSubscribers(FWWEBEX_RPOCOMP_MSG_SENDER, FWWEBEX_RPOCOMP_EVT_START))
+        jMeta := JSONObject():New()
+        jMeta["mode"]        := cMode
+        jMeta["entryPoint"]  := cEntryPoint
+        jMeta["execute"]     := lExecute
+        jMeta["sourceBytes"] := Len(cSource)
+        WebExRpoCompiler():PublishEvent(FWWEBEX_RPOCOMP_EVT_START, jMeta)
+        FreeObj(@jMeta)
+    endif
+
     // --- Modo rapido __CompStr() (expressoes/codeblocks sem RPO efemero) ---
     if (cMode == FWWEBEX_RPOCOMP_MODE_COMPSTR)
         cStage := "COMPSTR"
@@ -798,7 +821,14 @@ static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
         cExpr  := StrTran(cExpr, "@__compstr__@", "")
         cExpr  := AllTrim(cExpr)
 
-        bOldErr := ErrorBlock({|e| cErrMsg := if(ValType(e) == "O", AllTrim(e:Description), "Erro __CompStr"), Break(e) })
+        if (lExecute)
+            jCtx := JSONObject():New()
+            jCtx["mode"]       := cMode
+            jCtx["entryPoint"] := cEntryPoint
+            jCtx["stage"]      := cStage
+            nCtxDepth := WebExMessaging():PushContext(FWWEBEX_RPOCOMP_CTX_SCOPE, jCtx)
+        endif
+        bOldErr := ErrorBlock({|e| oLastErr := e, cErrMsg := if(ValType(e) == "O", AllTrim(e:Description), "Erro __CompStr"), Break(e) })
         begin sequence
             bCompiled := __CompStr(cExpr)
             lOk := (ValType(bCompiled) == "B")
@@ -816,6 +846,15 @@ static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
             lOk := .F.
         end sequence
         ErrorBlock(bOldErr)
+        if (nCtxDepth > 0)
+            WebExMessaging():PopContext(FWWEBEX_RPOCOMP_CTX_SCOPE, nil, nCtxDepth)
+            nCtxDepth := 0
+        endif
+        FreeObj(@jCtx)
+        if (ValType(oLastErr) == "O")
+            WebExMessaging():PublishError(FWWEBEX_RPOCOMP_MSG_SENDER, oLastErr, "RpoCompiler." + cStage)
+            FreeObj(@oLastErr)
+        endif
 
         jRes["ok"]         := lOk
         jRes["stage"]      := cStage
@@ -825,6 +864,22 @@ static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
         jRes["resultType"] := ValType(xExecRet)
         jRes["result"]     := WebExRpoCompiler():FormatReturnValue(xExecRet)
         jRes["error"]      := cErrMsg
+        if (WebExMessaging():HasSubscribers(FWWEBEX_RPOCOMP_MSG_SENDER, if(lExecute, FWWEBEX_RPOCOMP_EVT_EXECUTE, FWWEBEX_RPOCOMP_EVT_COMPILE)))
+            jMeta := JSONObject():New()
+            jMeta["ok"]         := lOk
+            jMeta["mode"]       := cMode
+            jMeta["stage"]      := cStage
+            jMeta["entryPoint"] := cEntryPoint
+            jMeta["compileMs"]  := jRes["compileMs"]
+            jMeta["execMs"]     := jRes["execMs"]
+            jMeta["elapsedMs"]  := jRes["elapsedMs"]
+            jMeta["resultType"] := jRes["resultType"]
+            if (!lOk .and. !Empty(cErrMsg))
+                jMeta["error"] := Left(cErrMsg, 240)
+            endif
+            WebExRpoCompiler():PublishEvent(if(lExecute, FWWEBEX_RPOCOMP_EVT_EXECUTE, FWWEBEX_RPOCOMP_EVT_COMPILE), jMeta)
+            FreeObj(@jMeta)
+        endif
         return(jRes)
     endif
 
@@ -833,6 +888,9 @@ static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
     jCheck := WebExRpoCompiler():CheckMissingIncludes(cSource, cExtraInc)
     jRes["missingIncludes"] := jCheck["missing"]
     aIncDirs := jCheck["configuredDirs"]
+    if (ValType(jCheck["missing"]) == "A" .and. Len(jCheck["missing"]) > 0 .and. WebExMessaging():HasSubscribers(FWWEBEX_RPOCOMP_MSG_SENDER, "WARN"))
+        WebExMessaging():PublishWarn(FWWEBEX_RPOCOMP_MSG_SENDER, "Includes ausentes: " + ArrTokStr(jCheck["missing"], ", "))
+    endif
     FreeObj(@jCheck)
 
     cStamp   := DToS(Date()) + "_" + StrTran(Time(), ":", "") + "_" + StrTran(UUIDRandom(), "-", "")
@@ -846,7 +904,7 @@ static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
 
     // Pass 1: Pre-Compilacao (PreComp -> cPPO)
     cStage := "PRECOMP"
-    bOldErr := ErrorBlock({|e| cErrMsg := if(ValType(e) == "O", AllTrim(e:Description), "Erro na pre-compilacao"), Break(e) })
+    bOldErr := ErrorBlock({|e| oLastErr := e, cErrMsg := if(ValType(e) == "O", AllTrim(e:Description), "Erro na pre-compilacao"), Break(e) })
     begin sequence
         oRpo := RPO():New(if(!IsBlind(), .T., nil))
         if (ValType(oRpo) != "O")
@@ -888,6 +946,25 @@ static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
         oRpo:Close()
         FreeObj(@oRpo)
     endif
+    if (ValType(oLastErr) == "O")
+        WebExMessaging():PublishError(FWWEBEX_RPOCOMP_MSG_SENDER, oLastErr, "RpoCompiler.PRECOMP")
+        FreeObj(@oLastErr)
+    endif
+    if (WebExMessaging():HasSubscribers(FWWEBEX_RPOCOMP_MSG_SENDER, FWWEBEX_RPOCOMP_EVT_PRECOMP))
+        jMeta := JSONObject():New()
+        jMeta["ok"]         := lOk
+        jMeta["mode"]       := cMode
+        jMeta["entryPoint"] := cEntryPoint
+        jMeta["ppoBytes"]   := Len(cPPO)
+        jMeta["depsCount"]  := Len(aDeps)
+        jMeta["errLine"]    := nErrLine
+        jMeta["errCol"]     := nErrCol
+        if (!lOk .and. !Empty(cErrMsg))
+            jMeta["error"] := Left(cErrMsg, 240)
+        endif
+        WebExRpoCompiler():PublishEvent(FWWEBEX_RPOCOMP_EVT_PRECOMP, jMeta)
+        FreeObj(@jMeta)
+    endif
 
     if (!lOk)
         if (ValType(oRpo) == "O")
@@ -910,7 +987,7 @@ static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
     // Pass 2: Compilacao no RPO Efemero (Compile + ChkSum)
     cStage := "COMPILE"
     lOk    := .F.
-    bOldErr := ErrorBlock({|e| cErrMsg := if(ValType(e) == "O", AllTrim(e:Description), "Erro na compilacao"), Break(e) })
+    bOldErr := ErrorBlock({|e| oLastErr := e, cErrMsg := if(ValType(e) == "O", AllTrim(e:Description), "Erro na compilacao"), Break(e) })
     begin sequence
         oRpo := RPO():New(if(!IsBlind(), .T., nil))
         if (ValType(oRpo) != "O")
@@ -954,6 +1031,26 @@ static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
     nCompEndMs := Seconds() * 1000
     jRes["ppoBytes"] := Len(cPPO)
     jRes["deps"]     := aDeps
+    if (ValType(oLastErr) == "O")
+        WebExMessaging():PublishError(FWWEBEX_RPOCOMP_MSG_SENDER, oLastErr, "RpoCompiler.COMPILE")
+        FreeObj(@oLastErr)
+    endif
+    if (WebExMessaging():HasSubscribers(FWWEBEX_RPOCOMP_MSG_SENDER, FWWEBEX_RPOCOMP_EVT_COMPILE))
+        jMeta := JSONObject():New()
+        jMeta["ok"]         := lOk
+        jMeta["mode"]       := cMode
+        jMeta["entryPoint"] := cEntryPoint
+        jMeta["compileMs"]  := Round(Max(0, nCompEndMs - nStartMs), 2)
+        jMeta["ppoBytes"]   := Len(cPPO)
+        jMeta["depsCount"]  := Len(aDeps)
+        jMeta["errLine"]    := nErrLine
+        jMeta["errCol"]     := nErrCol
+        if (!lOk .and. !Empty(cErrMsg))
+            jMeta["error"] := Left(cErrMsg, 240)
+        endif
+        WebExRpoCompiler():PublishEvent(FWWEBEX_RPOCOMP_EVT_COMPILE, jMeta)
+        FreeObj(@jMeta)
+    endif
 
     if (!lOk)
         if (ValType(oRpo) == "O")
@@ -981,7 +1078,12 @@ static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
             cErrMsg := "Compilado com sucesso, mas nenhuma funcao de entrada (entryPoint/MainFunction) foi informada ou detectada."
         else
             nExecStartMs := Seconds() * 1000
-            bOldErr := ErrorBlock({|e| cErrMsg := if(ValType(e) == "O", AllTrim(e:Description) + if(!Empty(e:ErrorStack), Chr(10) + AllTrim(e:ErrorStack), ""), "Erro em runtime"), Break(e) })
+            jCtx := JSONObject():New()
+            jCtx["mode"]       := cMode
+            jCtx["entryPoint"] := cEntryPoint
+            jCtx["stage"]      := cStage
+            nCtxDepth := WebExMessaging():PushContext(FWWEBEX_RPOCOMP_CTX_SCOPE, jCtx)
+            bOldErr := ErrorBlock({|e| oLastErr := e, cErrMsg := if(ValType(e) == "O", AllTrim(e:Description) + if(!Empty(e:ErrorStack), Chr(10) + AllTrim(e:ErrorStack), ""), "Erro em runtime"), Break(e) })
             begin sequence
                 oRpo := RPO():New(if(!IsBlind(), .T., nil))
                 if (ValType(oRpo) != "O")
@@ -1001,6 +1103,15 @@ static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
                 lOk := .F.
             end sequence
             ErrorBlock(bOldErr)
+            if (nCtxDepth > 0)
+                WebExMessaging():PopContext(FWWEBEX_RPOCOMP_CTX_SCOPE, nil, nCtxDepth)
+                nCtxDepth := 0
+            endif
+            FreeObj(@jCtx)
+            if (ValType(oLastErr) == "O")
+                WebExMessaging():PublishError(FWWEBEX_RPOCOMP_MSG_SENDER, oLastErr, "RpoCompiler.EXECUTE")
+                FreeObj(@oLastErr)
+            endif
             if (ValType(oRpo) == "O")
                 oRpo:Close()
             endif
@@ -1025,6 +1136,22 @@ static method RunInternal(cSource, jOpts, lExecute) class WebExRpoCompiler
     jRes["elapsedMs"]  := Round(Max(0, (Seconds() * 1000) - nStartMs), 2)
     jRes["resultType"] := ValType(xExecRet)
     jRes["result"]     := WebExRpoCompiler():FormatReturnValue(xExecRet)
+    if (lExecute .and. WebExMessaging():HasSubscribers(FWWEBEX_RPOCOMP_MSG_SENDER, FWWEBEX_RPOCOMP_EVT_EXECUTE))
+        jMeta := JSONObject():New()
+        jMeta["ok"]         := lOk
+        jMeta["mode"]       := cMode
+        jMeta["stage"]      := cStage
+        jMeta["entryPoint"] := cEntryPoint
+        jMeta["compileMs"]  := jRes["compileMs"]
+        jMeta["execMs"]     := jRes["execMs"]
+        jMeta["elapsedMs"]  := jRes["elapsedMs"]
+        jMeta["resultType"] := jRes["resultType"]
+        if (!lOk .and. !Empty(cErrMsg))
+            jMeta["error"] := Left(cErrMsg, 240)
+        endif
+        WebExRpoCompiler():PublishEvent(FWWEBEX_RPOCOMP_EVT_EXECUTE, jMeta)
+        FreeObj(@jMeta)
+    endif
 return(jRes)
 
 static method FormatReturnValue(xVal) class WebExRpoCompiler
@@ -1121,3 +1248,36 @@ static method CleanTree(cDir) class WebExRpoCompiler
     FWFreeArray(@aItems)
     WebExSafeIO():DirRemove(cDir)
 return(.T.)
+
+static method PublishEvent(cEvent, jMeta) class WebExRpoCompiler
+    local nSent := 0 as numeric
+
+    paramtype 1 var cEvent as character
+    paramtype 2 var jMeta  as json optional
+
+    if (WebExMessaging():HasSubscribers(FWWEBEX_RPOCOMP_MSG_SENDER, cEvent))
+        nSent := WebExMessaging():SendMessage(FWWEBEX_RPOCOMP_MSG_SENDER, cEvent, jMeta, .F.)
+    endif
+return(nSent)
+
+static method EmitIncludesChanged(cAction, nCopied, nSkipped, cFileName) class WebExRpoCompiler
+    local jMeta as json
+    local nSent := 0 as numeric
+
+    paramtype 1 var cAction   as character
+    paramtype 2 var nCopied   as numeric   optional default 0
+    paramtype 3 var nSkipped  as numeric   optional default 0
+    paramtype 4 var cFileName as character optional default ""
+
+    if (WebExMessaging():HasSubscribers(FWWEBEX_RPOCOMP_MSG_SENDER, FWWEBEX_RPOCOMP_EVT_INCLUDES))
+        jMeta := JSONObject():New()
+        jMeta["action"]  := cAction
+        jMeta["copied"]  := nCopied
+        jMeta["skipped"] := nSkipped
+        if (!Empty(cFileName))
+            jMeta["fileName"] := cFileName
+        endif
+        nSent := WebExMessaging():SendMessage(FWWEBEX_RPOCOMP_MSG_SENDER, FWWEBEX_RPOCOMP_EVT_INCLUDES, jMeta, .F.)
+        FreeObj(@jMeta)
+    endif
+return(nSent)

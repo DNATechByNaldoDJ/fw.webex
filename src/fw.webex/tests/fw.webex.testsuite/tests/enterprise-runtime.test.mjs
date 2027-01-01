@@ -4215,3 +4215,73 @@ test("81. [NX-037] Reentrant WebExAppRunner render state & DataTables feature lo
     assert.ok(runnerSrc.includes('MethIsMemberOf(oWebExPage, "RESETRENDERSTATE", .T.)') && runnerSrc.includes("oWebExPage:ResetRenderState()"), "WebExAppRunner:ShowPage deve desacoplar estado estatico de render apos HTMLFromControl");
     assert.ok(runnerSrc.includes('MethIsMemberOf(oPage, "CLEAN", .T.)') && runnerSrc.includes("oPage:Clean()"), "WebExAppRunner:__RunBuiltPage deve chamar oPage:Clean() antes de FreeObj");
 });
+
+test("82. [NX-037][MESSAGING] WebExRpoCompiler integrado ao WebExMessaging (opt-in, memoria segura, sem vazamento) + animacao sync", async () => {
+    const thSrc = await readFile(resolve(repoRoot, "include/fw.webex.rpo.compiler.th"), "utf8");
+    const tlppSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/tools/fw.webex.rpo.compiler.tlpp"), "utf8");
+    const jsSrc = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.rpo.compiler.js"), "utf8");
+    const cssSrc = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.rpo.compiler.css"), "utf8");
+
+    assert.match(thSrc, /#define\s+FWWEBEX_RPOCOMP_MSG_SENDER\s+"FWWebEx\.RpoCompiler"/);
+    assert.match(thSrc, /#define\s+FWWEBEX_RPOCOMP_CTX_SCOPE\s+"RPO_COMPILER"/);
+    assert.match(thSrc, /#define\s+FWWEBEX_RPOCOMP_EVT_START\s+"COMPILE_START"/);
+    assert.match(thSrc, /#define\s+FWWEBEX_RPOCOMP_EVT_PRECOMP\s+"PRECOMP_DONE"/);
+    assert.match(thSrc, /#define\s+FWWEBEX_RPOCOMP_EVT_COMPILE\s+"COMPILE_DONE"/);
+    assert.match(thSrc, /#define\s+FWWEBEX_RPOCOMP_EVT_EXECUTE\s+"EXECUTE_DONE"/);
+    assert.match(thSrc, /#define\s+FWWEBEX_RPOCOMP_EVT_INCLUDES\s+"INCLUDES_CHANGED"/);
+
+    assert.match(tlppSrc, /static method PublishEvent\(cEvent as character, jMeta as json\) as numeric/);
+    assert.match(tlppSrc, /static method EmitIncludesChanged\(cAction as character, nCopied as numeric, nSkipped as numeric, cFileName as character\) as numeric/);
+    assert.match(tlppSrc, /WebExMessaging\(\):HasSubscribers\(FWWEBEX_RPOCOMP_MSG_SENDER/);
+    assert.match(tlppSrc, /WebExMessaging\(\):PushContext\(FWWEBEX_RPOCOMP_CTX_SCOPE,\s*jCtx\)/);
+    assert.match(tlppSrc, /WebExMessaging\(\):PopContext\(FWWEBEX_RPOCOMP_CTX_SCOPE,\s*nil,\s*nCtxDepth\)/);
+    assert.match(tlppSrc, /WebExMessaging\(\):PublishError\(FWWEBEX_RPOCOMP_MSG_SENDER,\s*oLastErr/);
+    assert.match(tlppSrc, /WebExMessaging\(\):PublishWarn\(FWWEBEX_RPOCOMP_MSG_SENDER/);
+    assert.match(tlppSrc, /FreeObj\(@jMeta\)/);
+    assert.match(tlppSrc, /FreeObj\(@jCtx\)/);
+    assert.match(tlppSrc, /FreeObj\(@oLastErr\)/);
+
+    // Seguranca: nunca trafegar codigo-fonte, PPO, conteudo de arquivo ou retorno cru no envelope jMeta
+    assert.doesNotMatch(tlppSrc, /jMeta\["(source|ppo|expr|content|result)"\]/);
+
+    // Animacao de Sincronizar Pasta
+    assert.match(cssSrc, /\.fwwebex-rpo-sync-btn\.is-syncing/);
+    assert.match(cssSrc, /@keyframes\s+fwwebex-rpo-spin/);
+    assert.match(cssSrc, /@keyframes\s+fwwebex-rpo-indeterminate/);
+    assert.match(jsSrc, /function setBusy\(/);
+    assert.match(jsSrc, /data-rpo-progress/);
+
+    // Gerador completo de WebExReport no DBStudio
+    const devJsSrc = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.dev.js"), "utf8");
+    assert.match(devJsSrc, /SetCompanyInfo\(/);
+    assert.match(devJsSrc, /SetReportFileName\(/);
+    assert.match(devJsSrc, /SetEnablePDFExport\(\.T\.\)/);
+    assert.match(devJsSrc, /SetBarcode\(/);
+    assert.match(devJsSrc, /AddSummaryItem\(/);
+    assert.match(devJsSrc, /SetFooterText\(/);
+    assert.match(devJsSrc, /SetOnAction\(/);
+    assert.match(devJsSrc, /jTotals, jOpts/);
+    assert.match(devJsSrc, /beginContent var cLogoSvg/);
+    assert.match(devJsSrc, /beginContent var cQuery/);
+    assert.match(devJsSrc, /oReport:SetLogo\("data:image\/svg\+xml;base64," \+ Encode64\(AllTrim\(cLogoSvg\)\)\)/);
+
+    // Paridade da barra de WebExReport standalone (Excel .xlsx, PDF Blob, Carrossel split + logo SVG transparente no Dark)
+    const rptTlppSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/component/fw.webex.report.tlpp"), "utf8");
+    const rptCssSrc = await readFile(resolve(repoRoot, "src/resource/css/fw.webex.report.css"), "utf8");
+    assert.match(rptTlppSrc, /cID \+ "_carousel"/);
+    assert.match(rptTlppSrc, /cID \+ "_carousel_item"/);
+    assert.match(rptTlppSrc, /cID \+ "_carousel_html"/);
+    assert.match(rptTlppSrc, /oControls:AddChild\(oCarGrp\)/);
+    assert.match(rptTlppSrc, /oBtnXlsxIt:SetFixedID\(cID \+ "_xlsx_item"\)/);
+    assert.match(rptTlppSrc, /oBtnPdfIt:SetFixedID\(cID \+ "_pdf_item"\)/);
+    assert.doesNotMatch(rptTlppSrc, /\.:self:AddChild\(\.:self\)/);
+    assert.match(rptTlppSrc, /static method EnsureUTF8\(cText as character\) as character/);
+    assert.match(rptTlppSrc, /WebExReport\(\):NormalizeJsonUTF8\(jCfg\)/);
+    assert.match(rptCssSrc, /\.fwwebex-report-logo\[src\^="data:image\/svg\+xml"\]/);
+
+    // shouldUseVectorPdf deve reconhecer logoSrc, barcodeValue, watermark, summary e col.type para preservar espelho fiel em PDF
+    const rptJsSrc = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.report.js"), "utf8");
+    assert.match(rptJsSrc, /cfg\.logoSrc \|\| cfg\.logoUrl/);
+    assert.match(rptJsSrc, /cfg\.barcodeValue \|\| cfg\.barcodeText/);
+    assert.match(rptJsSrc, /cfg\.watermark \|\| cfg\.watermarkText/);
+});
