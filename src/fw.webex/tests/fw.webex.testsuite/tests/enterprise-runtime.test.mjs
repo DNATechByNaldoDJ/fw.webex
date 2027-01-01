@@ -3349,7 +3349,13 @@ test("70. [FASE 21.4][NX-033] DBStudio Dev AdvPL/TL++: Gerador de Codigo, JOINs 
     assert.ok(prep.includes("FWPreparedStatement():New()") && prep.includes('RetSqlName("SC5")') && prep.includes("oStmt:SetString(1"), "FWPreparedStatement deve gerar query parametrizada");
 
     const brw = dev.generateWebExBrowseSkeleton(ctx);
-    assert.ok(brw.includes("WebExBrowse") && brw.includes('AddColumn("C5_NUM"'), "Esqueleto WebExBrowse deve listar colunas da tabela");
+    assert.ok(brw.includes("WebExBrowse") && brw.includes("SetDataTable()") && brw.includes('"C5_NUM"'), "Esqueleto WebExBrowse deve listar colunas da tabela");
+
+    const frm = dev.generateWebExFormViewSkeleton(ctx);
+    assert.ok(frm.includes("WebExFormView") && frm.includes("SC5->(dbGoTop())") && frm.includes(".:SetValues(jValues)"), "Esqueleto WebExFormView deve carregar o primeiro registro da tabela");
+
+    const rpt = dev.generateWebExReportSkeleton(ctx);
+    assert.ok(rpt.includes("WebExReport") && rpt.includes("SC5->(dbGoTop())") && rpt.includes("while (SC5->(!Eof()) .and. nCount < 25)") && rpt.includes("aAdd(aRows, { ;"), "Esqueleto WebExReport deve popular aRows com arrays posicionais reais da tabela");
 
     const ins = dev.generateRowsDml(ctx, "INSERT");
     const upd = dev.generateRowsDml(ctx, "UPDATE");
@@ -4189,4 +4195,23 @@ test("80. [NX-037][RPO-COMPILER] WebExRpoCompiler generico (Core + MVC Headless)
 
     const diag = rc.formatDiagnostic({ ok: false, stage: "PRECOMP", mode: "RPO", errStr: "Include not found", errLine: 2, errCol: 1, missingIncludes: ["totvs.ch"] });
     assert.ok(diag.includes("[FALHA]") && diag.includes("Linha 2") && diag.includes("totvs.ch"), "formatDiagnostic deve formatar linha, coluna e includes ausentes");
+
+    const devJsSrc = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.db.studio.dev.js"), "utf8");
+    const rpoJsSrc = await readFile(resolve(repoRoot, "src/resource/js/fw.webex.rpo.compiler.js"), "utf8");
+    assert.match(rpoJsSrc, /data-rpo-cons-copy/);
+    assert.match(devJsSrc, /SetDataTable\(\)/);
+    assert.doesNotMatch(devJsSrc, /\.:SetTitle\(/);
+});
+
+test("81. [NX-037] Reentrant WebExAppRunner render state & DataTables feature loading", async () => {
+    const ctrlSrc = await readFile(resolve(repoRoot, "src/fw.webex/core/control/fw.webex.control.tlpp"), "utf8");
+    const runnerSrc = await readFile(resolve(repoRoot, "src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.app.runner.tlpp"), "utf8");
+
+    assert.ok(ctrlSrc.includes("public method ResetRenderState() as variant"), "WebExControl deve declarar ResetRenderState()");
+    assert.ok(ctrlSrc.includes("method ResetRenderState() class WebExControl"), "WebExControl deve implementar ResetRenderState()");
+    assert.ok(ctrlSrc.includes("oWebExScript:=WebExScript():New(.T.,.T.)"), "GetPageScriptBundle deve instanciar bundle com lScriptUseAddChild=.T.");
+    assert.ok(ctrlSrc.includes("__jWebExFeatures[cWebExFeature]:=oWebExFeature") && ctrlSrc.includes("__lHasFeaturesEnabled:=.F."), "AddFeature deve resetar __lHasFeaturesEnabled para carregar novas features em paginas reentrantes");
+
+    assert.ok(runnerSrc.includes('MethIsMemberOf(oWebExPage, "RESETRENDERSTATE", .T.)') && runnerSrc.includes("oWebExPage:ResetRenderState()"), "WebExAppRunner:ShowPage deve desacoplar estado estatico de render apos HTMLFromControl");
+    assert.ok(runnerSrc.includes('MethIsMemberOf(oPage, "CLEAN", .T.)') && runnerSrc.includes("oPage:Clean()"), "WebExAppRunner:__RunBuiltPage deve chamar oPage:Clean() antes de FreeObj");
 });

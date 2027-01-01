@@ -5,6 +5,30 @@
    (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex-v2026.12.30-22.6.1.8.15)"
  */
 
+2027-01-01 14:15 UTC naldodj (Release fw.webex-v2027.01.01-22.7.1.8.17)
+
+  * include/fw.webex.th
+  * README.md
+  * ROADMAP.md
+  * docs/index.html
+  * src/fw.webex/tests/fw.webex.testsuite/scripts/run-testsuite.ps1
+  * src/fw.webex/tests/fw.webex.testsuite/scripts/validate_html.py
+    + Bump versao FWWEBEX_VERSION 2027.01.01-fase22.7 / TestSuite 1.8.17 / Tag fw.webex-v2027.01.01-22.7.1.8.17 (221/221 contratos Node.js; 81/81 enterprise).
+
+  * src/fw.webex/core/control/fw.webex.control.tlpp
+  * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.app.runner.tlpp
+  * src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.dispatcher.tlpp
+    ! Execucao reentrante de WebExAppRunner (ex.: U_BrowseSRA() disparado de dentro do WebExDBStudio via WebExRpoCompiler): adicionado WebExControl:ResetRenderState() para limpar o estado estatico por thread (__jHeader, __jScripts, __jAssets, __jWebExFeatures, __lHasFeaturesEnabled), evitando o erro "Uncaught ReferenceError: DataTable is not defined" e o acumulo exponencial de <script>/<style>.
+    ! Adicionado oPage:Clean() em WebExAppRunner:__RunBuiltPage(), protecao ValType(oTWebChannel) == "O" em WebExBrowseDispatcher:Callback() e publicacao de erro via WebExMessaging():PublishError() em LogError().
+
+  * src/resource/js/fw.webex.db.studio.dev.js
+  * src/resource/js/fw.webex.rpo.compiler.js
+    + Geradores de codigo do WebExDBStudio com dados reais da tabela selecionada: WebExFormView carrega o 1o registro via SetValues(jValues) e WebExReport carrega os primeiros 25 registros como arrays posicionais em aRows (compativel com WebExReport:AddSection()).
+    + Botao "Copiar Saida" com clipboard e fallback no console do WebExRpoCompiler.
+
+  * src/fw.webex/tests/fw.webex.testsuite/tests/enterprise-runtime.test.mjs
+    + Teste 81 ([NX-037] Reentrant WebExAppRunner render state & DataTables feature loading) e atualizacao dos contratos de geracao de codigo (81/81 enterprise PASS).
+
 2026-12-31 23:40 UTC naldodj (Release fw.webex-v2026.12.31-22.7.1.8.16)
 
   * include/fw.webex.th

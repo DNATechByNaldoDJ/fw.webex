@@ -1,8 +1,8 @@
-# FWWebEx TestSuite Report — v1.8.16
+# FWWebEx TestSuite Report — v1.8.17
 
 - **Status**: **ALL GREEN**
-- **FWWebEx**: `2026.12.31-fase22.7` | **TestSuite**: `1.8.16`
-- **Gerado em**: `2026-12-31 20:44:16`
+- **FWWebEx**: `2027.01.01-fase22.7` | **TestSuite**: `1.8.17`
+- **Gerado em**: `2027-01-01 17:59:44`
 
 ## Resumo Executivo
 

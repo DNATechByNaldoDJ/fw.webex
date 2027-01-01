@@ -20,6 +20,8 @@ using namespace FWWebEx.Tools
 #include "fw.webex.browse.th"
 #include "fw.webex.object.context.th"
 
+static __nShowPageDepth := 0 as numeric
+
 class WebExAppRunner
 
     static method Execute(bExecute as codeblock,cTitle as character,lPrepareEnvironment as logical,bBeforeExecute as codeblock,jOptions as json) as variant
@@ -394,8 +396,13 @@ static method ShowPage(oWebExPage,cTitle,oTWebChannel,jRoutes,jOptions) class We
 
     local jItem as json
 
+    local lChildChannel := .F. as logical
+    local lNested := (__nShowPageDepth > 0) as logical
     local lOwnChannel := .F. as logical
     local nIdx as numeric
+
+    local oError as object
+    local oPrevWebEngine as object
 
     paramtype 1 var oWebExPage   as object
     paramtype 2 var cTitle       as character optional default ProcName(1)
@@ -403,56 +410,89 @@ static method ShowPage(oWebExPage,cTitle,oTWebChannel,jRoutes,jOptions) class We
     paramtype 4 var jRoutes      as json      optional
     paramtype 5 var jOptions     as json      optional
 
+    oPrevWebEngine := WebApp():GetTWebEngine()
+
     if (ValType(oTWebChannel) != "O")
-        oTWebChannel := WebApp():GetTWebChannel(.T.)
-        lOwnChannel := .T.
-    endif
-
-    if (ValType(jRoutes) == "J")
-        aRouteKeys := jRoutes:GetNames()
-        for nIdx := 1 to Len(aRouteKeys)
-            cKey := aRouteKeys[nIdx]
-            jItem := jRoutes[cKey]
-            cReply := ""
-            cTargetId := ""
-            if (ValType(jItem) == "J")
-                if (jItem:HasProperty("replyEvent") .and. ValType(jItem["replyEvent"]) == "C")
-                    cReply := jItem["replyEvent"]
-                endif
-                if (jItem:HasProperty("targetId") .and. ValType(jItem["targetId"]) == "C")
-                    cTargetId := jItem["targetId"]
-                endif
-                if (jItem:HasProperty("handler"))
-                    WebExCustomDispatcher():RegisterRoute(cKey, jItem["handler"], cReply, cTargetId)
-                    aAdd(aRegistered, {cKey, cTargetId})
-                endif
-            else
-                WebExCustomDispatcher():RegisterRoute(cKey, jItem)
-                aAdd(aRegistered, {cKey, ""})
-            endif
-        next nIdx
-    endif
-
-    cHTMLFile := ProcName(1)
-    WebFileTools():HTMLFromControl(oWebExPage, oWebExPage:GetFWWebExTmpPath(), @cHTMLFile, @cHTML, .T.)
-
-    if (!Empty(cHTMLFile) .and. File(cHTMLFile))
-        bPrevious := WebExBrowseDispatcher():BindChannel(oTWebChannel)
-        WebExAppRunner():ShowHtml(cHTML, cTitle, cHTMLFile, oTWebChannel, oTWebChannel:bJSToAdvPL, NIL, NIL, jOptions)
-        oTWebChannel:bJSToAdvPL := bPrevious
-        if (File(cHTMLFile))
-            fErase(cHTMLFile)
+        if (lNested)
+            oTWebChannel := TWebChannel():New()
+            oTWebChannel:Connect()
+            lChildChannel := .T.
+        else
+            oTWebChannel := WebApp():GetTWebChannel(.T.)
+            lOwnChannel := .T.
         endif
     endif
 
-    for nIdx := 1 to Len(aRegistered)
-        WebExCustomDispatcher():UnregisterRoute(aRegistered[nIdx][1], aRegistered[nIdx][2])
-    next nIdx
+    __nShowPageDepth++
 
-    WebFileTools():ObliterateFWWebExTmpFiles(.T.)
-    if (lOwnChannel)
-        FreeObj(@oTWebChannel)
-    endif
+    try
+        if (ValType(jRoutes) == "J")
+            aRouteKeys := jRoutes:GetNames()
+            for nIdx := 1 to Len(aRouteKeys)
+                cKey := aRouteKeys[nIdx]
+                jItem := jRoutes[cKey]
+                cReply := ""
+                cTargetId := ""
+                if (ValType(jItem) == "J")
+                    if (jItem:HasProperty("replyEvent") .and. ValType(jItem["replyEvent"]) == "C")
+                        cReply := jItem["replyEvent"]
+                    endif
+                    if (jItem:HasProperty("targetId") .and. ValType(jItem["targetId"]) == "C")
+                        cTargetId := jItem["targetId"]
+                    endif
+                    if (jItem:HasProperty("handler"))
+                        WebExCustomDispatcher():RegisterRoute(cKey, jItem["handler"], cReply, cTargetId)
+                        aAdd(aRegistered, {cKey, cTargetId})
+                    endif
+                else
+                    WebExCustomDispatcher():RegisterRoute(cKey, jItem)
+                    aAdd(aRegistered, {cKey, ""})
+                endif
+            next nIdx
+        endif
+
+        cHTMLFile := ProcName(1)
+        WebFileTools():HTMLFromControl(oWebExPage, oWebExPage:GetFWWebExTmpPath(), @cHTMLFile, @cHTML, .T.)
+        if (MethIsMemberOf(oWebExPage, "RESETRENDERSTATE", .T.))
+            oWebExPage:ResetRenderState()
+        endif
+
+        if (!Empty(cHTMLFile) .and. File(cHTMLFile))
+            bPrevious := WebExBrowseDispatcher():BindChannel(oTWebChannel)
+            WebExAppRunner():ShowHtml(cHTML, cTitle, cHTMLFile, oTWebChannel, oTWebChannel:bJSToAdvPL, NIL, NIL, jOptions)
+            if (ValType(oTWebChannel) == "O")
+                oTWebChannel:bJSToAdvPL := bPrevious
+            endif
+            if (File(cHTMLFile))
+                fErase(cHTMLFile)
+            endif
+        endif
+    catch oError
+        WebExBrowseDispatcher():LogError(ProcName(0), oError)
+        FreeObj(@oError)
+    finally
+        __nShowPageDepth := Max(0, __nShowPageDepth - 1)
+
+        for nIdx := 1 to Len(aRegistered)
+            WebExCustomDispatcher():UnregisterRoute(aRegistered[nIdx][1], aRegistered[nIdx][2])
+        next nIdx
+
+        if (ValType(oPrevWebEngine) == "O")
+            WebApp():SetTWebEngine(oPrevWebEngine)
+        endif
+
+        if (lChildChannel)
+            if (ValType(oTWebChannel) == "O")
+                oTWebChannel:Disconnect()
+                FreeObj(@oTWebChannel)
+            endif
+        elseif (__nShowPageDepth == 0)
+            WebFileTools():ObliterateFWWebExTmpFiles(.T.)
+            if (lOwnChannel)
+                FreeObj(@oTWebChannel)
+            endif
+        endif
+    endtry
 
 return(NIL)
 
@@ -475,6 +515,9 @@ static function __RunBuiltPage(bPageBuilder as codeblock,cTitle as character,jRo
     oPage := Eval(bPageBuilder)
     if (ValType(oPage) == "O")
         WebExAppRunner():ShowPage(oPage, cTitle, NIL, jRoutes, jOptions)
+        if (MethIsMemberOf(oPage, "CLEAN", .T.))
+            oPage:Clean()
+        endif
         FreeObj(@oPage)
     endif
 return(NIL)

@@ -166,6 +166,7 @@ class WebExControl from FWWebEx.ClassBase
     public method CleanObjectsContainer()
 
     public method RemoveScripts() as variant
+    public method ResetRenderState() as variant
 
     public method AddFeature(oFeature as object,bLoadFeature as codeblock,nPriority as numeric) as object
     public method ExistFeature(vFeature as variant) as logical
@@ -695,7 +696,7 @@ method GetPageScriptBundle() class WebExControl
                 cSrc+=__cCRLF
             next nScript
             //ScriptBundle
-            oWebExScript:=WebExScript():New()
+            oWebExScript:=WebExScript():New(.T.,.T.)
             oWebExScript:SetContent(cSrc,.F.)
             if (::ExternalAssetsIsEnabled())
                 oWebExScript:SetExternalAssets(lExternalAssets)
@@ -1185,6 +1186,22 @@ method RemoveScripts() class WebExControl
     )
 return(nil)
 
+method ResetRenderState() class WebExControl
+    local jHeadScripts as json
+    local jPageScripts as json
+    ::DelAssets()
+    aEval(__jHeader:GetNames(),{|cName as character|__jHeader:DelName(cName)})
+    if (__jScripts:HasProperty("head"))
+        jHeadScripts:=__jScripts["head"]
+        aEval(jHeadScripts:GetNames(),{|cName as character|jHeadScripts:DelName(cName)})
+    endif
+    if (__jScripts:HasProperty("page"))
+        jPageScripts:=__jScripts["page"]
+        aEval(jPageScripts:GetNames(),{|cName as character|jPageScripts:DelName(cName)})
+    endif
+    ::DisableFeatures()
+return(nil)
+
 method AddFeature(oFeature,bLoadFeature,nPriority) class WebExControl
 
     local cWebExFeature as character
@@ -1207,6 +1224,7 @@ method AddFeature(oFeature,bLoadFeature,nPriority) class WebExControl
         oWebExFeature:SetMemberData("nPriority",nPriority)
         cWebExFeature:=oWebExFeature:GetMemberData("cFeatureID")
         __jWebExFeatures[cWebExFeature]:=oWebExFeature
+        __lHasFeaturesEnabled:=.F.
     endif
 
 return(self)

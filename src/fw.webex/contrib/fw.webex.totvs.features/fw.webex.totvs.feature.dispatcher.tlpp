@@ -281,7 +281,9 @@ static method Callback(oTWebChannel,cCodeType,cCodeContent) class WebExBrowseDis
     jResponse["browseId"] := cBrowseID
     jResponse["targetId"] := cBrowseID
 
-    oTWebChannel:AdvPLToJS(cReplyEvent,jResponse:ToJSON())
+    if (ValType(oTWebChannel) == "O")
+        oTWebChannel:AdvPLToJS(cReplyEvent,jResponse:ToJSON())
+    endif
 
     FreeObj(@jResponse)
     FreeObj(@jRequest)

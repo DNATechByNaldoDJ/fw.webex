@@ -354,6 +354,7 @@
             '      <option value="COMPSTR">__CompStr</option>',
             '    </select>',
             '    <button type="button" class="btn btn-sm btn-outline-warning d-none" data-rpo-fix-inc>Enviar Includes</button>',
+            '    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-rpo-cons-copy aria-label="Copiar saida" title="Copiar mensagens de saida / erro">Copiar Saida</button>',
             '    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-rpo-cons-hide>&times;</button>',
             '  </div>',
             '</div>',
@@ -366,6 +367,53 @@
         var consTitle = consoleBox.querySelector('[data-rpo-cons-title]');
         var consOut = consoleBox.querySelector('[data-rpo-cons-out]');
         var fixIncBtn = consoleBox.querySelector('[data-rpo-fix-inc]');
+        var copyOutBtn = consoleBox.querySelector('[data-rpo-cons-copy]');
+        function copyTextToClipboard(txt) {
+            var val = String(txt || '');
+            if (!val) return Promise.resolve(false);
+            if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                return navigator.clipboard.writeText(val).then(function () { return true; }, function () {
+                    return fallbackCopyText(val);
+                });
+            }
+            return Promise.resolve(fallbackCopyText(val));
+        }
+        function fallbackCopyText(val) {
+            try {
+                var ta = document.createElement('textarea');
+                ta.value = val;
+                ta.setAttribute('readonly', 'readonly');
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                ta.style.left = '-9999px';
+                document.body.appendChild(ta);
+                ta.select();
+                var ok = document.execCommand && document.execCommand('copy');
+                document.body.removeChild(ta);
+                return !!ok;
+            } catch (_e) {
+                return false;
+            }
+        }
+        if (copyOutBtn) {
+            copyOutBtn.addEventListener('click', function () {
+                var txt = String(consOut.textContent || '').trim();
+                if (!txt) {
+                    onStatus('Nenhuma mensagem de saida para copiar.');
+                    return;
+                }
+                copyTextToClipboard(txt).then(function (ok) {
+                    if (ok) {
+                        var prev = copyOutBtn.textContent;
+                        copyOutBtn.textContent = 'Copiado!';
+                        onStatus('Mensagens de saida/erro copiadas para a area de transferencia.');
+                        setTimeout(function () { copyOutBtn.textContent = prev; }, 1500);
+                    } else {
+                        onStatus('Nao foi possivel copiar automaticamente; selecione o texto no console.');
+                    }
+                });
+            });
+        }
         consoleBox.querySelector('[data-rpo-cons-hide]').addEventListener('click', function () {
             consoleBox.classList.add('d-none');
         });

@@ -260,24 +260,49 @@
         var alias = deriveAlias((ctx && ctx.alias) || table);
         var fields = normalizeFields(ctx).slice(0, 8);
         var lines = [
-            '#include "fw.webex.th"',
+            '#include "fw.webex.browse.th"',
+            '#include "fw.webex.object.context.th"',
             'using namespace FWWebEx',
             '',
             'user function Browse' + alias + '()',
+            '    WebExAppRunner():Run({|| BrwPage() }, "Consulta ' + alias + '", .F.)',
+            'return(nil)',
+            '',
+            'static function BrwPage()',
             '    local oPage   as object',
             '    local oBrowse as object',
             '',
-            '    WITH WEBEXOBJECT oPage CLASS WebExPage ARGS "Consulta ' + alias + '"',
-            '        WITH WEBEXOBJECT oBrowse CLASS WebExBrowse ARGS "' + alias + '"',
-            '            .:SetTitle("Consulta ' + alias + '")'
+            '    BEGIN FWWEBEX oPage CLASS WebExPage ARGS "Consulta ' + alias + '"',
+            '        WITH WEBEXOBJECT CLASS WebExBody',
+            '            WITH WEBEXOBJECT CLASS WebExMain',
+            '                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.',
+            '                    .:AddClass("px-2 py-2")',
+            '                    WITH WEBEXOBJECT oBrowse CLASS WebExBrowse ARGS "Consulta ' + alias + '"',
+            '                        .:SetDataTable()',
+            '                        .:SetAlias("' + alias + '")',
+            '                        .:SetServerSide(.T.)',
+            '                        .:SetPageLength(25)'
         ];
         fields.forEach(function (f) {
-            lines.push('            .:AddColumn("' + f.name + '", "' + f.title.replace(/"/g, "'") + '")');
+            var align = f.type === 'N'
+                ? 'FWWEBEX_BROWSE_ALIGN_RIGHT'
+                : (f.type === 'D' ? 'FWWEBEX_BROWSE_ALIGN_CENTER' : 'FWWEBEX_BROWSE_ALIGN_LEFT');
+            var pic = f.type === 'N' ? '@E 999,999,999.99' : (f.type === 'C' ? '@!' : '');
+            var size = f.size || (f.type === 'D' ? 10 : (f.type === 'N' ? 14 : 20));
+            var dec = f.decimals || (f.type === 'N' ? 2 : 0);
+            lines.push(
+                '                        .:AddColumn({"' +
+                f.title.replace(/"/g, "'") + '", "' + f.name + '", "' + f.type + '", "' + pic + '", ' +
+                align + ', ' + size + ', ' + dec + '})'
+            );
         });
+        lines.push('                        .:Activate()');
+        lines.push('                    END WEBEXOBJECT');
+        lines.push('                END WEBEXOBJECT');
+        lines.push('            END WEBEXOBJECT');
         lines.push('        END WEBEXOBJECT');
-        lines.push('    END WEBEXOBJECT');
-        lines.push('    WebExAppRunner():Run(oPage)');
-        lines.push('return(nil)');
+        lines.push('    END FWWEBEX');
+        lines.push('return(oPage)');
         return lines.join('\n');
     }
 
@@ -285,26 +310,57 @@
         var table = cleanIdent((ctx && ctx.table) || 'SB1990');
         var alias = deriveAlias((ctx && ctx.alias) || table);
         var fields = normalizeFields(ctx).slice(0, 8);
+        var fieldList = fields.map(function (f) { return '"' + f.name + '"'; }).join(', ');
         var lines = [
-            '#include "fw.webex.th"',
+            '#include "fw.webex.browse.th"',
+            '#include "fw.webex.object.context.th"',
             'using namespace FWWebEx',
             '',
             'user function Form' + alias + '()',
-            '    local oPage as object',
-            '    local oForm as object',
+            '    WebExAppRunner():Run({|| FrmPage() }, "Formulario ' + alias + '", .F.)',
+            'return(nil)',
             '',
-            '    WITH WEBEXOBJECT oPage CLASS WebExPage ARGS "Formulario ' + alias + '"',
-            '        WITH WEBEXOBJECT oForm CLASS WebExFormView ARGS "form_' + alias.toLowerCase() + '"',
-            '            .:SetTitle("Manutencao ' + alias + '")'
+            'static function FrmPage()',
+            '    local jValues as json',
+            '    local oPage   as object',
+            '    local oStruct as object',
+            '    local oForm   as object',
+            '',
+            '    oStruct := WebExFormViewStruct():New("' + alias + '")',
+            '    oStruct:LoadFromSX3("' + alias + '", {' + fieldList + '}, .T.)',
+            '',
+            '    jValues := JSONObject():New()',
+            '    dbSelectArea("' + alias + '")',
+            '    ' + alias + '->(dbSetOrder(1))',
+            '    ' + alias + '->(dbGoTop())',
+            '    if (' + alias + '->(!Eof()))'
         ];
         fields.forEach(function (f) {
-            var htmlType = f.type === 'N' ? 'number' : (f.type === 'D' ? 'date' : 'text');
-            lines.push('            .:AddField("' + f.name + '", "' + f.title.replace(/"/g, "'") + '", "' + htmlType + '")');
+            var expr = f.type === 'C'
+                ? 'AllTrim(' + alias + '->' + f.name + ')'
+                : (alias + '->' + f.name);
+            lines.push('        jValues["' + f.name + '"] := ' + expr);
         });
-        lines.push('        END WEBEXOBJECT');
-        lines.push('    END WEBEXOBJECT');
-        lines.push('    WebExAppRunner():Run(oPage)');
-        lines.push('return(nil)');
+        lines = lines.concat([
+            '    endif',
+            '',
+            '    BEGIN FWWEBEX oPage CLASS WebExPage ARGS "Formulario ' + alias + '"',
+            '        WITH WEBEXOBJECT CLASS WebExBody',
+            '            WITH WEBEXOBJECT CLASS WebExMain',
+            '                WITH WEBEXOBJECT CLASS WebExContainer ARGS .T.',
+            '                    .:AddClass("px-2 py-2")',
+            '                    WITH WEBEXOBJECT oForm CLASS WebExFormView ARGS "Manutencao ' + alias + '"',
+            '                        .:SetOperation(FWWEBEX_OP_VIEW)',
+            '                        .:AddField("VIEW_' + alias + '", oStruct, "' + alias + 'MASTER")',
+            '                        .:SetValues(jValues)',
+            '                        .:Activate()',
+            '                    END WEBEXOBJECT',
+            '                END WEBEXOBJECT',
+            '            END WEBEXOBJECT',
+            '        END WEBEXOBJECT',
+            '    END FWWEBEX',
+            'return(oPage)'
+        ]);
         return lines.join('\n');
     }
 
@@ -314,20 +370,65 @@
         var fields = normalizeFields(ctx).slice(0, 8);
         var lines = [
             '#include "fw.webex.th"',
+            '#include "fw.webex.object.context.th"',
             'using namespace FWWebEx',
             '',
             'user function Report' + alias + '()',
-            '    local oReport as object',
+            '    WebExAppRunner():Run({|| RptPage() }, "Relatorio ' + alias + '", .F.)',
+            'return(nil)',
             '',
-            '    oReport := WebExReport():New("Relatorio ' + alias + '")',
-            '    oReport:SetOrientation("LANDSCAPE")'
+            'static function RptPage()',
+            '    local aCols   := {} as array',
+            '    local aRows   := {} as array',
+            '    local nCount  := 0 as numeric',
+            '    local oCol    as json',
+            '    local oReport as object',
+            '    local oPage   as object',
+            '    local oCont   as object',
+            '',
+            '    oReport := WebExReport():New("Relatorio ' + alias + '", "Gerado pelo WebExDBStudio")',
+            '    oReport:SetOrientation("LANDSCAPE")',
+            ''
         ];
         fields.forEach(function (f) {
             var align = f.type === 'N' ? 'right' : (f.type === 'D' ? 'center' : 'left');
-            lines.push('    oReport:AddColumn("' + f.name + '", "' + f.title.replace(/"/g, "'") + '", "' + align + '")');
+            lines.push(
+                '    oCol := JSONObject():New() ; oCol["title"] := "' +
+                f.title.replace(/"/g, "'") + '" ; oCol["field"] := "' + f.name +
+                '" ; oCol["align"] := "' + align + '" ; aAdd(aCols, oCol)'
+            );
         });
-        lines.push('    // Popule linhas via oReport:AddRow(...) e exiba em WebExPage');
-        lines.push('return(oReport)');
+        lines.push('');
+        lines.push('    dbSelectArea("' + alias + '")');
+        lines.push('    ' + alias + '->(dbSetOrder(1))');
+        lines.push('    ' + alias + '->(dbGoTop())');
+        lines.push('    while (' + alias + '->(!Eof()) .and. nCount < 25)');
+        lines.push('        aAdd(aRows, { ;');
+        fields.forEach(function (f, idx) {
+            var expr = f.type === 'C'
+                ? 'AllTrim(' + alias + '->' + f.name + ')'
+                : (f.type === 'D' ? 'DToC(' + alias + '->' + f.name + ')' : (alias + '->' + f.name));
+            var sep = (idx < fields.length - 1) ? ', ;' : ' ;';
+            lines.push('            ' + expr + sep);
+        });
+        lines.push('        })');
+        lines.push('        nCount++');
+        lines.push('        ' + alias + '->(dbSkip())');
+        lines.push('    enddo');
+        lines.push('');
+        lines.push('    oReport:AddSection("SEC_' + alias + '", "Registros ' + alias + '", aCols, aRows)');
+        lines.push('    oReport:Activate()');
+        lines.push('');
+        lines.push('    BEGIN FWWEBEX oPage CLASS WebExPage ARGS "Relatorio ' + alias + '"');
+        lines.push('        WITH WEBEXOBJECT CLASS WebExBody');
+        lines.push('            WITH WEBEXOBJECT CLASS WebExMain');
+        lines.push('                WITH WEBEXOBJECT oCont CLASS WebExContainer ARGS .T.');
+        lines.push('                    oCont:AddChild(oReport)');
+        lines.push('                END WEBEXOBJECT');
+        lines.push('            END WEBEXOBJECT');
+        lines.push('        END WEBEXOBJECT');
+        lines.push('    END FWWEBEX');
+        lines.push('return(oPage)');
         return lines.join('\n');
     }
 
