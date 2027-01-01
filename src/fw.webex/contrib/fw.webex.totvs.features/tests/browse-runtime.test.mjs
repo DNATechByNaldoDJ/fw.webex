@@ -2,8 +2,51 @@ import assert from "node:assert/strict";
 import {readFile as fsReadFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import test from "node:test";
+import test, {afterEach} from "node:test";
 import vm from "node:vm";
+
+// Rastreia timers criados pelos runtimes em VM (ex.: timeouts de 15s/20s/60s)
+// e limpa tudo ao final de cada teste para evitar que o processo Node trave aguardando CTRL+C.
+const _origSetTimeout = globalThis.setTimeout;
+const _origClearTimeout = globalThis.clearTimeout;
+const _origSetInterval = globalThis.setInterval;
+const _origClearInterval = globalThis.clearInterval;
+const _activeTimeouts = new Set();
+const _activeIntervals = new Set();
+
+function setTimeout(fn, ms, ...args) {
+    const handle = _origSetTimeout((...cbArgs) => {
+        _activeTimeouts.delete(handle);
+        if (typeof fn === "function") fn(...cbArgs);
+    }, ms, ...args);
+    if (Number(ms) >= 500 && handle && typeof handle.unref === "function") {
+        handle.unref();
+    }
+    _activeTimeouts.add(handle);
+    return handle;
+}
+function clearTimeout(handle) {
+    _activeTimeouts.delete(handle);
+    return _origClearTimeout(handle);
+}
+function setInterval(fn, ms, ...args) {
+    const handle = _origSetInterval(fn, ms, ...args);
+    if (handle && typeof handle.unref === "function") {
+        handle.unref();
+    }
+    _activeIntervals.add(handle);
+    return handle;
+}
+function clearInterval(handle) {
+    _activeIntervals.delete(handle);
+    return _origClearInterval(handle);
+}
+afterEach(() => {
+    for (const h of _activeTimeouts) _origClearTimeout(h);
+    _activeTimeouts.clear();
+    for (const h of _activeIntervals) _origClearInterval(h);
+    _activeIntervals.clear();
+});
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const resRootDir = resolve(__dirname, "../../../../resource");
